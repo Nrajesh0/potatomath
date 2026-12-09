@@ -1,0 +1,1534 @@
+package com.example.data.repository
+
+import com.example.data.backup.BackupMetadata
+import com.example.data.backup.BackupParseResult
+import com.example.data.backup.BackupSnapshot
+import com.example.data.backup.BackupSummary
+import com.example.data.backup.PotatoMathBackupCodec
+import com.example.data.local.ClaimedChestEntity
+import com.example.data.local.DailyActivityCount
+import com.example.data.local.DailyMissionEntity
+import com.example.data.local.MemoryFactEntity
+import com.example.data.local.MistakeRecordEntity
+import com.example.data.local.ModeRecordSummary
+import com.example.data.local.NumSparkDao
+import com.example.data.local.OperationStatEntity
+import com.example.data.local.QuestProgressEntity
+import com.example.data.local.SessionHistoryEntity
+import com.example.data.local.UnlockedRewardEntity
+import com.example.data.local.UserProfileEntity
+import com.example.data.model.ChapterChest
+import com.example.data.model.Difficulty
+import com.example.data.model.GameCatalog
+import com.example.data.model.GameMode
+import com.example.data.model.MascotDefinition
+import com.example.data.model.MissedQuestionReview
+import com.example.data.model.OperationType
+import com.example.data.model.RewardCategory
+import com.example.data.model.RewardItem
+import com.example.data.model.SessionSummaryResult
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.util.TimeZone
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+data class OperationAttemptRecord(
+    val operation: OperationType,
+    val isCorrect: Boolean,
+    val responseMs: Long
+)
+
+sealed class RedeemCodeResult {
+    data class CoinsGranted(val code: String, val message: String) : RedeemCodeResult()
+    data class MascotUnlocked(val mascot: MascotDefinition, val alreadyOwned: Boolean) : RedeemCodeResult()
+    data class Failed(val message: String) : RedeemCodeResult()
+}
+
+class NumSparkRepository(private val dao: NumSparkDao) {
+
+    fun currentEpochDay(): Long {
+        val now = System.currentTimeMillis()
+        val tzOffset = TimeZone.getDefault().getOffset(now)
+        return (now + tzOffset) / 86_400_000L
+    }
+
+    fun currentEpochWeek(): Long = (currentEpochDay() + 3L) / 7L
+
+    private val starterRewards = setOf(
+        "mascot_pip", "title_spark", "hat_none", "color_default", "color_sky", "fx_none",
+        GameCatalog.DEFAULT_THEME_ID
+    )
+    private val collectibleIds = GameCatalog.mascots.map { it.id }.toSet() +
+        GameCatalog.rewards.map { it.id } + starterRewards +
+        setOf(GameCatalog.UNHIDE_LIMITED_2_MARKER, GameCatalog.UNHIDE_LIMITED_3_MARKER)
+
+    private fun UserProfileEntity.withAvailableEquipment(): UserProfileEntity {
+        fun rewardId(id: String, category: RewardCategory, fallback: String): String =
+            id.takeIf { it == fallback || GameCatalog.rewards.any { reward ->
+                reward.id == id && reward.category == category &&
+                    reward.exclusiveMascotId?.let(GameCatalog::isMascotEnabled) != false
+            } } ?: fallback
+
+        return copy(
+            equippedMascotId = equippedMascotId.takeIf { id ->
+                GameCatalog.isMascotEnabled(id) && GameCatalog.mascots.any { it.id == id }
+            } ?: "mascot_pip",
+            equippedHatId = rewardId(equippedHatId, RewardCategory.HAT, "hat_none"),
+            equippedColorId = rewardId(equippedColorId, RewardCategory.COLOR, "color_default"),
+            equippedFxId = if (equippedFxId in GameCatalog.fullAppThemeRewardIds) "fx_none"
+                else rewardId(equippedFxId, RewardCategory.FX, "fx_none"),
+            equippedThemeId = if (
+                equippedThemeId.isBlank() || equippedThemeId == GameCatalog.DEFAULT_THEME_ID
+            ) {
+                rewardId(equippedFxId, RewardCategory.THEME, GameCatalog.DEFAULT_THEME_ID)
+            } else {
+                rewardId(equippedThemeId, RewardCategory.THEME, GameCatalog.DEFAULT_THEME_ID)
+            },
+            equippedTitleId = rewardId(equippedTitleId, RewardCategory.TITLE, "title_spark")
+        )
+    }
+
+    val profile: Flow<UserProfileEntity> = dao.observeProfile().map {
+        (it ?: UserProfileEntity()).withAvailableEquipment()
+    }
+    val recentSessions: Flow<List<SessionHistoryEntity>> = dao.observeRecentSessions()
+    val modeRecords: Flow<Map<String, ModeRecordSummary>> =
+        dao.observeModeRecords().map { list -> list.associateBy { it.mode } }
+    val beatenBotNames: Flow<Set<String>> =
+        dao.observeBeatenBotNames().map { it.toSet() }
+    val questProgress: Flow<Map<String, QuestProgressEntity>> =
+        dao.observeQuestProgress().map { list -> list.associateBy { it.nodeId } }
+    val unlockedRewardIds: Flow<Set<String>> =
+        dao.observeUnlockedRewards().map { list ->
+            val rawSet = list.map { it.rewardId }.filter { it in collectibleIds }.toSet()
+            GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in rawSet
+            GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in rawSet
+            rawSet + setOf(
+                "mascot_pip",
+                "title_spark",
+                "hat_none",
+                "color_default",
+                "color_sky",
+                "fx_none",
+                GameCatalog.DEFAULT_THEME_ID
+            )
+        }
+    val claimedChestIds: Flow<Set<String>> =
+        dao.observeClaimedChests().map { list -> list.map { it.chestId }.toSet() }
+    val operationStats: Flow<List<OperationStatEntity>> = dao.observeOperationStats()
+    val memoryFacts: Flow<Map<String, MemoryFactEntity>> =
+        dao.observeMemoryFacts().map { list -> list.associateBy { it.factKey } }
+    val mistakes: Flow<List<MistakeRecordEntity>> = dao.observeMistakes()
+
+    fun observeDailyMissions(): Flow<List<DailyMissionEntity>> =
+        dao.observeMissions(currentEpochDay(), "DAILY")
+
+    fun observeWeeklyMissions(): Flow<List<DailyMissionEntity>> =
+        dao.observeMissions(currentEpochWeek(), "WEEKLY")
+
+    fun observeHeatmapActivity(days: Int = 35): Flow<Map<Long, Int>> {
+        val since = currentEpochDay() - (days - 1)
+        return dao.observeDailyActivitySince(since).map { rows: List<DailyActivityCount> ->
+            rows.associate { it.epochDay to it.totalSolved }
+        }
+    }
+
+    suspend fun ensureInitialized() {
+        val today = currentEpochDay()
+        GameCatalog.aureliaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)
+        GameCatalog.cinderellaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)
+        val saved = dao.getProfileOnce()
+        val existing = saved?.withAvailableEquipment()
+        if (existing != null && existing != saved) dao.upsertProfile(existing)
+        if (existing == null) {
+            dao.upsertProfile(
+                UserProfileEntity(
+                    frostEventFirstSeenEpochDay = today,
+                    frostThemeUpgradeChecked = true,
+                    frostThemeTourEligible = false
+                )
+            )
+        } else {
+            val removedMascots = buildSet {
+                add("mascot_nyx")
+                add("mascot_shen")
+                add("mascot_kuro")
+                add("mascot_solenne")
+                add("mascot_lyra")
+                add("mascot_seraphina")
+                add("mascot_pebble")
+                if (!GameCatalog.isAureliaEventActive) add(GameCatalog.AURELIA_MASCOT_ID)
+                if (!GameCatalog.isCinderellaEventActive) add(GameCatalog.CINDERELLA_MASCOT_ID)
+            }
+            val removedHats = buildSet {
+                add("hat_nyx_eclipse")
+                add("hat_shen_celestial")
+                add("hat_kuro_kitsune")
+                add("hat_pebble_chef")
+                if (!GameCatalog.isAureliaEventActive) {
+                    add("hat_sun_diadem")
+                    add("hat_floral_braid_crown")
+                    add("hat_pascal_pal")
+                }
+                if (!GameCatalog.isCinderellaEventActive) {
+                    add("hat_glass_tiara")
+                    add("hat_bibbidi_fascinator")
+                }
+            }
+            val removedThemes = buildSet {
+                if (!GameCatalog.isAureliaEventActive) {
+                    add("fx_sky_lanterns")
+                    add("fx_sundrop_bloom")
+                }
+                if (!GameCatalog.isCinderellaEventActive) {
+                    add(GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID)
+                    add(GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID)
+                }
+            }
+            val removedFx = buildSet {
+                if (!GameCatalog.isAureliaEventActive) {
+                    add("fx_lantern_flotilla")
+                    add("fx_sundrop_petals")
+                }
+                if (!GameCatalog.isCinderellaEventActive) {
+                    add("fx_fairy_godmother")
+                    add("fx_midnight_chime")
+                }
+            }
+            val removedTitles = buildSet {
+                if (!GameCatalog.isAureliaEventActive) {
+                    add("title_sundrop_luminary")
+                }
+                if (!GameCatalog.isCinderellaEventActive) {
+                    add("title_midnight_royalty")
+                }
+            }
+            val removedColors = buildSet {
+                if (!GameCatalog.isAureliaEventActive) {
+                    add("color_sundrop_silk")
+                    add("color_twilight_lagoon")
+                }
+                if (!GameCatalog.isCinderellaEventActive) {
+                    add("color_midnight_waltz")
+                    add("color_pink_blossom_gown")
+                }
+            }
+            val cleanMascot = if (existing.equippedMascotId in removedMascots) "mascot_pip" else existing.equippedMascotId
+            val cleanHat = if (existing.equippedHatId in removedHats) "hat_none" else existing.equippedHatId
+            val cleanColor = if (existing.equippedColorId in removedColors) "color_default" else existing.equippedColorId
+            val cleanTitle = if (existing.equippedTitleId in removedTitles) "title_spark" else existing.equippedTitleId
+            val rawMigratedTheme = if (existing.equippedFxId in GameCatalog.fullAppThemeRewardIds) {
+                existing.equippedFxId
+            } else {
+                existing.equippedThemeId.ifBlank { GameCatalog.DEFAULT_THEME_ID }
+            }
+            val cleanTheme = if (rawMigratedTheme in removedThemes) GameCatalog.DEFAULT_THEME_ID else rawMigratedTheme
+            val cleanFx = when {
+                existing.equippedFxId in GameCatalog.fullAppThemeRewardIds -> "fx_none"
+                existing.equippedFxId in removedThemes -> "fx_none"
+                existing.equippedFxId in removedFx -> "fx_none"
+                else -> existing.equippedFxId
+            }
+            val firstSeenFrost = if (existing.frostEventFirstSeenEpochDay <= 0L) today else existing.frostEventFirstSeenEpochDay
+
+            val ownsFreya = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
+            val ownsAurelia = dao.isRewardUnlocked(GameCatalog.AURELIA_MASCOT_ID)
+            val ownsElla = dao.isRewardUnlocked(GameCatalog.CINDERELLA_MASCOT_ID)
+            val boughtSkinsBefore = dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID) ||
+                dao.isRewardUnlocked(GameCatalog.FROST_THEME_GLACIER_ID) ||
+                cleanTheme in GameCatalog.frostGiftThemeIds
+
+            val shouldGiftFrostThemes = ownsFreya || boughtSkinsBefore
+            if (shouldGiftFrostThemes) {
+                GameCatalog.frostGiftThemeIds.forEach { giftId ->
+                    dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
+                }
+            }
+            if (ownsAurelia) {
+                GameCatalog.aureliaGiftThemeIds.forEach { giftId ->
+                    dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
+                }
+            }
+            if (ownsElla) {
+                GameCatalog.cinderellaGiftThemeIds.forEach { giftId ->
+                    dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
+                }
+            }
+
+            val nextUpgradeChecked = true
+            val nextTourEligible = if (!existing.frostThemeUpgradeChecked) {
+                shouldGiftFrostThemes
+            } else {
+                existing.frostThemeTourEligible || ownsFreya
+            }
+
+            if (cleanMascot != existing.equippedMascotId ||
+                cleanHat != existing.equippedHatId ||
+                cleanColor != existing.equippedColorId ||
+                cleanTitle != existing.equippedTitleId ||
+                cleanFx != existing.equippedFxId ||
+                cleanTheme != existing.equippedThemeId ||
+                firstSeenFrost != existing.frostEventFirstSeenEpochDay ||
+                nextUpgradeChecked != existing.frostThemeUpgradeChecked ||
+                nextTourEligible != existing.frostThemeTourEligible
+            ) {
+                dao.upsertProfile(
+                    existing.copy(
+                        equippedMascotId = cleanMascot,
+                        equippedHatId = cleanHat,
+                        equippedColorId = cleanColor,
+                        equippedTitleId = cleanTitle,
+                        equippedFxId = cleanFx,
+                        equippedThemeId = cleanTheme,
+                        frostEventFirstSeenEpochDay = firstSeenFrost,
+                        frostThemeUpgradeChecked = nextUpgradeChecked,
+                        frostThemeTourEligible = nextTourEligible
+                    )
+                )
+            }
+        }
+        listOf(
+            "mascot_pip",
+            "title_spark",
+            "hat_none",
+            "color_default",
+            "color_sky",
+            "fx_none",
+            GameCatalog.DEFAULT_THEME_ID
+        ).forEach {
+            dao.insertUnlockedReward(UnlockedRewardEntity(it))
+        }
+        ensureMissions()
+    }
+
+    suspend fun markFrostThemeTourCompleted() {
+        val p = dao.getProfileOnce() ?: return
+        if (!p.frostThemeTourCompleted) {
+            dao.upsertProfile(p.copy(frostThemeTourCompleted = true))
+        }
+    }
+
+    /**
+     * Checks whether the limited-time Freya launch popup should appear on this app open.
+     * Shows at most [GameCatalog.FROST_PROMO_MAX_POPUPS] (3) times after updating,
+     * never once Freya is owned, and never after the 30-day window expires.
+     */
+    suspend fun consumeFrostPromoPopupIfEligible(): Boolean {
+        ensureInitialized()
+        val profile = dao.getProfileOnce() ?: return false
+        if (!profile.onboardingCompleted) return false
+        val isOwned = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
+        val eligible = GameCatalog.shouldShowFrostPromoPopup(
+            isOwned = isOwned,
+            shownCount = profile.frostPromoPopupShownCount,
+            firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
+            todayEpochDay = currentEpochDay()
+        )
+        if (!eligible) return false
+        dao.upsertProfile(
+            profile.copy(frostPromoPopupShownCount = profile.frostPromoPopupShownCount + 1)
+        )
+        return true
+    }
+
+    /**
+     * Checks whether the limited-time Aurelia pop-up banner should appear on this app open.
+     * In preview mode ([GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES] == false), shows on launch
+     * without permanently exhausting the counter. Once dates are enforced (Dec 15 – Jan 15),
+     * shows at most 3 times and hides once Aurelia is owned.
+     */
+    suspend fun consumeAureliaPromoPopupIfEligible(): Boolean {
+        ensureInitialized()
+        val profile = dao.getProfileOnce() ?: return false
+        if (!profile.onboardingCompleted) return false
+        val isOwned = dao.isRewardUnlocked(GameCatalog.AURELIA_MASCOT_ID)
+        val (month, day, hour) = GameCatalog.currentCalendarDateTime()
+        val eligible = GameCatalog.shouldShowAureliaPromoPopup(
+            isOwned = isOwned,
+            shownCount = profile.aureliaPromoPopupShownCount,
+            month = month,
+            dayOfMonth = day,
+            hourOfDay = hour
+        )
+        if (!eligible) return false
+        if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES) {
+            dao.upsertProfile(
+                profile.copy(aureliaPromoPopupShownCount = profile.aureliaPromoPopupShownCount + 1)
+            )
+        }
+        return true
+    }
+
+    suspend fun ensureMissions() {
+        val today = currentEpochDay()
+        val existingDaily = dao.getMissionsOnce(today, "DAILY")
+        if (existingDaily.isEmpty()) {
+            val daily = listOf(
+                DailyMissionEntity(
+                    missionKey = "D_${today}_1_solve",
+                    epochDay = today,
+                    periodType = "DAILY",
+                    missionType = "SOLVE_COUNT",
+                    title = "Solve 40 calculations today",
+                    targetCount = 40,
+                    rewardCoins = 50,
+                    rewardXp = 65
+                ),
+                DailyMissionEntity(
+                    missionKey = "D_${today}_2_accuracy",
+                    epochDay = today,
+                    periodType = "DAILY",
+                    missionType = "HIGH_ACCURACY",
+                    title = "Finish a run with 88%+ accuracy",
+                    targetCount = 1,
+                    rewardCoins = 60,
+                    rewardXp = 80
+                ),
+                DailyMissionEntity(
+                    missionKey = "D_${today}_3_game",
+                    epochDay = today,
+                    periodType = "DAILY",
+                    missionType = "PLAY_ARCADE_OR_QUEST",
+                    title = "Play any Arcade Game or Quest",
+                    targetCount = 1,
+                    rewardCoins = 65,
+                    rewardXp = 90
+                )
+            )
+            dao.upsertDailyMissions(daily)
+        }
+
+        val week = currentEpochWeek()
+        val existingWeekly = dao.getMissionsOnce(week, "WEEKLY")
+        if (existingWeekly.isEmpty()) {
+            val weekly = listOf(
+                DailyMissionEntity(
+                    missionKey = "W_${week}_1_solve",
+                    epochDay = week,
+                    periodType = "WEEKLY",
+                    missionType = "WEEKLY_SOLVE",
+                    title = "Solve 300 calculations this week",
+                    targetCount = 300,
+                    rewardCoins = 220,
+                    rewardXp = 320
+                ),
+                DailyMissionEntity(
+                    missionKey = "W_${week}_2_games",
+                    epochDay = week,
+                    periodType = "WEEKLY",
+                    missionType = "WEEKLY_GAMES",
+                    title = "Complete 5 Arcade or Bot Duel games",
+                    targetCount = 5,
+                    rewardCoins = 260,
+                    rewardXp = 360
+                ),
+                DailyMissionEntity(
+                    missionKey = "W_${week}_3_quests",
+                    epochDay = week,
+                    periodType = "WEEKLY",
+                    missionType = "WEEKLY_QUESTS",
+                    title = "Clear 3 Quest stages this week",
+                    targetCount = 3,
+                    rewardCoins = 300,
+                    rewardXp = 420
+                )
+            )
+            dao.upsertDailyMissions(weekly)
+        }
+    }
+
+    suspend fun recordCompletedSession(
+        mode: GameMode,
+        difficulty: Difficulty,
+        durationSeconds: Int,
+        elapsedSeconds: Int,
+        correctCount: Int,
+        wrongCount: Int,
+        score: Int,
+        maxCombo: Int,
+        peakTier: Int,
+        attempts: List<OperationAttemptRecord>,
+        questNodeId: String? = null,
+        questAssistApplied: Boolean = false,
+        botId: String? = null,
+        botScore: Int = 0,
+        missedQuestions: List<MissedQuestionReview> = emptyList()
+    ): SessionSummaryResult {
+        ensureInitialized()
+        val profile = dao.getProfileOnce() ?: UserProfileEntity()
+        val today = currentEpochDay()
+        val week = currentEpochWeek()
+        val totalAnswered = correctCount + wrongCount
+        if (totalAnswered == 0) {
+            val botNameIdle = if (mode == GameMode.BOT_DUEL && botId != null) GameCatalog.getBotById(botId).name else null
+            return SessionSummaryResult(
+                mode = mode,
+                difficulty = difficulty,
+                durationSeconds = durationSeconds,
+                totalAnswered = 0,
+                correctCount = 0,
+                wrongCount = 0,
+                accuracyPercent = 0,
+                score = 0,
+                qpm = 0.0,
+                maxCombo = 0,
+                peakTier = peakTier,
+                xpEarned = 0,
+                coinsEarned = 0,
+                leveledUp = false,
+                newLevel = profile.level,
+                isNewPersonalBest = false,
+                questNodeId = questNodeId,
+                botName = botNameIdle,
+                botScore = botScore,
+                wonBotMatch = false,
+                missedQuestions = missedQuestions
+            )
+        }
+        val accuracy = ((correctCount.toDouble() / totalAnswered) * 100.0).roundToInt().coerceIn(0, 100)
+
+        val effectiveMinutes = (elapsedSeconds.coerceAtLeast(5)) / 60.0
+        val qpm = if (correctCount > 0) (correctCount / effectiveMinutes) else 0.0
+
+        var xpEarned = (correctCount * difficulty.baseXpPerCorrect) +
+            (maxCombo * 2) +
+            if (accuracy >= 90 && totalAnswered >= 8) 25 else 0
+        // Balanced long-term economy: ~650–850 coins/day at 30 mins/day -> 5–6 weeks to 100% vault
+        var coinsEarned = (correctCount * 0.85 * difficulty.scoreMultiplier).roundToInt() +
+            (maxCombo / 3)
+
+        // Apply active Mascot Companion passive perk!
+        when (profile.withAvailableEquipment().equippedMascotId) {
+            "mascot_pip" -> if (mode == GameMode.SPEED_DRILL) xpEarned = (xpEarned * 1.10).roundToInt()
+            "mascot_mochi" -> if (maxCombo >= 5) coinsEarned = (coinsEarned * 1.15).roundToInt()
+            "mascot_kibo" -> if (attempts.any { it.operation == OperationType.SQUARES }) xpEarned = (xpEarned * 1.20).roundToInt()
+            "mascot_astro" -> if (mode == GameMode.QUEST) coinsEarned = (coinsEarned * 1.15).roundToInt()
+            "mascot_bloop" -> if (mode == GameMode.ARCADE_DROP || mode == GameMode.ARCADE_TRUE_FALSE || mode == GameMode.ARCADE_MATRIX || mode == GameMode.ARCADE_OPERATOR) {
+                coinsEarned = (coinsEarned * 1.20).roundToInt()
+            }
+            GameCatalog.FROST_QUEEN_MASCOT_ID,
+            GameCatalog.CINDERELLA_MASCOT_ID,
+            GameCatalog.AURELIA_MASCOT_ID -> {
+                xpEarned = (xpEarned * 1.25).roundToInt()
+                coinsEarned = (coinsEarned * 1.25).roundToInt()
+            }
+        }
+
+        // Quest progression (respecting precision, combo, squares, speed, boss, and 3-fail adaptive assist rules)
+        var questStars = 0
+        var questCleared = false
+        var questAssistActive = false
+        var questAssistNextRun = false
+        if (mode == GameMode.QUEST && questNodeId != null) {
+            val baseNode = GameCatalog.getQuestById(questNodeId)
+            val prev = dao.getQuestProgressOnce(questNodeId)
+            val previouslyCleared = (prev?.starsEarned ?: 0) > 0
+            val assistActiveNow = baseNode.assistEligible && !previouslyCleared &&
+                (questAssistApplied || (prev?.consecutiveFailures ?: 0) >= 3)
+            questAssistActive = assistActiveNow
+            val effectiveNode = baseNode.withAdaptiveAssist(assistActiveNow)
+
+            val normalStars = baseNode.evaluateStars(
+                correctCount = correctCount,
+                accuracyPercent = accuracy,
+                maxCombo = maxCombo
+            )
+            val assistedStars = if (assistActiveNow) {
+                effectiveNode.evaluateStars(
+                    correctCount = correctCount,
+                    accuracyPercent = accuracy,
+                    maxCombo = maxCombo
+                ).coerceAtMost(1)
+            } else 0
+            val earnedStars = maxOf(normalStars, assistedStars)
+
+            if (earnedStars > 0) {
+                questCleared = true
+                questStars = earnedStars
+                if (!previouslyCleared) {
+                    xpEarned += baseNode.rewardXp
+                    coinsEarned += baseNode.rewardCoins
+                } else {
+                    xpEarned += baseNode.rewardXp / 3
+                    coinsEarned += baseNode.rewardCoins / 3
+                }
+                dao.upsertQuestProgress(
+                    QuestProgressEntity(
+                        nodeId = questNodeId,
+                        starsEarned = maxOf(prev?.starsEarned ?: 0, questStars),
+                        bestScore = maxOf(prev?.bestScore ?: 0, score),
+                        bestAccuracy = maxOf(prev?.bestAccuracy ?: 0, accuracy),
+                        consecutiveFailures = 0
+                    )
+                )
+            } else if (!previouslyCleared && baseNode.assistEligible) {
+                val nextFailures = (prev?.consecutiveFailures ?: 0) + 1
+                questAssistNextRun = nextFailures >= 3
+                dao.upsertQuestProgress(
+                    QuestProgressEntity(
+                        nodeId = questNodeId,
+                        starsEarned = 0,
+                        bestScore = maxOf(prev?.bestScore ?: 0, score),
+                        bestAccuracy = maxOf(prev?.bestAccuracy ?: 0, accuracy),
+                        consecutiveFailures = nextFailures
+                    )
+                )
+            }
+        }
+
+        // Bot Arena ELO & First-Win-Per-Day Bounty Cap (100% first win/day, 25% repeat wins)
+        var wonBot = false
+        var eloDelta = 0
+        var botName: String? = null
+        var isFirstDailyBotWin = false
+        var nextDailyBotDay = profile.dailyBotWinsEpochDay
+        val beatenTodaySet = if (profile.dailyBotWinsEpochDay == today && profile.dailyBotWinsIds.isNotBlank()) {
+            profile.dailyBotWinsIds.split(",").filter { it.isNotBlank() }.toMutableSet()
+        } else {
+            mutableSetOf()
+        }
+        if (mode == GameMode.BOT_DUEL && botId != null) {
+            val bot = GameCatalog.getBotById(botId)
+            botName = bot.name
+            wonBot = score > botScore || (score == botScore && accuracy >= 90)
+            val expected = 1.0 / (1.0 + 10.0.pow((bot.elo - profile.botElo) / 400.0))
+            val actual = if (wonBot) 1.0 else 0.0
+            eloDelta = (32.0 * (actual - expected)).roundToInt()
+            if (wonBot) {
+                if (eloDelta < 8) eloDelta = 8
+                isFirstDailyBotWin = !beatenTodaySet.contains(bot.id)
+                if (isFirstDailyBotWin) {
+                    xpEarned += bot.rewardXp
+                    coinsEarned += bot.rewardCoins
+                    beatenTodaySet.add(bot.id)
+                    nextDailyBotDay = today
+                } else {
+                    xpEarned += (bot.rewardXp * 0.35).roundToInt()
+                    coinsEarned += (bot.rewardCoins * 0.25).roundToInt().coerceAtLeast(10)
+                }
+            } else {
+                if (eloDelta > -4) eloDelta = -4
+            }
+        }
+
+        // Daily Seeded Challenge Medal & Best Score Tracking
+        var earnedDailyMedal: String? = null
+        var nextDailyChallengeDay = profile.dailyChallengeDay
+        var nextDailyChallengeBest = if (profile.dailyChallengeDay == today) profile.dailyChallengeBestScore else 0
+        var nextDailyChallengeMedal = if (profile.dailyChallengeDay == today) profile.dailyChallengeMedal else ""
+        if (mode == GameMode.DAILY_CHALLENGE) {
+            nextDailyChallengeDay = today
+            val runMedal = GameCatalog.dailyChallengeMedalForScore(score)
+            if (runMedal.isNotEmpty()) {
+                earnedDailyMedal = runMedal
+                val prevRank = GameCatalog.dailyChallengeMedalRank(nextDailyChallengeMedal)
+                val newRank = GameCatalog.dailyChallengeMedalRank(runMedal)
+                if (newRank > prevRank) {
+                    val bonus = GameCatalog.dailyChallengeMedalBonus(runMedal) -
+                        GameCatalog.dailyChallengeMedalBonus(nextDailyChallengeMedal)
+                    if (bonus > 0) coinsEarned += bonus
+                    nextDailyChallengeMedal = runMedal
+                }
+            }
+            nextDailyChallengeBest = maxOf(nextDailyChallengeBest, score)
+        }
+
+        // Streak update with Automatic Streak Freeze Protection!
+        var streakFreezeUsed = false
+        var nextStreakFreezes = profile.streakFreezes
+        val newStreak = when {
+            profile.lastPlayedEpochDay == today -> maxOf(1, profile.currentStreak)
+            profile.lastPlayedEpochDay == today - 1L -> profile.currentStreak + 1
+            profile.lastPlayedEpochDay == today - 2L && profile.currentStreak > 0 && profile.streakFreezes > 0 -> {
+                streakFreezeUsed = true
+                nextStreakFreezes = (profile.streakFreezes - 1).coerceAtLeast(0)
+                profile.currentStreak + 1
+            }
+            else -> 1
+        }
+        val newBestStreak = maxOf(profile.bestStreak, newStreak)
+
+        // Level update
+        val oldLevel = profile.level
+        val newXp = profile.xp + xpEarned
+        val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val leveledUp = newLevel > oldLevel
+        if (leveledUp) {
+            coinsEarned += 50 * (newLevel - oldLevel)
+        }
+
+        val isNewBest = score > profile.bestScore && score > 0
+        val newBestScore = maxOf(profile.bestScore, score)
+        val newBestQpm = maxOf(profile.bestQpm, qpm)
+        val newElo = (profile.botElo + eloDelta).coerceAtLeast(600)
+
+        val bondGain = if (correctCount > 0) (correctCount / 2).coerceIn(1, 35) else 0
+        // Auto-mark Daily Workout steps (bit 0 = Sprint/Daily/Survival, bit 1 = Quest/Focus, bit 2 = Arcade/Bot Duel)
+        val existingWorkoutMask = if (profile.dailyWorkoutEpochDay == today) profile.dailyWorkoutStepsMask else 0
+        val workoutBit = when (mode) {
+            GameMode.SPEED_DRILL, GameMode.DAILY_CHALLENGE, GameMode.SURVIVAL -> 1
+            GameMode.QUEST -> 2
+            GameMode.ARCADE_DROP, GameMode.ARCADE_TRUE_FALSE, GameMode.ARCADE_MATRIX,
+            GameMode.ARCADE_OPERATOR, GameMode.BOT_DUEL -> 4
+        }
+        val nextWorkoutMask = existingWorkoutMask or workoutBit
+
+        dao.upsertProfile(
+            profile.copy(
+                xp = newXp,
+                level = newLevel,
+                sparkCoins = profile.sparkCoins + coinsEarned,
+                currentStreak = newStreak,
+                bestStreak = newBestStreak,
+                lastPlayedEpochDay = today,
+                botElo = newElo,
+                totalSolved = profile.totalSolved + totalAnswered,
+                totalCorrect = profile.totalCorrect + correctCount,
+                bestQpm = newBestQpm,
+                bestScore = newBestScore,
+                mascotBondXp = (profile.mascotBondXp + bondGain).coerceAtMost(9999),
+                streakFreezes = nextStreakFreezes,
+                dailyBotWinsEpochDay = nextDailyBotDay,
+                dailyBotWinsIds = beatenTodaySet.joinToString(","),
+                dailyChallengeDay = nextDailyChallengeDay,
+                dailyChallengeBestScore = nextDailyChallengeBest,
+                dailyChallengeMedal = nextDailyChallengeMedal,
+                dailyWorkoutEpochDay = today,
+                dailyWorkoutStepsMask = nextWorkoutMask
+            )
+        )
+
+        dao.insertSession(
+            SessionHistoryEntity(
+                epochDay = today,
+                mode = mode.name,
+                difficulty = difficulty.name,
+                durationSeconds = durationSeconds,
+                totalAnswered = totalAnswered,
+                correctCount = correctCount,
+                wrongCount = wrongCount,
+                accuracyPercent = accuracy,
+                score = score,
+                qpm = qpm,
+                maxCombo = maxCombo,
+                peakTier = peakTier,
+                xpEarned = xpEarned,
+                coinsEarned = coinsEarned,
+                botName = botName,
+                botScore = botScore,
+                wonBotMatch = wonBot,
+                questNodeId = questNodeId
+            )
+        )
+
+        // Per-Operation Stats (including SQUARES!)
+        val grouped = attempts.groupBy { it.operation }
+        for ((op, records) in grouped) {
+            if (op == OperationType.MIXED) continue
+            val prev = dao.getOperationStatOnce(op.name) ?: OperationStatEntity(op.name)
+            val addCorrect = records.count { it.isCorrect }
+            val addMs = records.sumOf { it.responseMs.coerceIn(100L, 15_000L) }
+            dao.upsertOperationStat(
+                prev.copy(
+                    totalAttempts = prev.totalAttempts + records.size,
+                    correctAttempts = prev.correctAttempts + addCorrect,
+                    totalResponseMs = prev.totalResponseMs + addMs
+                )
+            )
+        }
+
+        // Persist missed questions into the Mistake Notebook for spaced redemption drills
+        if (missedQuestions.isNotEmpty()) {
+            val nowMs = System.currentTimeMillis()
+            missedQuestions.forEach { missed ->
+                val existing = dao.getMistakeOnce(missed.expression)
+                dao.upsertMistake(
+                    MistakeRecordEntity(
+                        expression = missed.expression,
+                        correctAnswer = missed.correctAnswer,
+                        lastWrongAnswer = missed.userAnswer ?: existing?.lastWrongAnswer.orEmpty(),
+                        hint = missed.hint.ifBlank { existing?.hint.orEmpty() },
+                        operation = missed.operation.name,
+                        missCount = (existing?.missCount ?: 0) + 1,
+                        redemptionStreak = 0,
+                        mastered = false,
+                        lastMissedMillis = nowMs
+                    )
+                )
+            }
+        }
+
+        val isArcadeOrBot = mode == GameMode.BOT_DUEL ||
+            mode == GameMode.ARCADE_DROP ||
+            mode == GameMode.ARCADE_TRUE_FALSE ||
+            mode == GameMode.ARCADE_MATRIX ||
+            mode == GameMode.ARCADE_OPERATOR
+
+        // Update Daily Missions
+        val dailyList = dao.getMissionsOnce(today, "DAILY")
+        val updatedDaily = dailyList.map { m ->
+            when (m.missionType) {
+                "SOLVE_COUNT" -> m.copy(currentCount = (m.currentCount + correctCount).coerceAtMost(m.targetCount))
+                "HIGH_ACCURACY" -> if (accuracy >= 88 && totalAnswered >= 5) m.copy(currentCount = m.targetCount) else m
+                "PLAY_ARCADE_OR_QUEST" -> if (isArcadeOrBot || mode == GameMode.QUEST) m.copy(currentCount = m.targetCount) else m
+                else -> m
+            }
+        }
+        if (updatedDaily.isNotEmpty()) dao.upsertDailyMissions(updatedDaily)
+
+        // Update Weekly Missions
+        val weeklyList = dao.getMissionsOnce(week, "WEEKLY")
+        val updatedWeekly = weeklyList.map { m ->
+            when (m.missionType) {
+                "WEEKLY_SOLVE" -> m.copy(currentCount = (m.currentCount + correctCount).coerceAtMost(m.targetCount))
+                "WEEKLY_GAMES" -> if (isArcadeOrBot && totalAnswered >= 3) {
+                    m.copy(currentCount = (m.currentCount + 1).coerceAtMost(m.targetCount))
+                } else m
+                "WEEKLY_QUESTS" -> if (questCleared) {
+                    m.copy(currentCount = (m.currentCount + 1).coerceAtMost(m.targetCount))
+                } else m
+                else -> m
+            }
+        }
+        if (updatedWeekly.isNotEmpty()) dao.upsertDailyMissions(updatedWeekly)
+
+        return SessionSummaryResult(
+            mode = mode,
+            difficulty = difficulty,
+            durationSeconds = durationSeconds,
+            totalAnswered = totalAnswered,
+            correctCount = correctCount,
+            wrongCount = wrongCount,
+            accuracyPercent = accuracy,
+            score = score,
+            qpm = qpm,
+            maxCombo = maxCombo,
+            peakTier = peakTier,
+            xpEarned = xpEarned,
+            coinsEarned = coinsEarned,
+            leveledUp = leveledUp,
+            newLevel = newLevel,
+            isNewPersonalBest = isNewBest,
+            questNodeId = questNodeId,
+            questStarsEarned = questStars,
+            questCleared = questCleared,
+            questAssistActive = questAssistActive,
+            questAssistNextRun = questAssistNextRun,
+            botName = botName,
+            botScore = botScore,
+            wonBotMatch = wonBot,
+            eloDelta = eloDelta,
+            isFirstDailyBotWin = isFirstDailyBotWin,
+            streakFreezeUsed = streakFreezeUsed,
+            dailyChallengeMedal = earnedDailyMedal,
+            missedQuestions = missedQuestions
+        )
+    }
+
+    suspend fun claimMission(mission: DailyMissionEntity): Boolean {
+        val latest = dao.getMissionsOnce(mission.epochDay, mission.periodType)
+            .firstOrNull { it.missionKey == mission.missionKey }
+            ?: return false
+        if (latest.claimed || latest.currentCount < latest.targetCount) return false
+        val profile = dao.getProfileOnce() ?: UserProfileEntity()
+        val newXp = profile.xp + latest.rewardXp
+        val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        dao.upsertDailyMission(latest.copy(claimed = true))
+        dao.upsertProfile(
+            profile.copy(
+                xp = newXp,
+                level = newLevel,
+                sparkCoins = profile.sparkCoins + latest.rewardCoins
+            )
+        )
+        return true
+    }
+
+    suspend fun claimChapterChest(chest: ChapterChest): Boolean {
+        val insertedRowId = dao.insertClaimedChest(ClaimedChestEntity(chest.chestId))
+        if (insertedRowId == -1L) return false
+        val profile = dao.getProfileOnce() ?: UserProfileEntity()
+        val newXp = profile.xp + chest.rewardXp
+        val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        dao.upsertProfile(
+            profile.copy(
+                xp = newXp,
+                level = newLevel,
+                sparkCoins = profile.sparkCoins + chest.rewardCoins
+            )
+        )
+        return true
+    }
+
+    suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean {
+        if (mascot !in GameCatalog.mascots) return false
+        if (!GameCatalog.isAureliaEventActive && mascot.id == GameCatalog.AURELIA_MASCOT_ID) return false
+        if (!GameCatalog.isCinderellaEventActive && mascot.id == GameCatalog.CINDERELLA_MASCOT_ID) return false
+        val profile = dao.getProfileOnce() ?: UserProfileEntity()
+        val isOwnedInDb = alreadyUnlocked || dao.isRewardUnlocked(mascot.id)
+        val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
+        val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
+        if (!isOwnedInDb) {
+            if (mascot.isLimitedTime) {
+                val windowOpen = if (mascot.id == GameCatalog.AURELIA_MASCOT_ID) {
+                    GameCatalog.isAureliaBannerOpenNow()
+                } else {
+                    GameCatalog.limitedEventDaysRemaining(
+                        firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
+                        todayEpochDay = currentEpochDay(),
+                        durationDays = mascot.limitedDurationDays
+                    ) > 0
+                }
+                if (!windowOpen) return false
+            }
+            if (mascot.costCoins > 0 && profile.sparkCoins < mascot.costCoins) return false
+            val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(mascot.id))
+            giftThemeIds.forEach { giftId ->
+                dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
+            }
+            if (inserted == -1L) {
+                dao.upsertProfile(
+                    profile.copy(
+                        equippedMascotId = mascot.id,
+                        frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
+                    )
+                )
+                return true
+            }
+            dao.upsertProfile(
+                profile.copy(
+                    sparkCoins = (profile.sparkCoins - mascot.costCoins).coerceAtLeast(0),
+                    equippedMascotId = mascot.id,
+                    equippedColorId = "color_default",
+                    frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
+                )
+            )
+            return true
+        } else {
+            giftThemeIds.forEach { giftId ->
+                dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
+            }
+            dao.upsertProfile(
+                profile.copy(
+                    equippedMascotId = mascot.id,
+                    frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
+                )
+            )
+            return true
+        }
+    }
+
+    suspend fun purchaseOrEquipReward(item: RewardItem, alreadyUnlocked: Boolean): Boolean {
+        if (item !in GameCatalog.rewards) return false
+        if (!GameCatalog.isAureliaEventActive && item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID) return false
+        if (!GameCatalog.isCinderellaEventActive && item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID) return false
+        val profile = dao.getProfileOnce() ?: UserProfileEntity()
+        val isOwnedInDb = alreadyUnlocked || dao.isRewardUnlocked(item.id)
+        val requiredMascotId = item.exclusiveMascotId
+        if (requiredMascotId != null && requiredMascotId != "mascot_pip" && !isOwnedInDb) {
+            val isUnlocked = dao.isRewardUnlocked(requiredMascotId)
+            if (!isUnlocked) return false
+        }
+        if (!isOwnedInDb) {
+            if (item.costCoins > 0 && profile.sparkCoins < item.costCoins) return false
+            val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(item.id))
+            val coinsToDeduct = if (inserted == -1L) 0 else item.costCoins
+            val updatedCoins = (profile.sparkCoins - coinsToDeduct).coerceAtLeast(0)
+            val updated = when (item.category) {
+                RewardCategory.TITLE -> profile.copy(
+                    sparkCoins = updatedCoins,
+                    equippedTitleId = item.id
+                )
+                RewardCategory.HAT -> profile.copy(
+                    sparkCoins = updatedCoins,
+                    equippedHatId = item.id
+                )
+                RewardCategory.COLOR -> profile.copy(
+                    sparkCoins = updatedCoins,
+                    equippedColorId = item.id
+                )
+                RewardCategory.FX -> profile.copy(
+                    sparkCoins = updatedCoins,
+                    equippedFxId = item.id
+                )
+                RewardCategory.THEME -> profile.copy(
+                    sparkCoins = updatedCoins,
+                    equippedThemeId = item.id
+                )
+                RewardCategory.MASCOT, RewardCategory.BOOST -> profile
+            }
+            dao.upsertProfile(updated)
+            return true
+        } else {
+            val updated = when (item.category) {
+                RewardCategory.TITLE -> profile.copy(equippedTitleId = item.id)
+                RewardCategory.HAT -> profile.copy(equippedHatId = item.id)
+                RewardCategory.COLOR -> profile.copy(equippedColorId = item.id)
+                RewardCategory.FX -> profile.copy(equippedFxId = item.id)
+                RewardCategory.THEME -> profile.copy(equippedThemeId = item.id)
+                RewardCategory.MASCOT, RewardCategory.BOOST -> profile
+            }
+            dao.upsertProfile(updated)
+            return true
+        }
+    }
+
+    suspend fun buyStreakFreeze(): Pair<Boolean, String> {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        if (p.streakFreezes >= GameCatalog.STREAK_FREEZE_MAX) {
+            return false to "You already hold the max (${GameCatalog.STREAK_FREEZE_MAX}) Streak Freezes!"
+        }
+        if (p.sparkCoins < GameCatalog.STREAK_FREEZE_COST) {
+            return false to "Need ${GameCatalog.STREAK_FREEZE_COST} coins for a Streak Freeze"
+        }
+        dao.upsertProfile(
+            p.copy(
+                sparkCoins = p.sparkCoins - GameCatalog.STREAK_FREEZE_COST,
+                streakFreezes = p.streakFreezes + 1
+            )
+        )
+        return true to "Streak Freeze stocked! (${p.streakFreezes + 1}/${GameCatalog.STREAK_FREEZE_MAX})"
+    }
+
+    suspend fun buyPrestigeStar(): Triple<Boolean, String, Int> {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        if (p.sparkCoins < GameCatalog.PRESTIGE_STAR_COST) {
+            return Triple(false, "Need ${GameCatalog.PRESTIGE_STAR_COST} coins for a Mastery Prestige Star", p.prestigeStars)
+        }
+        val nextStars = p.prestigeStars + 1
+        dao.upsertProfile(
+            p.copy(
+                sparkCoins = p.sparkCoins - GameCatalog.PRESTIGE_STAR_COST,
+                prestigeStars = nextStars,
+                mascotBondXp = (p.mascotBondXp + 60).coerceAtMost(9999)
+            )
+        )
+        return Triple(true, "Mastery Star ★$nextStars unlocked! (+60 Companion Bond)", nextStars)
+    }
+
+    suspend fun updateAutoSubmit(enabled: Boolean) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(autoSubmitEnabled = enabled))
+    }
+
+    suspend fun updateHaptics(enabled: Boolean) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(hapticsEnabled = enabled))
+    }
+
+    suspend fun updateSoundEnabled(enabled: Boolean) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(soundEnabled = enabled))
+    }
+
+    suspend fun updateSfxVolume(volume: Float) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(sfxVolume = volume.coerceIn(0f, 1f)))
+    }
+
+    suspend fun updateMascotVoicesEnabled(enabled: Boolean) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(mascotVoicesEnabled = enabled))
+    }
+
+    suspend fun updateSoundPack(packId: String) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(soundPackId = packId))
+    }
+
+    suspend fun updateDarkTheme(enabled: Boolean) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val nextSurface = if (enabled) {
+            if (p.surfaceThemeId.startsWith("dark_")) p.surfaceThemeId else "dark_navy"
+        } else {
+            if (p.surfaceThemeId.startsWith("light_")) p.surfaceThemeId else "light_paper"
+        }
+        dao.upsertProfile(
+            p.copy(
+                darkThemeEnabled = enabled,
+                surfaceThemeId = nextSurface,
+                equippedThemeId = GameCatalog.DEFAULT_THEME_ID
+            )
+        )
+    }
+
+    suspend fun updateSurfaceTheme(themeId: String) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val isDark = themeId.startsWith("dark_")
+        dao.upsertProfile(
+            p.copy(
+                surfaceThemeId = themeId,
+                darkThemeEnabled = isDark,
+                equippedThemeId = GameCatalog.DEFAULT_THEME_ID
+            )
+        )
+    }
+
+    suspend fun updateAccentColor(accentId: String) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(
+            p.copy(
+                accentColorId = accentId,
+                equippedThemeId = GameCatalog.DEFAULT_THEME_ID
+            )
+        )
+    }
+
+    suspend fun updateDisplayName(name: String) {
+        val trimmed = name.trim().take(20).ifEmpty { "Speedster" }
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(displayName = trimmed))
+    }
+
+    /**
+     * Companion High-Five / Daily Treat: always boosts Bond XP slightly, and once per day
+     * rewards a cheerful +25 Spark Coins bonus!
+     */
+    suspend fun highFiveMascot(): Pair<Boolean, Int> {
+        ensureInitialized()
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val today = currentEpochDay()
+        val firstToday = p.lastMascotGiftDay != today
+        val bonusCoins = if (firstToday) 25 else 0
+        val bondAdd = if (firstToday) 20 else 3
+        dao.upsertProfile(
+            p.copy(
+                sparkCoins = p.sparkCoins + bonusCoins,
+                mascotBondXp = (p.mascotBondXp + bondAdd).coerceAtMost(9999),
+                lastMascotGiftDay = today
+            )
+        )
+        return firstToday to bonusCoins
+    }
+
+    suspend fun completeOnboarding(
+        displayName: String,
+        dailyGoalMinutes: Int,
+        reminderEnabled: Boolean,
+        reminderHour: Int,
+        reminderMinute: Int,
+        welcomeCoins: Int = 60,
+        welcomeXp: Int = 40
+    ): Boolean {
+        ensureInitialized()
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val firstCompletion = !p.onboardingCompleted
+        val trimmed = displayName.trim().take(20).ifEmpty { p.displayName.ifBlank { "Speedster" } }
+        val bonusCoins = if (firstCompletion) welcomeCoins else 0
+        val bonusXp = if (firstCompletion) welcomeXp else 0
+        val newXp = p.xp + bonusXp
+        val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
+        dao.upsertProfile(
+            p.copy(
+                displayName = trimmed,
+                dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 30),
+                reminderEnabled = reminderEnabled,
+                reminderHour = reminderHour.coerceIn(0, 23),
+                reminderMinute = reminderMinute.coerceIn(0, 59),
+                onboardingCompleted = true,
+                sparkCoins = p.sparkCoins + bonusCoins,
+                xp = newXp,
+                level = newLv
+            )
+        )
+        return firstCompletion
+    }
+
+    suspend fun resetOnboardingForReplay() {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(onboardingCompleted = false))
+    }
+
+    suspend fun updateDailyGoalMinutes(minutes: Int) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(dailyGoalMinutes = minutes.coerceIn(5, 30)))
+    }
+
+    suspend fun updateReminderSettings(enabled: Boolean, hour: Int, minute: Int) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(
+            p.copy(
+                reminderEnabled = enabled,
+                reminderHour = hour.coerceIn(0, 23),
+                reminderMinute = minute.coerceIn(0, 59)
+            )
+        )
+    }
+
+    suspend fun claimDailyMilestoneChest(tier: Int, rewardCoins: Int, rewardXp: Int): Boolean {
+        val today = currentEpochDay()
+        val chestId = "daily_milestone_${today}_$tier"
+        val inserted = dao.insertClaimedChest(ClaimedChestEntity(chestId))
+        if (inserted == -1L) return false
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val newXp = p.xp + rewardXp
+        val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        dao.upsertProfile(
+            p.copy(
+                xp = newXp,
+                level = newLevel,
+                sparkCoins = p.sparkCoins + rewardCoins,
+                mascotBondXp = (p.mascotBondXp + 12).coerceAtMost(9999)
+            )
+        )
+        return true
+    }
+
+    suspend fun markDailyWorkoutStep(stepBit: Int) {
+        val today = currentEpochDay()
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
+        dao.upsertProfile(
+            p.copy(
+                dailyWorkoutEpochDay = today,
+                dailyWorkoutStepsMask = curMask or stepBit
+            )
+        )
+    }
+
+    suspend fun completeExamLesson(lessonId: String, rewardCoins: Int, rewardXp: Int): Boolean {
+        ensureInitialized()
+        val today = currentEpochDay()
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val completed = p.completedLessonIds
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toMutableSet()
+        val firstTime = completed.add(lessonId)
+        val grantedCoins = if (firstTime) rewardCoins else 15
+        val grantedXp = if (firstTime) rewardXp else 20
+        val newXp = p.xp + grantedXp
+        val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
+        dao.upsertProfile(
+            p.copy(
+                completedLessonIds = completed.joinToString(","),
+                sparkCoins = p.sparkCoins + grantedCoins,
+                xp = newXp,
+                level = newLevel,
+                mascotBondXp = (p.mascotBondXp + if (firstTime) 25 else 8).coerceAtMost(9999),
+                dailyWorkoutEpochDay = today,
+                dailyWorkoutStepsMask = curMask or 2
+            )
+        )
+        return firstTime
+    }
+
+    /**
+     * Promo & Tester Redeem Codes:
+     * - "FRENCHFRIES": grants Spark Coins without bypassing unlocks.
+     * - "GETFREYA": unlocks the limited-time Freya mascot permanently if redeemed within 30 days.
+     * - "GETLIMITED2": unhides & unlocks Limited Character #2 (Aurelia) and all her collectibles/themes/quips/sounds.
+     * - "GETLIMITED3": unhides & unlocks Limited Character #3 (Ella) and all her collectibles/themes/quips/sounds.
+     */
+    suspend fun redeemCode(rawCode: String): RedeemCodeResult {
+        ensureInitialized()
+        val normalized = rawCode.trim().replace(" ", "").uppercase()
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        return when (normalized) {
+            "FRENCHFRIES" -> {
+                val grantedCoins = if (p.sparkCoins < 99_999) 99_999 else p.sparkCoins + 10_000
+                dao.upsertProfile(
+                    p.copy(sparkCoins = grantedCoins)
+                )
+                RedeemCodeResult.CoinsGranted(
+                    code = normalized,
+                    message = "FRENCHFRIES redeemed! Coins added to your balance."
+                )
+            }
+            GameCatalog.FROST_PROMO_CODE -> {
+                val freya = GameCatalog.getMascotById(GameCatalog.FROST_QUEEN_MASCOT_ID)
+                val alreadyOwned = dao.isRewardUnlocked(freya.id)
+                if (alreadyOwned) {
+                    GameCatalog.rewards
+                        .filter { it.exclusiveMascotId == freya.id }
+                        .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
+                    dao.upsertProfile(
+                        p.copy(
+                            equippedMascotId = freya.id,
+                            frostThemeTourEligible = true
+                        )
+                    )
+                    return RedeemCodeResult.MascotUnlocked(mascot = freya, alreadyOwned = true)
+                }
+                if (!GameCatalog.canRedeemFrostGiveaway(p.frostEventFirstSeenEpochDay, currentEpochDay())) {
+                    return RedeemCodeResult.Failed("GETFREYA has expired — Freya's 30-day event has ended.")
+                }
+                dao.insertUnlockedReward(UnlockedRewardEntity(freya.id))
+                GameCatalog.rewards
+                    .filter { it.exclusiveMascotId == freya.id }
+                    .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
+                dao.upsertProfile(
+                    p.copy(
+                        equippedMascotId = freya.id,
+                        equippedColorId = "color_default",
+                        frostThemeTourEligible = true
+                    )
+                )
+                RedeemCodeResult.MascotUnlocked(mascot = freya, alreadyOwned = false)
+            }
+            GameCatalog.LIMITED_2_PROMO_CODE -> {
+                if (!GameCatalog.unreleasedCompanionsEnabled) return RedeemCodeResult.Failed("Invalid code.")
+                val alreadyUnhidden = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)
+                GameCatalog.aureliaUnhiddenByCode = true
+                dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.UNHIDE_LIMITED_2_MARKER))
+                val aurelia = GameCatalog.getMascotById(GameCatalog.AURELIA_MASCOT_ID)
+                dao.insertUnlockedReward(UnlockedRewardEntity(aurelia.id))
+                GameCatalog.rewards
+                    .filter { it.exclusiveMascotId == aurelia.id }
+                    .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
+                dao.upsertProfile(
+                    p.copy(
+                        equippedMascotId = aurelia.id,
+                        equippedColorId = "color_default"
+                    )
+                )
+                RedeemCodeResult.MascotUnlocked(mascot = aurelia, alreadyOwned = alreadyUnhidden)
+            }
+            GameCatalog.LIMITED_3_PROMO_CODE -> {
+                if (!GameCatalog.unreleasedCompanionsEnabled) return RedeemCodeResult.Failed("Invalid code.")
+                val alreadyUnhidden = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)
+                GameCatalog.cinderellaUnhiddenByCode = true
+                dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.UNHIDE_LIMITED_3_MARKER))
+                val ella = GameCatalog.getMascotById(GameCatalog.CINDERELLA_MASCOT_ID)
+                dao.insertUnlockedReward(UnlockedRewardEntity(ella.id))
+                GameCatalog.rewards
+                    .filter { it.exclusiveMascotId == ella.id }
+                    .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
+                dao.upsertProfile(
+                    p.copy(
+                        equippedMascotId = ella.id,
+                        equippedColorId = "color_default"
+                    )
+                )
+                RedeemCodeResult.MascotUnlocked(mascot = ella, alreadyOwned = alreadyUnhidden)
+            }
+            else -> RedeemCodeResult.Failed("Invalid code.")
+        }
+    }
+
+    suspend fun updateNumpadCalculatorLayout(calculatorLayout: Boolean) {
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(p.copy(numpadCalculatorLayout = calculatorLayout))
+    }
+
+    suspend fun recordMemoryFactAttempt(
+        factKey: String,
+        deckId: String,
+        isCorrect: Boolean,
+        responseMs: Long
+    ) {
+        val now = System.currentTimeMillis()
+        val clampedMs = responseMs.coerceIn(200L, 15_000L)
+        val prev = dao.getMemoryFactOnce(factKey)
+        val nextAttempts = (prev?.attempts ?: 0) + 1
+        val nextCorrect = (prev?.correct ?: 0) + if (isCorrect) 1 else 0
+        val nextStreak = if (isCorrect) (prev?.streak ?: 0) + 1 else 0
+        val nextAvg = if (prev == null || prev.avgResponseMs <= 0L) {
+            clampedMs
+        } else {
+            ((prev.avgResponseMs * 65L) + (clampedMs * 35L)) / 100L
+        }
+        val nextBest = if (!isCorrect) {
+            prev?.bestResponseMs ?: 0L
+        } else if (prev == null || prev.bestResponseMs <= 0L) {
+            clampedMs
+        } else {
+            minOf(prev.bestResponseMs, clampedMs)
+        }
+        val intervalMs = when {
+            !isCorrect -> 60_000L // 1 minute retry
+            nextStreak == 1 -> 4L * 3_600_000L // 4 hours
+            nextStreak == 2 -> 24L * 3_600_000L // 1 day
+            nextStreak == 3 -> 3L * 24L * 3_600_000L // 3 days
+            else -> 7L * 24L * 3_600_000L // 7 days
+        }
+        dao.upsertMemoryFact(
+            MemoryFactEntity(
+                factKey = factKey,
+                deckId = deckId,
+                attempts = nextAttempts,
+                correct = nextCorrect,
+                streak = nextStreak,
+                avgResponseMs = nextAvg,
+                bestResponseMs = nextBest,
+                nextReviewAtMillis = now + intervalMs,
+                lastPracticedMillis = now
+            )
+        )
+    }
+
+    suspend fun recordMistakeRedemptionAttempt(
+        expression: String,
+        isCorrect: Boolean
+    ): Boolean {
+        val existing = dao.getMistakeOnce(expression) ?: return false
+        val nextStreak = if (isCorrect) existing.redemptionStreak + 1 else 0
+        val newlyMastered = isCorrect && !existing.mastered && nextStreak >= 2
+        dao.upsertMistake(
+            existing.copy(
+                redemptionStreak = nextStreak.coerceAtMost(2),
+                mastered = existing.mastered || newlyMastered,
+                lastMissedMillis = if (isCorrect) existing.lastMissedMillis else System.currentTimeMillis()
+            )
+        )
+        if (newlyMastered) {
+            grantTrainingBonus(coins = 15, xp = 20, solvedCount = 1, workoutStepBit = 2)
+        }
+        return newlyMastered
+    }
+
+    suspend fun deleteMistakeRecord(expression: String) {
+        dao.deleteMistake(expression)
+    }
+
+    suspend fun grantTrainingBonus(
+        coins: Int,
+        xp: Int,
+        solvedCount: Int = 0,
+        workoutStepBit: Int = 1
+    ) {
+        ensureInitialized()
+        val today = currentEpochDay()
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        val newXp = p.xp + xp.coerceAtLeast(0)
+        val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
+        var nextStreakFreezes = p.streakFreezes
+        val newStreak = when {
+            p.lastPlayedEpochDay == today -> maxOf(1, p.currentStreak)
+            p.lastPlayedEpochDay == today - 1L -> p.currentStreak + 1
+            p.lastPlayedEpochDay == today - 2L && p.currentStreak > 0 && p.streakFreezes > 0 -> {
+                nextStreakFreezes = (p.streakFreezes - 1).coerceAtLeast(0)
+                p.currentStreak + 1
+            }
+            else -> 1
+        }
+        dao.upsertProfile(
+            p.copy(
+                xp = newXp,
+                level = newLv,
+                sparkCoins = p.sparkCoins + coins.coerceAtLeast(0),
+                totalSolved = p.totalSolved + solvedCount.coerceAtLeast(0),
+                totalCorrect = p.totalCorrect + solvedCount.coerceAtLeast(0),
+                currentStreak = newStreak,
+                bestStreak = maxOf(p.bestStreak, newStreak),
+                lastPlayedEpochDay = today,
+                streakFreezes = nextStreakFreezes,
+                mascotBondXp = (p.mascotBondXp + (xp / 8).coerceIn(2, 25)).coerceAtMost(9999),
+                dailyWorkoutEpochDay = today,
+                dailyWorkoutStepsMask = curMask or workoutStepBit
+            )
+        )
+    }
+
+    // Backup import / export
+
+    suspend fun exportBackupSnapshot(): BackupSnapshot {
+        ensureInitialized()
+        val profile = dao.getProfileOnce() ?: UserProfileEntity()
+        return BackupSnapshot(
+            metadata = BackupMetadata(exportedAtMillis = System.currentTimeMillis()),
+            profile = profile,
+            sessions = dao.getAllSessionsOnce(),
+            questProgress = dao.getAllQuestProgressOnce(),
+            unlockedRewards = dao.getAllUnlockedRewardsOnce().filter { it.rewardId in collectibleIds },
+            claimedChests = dao.getAllClaimedChestsOnce(),
+            dailyMissions = dao.getAllMissionsOnce(),
+            operationStats = dao.getAllOperationStatsOnce(),
+            memoryFacts = dao.getAllMemoryFactsOnce(),
+            mistakes = dao.getAllMistakesOnce()
+        )
+    }
+
+    suspend fun getCurrentBackupSummary(): BackupSummary =
+        exportBackupSnapshot().toSummary()
+
+    suspend fun exportBackupJson(): Pair<String, BackupSummary> {
+        val snapshot = exportBackupSnapshot()
+        return PotatoMathBackupCodec.encode(snapshot) to snapshot.toSummary()
+    }
+
+    fun parseAndValidateBackup(rawJson: String): BackupParseResult =
+        PotatoMathBackupCodec.decodeAndValidate(rawJson)
+
+    data class RestoredBackupResult(
+        val summary: BackupSummary,
+        val profile: UserProfileEntity
+    )
+
+    /**
+     * Atomically replaces all local progress tables with the validated [snapshot].
+     * Ensures default starter unlocks, limited-character free UI themes, valid equipped IDs,
+     * clean stat invariants, and hidden-event flags remain consistent after restore.
+     */
+    suspend fun restoreBackupSnapshot(snapshot: BackupSnapshot): RestoredBackupResult {
+        val now = System.currentTimeMillis()
+        val today = currentEpochDay()
+        val rewardMap = LinkedHashMap<String, UnlockedRewardEntity>()
+        snapshot.unlockedRewards.filter { it.rewardId in collectibleIds }
+            .forEach { rewardMap[it.rewardId] = it }
+
+        // Always guarantee baseline starter items exist
+        listOf(
+            "mascot_pip",
+            "title_spark",
+            "hat_none",
+            "color_default",
+            "color_sky",
+            "fx_none",
+            GameCatalog.DEFAULT_THEME_ID
+        ).forEach { id ->
+            rewardMap.putIfAbsent(id, UnlockedRewardEntity(id, now))
+        }
+
+        // Guarantee free gift UI themes for any owned limited character
+        listOf(
+            GameCatalog.FROST_QUEEN_MASCOT_ID,
+            GameCatalog.AURELIA_MASCOT_ID,
+            GameCatalog.CINDERELLA_MASCOT_ID
+        ).forEach { limitedMascotId ->
+            if (rewardMap.containsKey(limitedMascotId)) {
+                GameCatalog.giftThemeIdsForMascot(limitedMascotId).forEach { giftId ->
+                    rewardMap.putIfAbsent(giftId, UnlockedRewardEntity(giftId, now))
+                }
+            }
+        }
+
+        val p = snapshot.profile
+        val sanitizedProfile = p.copy(
+            id = 1,
+            bestStreak = maxOf(p.bestStreak, p.currentStreak),
+            totalCorrect = p.totalCorrect.coerceAtMost(p.totalSolved),
+            frostEventFirstSeenEpochDay = p.frostEventFirstSeenEpochDay.takeIf { it > 0L } ?: today
+        ).withAvailableEquipment()
+
+        val restoredRewards = rewardMap.values.toList()
+        dao.replaceAllDataAtomically(
+            profile = sanitizedProfile,
+            sessions = snapshot.sessions,
+            questProgress = snapshot.questProgress,
+            unlockedRewards = restoredRewards,
+            claimedChests = snapshot.claimedChests,
+            dailyMissions = snapshot.dailyMissions,
+            operationStats = snapshot.operationStats,
+            memoryFacts = snapshot.memoryFacts,
+            mistakes = snapshot.mistakes
+        )
+
+        // Sync runtime hidden-event flags immediately from restored markers
+        GameCatalog.aureliaUnhiddenByCode = rewardMap.containsKey(GameCatalog.UNHIDE_LIMITED_2_MARKER)
+        GameCatalog.cinderellaUnhiddenByCode = rewardMap.containsKey(GameCatalog.UNHIDE_LIMITED_3_MARKER)
+
+        // Ensure today's active missions exist if backup was exported on an earlier day
+        ensureMissions()
+
+        val summary = snapshot.copy(
+            profile = sanitizedProfile,
+            unlockedRewards = restoredRewards
+        ).toSummary()
+        return RestoredBackupResult(summary = summary, profile = sanitizedProfile)
+    }
+}

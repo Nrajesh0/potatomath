@@ -1,0 +1,20 @@
+<resources>
+    <string name="app_name">Potato Math</string>
+    <string name="nav_home">Train</string>
+    <string name="nav_quests">Quests</string>
+    <string name="nav_arena">Games</string>
+    <string name="nav_stats">Stats</string>
+    <string name="nav_vault">Studio</string>
+    <string name="mascot_name">Pip</string>
+    <string name="cd_mascot_happy">Potato Math companion mascot waving cheerfully</string>
+    <string name="cd_mascot_victory">Potato Math companion celebrating a victory</string>
+    <string name="cd_mascot_focus">Potato Math companion in focus mode</string>
+    <string name="cd_quest_banner">Quest realms of Potato Math</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_close">Close</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_backspace">Delete last digit</string>
+    <string name="cd_submit">Submit answer</string>
+    <string name="cd_clear">Clear input</string>
+    <string name="cd_negative">Toggle negative sign</string>
+</resources>

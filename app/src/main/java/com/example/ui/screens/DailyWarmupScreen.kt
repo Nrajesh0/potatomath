@@ -1,0 +1,591 @@
+package com.example.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.audio.SoundEffectEngine
+import com.example.data.local.MemoryFactEntity
+import com.example.data.local.MistakeRecordEntity
+import com.example.data.local.UserProfileEntity
+import com.example.data.model.Difficulty
+import com.example.data.model.MemoryCatalog
+import com.example.data.model.OperationType
+import com.example.domain.MathQuestionGenerator
+import com.example.ui.components.AtmosphericScreenCanvas
+import com.example.ui.components.ChunkyButton
+import com.example.ui.components.CleanCard
+import com.example.ui.components.CleanSpeedNumpad
+import com.example.ui.components.ObsidianHeroCard
+import com.example.ui.components.ResultMetric
+import com.example.ui.components.ResultRewardPill
+import com.example.ui.components.UnifiedResultSummaryScaffold
+import com.example.ui.components.rememberIsLifecycleStarted
+import com.example.ui.theme.BricolageFontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalNumSparkPalette
+import kotlinx.coroutines.delay
+
+private enum class WarmupStage(
+    val stepNum: Int,
+    val title: String,
+    val badge: String,
+    val durationSec: Int
+) {
+    MEMORY(1, "Memory Recall", "PHASE 1/3 · RECALL", 60),
+    MISTAKES(2, "Mistake Redemption", "PHASE 2/3 · WEAK SPOTS", 60),
+    SPRINT(3, "Speed Finish", "PHASE 3/3 · SPEED SPRINT", 60)
+}
+
+private data class WarmupPrompt(
+    val expression: String,
+    val answer: Int,
+    val memoryKey: String? = null,
+    val memoryDeckId: String? = null,
+    val mistakeExpr: String? = null
+)
+
+@Composable
+fun DailyWarmupScreen(
+    profile: UserProfileEntity,
+    memoryFacts: Map<String, MemoryFactEntity>,
+    mistakes: List<MistakeRecordEntity>,
+    onRecordMemoryFact: (factKey: String, deckId: String, isCorrect: Boolean, responseMs: Long) -> Unit,
+    onRecordMistakeRedemption: (expression: String, isCorrect: Boolean) -> Unit,
+    onCompleteWarmup: (coins: Int, xp: Int, totalSolved: Int) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNumSparkPalette.current
+    val generator = remember { MathQuestionGenerator() }
+    val memoryPool = remember {
+        MemoryCatalog.buildDrillQueue(null, memoryFacts, count = 24)
+            .filter { it.numericAnswer != null }
+    }
+    val activeMistakes = remember { mistakes.filter { !it.mastered } }
+
+    var started by remember { mutableStateOf(false) }
+    var finished by remember { mutableStateOf(false) }
+    var stage by remember { mutableStateOf(WarmupStage.MEMORY) }
+    var stageRemaining by remember { mutableIntStateOf(60) }
+    var memoryCursor by remember { mutableIntStateOf(0) }
+    var mistakeCursor by remember { mutableIntStateOf(0) }
+    var typedInput by remember { mutableStateOf("") }
+    var feedbackCorrect by remember { mutableStateOf<Boolean?>(null) }
+    var totalCorrect by remember { mutableIntStateOf(0) }
+    var totalAttempts by remember { mutableIntStateOf(0) }
+    var shownAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    fun nextPromptFor(s: WarmupStage): WarmupPrompt {
+        return when (s) {
+            WarmupStage.MEMORY -> {
+                if (memoryPool.isNotEmpty()) {
+                    val f = memoryPool[memoryCursor % memoryPool.size]
+                    memoryCursor++
+                    WarmupPrompt(
+                        expression = f.prompt,
+                        answer = f.numericAnswer ?: 0,
+                        memoryKey = f.key,
+                        memoryDeckId = f.deck.id
+                    )
+                } else {
+                    val q = generator.nextQuestion(Difficulty.EASY, OperationType.SQUARES, 1, false)
+                    WarmupPrompt(q.expression, q.correctAnswer)
+                }
+            }
+            WarmupStage.MISTAKES -> {
+                if (activeMistakes.isNotEmpty()) {
+                    val m = activeMistakes[mistakeCursor % activeMistakes.size]
+                    mistakeCursor++
+                    WarmupPrompt(
+                        expression = m.expression,
+                        answer = m.correctAnswer,
+                        mistakeExpr = m.expression
+                    )
+                } else {
+                    val q = generator.nextQuestion(Difficulty.EASY, OperationType.MUL, 1, false)
+                    WarmupPrompt(q.expression, q.correctAnswer)
+                }
+            }
+            WarmupStage.SPRINT -> {
+                val q = generator.nextQuestion(Difficulty.EASY, OperationType.MIXED, 2, false)
+                WarmupPrompt(q.expression, q.correctAnswer)
+            }
+        }
+    }
+
+    var currentPrompt by remember { mutableStateOf(nextPromptFor(WarmupStage.MEMORY)) }
+
+    BackHandler { onBack() }
+
+    val isLifecycleStarted = rememberIsLifecycleStarted()
+
+    LaunchedEffect(started, finished, stage, isLifecycleStarted) {
+        if (!started || finished || !isLifecycleStarted) return@LaunchedEffect
+        while (stageRemaining > 0 && started && !finished && isLifecycleStarted) {
+            delay(1000L)
+            stageRemaining--
+        }
+        if (!started || finished || stageRemaining > 0) return@LaunchedEffect
+        when (stage) {
+            WarmupStage.MEMORY -> {
+                SoundEffectEngine.playTierUp()
+                stage = WarmupStage.MISTAKES
+                stageRemaining = WarmupStage.MISTAKES.durationSec
+                typedInput = ""
+                feedbackCorrect = null
+                currentPrompt = nextPromptFor(WarmupStage.MISTAKES)
+                shownAtMs = System.currentTimeMillis()
+            }
+            WarmupStage.MISTAKES -> {
+                SoundEffectEngine.playTierUp()
+                stage = WarmupStage.SPRINT
+                stageRemaining = WarmupStage.SPRINT.durationSec
+                typedInput = ""
+                feedbackCorrect = null
+                currentPrompt = nextPromptFor(WarmupStage.SPRINT)
+                shownAtMs = System.currentTimeMillis()
+            }
+            WarmupStage.SPRINT -> {
+                finished = true
+                SoundEffectEngine.playVictory()
+                onCompleteWarmup(80 + totalCorrect, 100 + totalCorrect * 2, totalCorrect)
+            }
+        }
+    }
+
+    LaunchedEffect(feedbackCorrect) {
+        val fb = feedbackCorrect ?: return@LaunchedEffect
+        delay(if (fb) 360L else 950L)
+        if (started && !finished) {
+            typedInput = ""
+            feedbackCorrect = null
+            currentPrompt = nextPromptFor(stage)
+            shownAtMs = System.currentTimeMillis()
+        }
+    }
+
+    fun submitAttempt(isCorrect: Boolean) {
+        val ms = (System.currentTimeMillis() - shownAtMs).coerceIn(200L, 12_000L)
+        totalAttempts++
+        if (isCorrect) {
+            totalCorrect++
+            SoundEffectEngine.playCorrect(totalCorrect)
+        } else {
+            SoundEffectEngine.playWrong()
+        }
+        currentPrompt.memoryKey?.let { key ->
+            onRecordMemoryFact(key, currentPrompt.memoryDeckId ?: "SQUARES", isCorrect, ms)
+        }
+        currentPrompt.mistakeExpr?.let { expr ->
+            onRecordMistakeRedemption(expr, isCorrect)
+        }
+        feedbackCorrect = isCorrect
+    }
+
+    if (finished) {
+        val acc = if (totalAttempts == 0) 0 else ((totalCorrect * 100) / totalAttempts)
+        val earnedCoins = 80 + totalCorrect
+        val earnedXp = 100 + totalCorrect * 2
+        UnifiedResultSummaryScaffold(
+            kicker = "GUIDED ROUTINE · 3 PHASES",
+            headline = "Warm-Up Complete!",
+            heroGlow = palette.emerald,
+            heroValue = "$totalCorrect",
+            heroValueLabel = "SOLVED",
+            rewards = listOf(
+                ResultRewardPill("+$earnedXp", Icons.Rounded.Bolt, palette.sky),
+                ResultRewardPill("+$earnedCoins", Icons.Rounded.MonetizationOn, palette.amber)
+            ),
+            leadingBadge = {
+                Icon(
+                    imageVector = Icons.Rounded.CheckCircle,
+                    contentDescription = null,
+                    tint = palette.success,
+                    modifier = Modifier.size(30.dp)
+                )
+            },
+            metrics = listOf(
+                ResultMetric("ACC", "$acc%"),
+                ResultMetric("ATTEMPTS", "$totalAttempts"),
+                ResultMetric("PHASES", "3/3")
+            ),
+            primaryActionLabel = "Done",
+            primaryActionColor = palette.emerald,
+            primaryActionContentColor = palette.onAccent,
+            onPrimaryAction = onBack,
+            secondaryActionLabel = "Again",
+            onSecondaryAction = {
+                stage = WarmupStage.MEMORY
+                stageRemaining = WarmupStage.MEMORY.durationSec
+                totalCorrect = 0
+                totalAttempts = 0
+                typedInput = ""
+                feedbackCorrect = null
+                currentPrompt = nextPromptFor(WarmupStage.MEMORY)
+                shownAtMs = System.currentTimeMillis()
+                finished = false
+                started = true
+                SoundEffectEngine.playSprintStart()
+            },
+            showConfetti = true,
+            confettiKey = totalCorrect + 1,
+            modifier = modifier
+        )
+        return
+    }
+
+    AtmosphericScreenCanvas(modifier = modifier, auraColor = palette.emerald) {
+        when {
+            !started -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 580.dp)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 24.dp)
+                        .testTag("daily_warmup_screen"),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
+                        }
+                        Column {
+                            Text(
+                                text = "GUIDED ROUTINE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = palette.emeraldDeep
+                            )
+                            Text(
+                                text = "3-Minute Warm-Up",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = BricolageFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                    }
+
+                    ObsidianHeroCard(
+                        glowColor = palette.emerald,
+                        contentPadding = PaddingValues(22.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = "ZERO DECISION FATIGUE",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = palette.heroAccent
+                            )
+                            Text(
+                                text = "One tap. Three sharp minutes.",
+                                style = MaterialTheme.typography.headlineMedium.copy(fontFamily = BricolageFontFamily),
+                                color = palette.heroInk
+                            )
+                            Text(
+                                text = "Automatically chains your weakest memory facts, mistake queue, and a fast mixed sprint — +80 bonus coins on completion.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.heroMutedInk
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            ChunkyButton(
+                                text = "Start 3-Min Routine",
+                                leadingIcon = Icons.Rounded.PlayArrow,
+                                containerColor = palette.heroAccent,
+                                contentColor = palette.onHeroAccent,
+                                onClick = {
+                                    stage = WarmupStage.MEMORY
+                                    stageRemaining = WarmupStage.MEMORY.durationSec
+                                    currentPrompt = nextPromptFor(WarmupStage.MEMORY)
+                                    shownAtMs = System.currentTimeMillis()
+                                    started = true
+                                    SoundEffectEngine.playSprintStart()
+                                },
+                                testTag = "start_daily_warmup_btn",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+
+                    CleanCard(contentPadding = PaddingValues(18.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            WarmupStepRow("01", "60s Memory Recall", "Due squares, cubes & tables")
+                            WarmupStepRow(
+                                "02",
+                                "60s Weak-Spot Fix",
+                                if (activeMistakes.isNotEmpty()) "${activeMistakes.size} saved mistakes ready" else "High-yield multiplication flow"
+                            )
+                            WarmupStepRow("03", "60s Speed Sprint", "Mixed flow to lock in pace")
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                val targetStr = currentPrompt.answer.toString()
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 580.dp)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(horizontal = 18.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Exit")
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, palette.border)
+                        ) {
+                            Text(
+                                text = "${stageRemaining}s · Phase ${stage.stepNum}/3",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = palette.emeraldSoft
+                        ) {
+                            Text(
+                                text = "$totalCorrect ✓",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = palette.emeraldDeep,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
+                    // 3-segment phase bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        WarmupStage.entries.forEach { s ->
+                            val frac = when {
+                                s.stepNum < stage.stepNum -> 1f
+                                s.stepNum > stage.stepNum -> 0f
+                                else -> ((s.durationSec - stageRemaining).toFloat() / s.durationSec).coerceIn(0f, 1f)
+                            }
+                            LinearProgressIndicator(
+                                progress = { frac },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(50)),
+                                color = palette.emerald,
+                                trackColor = palette.subtleSurface,
+                                strokeCap = StrokeCap.Round,
+                                gapSize = 0.dp,
+                                drawStopIndicator = {}
+                            )
+                        }
+                    }
+
+                    ObsidianHeroCard(
+                        glowColor = when (feedbackCorrect) {
+                            true -> palette.success
+                            false -> palette.coral
+                            null -> palette.emerald
+                        },
+                        contentPadding = PaddingValues(24.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.Center,
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = stage.badge,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    letterSpacing = 0.9.sp
+                                ),
+                                color = palette.heroAccent
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            AnimatedContent(
+                                targetState = currentPrompt.expression,
+                                transitionSpec = { fadeIn(tween(130)) togetherWith fadeOut(tween(90)) },
+                                label = "warmup_expr"
+                            ) { expr ->
+                                Text(
+                                    text = expr,
+                                    style = MaterialTheme.typography.displayLarge.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontSize = 46.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = palette.heroInk,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = typedInput.ifEmpty { "—" },
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = when (feedbackCorrect) {
+                                    true -> palette.success
+                                    false -> palette.coral
+                                    null -> palette.heroAccent
+                                }
+                            )
+                            if (feedbackCorrect == false) {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "Answer: ${currentPrompt.answer}",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = JetBrainsMonoFontFamily),
+                                    color = palette.amber
+                                )
+                            }
+                        }
+                    }
+
+                    CleanSpeedNumpad(
+                        onDigit = { d ->
+                            if (feedbackCorrect != null || typedInput.length >= 6) return@CleanSpeedNumpad
+                            val next = typedInput + d
+                            typedInput = next
+                            if (profile.autoSubmitEnabled) {
+                                if (next == targetStr) {
+                                    submitAttempt(true)
+                                } else if (next.length >= targetStr.length) {
+                                    submitAttempt(false)
+                                }
+                            }
+                        },
+                        onBackspace = { if (feedbackCorrect == null && typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1) },
+                        onClear = { if (feedbackCorrect == null) typedInput = "" },
+                        onSubmit = {
+                            if (feedbackCorrect == null && typedInput.isNotEmpty()) {
+                                submitAttempt(typedInput == targetStr)
+                            }
+                        },
+                        autoSubmitEnabled = profile.autoSubmitEnabled,
+                        hapticsEnabled = profile.hapticsEnabled
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WarmupStepRow(num: String, title: String, subtitle: String) {
+    val palette = LocalNumSparkPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(palette.emeraldSoft),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = num,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = JetBrainsMonoFontFamily,
+                    fontWeight = FontWeight.Bold
+                ),
+                color = palette.emeraldDeep
+            )
+        }
+        Column {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

@@ -1,0 +1,435 @@
+package com.example.data.model
+
+import java.util.Calendar
+
+/**
+ * Offline personality-driven companion voice engine.
+ * Each mascot speaks with an unmistakable temperament and style:
+ * - Pip (Spark Fox): Hyper, kinetic speedster
+ * - Mochi (Cloud Bunny): Warm, dreamy cheerleader
+ * - Kibo (Scholar Owl): Dry, analytical tactician
+ * - Byte (8-Bit Bot): Chaotic retro arcade gamer
+ * - Lumi (Starlight Axolotl): Neon bioluminescent axolotl with effortless main-character energy
+ * - Freya (Aurora Prism Weaver): Regal light-prism weaver commanding northern lights & crystal beams
+ * - Ella (Starlight Weaver): Graceful stargazer weaving golden constellations, comets & lunar crescents
+ * - Aurelia (Solstice Blossom): Warm sunlit weaver summoning golden solar butterflies & blooming sun-lotuses
+ */
+object CompanionVoice {
+
+    private fun resolveVisibleMascotId(mascotId: String): String = when {
+        mascotId == "mascot_pebble" -> "mascot_pip"
+        mascotId == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.isAureliaEventActive -> "mascot_pip"
+        mascotId == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.isCinderellaEventActive -> "mascot_pip"
+        else -> mascotId
+    }
+
+    private fun timeOfDayGreeting(hour: Int): String = when (hour) {
+        in 5..11 -> "Morning"
+        in 12..16 -> "Hey"
+        in 17..21 -> "Evening"
+        else -> "Late night"
+    }
+
+    fun homeGreeting(
+        mascotId: String,
+        userName: String,
+        streak: Int,
+        totalSolved: Int,
+        hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    ): String {
+        val visibleMascotId = resolveVisibleMascotId(mascotId)
+        val greet = timeOfDayGreeting(hour)
+        val firstName = userName.trim().ifEmpty { "friend" }
+        if (streak >= 5 && totalSolved % 3 == 0) {
+            return when (visibleMascotId) {
+                "mascot_mochi" -> "$streak days together, $firstName! Soft & steady!"
+                "mascot_kibo" -> "$streak-day cadence, $firstName. Statistically rare."
+                "mascot_bloop" -> "${streak}X DAY STREAK!! DON'T DROP THE COMBO, ${firstName.uppercase()}!"
+                "mascot_astro" -> "$streak-day glow streak, $firstName! Main character unlocked~"
+                "mascot_frost_queen" -> "$streak days of prismatic brilliance, $firstName. Unstoppable clarity!"
+                "mascot_cinderella" -> "$streak days shining across the cosmos, $firstName! Every constellation marks a new record!"
+                "mascot_aurelia" -> "$streak sunlit days together, $firstName! Our golden butterflies shine brighter every morning!"
+                else -> "$streak-day streak, $firstName! Feet barely touching the ground!"
+            }
+        }
+
+        return when (visibleMascotId) {
+            "mascot_mochi" -> when (hour) {
+                in 5..11 -> "Soft morning, $firstName~ Ready for a cozy round?"
+                in 22..23, in 0..4 -> "Midnight clouds, $firstName. One gentle sprint?"
+                else -> "Hiii $firstName! I saved us a lucky streak!"
+            }
+            "mascot_kibo" -> when (hour) {
+                in 5..11 -> "$greet, $firstName. Sharp mind, zero wasted taps."
+                in 22..23, in 0..4 -> "Late hours suit clear logic, $firstName."
+                else -> "$greet, $firstName. Let's tighten reaction time."
+            }
+            "mascot_bloop" -> when (hour) {
+                in 5..11 -> "BOOTING UP!! MORNING ${firstName.uppercase()}!"
+                in 22..23, in 0..4 -> "LATE NIGHT ARCADE GRIND, ${firstName.uppercase()}!"
+                else -> "PLAYER 1 READY!! LET'S SHRED THIS CLOCK!"
+            }
+            "mascot_astro" -> when (hour) {
+                in 20..23, in 0..4 -> "Neon glow hours, $firstName! Let's cook a new PB~"
+                else -> "Heyyy $firstName! Gills glowing, brain flowing!"
+            }
+            "mascot_frost_queen" -> when (hour) {
+                in 5..11 -> "Morning light refracts cleanly, $firstName. Let clarity guide every answer."
+                in 12..16 -> "Welcome back, $firstName. Poise, precision, and prismatic speed."
+                in 17..20 -> "Aurora ribbons rise at dusk, $firstName. Ready for a radiant run?"
+                else -> "The northern spectrum dances bright tonight, $firstName. Shall we begin?"
+            }
+            "mascot_cinderella" -> when (hour) {
+                in 5..11 -> "Dawn stars fade into gold, $firstName! A calm mind beats any timer!"
+                in 12..16 -> "Welcome to the observatory, $firstName~ Ready for a starlit run?"
+                in 17..20 -> "Golden twilight across the cosmos, $firstName! Comets aligned and ready!"
+                else -> "The crescent moon shines bright, $firstName — let's chart one more victory!"
+            }
+            "mascot_aurelia" -> when (hour) {
+                in 5..11 -> "Golden sunrise, $firstName! Our sun-lotus petals are wide awake!"
+                in 12..16 -> "Ooh, you're back, $firstName! Ready to chase a sparkling new record?"
+                in 17..20 -> "Golden butterflies are rising at dusk, $firstName — let's make every answer glow!"
+                else -> "Warm solstice blooms tonight, $firstName. One serene run?"
+            }
+            else -> when (hour) {
+                in 5..11 -> "Up already, $firstName?! Let's race the sunrise!"
+                in 22..23, in 0..4 -> "Still awake, $firstName? Quick blitz before sleep!"
+                else -> "C'mon $firstName! That clock isn't gonna beat itself!"
+            }
+        }
+    }
+
+    fun studioGreeting(
+        mascotId: String,
+        userName: String,
+        hour: Int = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    ): String {
+        val visibleMascotId = resolveVisibleMascotId(mascotId)
+        val firstName = userName.trim().ifEmpty { "friend" }
+        return when (visibleMascotId) {
+            "mascot_mochi" -> "Yay, wardrobe time, $firstName! Pastel mood today?"
+            "mascot_kibo" -> "Select precision gear, $firstName."
+            "mascot_bloop" -> "CHARACTER SELECT!! PICK MY SKIN, ${firstName.uppercase()}!"
+            "mascot_astro" -> "Glow-up check, $firstName! Let's pick an iconic look~"
+            "mascot_frost_queen" -> when (hour) {
+                in 5..11 -> "Morning light in the prism atelier, $firstName. Shall we weave a new look?"
+                in 20..23, in 0..4 -> "Aurora ribbons shimmer across the hall, $firstName. Pick our regalia."
+                else -> "The prism studio awaits, $firstName. Ready for aurora couture?"
+            }
+            "mascot_cinderella" -> when (hour) {
+                in 5..11 -> "Morning light in the starlight atelier, $firstName! Shall we style our gown?"
+                in 20..23, in 0..4 -> "Cosmic stardust fills the mirror, $firstName~ Tap me to cast a comet!"
+                else -> "Welcome to the starlight atelier, $firstName! Pick our crescent crown or cosmos theme!"
+            }
+            "mascot_aurelia" -> when (hour) {
+                in 5..11 -> "Sunlight through the garden studio, $firstName! Let's try a radiant look~"
+                in 20..23, in 0..4 -> "Golden butterfly glow in the dressing room, $firstName! Pick something bright!"
+                else -> "Welcome to my solstice atelier, $firstName! Tap me to see all 8 butterfly dances!"
+            }
+            else -> if (hour in 5..11) "Morning makeover, $firstName! Make me look fast!"
+            else "Ooh, gear swap! Pick something electric, $firstName!"
+        }
+    }
+
+    fun ambientThought(
+        mascotId: String,
+        userName: String,
+        seed: Int,
+        inStudio: Boolean
+    ): String {
+        val visibleMascotId = resolveVisibleMascotId(mascotId)
+        val firstName = userName.trim().ifEmpty { "friend" }
+        val pool = if (inStudio) {
+            when (visibleMascotId) {
+                "mascot_mochi" -> listOf(
+                    "Do fluffy ears go with everything?",
+                    "Cloud colors feel extra lucky today~",
+                    "Thanks for hanging out, $firstName.",
+                    "Sparkles + pastel = peak vibes!"
+                )
+                "mascot_kibo" -> listOf(
+                    "29² = 841. Mental recall intact.",
+                    "Form follows clarity.",
+                    "Take your measure, $firstName.",
+                    "A clean aesthetic lowers cognitive drag."
+                )
+                "mascot_bloop" -> listOf(
+                    "ZERO ANTI-ALIASING!! PURE PIXELS!!",
+                    "8-BIT DRIP INCREASES FPS BY +40%!",
+                    "HEY $firstName, GOT ANY COINS FOR SKINS?",
+                    "SCANLINES LOOKING EXTRA CRISPY!"
+                )
+                "mascot_astro" -> listOf(
+                    "Bioluminescence hits different in dark mode~",
+                    "47² = 2209. Effortless.",
+                    "Wait, this color combo is actually iconic, $firstName!",
+                    "Bubble check: immaculate."
+                )
+                "mascot_frost_queen" -> listOf(
+                    "Every prism splits white light into pure symmetry — just like clean math.",
+                    "Spectrum clarity turns hard numbers effortless, $firstName.",
+                    "Aurora silk shimmer suits a true grandmaster.",
+                    "Let refracted light sharpen your focus to diamond brilliance.",
+                    "Prism Crown + Aurora Ribbons? Pure northern radiance~",
+                    "Every light beam travels straight and true — zero hesitation.",
+                    "You unlocked a 30-day sovereign, $firstName — let's shine forever!",
+                    "Tap me again if you want to see another aurora prism spell!"
+                )
+                "mascot_cinderella" -> listOf(
+                    "Every constellation connects the dots smoothly — just like mental shortcuts!",
+                    "Starlight shimmer! Watch golden comets weave around our nebula gown~",
+                    "Try Starlight Cosmos UI or Lunar Crescent UI in Themes — both transform the whole app!",
+                    "Notice my floating crescent moon spinning above my palm? Tap me to launch a comet!",
+                    "Poise in the first second makes every answer glide across the sky, $firstName.",
+                    "Tap me again — I've charted 8 celestial dances just for this studio!"
+                )
+                "mascot_aurelia" -> listOf(
+                    "Watch my golden sun-lotus glow — fresh solstice blossoms woven in just for today!",
+                    "Every fluttering golden butterfly carries a tiny math wish, $firstName~",
+                    "Try equipping Butterfly Dusk UI or Solstice Meadow UI in Themes — both are free gifts!",
+                    "Tap me again! I practiced 8 whole butterfly dances with my sunfinch buddy!",
+                    "Warm solar gold makes every silk wrap shimmer like noon sunlight.",
+                    "A curious heart solves faster than a worried mind, $firstName!"
+                )
+                else -> listOf(
+                    "Wait — does a visor make me 10% faster?",
+                    "18 × 5 = 90! Bet I said it first!",
+                    "Okay okay, less dressing, more sprinting!",
+                    "Lightning bolt stays crisp, $firstName!"
+                )
+            }
+        } else {
+            when (visibleMascotId) {
+                "mascot_mochi" -> listOf(
+                    "Tiny breath in, crisp tap out~",
+                    "Even 60 seconds blooms a streak!",
+                    "You've got soft-speed magic, $firstName.",
+                    "Ready whenever your thumbs are!"
+                )
+                "mascot_kibo" -> listOf(
+                    "19 × 21 = 400 − 1 = 399. Instant.",
+                    "Compute left-to-right; carry less.",
+                    "Aim for 96% accuracy first. Speed follows.",
+                    "Observe the last digit before multiplying."
+                )
+                "mascot_bloop" -> listOf(
+                    "NO LAG DETECTED!! LET'S SPEEDRUN!",
+                    "625 / 25 = 25!! CRIT HIT!",
+                    "SMASH THAT FEVER BAR TO 100%!",
+                    "INSERT FOCUS -> OUTPUT HIGH SCORE!"
+                )
+                "mascot_astro" -> listOf(
+                    "48² = 2304! We didn't even blink~",
+                    "Catch the wave and let the combos stack, $firstName!",
+                    "Every tricky number has a shortcut hiding inside.",
+                    "Your brain is literally glowing right now!"
+                )
+                "mascot_frost_queen" -> listOf(
+                    "Breathe in stillness, strike at light speed, $firstName.",
+                    "Refract the problem — let every answer crystallize instantly.",
+                    "25² = 625. Effortless as bending a sunbeam.",
+                    "Even the trickiest chain splits cleanly through a prism.",
+                    "Cool nerves win tight timers — I've got your back, $firstName!",
+                    "Let's paint the leaderboard in aurora light!",
+                    "12.5% is simply dividing by 8 — clean as a cut prism.",
+                    "A calm mind calculates twice as fast as a rushed one.",
+                    "Your +25% sovereign blessing is active — go claim those coins!",
+                    "Ready for a cascade of perfect streaks, $firstName?"
+                )
+                "mascot_cinderella" -> listOf(
+                    "Race the shooting comets with crisp rhythmic taps, $firstName!",
+                    "12² = 144 — twelve constellations across the golden zodiac~",
+                    "A steady orbit keeps your focus smooth under pressure.",
+                    "Every +25% coin and XP blessing adds cosmic stardust to your streak!",
+                    "Connect each number like stars in the sky — one crisp step at a time, $firstName!",
+                    "Starlight precision: zero panic, pure confidence!"
+                )
+                "mascot_aurelia" -> listOf(
+                    "Follow the golden butterflies, $firstName — every step lights the next!",
+                    "15 × 15 = 225! Bright as a blooming sun-lotus at noon~",
+                    "Breathe easy, trust your spark, and watch those streaks bloom!",
+                    "Every big number unfolds like soft petals when you look closely.",
+                    "Your +25% solstice blessing is glowing — let's gather a meadow full of coins!",
+                    "Ready to spread our wings and chase a brand-new personal best, $firstName?"
+                )
+                else -> listOf(
+                    "17 × 4 = 68! Boom! Your turn!",
+                    "Warm-up? Who needs a warm-up, GO!",
+                    "Left-to-right addition shaves half a second!",
+                    "Tap fast, trust the first flash!"
+                )
+            }
+        }
+        return pool[Math.floorMod(seed, pool.size)]
+    }
+
+    fun playfulReply(
+        mascotId: String,
+        userName: String,
+        nonce: Int
+    ): String {
+        val visibleMascotId = resolveVisibleMascotId(mascotId)
+        val firstName = userName.trim().ifEmpty { "friend" }
+        val pool = when (visibleMascotId) {
+            "mascot_mochi" -> listOf(
+                "Eep! That tickles, $firstName~",
+                "Sending marshmallow luck!",
+                "You make math feel cozy!",
+                "10/10 head-pat!"
+            )
+            "mascot_kibo" -> listOf(
+                "Hoo. Reflexes verified, $firstName.",
+                "Maintain composure.",
+                "Noted. Ready for timed drills.",
+                "Focus remains unbroken."
+            )
+            "mascot_bloop" -> listOf(
+                "BLEEP-BLOOP!! TURBO BOOST!!",
+                "BUTTON MASHING DETECTED!!",
+                "9999 COMBO ENERGY!!",
+                "OVERCLOCKED AND READY!!"
+            )
+            "mascot_astro" -> listOf(
+                "Bloop~ gills at full neon!",
+                "Stoppp, you're making me glow brighter, $firstName!",
+                "Certified main-character boop!",
+                "Let's go make the leaderboard sparkle!"
+            )
+            "mascot_frost_queen" -> listOf(
+                "A prismatic pirouette — refracting rainbow light just for you, $firstName!",
+                "Feel the aurora rise! Pure light makes every problem weightless.",
+                "Watch the diamond prisms spin and split into seven colors!",
+                "Spectrum finale! *iridescent prisms burst into rainbow starlight*",
+                "Twin crystal beams — summoned at your command, $firstName!",
+                "Look up — I wove the northern aurora ribbons across the sky!",
+                "A radiant curtsy for my favorite speedster~",
+                "Aurora supernova! Not even the fastest clock can outrun light!"
+            )
+            "mascot_cinderella" -> listOf(
+                "A celestial pirouette across the starlight just for you, $firstName!",
+                "Watch the golden crescent spin — every orbit brings good luck!",
+                "Comet burst!! Golden shooting stars streaking through the cosmos~",
+                "Constellation chart unlocked! Mapping your path to a new record!",
+                "Glide through the nebula! Care to stargaze before our next sprint?",
+                "Lunar resonance!! Silvery moonbeams and stardust ribbons!",
+                "Star-orrery spin! Every planet aligned in perfect rhythm~",
+                "Grand Comet Finale!! A whole meteor shower of golden triumph!"
+            )
+            "mascot_aurelia" -> listOf(
+                "Make a wish, $firstName! Watch our golden butterflies flutter into twilight~",
+                "Whoa — my sun-lotus is blooming! Warm solstice magic is wide awake!",
+                "Spin with the golden petals, $firstName! The whole meadow is cheering!",
+                "A sunlit curtsey for the brightest mind in the garden~",
+                "Look! My tiny crowned sunfinch is fluttering right beside the butterflies!",
+                "Sun-lotus pollen on the warm breeze — feels like a winning streak!",
+                "I wove a golden butterfly spiral for your next personal best, $firstName!",
+                "Solstice finale!! A dazzling swarm of golden butterflies just for you!"
+            )
+            else -> listOf(
+                "Whoa!! Fast reflexes, $firstName!",
+                "Tag! You're it — race you to 30 QPM!",
+                "ZAP! Full battery!",
+                "Can't catch me!"
+            )
+        }
+        return pool[Math.floorMod((nonce - 1).coerceAtLeast(0), pool.size)]
+    }
+
+    fun outfitReaction(
+        mascotId: String,
+        itemName: String,
+        nonce: Int
+    ): String {
+        val visibleMascotId = resolveVisibleMascotId(mascotId)
+        return when (visibleMascotId) {
+            "mascot_mochi" -> listOf(
+                "Ooh, $itemName feels so soft and pretty!",
+                "Yay!! Look how cute $itemName is!",
+                "Best studio styling ever~"
+            )[Math.floorMod(nonce, 3)]
+            "mascot_kibo" -> listOf(
+                "$itemName — austere and practical.",
+                "Optimal fit. Proceed.",
+                "Clean silhouette."
+            )[Math.floorMod(nonce, 3)]
+            "mascot_bloop" -> listOf(
+                "EQUIPPED [$itemName]!! +50 SWAG STATS!",
+                "PIXEL LOADOUT UPDATED!!",
+                "S-TIER GEAR EQUIPPED!!"
+            )[Math.floorMod(nonce, 3)]
+            "mascot_astro" -> listOf(
+                "$itemName is literally iconic~",
+                "Wait, $itemName goes crazy with my gills!",
+                "10/10 glow-up!"
+            )[Math.floorMod(nonce, 3)]
+            "mascot_frost_queen" -> when (itemName) {
+                "Prism Crown" -> "My true prism crown returns! Look how the faceted diamond catches the aurora."
+                "Borealis Halo" -> "Look closely — orbiting light prisms and a shimmering aurora halo!"
+                "Aurora Ribbons", "Aurora Night UI" -> "Let the northern lights weave — the whole app is glowing with aurora ribbons!"
+                "Prism Resonance", "Prism Glass UI" -> "Spectrum clarity unlocked! Every screen now gleams in refracted Prism Glass."
+                "Borealis Gown" -> "Emerald northern-lights silk spun from pure prismatic starlight!"
+                "Sapphire Prism" -> "Deep indigo silk and cyan prism filigree — radiant through every run."
+                "Aurora Sovereign" -> "Aurora Sovereign equipped — master of northern light and crystal clarity!"
+                else -> listOf(
+                    "$itemName shimmers like freshly cut prisms!",
+                    "Regal perfection — $itemName catches the aurora beautifully.",
+                    "Enchanting choice! $itemName feels woven from pure starlight.",
+                    "Crisp, luminous, and unmistakably radiant — $itemName fits right in.",
+                    "Ooh, $itemName brings out my prismatic sparkle!",
+                    "Now this is luminous styling with $itemName!"
+                )[Math.floorMod(nonce, 6)]
+            }
+            "mascot_cinderella" -> when (itemName) {
+                "Crescent Tiara" -> "Oh, look how the golden crescent gem catches the starlight!"
+                "Nebula Halo" -> "Orbiting stardust and a celestial crescent crest — ready to chart the skies!"
+                "Comet Trail" -> "Shooting comets! Golden starlight trails sweeping right around us~"
+                "Constellation Chart" -> "Look closely — a rotating golden star chart and orbiting lunar crescents!"
+                "Starlight Cosmos UI" -> "The whole app just turned deep indigo cosmos and golden constellations!"
+                "Lunar Crescent UI" -> "Silvery moonbeams across every screen — clear and radiant as starlight!"
+                "Nebula Velvet" -> "Deep cosmic velvet stitched with golden constellations — pure celestial elegance!"
+                "Starlight Rose Silk" -> "Luminous blush-rose nebula silk with golden star filigree — dreamy!"
+                "Starlight Sovereign" -> "Starlight Sovereign unlocked — weaver of golden constellations and comets!"
+                else -> listOf(
+                    "$itemName shines straight out of the cosmos!",
+                    "Ooh, $itemName catches every comet sparkle beautifully~",
+                    "Graceful, luminous, and timeless — $itemName suits us!",
+                    "Golden crescents + $itemName? Unbeatable celestial style!"
+                )[Math.floorMod(nonce, 4)]
+            }
+            "mascot_aurelia" -> when (itemName) {
+                "Solstice Crown" -> "Ooh, the Solstice Crown! Look how the lotus gem catches the sunlit glow!"
+                "Blossom Wreath" -> "Sunlit petals and a perched golden butterfly — fresh out of the meadow!"
+                "Sunfinch Pal" -> "Hehe! My little golden sunfinch insists on wearing his own tiny crown!"
+                "Golden Butterflies" -> "Ooh, glowing golden solar butterflies fluttering right around us!"
+                "Sun-Lotus Bloom" -> "Golden petals aglow! Warm sun-lotus blossoms swirling in the breeze~"
+                "Butterfly Dusk UI" -> "Whoa!! Look around — the entire app just turned into a glowing butterfly dusk!"
+                "Solstice Meadow UI" -> "Golden petals aglow!! Every screen across the app is blooming in warm solstice gold!"
+                "Solstice Sun-Gown" -> "Sunlit coral-gold silk and sunburst obi — ready for the solstice bloom!"
+                "Twilight Blossom" -> "Deep twilight indigo silk! Every golden butterfly glows twice as bright against it~"
+                "Solstice Luminary" -> "Solstice Luminary equipped — weaver of sun-lotus blossoms and butterflies!"
+                else -> listOf(
+                    "$itemName glows so warmly in the sunlight!",
+                    "Ooh, I love $itemName — it feels fresh out of a sunlit meadow!",
+                    "Gold silk, blossoms, and $itemName? Pure solstice magic~",
+                    "Look how $itemName brings out my golden hair!"
+                )[Math.floorMod(nonce, 4)]
+            }
+            else -> listOf(
+                "$itemName looks FAST!",
+                "Whoa, $itemName gives me sprint energy!",
+                "New gear, new personal best!"
+            )[Math.floorMod(nonce, 3)]
+        }
+    }
+
+    fun unlockWelcomeLine(mascotId: String): String = when (resolveVisibleMascotId(mascotId)) {
+        "mascot_mochi" -> "\"Let's float through every combo!\""
+        "mascot_kibo" -> "\"Precision precedes velocity.\""
+        "mascot_bloop" -> "\"NEW CHALLENGER LOADED!! READY!\""
+        "mascot_astro" -> "\"Gills glowing! Ready to make every run iconic~\" "
+        "mascot_frost_queen" -> "\"Let the aurora prisms awaken — spectrum clarity is ours!\""
+        "mascot_cinderella" -> "\"Constellations aligned, comets awake — every star in the sky is ours!\""
+        "mascot_aurelia" -> "\"Watch the golden butterflies rise — a radiant new adventure awaits us!\""
+        else -> "\"Clock's ticking — let's fly!\""
+    }
+}

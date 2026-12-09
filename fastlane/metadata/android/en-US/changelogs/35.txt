@@ -1,0 +1,4 @@
+* Added SHA-256 verified full-database JSON Backup & Restore in Settings.
+* Added optional Lives Drop mode and separate High Score celebration animations in Arcade mini-games.
+* Updated companion names, sound packs, and visual details for original release readiness.
+* Updated the privacy policy in Settings.

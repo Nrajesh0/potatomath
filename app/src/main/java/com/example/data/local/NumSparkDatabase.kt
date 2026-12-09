@@ -1,0 +1,155 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+
+@Database(
+    entities = [
+        UserProfileEntity::class,
+        SessionHistoryEntity::class,
+        QuestProgressEntity::class,
+        UnlockedRewardEntity::class,
+        ClaimedChestEntity::class,
+        DailyMissionEntity::class,
+        OperationStatEntity::class,
+        MemoryFactEntity::class,
+        MistakeRecordEntity::class
+    ],
+    version = 15,
+    exportSchema = false
+)
+abstract class NumSparkDatabase : RoomDatabase() {
+    abstract fun numSparkDao(): NumSparkDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: NumSparkDatabase? = null
+
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN musicEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN musicVolume REAL NOT NULL DEFAULT 0.55")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN sfxVolume REAL NOT NULL DEFAULT 0.85")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN mascotVoicesEnabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN musicStyleId TEXT NOT NULL DEFAULT 'auto'")
+            }
+        }
+
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN soundPackId TEXT NOT NULL DEFAULT 'crystal'")
+            }
+        }
+
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN numpadCalculatorLayout INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `memory_fact_mastery` (
+                        `factKey` TEXT NOT NULL,
+                        `deckId` TEXT NOT NULL,
+                        `attempts` INTEGER NOT NULL,
+                        `correct` INTEGER NOT NULL,
+                        `streak` INTEGER NOT NULL,
+                        `avgResponseMs` INTEGER NOT NULL,
+                        `bestResponseMs` INTEGER NOT NULL,
+                        `nextReviewAtMillis` INTEGER NOT NULL,
+                        `lastPracticedMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`factKey`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `mistake_records` (
+                        `expression` TEXT NOT NULL,
+                        `correctAnswer` INTEGER NOT NULL,
+                        `lastWrongAnswer` TEXT NOT NULL,
+                        `hint` TEXT NOT NULL,
+                        `operation` TEXT NOT NULL,
+                        `missCount` INTEGER NOT NULL,
+                        `redemptionStreak` INTEGER NOT NULL,
+                        `mastered` INTEGER NOT NULL,
+                        `lastMissedMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`expression`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE quest_progress ADD COLUMN consecutiveFailures INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN frostEventFirstSeenEpochDay INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN frostPromoPopupShownCount INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN equippedThemeId TEXT NOT NULL DEFAULT 'theme_default'")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN frostThemeUpgradeChecked INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN frostThemeTourEligible INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN frostThemeTourCompleted INTEGER NOT NULL DEFAULT 0")
+                // Move any previously equipped full-app UI skin from equippedFxId into equippedThemeId
+                db.execSQL(
+                    """
+                    UPDATE user_profile
+                    SET equippedThemeId = equippedFxId,
+                        equippedFxId = 'fx_none'
+                    WHERE equippedFxId IN ('fx_frost_blizzard', 'fx_glacier_palace', 'fx_sky_lanterns', 'fx_sundrop_bloom')
+                    """.trimIndent()
+                )
+            }
+        }
+
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN aureliaPromoPopupShownCount INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        val ALL_MIGRATIONS = arrayOf(
+            MIGRATION_7_8,
+            MIGRATION_8_9,
+            MIGRATION_9_10,
+            MIGRATION_10_11,
+            MIGRATION_11_12,
+            MIGRATION_12_13,
+            MIGRATION_13_14,
+            MIGRATION_14_15
+        )
+
+        fun getInstance(context: Context): NumSparkDatabase {
+            return INSTANCE ?: synchronized(this) {
+                // Non-destructive policy: never call fallbackToDestructiveMigration(dropAllTables = true).
+                // Every future schema increment must add an explicit Migration(old, new) to ALL_MIGRATIONS
+                // so user settings, stats, streaks, companions, and quest progress survive all app updates.
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    NumSparkDatabase::class.java,
+                    "numspark_offline.db"
+                )
+                    .addMigrations(*ALL_MIGRATIONS)
+                    .build()
+                    .also { INSTANCE = it }
+            }
+        }
+    }
+}

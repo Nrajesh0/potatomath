@@ -1,0 +1,6 @@
+{
+  "name": "Potato Math",
+  "description": "Offline gamified mental math speed trainer with timed sprints, adventure quests, 5 arcade games, analytics, and interactive 2D companions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

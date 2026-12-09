@@ -1,0 +1,11 @@
+Potato Math is a 100% offline mental arithmetic trainer designed for speed, accuracy, and exam preparation with zero ads, zero trackers, and no internet permission.
+
+Core Features:
+* 10 Arithmetic Modes: All Mix, Addition, Subtraction, Multiplication, Division, Squares, Percentages, Roots & Cubes, Missing Numbers, and 2-Step Chains.
+* Smart Anti-Repetition & Review: Dynamic problem generation with spaced repetition, mistake notebook tracking, and step-by-step mental math hints.
+* 20-Chapter Quest Campaign: 170 progressive stages across 5 arcs with 510 stars, milestone chests, and adaptive assist.
+* Exam Tricks Dojo & Memory Vault: 16 interactive mental math shortcut lessons plus spaced-repetition decks for tables, squares, cubes, and fractions.
+* Arcade Games & Ranked Bot Arena: Math Drop, True/False Blitz, Target Matrix, Operator Rush, Target 24, and 2-Player Split Duel, plus 6 AI bot opponents.
+* Companions & Studio: Unlockable 2D Canvas companions, outfits, effects, titles, and limited-event themes, paired with 5 synthesized offline sound packs.
+* Backup & Restore: Export and import SHA-256 verified local JSON backups of all progress, history, and settings via Android's Storage Access Framework.
+* Privacy: Practice data is stored on your device. The app has no accounts, ads, or analytics.

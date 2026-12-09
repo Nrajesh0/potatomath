@@ -1,0 +1,583 @@
+package com.example.data.model
+
+import com.example.BuildConfig
+
+object GameCatalog {
+
+    val unreleasedCompanionsEnabled: Boolean get() = BuildConfig.DEBUG
+
+    fun isMascotEnabled(id: String): Boolean =
+        unreleasedCompanionsEnabled || (id != AURELIA_MASCOT_ID && id != CINDERELLA_MASCOT_ID)
+
+    const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
+    const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
+    const val AURELIA_MASCOT_ID = "mascot_aurelia"
+
+    // Feature toggles for Limited #2 (Aurelia) and Limited #3 (Ella)
+    // Aurelia runs Dec 15 at 8:00 AM through Jan 15 (3 launch pop-ups max, hidden once owned).
+    const val SHOW_AURELIA_EVENT = true
+    const val AURELIA_ENFORCE_SCHEDULE_DATES = true
+    const val AURELIA_EVENT_START_MONTH = 12
+    const val AURELIA_EVENT_START_DAY = 15
+    const val AURELIA_EVENT_START_HOUR = 8
+    const val AURELIA_EVENT_END_MONTH = 1
+    const val AURELIA_EVENT_END_DAY = 15
+    const val AURELIA_EVENT_DATE_LABEL = "DEC 15 – JAN 15"
+    const val AURELIA_EVENT_DURATION_DAYS = 31
+    const val AURELIA_PROMO_MAX_POPUPS = 3
+    const val SHOW_CINDERELLA_EVENT = false
+
+    const val FROST_EVENT_DURATION_DAYS = 30
+    const val FROST_PROMO_MAX_POPUPS = 3
+    const val FROST_PROMO_CODE = "GETFREYA"
+    const val LIMITED_2_PROMO_CODE = "GETLIMITED2"
+    const val LIMITED_3_PROMO_CODE = "GETLIMITED3"
+    const val UNHIDE_LIMITED_2_MARKER = "secret_unhide_limited_2"
+    const val UNHIDE_LIMITED_3_MARKER = "secret_unhide_limited_3"
+
+    @Volatile
+    var aureliaUnhiddenByCode: Boolean = false
+
+    @Volatile
+    var cinderellaUnhiddenByCode: Boolean = false
+
+    @Volatile
+    var overrideCalendarForTesting: Triple<Int, Int, Int>? = null
+
+    val isAureliaEventActive: Boolean
+        get() = unreleasedCompanionsEnabled && (SHOW_AURELIA_EVENT || aureliaUnhiddenByCode)
+
+    val isCinderellaEventActive: Boolean
+        get() = unreleasedCompanionsEnabled && (SHOW_CINDERELLA_EVENT || cinderellaUnhiddenByCode)
+
+    fun resetHiddenEventOverridesForTesting() {
+        aureliaUnhiddenByCode = false
+        cinderellaUnhiddenByCode = false
+        overrideCalendarForTesting = null
+    }
+    const val DEFAULT_THEME_ID = "theme_default"
+    const val FROST_THEME_BOREALIS_ID = "fx_frost_blizzard"
+    const val FROST_THEME_GLACIER_ID = "fx_glacier_palace"
+    const val AURELIA_THEME_LANTERN_NIGHT_ID = "fx_sky_lanterns"
+    const val AURELIA_THEME_SUNDROP_BLOOM_ID = "fx_sundrop_bloom"
+    const val CINDERELLA_THEME_MIDNIGHT_BALL_ID = "theme_midnight_ball"
+    const val CINDERELLA_THEME_GLASS_SLIPPER_ID = "theme_glass_slipper"
+    val frostGiftThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID, FROST_THEME_GLACIER_ID)
+    val aureliaGiftThemeIds: List<String> = listOf(AURELIA_THEME_LANTERN_NIGHT_ID, AURELIA_THEME_SUNDROP_BLOOM_ID)
+    val cinderellaGiftThemeIds: List<String> = listOf(CINDERELLA_THEME_MIDNIGHT_BALL_ID, CINDERELLA_THEME_GLASS_SLIPPER_ID)
+
+    fun giftThemeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
+        FROST_QUEEN_MASCOT_ID -> frostGiftThemeIds
+        AURELIA_MASCOT_ID -> aureliaGiftThemeIds
+        CINDERELLA_MASCOT_ID -> cinderellaGiftThemeIds
+        else -> emptyList()
+    }
+
+    val fullAppThemeRewardIds: Set<String> = setOf(
+        FROST_THEME_BOREALIS_ID,
+        FROST_THEME_GLACIER_ID,
+        CINDERELLA_THEME_MIDNIGHT_BALL_ID,
+        CINDERELLA_THEME_GLASS_SLIPPER_ID,
+        AURELIA_THEME_LANTERN_NIGHT_ID,
+        AURELIA_THEME_SUNDROP_BLOOM_ID
+    )
+
+    val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
+
+    val mascots: List<MascotDefinition> = listOf(
+        MascotDefinition(
+            id = "mascot_pip",
+            name = "Pip",
+            speciesLabel = "Spark Fox",
+            personality = "Hyper speed-freak who treats every second like a sprint",
+            perkLabel = "+10% Sprint XP",
+            costCoins = 0,
+            defaultColorHex = 0xFF2ED48F,
+            accentHex = 0xFF18B86A
+        ),
+        MascotDefinition(
+            id = "mascot_mochi",
+            name = "Mochi",
+            speciesLabel = "Cloud Bunny",
+            personality = "Warm, dreamy cheerleader who celebrates every combo",
+            perkLabel = "+15% Combo Coins",
+            costCoins = 400,
+            defaultColorHex = 0xFFF9A8D4,
+            accentHex = 0xFFEC4899
+        ),
+        MascotDefinition(
+            id = "mascot_kibo",
+            name = "Kibo",
+            speciesLabel = "Scholar Owl",
+            personality = "Cool, analytical tactician obsessed with clean patterns",
+            perkLabel = "+20% Squares XP",
+            costCoins = 950,
+            defaultColorHex = 0xFF38BDF8,
+            accentHex = 0xFF0284C7
+        ),
+        MascotDefinition(
+            id = "mascot_astro",
+            name = "Lumi",
+            speciesLabel = "Starlight Axolotl",
+            personality = "Neon bioluminescent axolotl radiating effortless main-character energy",
+            perkLabel = "+15% Quest Coins",
+            costCoins = 1650,
+            defaultColorHex = 0xFFFF7EB6,
+            accentHex = 0xFFEC4899
+        ),
+        MascotDefinition(
+            id = "mascot_bloop",
+            name = "Byte",
+            speciesLabel = "8-Bit Bot",
+            personality = "Chaotic retro arcade glitch-hunter chasing top scores",
+            perkLabel = "+20% Arcade Coins",
+            costCoins = 2600,
+            defaultColorHex = 0xFF06B6D4,
+            accentHex = 0xFF0891B2
+        ),
+        MascotDefinition(
+            id = FROST_QUEEN_MASCOT_ID,
+            name = "Freya",
+            speciesLabel = "Aurora Prism Weaver",
+            personality = "Regal prism weaver channeling rainbow crystal beams & undulating northern lights",
+            perkLabel = "+25% All Rewards",
+            costCoins = 6000,
+            defaultColorHex = 0xFF14B8A6,
+            accentHex = 0xFF38BDF8,
+            isLimitedTime = true,
+            limitedDurationDays = FROST_EVENT_DURATION_DAYS,
+            limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
+        ),
+        MascotDefinition(
+            id = CINDERELLA_MASCOT_ID,
+            name = "Ella",
+            speciesLabel = "Starlight Weaver",
+            personality = "Graceful stargazer who weaves golden constellations, shooting comets & lunar crescents",
+            perkLabel = "+25% All Rewards",
+            costCoins = 5500,
+            defaultColorHex = 0xFF818CF8,
+            accentHex = 0xFF6366F1,
+            isLimitedTime = true,
+            limitedDurationDays = FROST_EVENT_DURATION_DAYS,
+            limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
+        ),
+        MascotDefinition(
+            id = AURELIA_MASCOT_ID,
+            name = "Aurelia",
+            speciesLabel = "Solstice Blossom",
+            personality = "Radiant sunlit weaver who summons glowing golden butterflies & blooming sun-lotus flowers with her tiny crowned sunfinch",
+            perkLabel = "+25% All Rewards",
+            costCoins = 5500,
+            defaultColorHex = 0xFFD97706,
+            accentHex = 0xFFF59E0B,
+            isLimitedTime = true,
+            limitedDurationDays = AURELIA_EVENT_DURATION_DAYS,
+            limitedTagline = "Dec 15 – Jan 15 Limited Event · Keep Forever Once Unlocked",
+            isTrial = false,
+            trialTagline = ""
+        )
+    )
+
+    val bots: List<BotOpponent> = listOf(
+        BotOpponent(
+            id = "bot_beeper",
+            name = "Beeper",
+            title = "Rookie Spark",
+            tagline = "Steady warm-up bot. Great for building rhythm!",
+            elo = 800,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 60,
+            avgSecondsPerQuestion = 4.6,
+            varianceSeconds = 1.1,
+            accuracyRate = 0.88,
+            rewardCoins = 55,
+            rewardXp = 70,
+            badgeSymbol = "B1",
+            accentHex = 0xFF18B86A,
+            playStyle = BotPlayStyle.STEADY
+        ),
+        BotOpponent(
+            id = "bot_zappy",
+            name = "Zappy",
+            title = "Bolt Runner",
+            tagline = "Sprints blazing fast early, then slips under fatigue.",
+            elo = 1100,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 90,
+            avgSecondsPerQuestion = 3.5,
+            varianceSeconds = 0.9,
+            accuracyRate = 0.91,
+            rewardCoins = 80,
+            rewardXp = 100,
+            badgeSymbol = "Z2",
+            accentHex = 0xFF0EA5E9,
+            playStyle = BotPlayStyle.FAST_OPENER
+        ),
+        BotOpponent(
+            id = "bot_prism",
+            name = "Prism-7",
+            title = "Grid Tactician",
+            tagline = "Strikes in sharp 3-question bursts with calm resets.",
+            elo = 1400,
+            difficulty = Difficulty.MEDIUM,
+            durationSeconds = 120,
+            avgSecondsPerQuestion = 3.1,
+            varianceSeconds = 0.7,
+            accuracyRate = 0.93,
+            rewardCoins = 115,
+            rewardXp = 145,
+            badgeSymbol = "P7",
+            accentHex = 0xFF6366F1,
+            playStyle = BotPlayStyle.BURST_WAVE
+        ),
+        BotOpponent(
+            id = "bot_nova",
+            name = "Nova Core",
+            title = "Turbo Solver",
+            tagline = "Ignites Overdrive in the final 30 seconds. Hold your combo!",
+            elo = 1750,
+            difficulty = Difficulty.HARD,
+            durationSeconds = 120,
+            avgSecondsPerQuestion = 2.7,
+            varianceSeconds = 0.6,
+            accuracyRate = 0.94,
+            rewardCoins = 155,
+            rewardXp = 210,
+            badgeSymbol = "NC",
+            accentHex = 0xFFF59E0B,
+            playStyle = BotPlayStyle.LATE_SURGE
+        ),
+        BotOpponent(
+            id = "bot_cipher",
+            name = "Cipher X",
+            title = "Speed Architect",
+            tagline = "Ice-cold mental sniper with near-zero misses.",
+            elo = 2100,
+            difficulty = Difficulty.HARD,
+            durationSeconds = 120,
+            avgSecondsPerQuestion = 2.25,
+            varianceSeconds = 0.45,
+            accuracyRate = 0.96,
+            rewardCoins = 200,
+            rewardXp = 290,
+            badgeSymbol = "CX",
+            accentHex = 0xFFEF4444,
+            playStyle = BotPlayStyle.PRECISION
+        ),
+        BotOpponent(
+            id = "bot_quantum",
+            name = "Quantum Apex",
+            title = "Grandmaster AI",
+            tagline = "Adapts live and overclocks whenever you take the lead.",
+            elo = 2450,
+            difficulty = Difficulty.EXPERT,
+            durationSeconds = 120,
+            avgSecondsPerQuestion = 1.9,
+            varianceSeconds = 0.35,
+            accuracyRate = 0.97,
+            rewardCoins = 260,
+            rewardXp = 420,
+            badgeSymbol = "QA",
+            accentHex = 0xFFD97706,
+            playStyle = BotPlayStyle.ADAPTIVE_BOSS
+        )
+    )
+
+    val questNodes: List<QuestNode> get() = QuestCampaignCatalog.nodes
+
+    val chapterChests: List<ChapterChest> get() = QuestCampaignCatalog.chests
+
+    val rewards: List<RewardItem> = listOf(
+        // Universal + Mascot-Exclusive Hats (Balanced for 5-6 week progression)
+        RewardItem("hat_none", "Classic Crest", "Natural signature mascot look", RewardCategory.HAT, 0, 0xFF18B86A, "sprout"),
+        RewardItem("hat_headphones", "Focus Pods", "Crisp studio headphones for deep flow", RewardCategory.HAT, 150, 0xFF6366F1, "headphones"),
+        RewardItem("hat_beanie", "Cozy Beanie", "Soft coral knit beanie with pom-pom", RewardCategory.HAT, 280, 0xFFF43F5E, "beanie"),
+        RewardItem("hat_visor", "Sky Speed Visor", "Sleek sky-blue speed visor", RewardCategory.HAT, 450, 0xFF0EA5E9, "visor"),
+        RewardItem("hat_halo", "Solar Halo", "Floating golden streak halo", RewardCategory.HAT, 720, 0xFFF59E0B, "halo"),
+        RewardItem("hat_crown", "Royal Crown", "Grandmaster jeweled golden crown", RewardCategory.HAT, 1200, 0xFFEAB308, "crown"),
+        // Mascot-exclusive hats
+        RewardItem("hat_mochi_bow", "Sakura Ribbon", "Mochi Exclusive · Pastel ribbon bow", RewardCategory.HAT, 380, 0xFFEC4899, "bow", exclusiveMascotId = "mascot_mochi"),
+        RewardItem("hat_kibo_wizard", "Star Wizard Hat", "Kibo Exclusive · Enchanted scholar cap", RewardCategory.HAT, 650, 0xFF4F46E5, "wizard", exclusiveMascotId = "mascot_kibo"),
+        RewardItem("hat_astro_supernova", "Cyber Pearl Halo", "Lumi Exclusive · Iridescent Y2K bubble crown", RewardCategory.HAT, 750, 0xFFEC4899, "supernova", exclusiveMascotId = "mascot_astro"),
+        RewardItem("hat_bloop_tiara", "Pixel Crown", "Byte Exclusive · 8-bit golden arcade crown", RewardCategory.HAT, 950, 0xFF0891B2, "tiara", exclusiveMascotId = "mascot_bloop"),
+        RewardItem("hat_frost_tiara", "Prism Crown", "Freya Exclusive · Faceted iridescent crown with hovering diamond prism", RewardCategory.HAT, 1800, 0xFF38BDF8, "frost_tiara", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("hat_frost_veil_crown", "Borealis Halo", "Freya Exclusive · Orbiting crystal prisms & glowing aurora light ribbon", RewardCategory.HAT, 950, 0xFF7DD3FC, "frost_veil_crown", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("hat_glass_tiara", "Crescent Tiara", "Ella Exclusive · Sculpted golden crescent-moon tiara with starlight gem", RewardCategory.HAT, 1400, 0xFF60A5FA, "glass_tiara", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("hat_bibbidi_fascinator", "Nebula Halo", "Ella Exclusive · Orbiting stardust ribbon & celestial crescent crest", RewardCategory.HAT, 850, 0xFFFDE68A, "bibbidi_bow", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("hat_sun_diadem", "Solstice Crown", "Aurelia Exclusive · Golden filigree sunburst crown with blooming lotus gem", RewardCategory.HAT, 1400, 0xFFFBBF24, "sun_diadem", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("hat_floral_braid_crown", "Blossom Wreath", "Aurelia Exclusive · Woven sunlit meadow flowers & fluttering golden butterfly", RewardCategory.HAT, 650, 0xFFC084FC, "floral_crown", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("hat_pascal_pal", "Sunfinch Pal", "Aurelia Exclusive · Tiny crowned golden sunfinch perched on her hair", RewardCategory.HAT, 980, 0xFFF59E0B, "pascal_pal", exclusiveMascotId = AURELIA_MASCOT_ID),
+
+        // Live Animated Canvas FX around your Mascot!
+        RewardItem("fx_none", "Clean Minimal", "Zero distraction pure canvas", RewardCategory.FX, 0, 0xFF94A3B8, "none"),
+        RewardItem("fx_sparkles", "Soft Sparkles", "Gentle twinkling pastel stars", RewardCategory.FX, 280, 0xFFF59E0B, "sparkles"),
+        RewardItem("fx_bubbles", "Floating Bubbles", "Dreamy rising pastel bubbles", RewardCategory.FX, 480, 0xFF38BDF8, "bubbles"),
+        RewardItem("fx_orbit", "Starlight Orbit", "Twin planets orbiting your mascot", RewardCategory.FX, 780, 0xFF6366F1, "orbit"),
+        RewardItem("fx_lightning", "Volt Surge", "High-speed golden sparks pulsing", RewardCategory.FX, 1150, 0xFF18B86A, "lightning"),
+        RewardItem("fx_aurora", "Aurora Ring", "Prismatic rotating grandmaster halo", RewardCategory.FX, 1850, 0xFFEC4899, "aurora"),
+        RewardItem("fx_borealis_flurry", "Aurora Ribbons", "Freya Exclusive · Undulating northern-lights ribbons & drifting light prisms", RewardCategory.FX, 900, 0xFF67E8F9, "borealis_flurry", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("fx_glacier_prisms", "Prism Resonance", "Freya Exclusive · Orbiting diamond prisms & refracting spectrum halo", RewardCategory.FX, 1250, 0xFF38BDF8, "glacier_prisms", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("fx_lantern_flotilla", "Golden Butterflies", "Aurelia Exclusive · Fluttering illuminated solar butterflies & warm golden pollen", RewardCategory.FX, 850, 0xFFF59E0B, "lantern_flotilla", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("fx_sundrop_petals", "Sun-Lotus Bloom", "Aurelia Exclusive · Blooming golden lotus petals & radiant solstice halo", RewardCategory.FX, 1180, 0xFFC084FC, "sundrop_petals", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("fx_fairy_godmother", "Comet Trail", "Ella Exclusive · Sweeping golden shooting comets & swirling starlight trails", RewardCategory.FX, 800, 0xFFFDE68A, "fairy_godmother", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("fx_midnight_chime", "Constellation Chart", "Ella Exclusive · Rotating golden star-chart mandala & orbiting lunar crescents", RewardCategory.FX, 1150, 0xFF60A5FA, "midnight_chime", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+
+        // Full-App UI Themes (Free Gifts by default for ALL Limited Characters!)
+        RewardItem(DEFAULT_THEME_ID, "Standard UI", "Uses your Settings palette & accent color", RewardCategory.THEME, 0, 0xFF94A3B8, "default"),
+        RewardItem(FROST_THEME_BOREALIS_ID, "Aurora Night UI", "Freya Gift · Full-app northern lights sky, glowing aurora ribbons & floating light prisms", RewardCategory.THEME, 0, 0xFF67E8F9, "frost_blizzard", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
+        RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Gift · Refracted crystal beams, prismatic glass cards & rotating spectrum mandalas", RewardCategory.THEME, 0, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
+        RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Gift · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 0, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID, isGift = true),
+        RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Gift · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 0, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID, isGift = true),
+        RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Gift · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 0, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID, isGift = true),
+        RewardItem(AURELIA_THEME_SUNDROP_BLOOM_ID, "Solstice Meadow UI", "Aurelia Gift · Full-app sunlit ivory & amber theme with blooming sun-lotus petals", RewardCategory.THEME, 0, 0xFFC084FC, "sundrop_bloom", exclusiveMascotId = AURELIA_MASCOT_ID, isGift = true),
+
+        // Coats / Color Styles
+        RewardItem("color_default", "Signature Coat", "Each mascot's original studio colors", RewardCategory.COLOR, 0, 0xFF2ED48F, "default"),
+        RewardItem("color_sky", "Cloud Sky", "Cool cerulean sky studio finish", RewardCategory.COLOR, 0, 0xFF38BDF8, "sky"),
+        RewardItem("color_peach", "Warm Peach", "Sunny apricot pastel coat", RewardCategory.COLOR, 320, 0xFFFB923C, "peach"),
+        RewardItem("color_lavender", "Soft Lilac", "Dreamy modern lavender coat", RewardCategory.COLOR, 520, 0xFFA78BFA, "lavender"),
+        RewardItem("color_gold", "Championship Gold", "Precious warm honey-gold finish", RewardCategory.COLOR, 980, 0xFFFBBF24, "gold"),
+        RewardItem("color_midnight", "Obsidian Star", "Sleek midnight indigo collector coat", RewardCategory.COLOR, 1450, 0xFF334155, "midnight"),
+        RewardItem("color_aurora_emerald", "Borealis Gown", "Freya Exclusive · Shimmering northern-lights emerald & amethyst prism silk", RewardCategory.COLOR, 850, 0xFF2DD4BF, "aurora_emerald", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("color_midnight_glacier", "Sapphire Prism", "Freya Exclusive · Deep indigo silk with iridescent silver-cyan prism trim", RewardCategory.COLOR, 1350, 0xFF0284C7, "midnight_glacier", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("color_midnight_waltz", "Nebula Velvet", "Ella Exclusive · Deep midnight nebula velvet gown stitched with golden constellations", RewardCategory.COLOR, 950, 0xFF2563EB, "midnight_waltz", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("color_pink_blossom_gown", "Starlight Rose Silk", "Ella Exclusive · Luminous blush-rose nebula silk gown with golden star-filigree", RewardCategory.COLOR, 750, 0xFFF472B6, "pink_blossom_gown", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("color_sundrop_silk", "Solstice Sun-Gown", "Aurelia Exclusive · Sunlit coral-gold wrap gown with embroidered sunburst obi", RewardCategory.COLOR, 780, 0xFFF59E0B, "sundrop_silk", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("color_twilight_lagoon", "Twilight Blossom", "Aurelia Exclusive · Deep twilight indigo silk & luminous golden butterfly trim", RewardCategory.COLOR, 1100, 0xFF6D28D9, "twilight_lagoon", exclusiveMascotId = AURELIA_MASCOT_ID),
+
+        // Profile Titles
+        RewardItem("title_spark", "Spark Rookie", "Starting profile title", RewardCategory.TITLE, 0, 0xFF18B86A, "bolt"),
+        RewardItem("title_flash", "Flash Solver", "Clean rapid mental pace", RewardCategory.TITLE, 220, 0xFF0EA5E9, "flash"),
+        RewardItem("title_squares", "Square Savant", "Master of squares up to 50²", RewardCategory.TITLE, 480, 0xFF6366F1, "squares"),
+        RewardItem("title_bot_slayer", "Arena Champion", "Conqueror of the Bot Arena", RewardCategory.TITLE, 850, 0xFFF43F5E, "bot"),
+        RewardItem("title_grandmaster", "Grandmaster Mind", "Peak mental calculation legend", RewardCategory.TITLE, 1600, 0xFFF59E0B, "crown"),
+        RewardItem("title_frost_sovereign", "Aurora Sovereign", "Freya Exclusive · Sovereign of the Prismatic Aurora", RewardCategory.TITLE, 900, 0xFF38BDF8, "frost_sovereign", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("title_sundrop_luminary", "Solstice Luminary", "Aurelia Exclusive · Weaver of Sun-Lotus Blossoms & Butterflies", RewardCategory.TITLE, 900, 0xFFF59E0B, "sundrop_luminary", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID)
+    )
+
+    const val STREAK_FREEZE_COST = 350
+    const val STREAK_FREEZE_MAX = 5
+    const val PRESTIGE_STAR_COST = 1500
+
+    fun dailyChallengeMedalForScore(score: Int): String = when {
+        score >= 2000 -> "DIAMOND"
+        score >= 1300 -> "GOLD"
+        score >= 750 -> "SILVER"
+        score >= 350 -> "BRONZE"
+        else -> ""
+    }
+
+    fun dailyChallengeMedalRank(medal: String): Int = when (medal) {
+        "DIAMOND" -> 4
+        "GOLD" -> 3
+        "SILVER" -> 2
+        "BRONZE" -> 1
+        else -> 0
+    }
+
+    fun dailyChallengeMedalBonus(medal: String): Int = when (medal) {
+        "DIAMOND" -> 160
+        "GOLD" -> 110
+        "SILVER" -> 65
+        "BRONZE" -> 35
+        else -> 0
+    }
+
+    fun dailyGoalSolvedTarget(minutes: Int): Int = when {
+        minutes <= 5 -> 25
+        minutes <= 10 -> 45
+        minutes <= 15 -> 70
+        else -> 110
+    }
+
+    fun getBotById(id: String): BotOpponent = bots.firstOrNull { it.id == id } ?: bots.first()
+    fun getQuestById(id: String): QuestNode = questNodes.firstOrNull { it.id == id } ?: questNodes.first()
+    fun getMascotById(id: String): MascotDefinition = mascots.firstOrNull { it.id == id } ?: mascots.first()
+
+    /**
+     * Returns how many days remain in the 30-day limited-time mascot window starting from
+     * the day the user first updated to v3.7+ ([firstSeenEpochDay]).
+     */
+    fun limitedEventDaysRemaining(
+        firstSeenEpochDay: Long,
+        todayEpochDay: Long,
+        durationDays: Int = FROST_EVENT_DURATION_DAYS
+    ): Int {
+        if (durationDays <= 0) return 0
+        if (firstSeenEpochDay <= 0L) return durationDays
+        val elapsedDays = (todayEpochDay - firstSeenEpochDay).coerceAtLeast(0L)
+        return (durationDays.toLong() - elapsedDays).coerceIn(0L, durationDays.toLong()).toInt()
+    }
+
+    fun currentCalendarDateTime(): Triple<Int, Int, Int> {
+        overrideCalendarForTesting?.let { return it }
+        val cal = java.util.Calendar.getInstance()
+        return Triple(
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.DAY_OF_MONTH),
+            cal.get(java.util.Calendar.HOUR_OF_DAY)
+        )
+    }
+
+    fun currentCalendarMonthDay(): Pair<Int, Int> {
+        val (month, day, _) = currentCalendarDateTime()
+        return month to day
+    }
+
+    fun isAureliaBannerOpenNow(
+        month: Int = currentCalendarDateTime().first,
+        dayOfMonth: Int = currentCalendarDateTime().second,
+        hourOfDay: Int = currentCalendarDateTime().third
+    ): Boolean {
+        if (!isAureliaEventActive) return false
+        if (!AURELIA_ENFORCE_SCHEDULE_DATES) return true
+        return isDateWithinAureliaWindow(month, dayOfMonth, hourOfDay)
+    }
+
+    /**
+     * Limited-time mascots remain permanently available if unlocked, and remain purchasable
+     * while their limited event window is open. After the window ends, unowned limited mascots leave the shop.
+     */
+    fun isMascotVisibleInShop(
+        mascot: MascotDefinition,
+        isOwned: Boolean,
+        firstSeenEpochDay: Long,
+        todayEpochDay: Long
+    ): Boolean {
+        if (mascot.id == AURELIA_MASCOT_ID) {
+            if (!isAureliaEventActive) return false
+            if (isOwned) return true
+            return isAureliaBannerOpenNow()
+        }
+        if (!isCinderellaEventActive && mascot.id == CINDERELLA_MASCOT_ID) return false
+        if (!mascot.isLimitedTime) return true
+        if (isOwned) return true
+        return limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay, mascot.limitedDurationDays) > 0
+    }
+
+    /**
+     * Exclusive gear for a limited-time mascot disappears with that mascot after its window
+     * if unowned, but remains permanently available for owners.
+     */
+    fun isRewardVisibleInShop(
+        item: RewardItem,
+        unlockedRewardIds: Set<String>,
+        firstSeenEpochDay: Long,
+        todayEpochDay: Long
+    ): Boolean {
+        val requiredMascotId = item.exclusiveMascotId ?: return true
+        if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
+        if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
+        if (unlockedRewardIds.contains(item.id)) return true
+        val mascot = mascots.firstOrNull { it.id == requiredMascotId } ?: return true
+        val ownsMascot = unlockedRewardIds.contains(requiredMascotId)
+        return isMascotVisibleInShop(mascot, ownsMascot, firstSeenEpochDay, todayEpochDay)
+    }
+
+    /**
+     * Calendar schedule helper for Aurelia's Dec 15 (8:00 AM) – Jan 15 banner window.
+     * [month] is 1-based (1 = Jan, 12 = Dec), [hourOfDay] is 0..23 local time.
+     */
+    fun isDateWithinAureliaWindow(
+        month: Int,
+        dayOfMonth: Int,
+        hourOfDay: Int = AURELIA_EVENT_START_HOUR
+    ): Boolean {
+        val afterStart = when {
+            month == AURELIA_EVENT_START_MONTH && dayOfMonth > AURELIA_EVENT_START_DAY -> true
+            month == AURELIA_EVENT_START_MONTH && dayOfMonth == AURELIA_EVENT_START_DAY ->
+                hourOfDay >= AURELIA_EVENT_START_HOUR
+            else -> false
+        }
+        val beforeEnd = month == AURELIA_EVENT_END_MONTH && dayOfMonth <= AURELIA_EVENT_END_DAY
+        return afterStart || beforeEnd
+    }
+
+    /**
+     * Days remaining in Aurelia's scheduled Dec 15 (8:00 AM) – Jan 15 window for a given calendar date/time.
+     * Returns [AURELIA_EVENT_DURATION_DAYS] while preview mode is active ([AURELIA_ENFORCE_SCHEDULE_DATES] == false).
+     */
+    fun aureliaBannerDaysRemaining(
+        month: Int,
+        dayOfMonth: Int,
+        hourOfDay: Int = AURELIA_EVENT_START_HOUR
+    ): Int {
+        if (!AURELIA_ENFORCE_SCHEDULE_DATES) return AURELIA_EVENT_DURATION_DAYS
+        if (!isDateWithinAureliaWindow(month, dayOfMonth, hourOfDay)) return 0
+        return when {
+            month == AURELIA_EVENT_START_MONTH && dayOfMonth >= AURELIA_EVENT_START_DAY ->
+                (31 - dayOfMonth) + AURELIA_EVENT_END_DAY + 1
+            month == AURELIA_EVENT_END_MONTH && dayOfMonth <= AURELIA_EVENT_END_DAY ->
+                (AURELIA_EVENT_END_DAY - dayOfMonth) + 1
+            else -> 0
+        }.coerceIn(0, AURELIA_EVENT_DURATION_DAYS + 1)
+    }
+
+    /**
+     * Launch promotional popup banner for the 30-day limited-time Freya mascot:
+     * - Shown on app open at most [FROST_PROMO_MAX_POPUPS] (3) times after updating.
+     * - Immediately hidden once Freya is owned.
+     * - Never shown once the 30-day event window has expired.
+     */
+    fun shouldShowFrostPromoPopup(
+        isOwned: Boolean,
+        shownCount: Int,
+        firstSeenEpochDay: Long,
+        todayEpochDay: Long
+    ): Boolean {
+        if (isOwned) return false
+        if (shownCount >= FROST_PROMO_MAX_POPUPS) return false
+        return limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay) > 0
+    }
+
+    /**
+     * Launch promotional popup banner for Aurelia (Limited #2, Dec 15 8:00 AM – Jan 15):
+     * - Shows at most [AURELIA_PROMO_MAX_POPUPS] (3) times on app open once Dec 15 8:00 AM arrives,
+     *   hides immediately once Aurelia is owned, and stops after Jan 15.
+     */
+    fun shouldShowAureliaPromoPopup(
+        isOwned: Boolean,
+        shownCount: Int,
+        month: Int,
+        dayOfMonth: Int,
+        hourOfDay: Int = AURELIA_EVENT_START_HOUR
+    ): Boolean {
+        if (!isAureliaEventActive) return false
+        if (!AURELIA_ENFORCE_SCHEDULE_DATES) return true
+        if (isOwned) return false
+        if (shownCount >= AURELIA_PROMO_MAX_POPUPS) return false
+        return isDateWithinAureliaWindow(month, dayOfMonth, hourOfDay)
+    }
+
+    /**
+     * Promo code [FROST_PROMO_CODE] ("GETFREYA") can unlock Freya for free
+     * strictly while the 30-day limited-time window is active.
+     */
+    fun canRedeemFrostGiveaway(
+        firstSeenEpochDay: Long,
+        todayEpochDay: Long
+    ): Boolean = limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay) > 0
+
+    fun xpForLevel(level: Int): Int = 120 + (level - 1) * 80
+
+    fun calculateLevelFromXp(totalXp: Int): Pair<Int, Float> {
+        var remaining = totalXp
+        var level = 1
+        while (remaining >= xpForLevel(level)) {
+            remaining -= xpForLevel(level)
+            level++
+        }
+        val progress = remaining.toFloat() / xpForLevel(level).toFloat()
+        return level to progress.coerceIn(0f, 1f)
+    }
+
+    fun calculateMascotBond(bondXp: Int): Pair<Int, Float> {
+        // Level 1..10 companion bond
+        val clamped = bondXp.coerceAtLeast(0)
+        val perLevel = 80
+        val level = ((clamped / perLevel) + 1).coerceAtMost(10)
+        val progress = if (level >= 10) 1f else (clamped % perLevel).toFloat() / perLevel.toFloat()
+        return level to progress
+    }
+}

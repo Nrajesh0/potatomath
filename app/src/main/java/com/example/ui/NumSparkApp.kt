@@ -1,0 +1,1214 @@
+package com.example.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.BarChart
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Style
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.SportsEsports
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavType
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
+import com.example.audio.SoundEffectEngine
+import com.example.data.model.Difficulty
+import com.example.data.model.ExamTricksCatalog
+import com.example.data.model.FactMasteryTier
+import com.example.data.model.GameCatalog
+import com.example.data.model.GameMode
+import com.example.data.model.MemoryCatalog
+import com.example.data.model.OperationType
+import com.example.data.model.RewardCategory
+import com.example.data.repository.NumSparkRepository
+import com.example.ui.components.FrostThemeTourOverlay
+import com.example.ui.components.GuidedAppTourOverlay
+import com.example.ui.components.LimitedAureliaPromoDialog
+import com.example.ui.components.LimitedFrostPromoDialog
+import com.example.ui.components.LocalCalculatorNumpadLayout
+import com.example.ui.components.UnlockCelebrationOverlay
+import com.example.ui.screens.BotArenaScreen
+import com.example.ui.screens.CustomDrillLabScreen
+import com.example.ui.screens.DailyWarmupScreen
+import com.example.ui.screens.ExamDojoScreen
+import com.example.ui.screens.ExamEliminationScreen
+import com.example.ui.screens.GamePlayScreen
+import com.example.ui.screens.GamesHubScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.MathDropGameScreen
+import com.example.ui.screens.MemoryVaultScreen
+import com.example.ui.screens.MistakeNotebookScreen
+import com.example.ui.screens.OnboardingTourScreen
+import com.example.ui.screens.OperatorRushScreen
+import com.example.ui.screens.QuestMapScreen
+import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SplitDuelGameScreen
+import com.example.ui.screens.StatsScreen
+import com.example.ui.screens.Target24GameScreen
+import com.example.ui.screens.TargetMatrixScreen
+import com.example.ui.screens.TrueFalseBlitzScreen
+import com.example.ui.screens.VaultProfileScreen
+import com.example.ui.screens.WorkingMemoryScreen
+import com.example.ui.theme.AppThemeAtmosphere
+import com.example.ui.theme.LocalNumSparkPalette
+import com.example.ui.theme.NumSparkTheme
+import com.example.ui.theme.SurfaceThemePreset
+import com.example.viewmodel.AppViewModel
+import com.example.viewmodel.GameSessionViewModel
+
+private const val ROUTE_HOME = "home"
+private const val ROUTE_QUESTS = "quests"
+private const val ROUTE_GAMES = "games"
+private const val ROUTE_STATS = "stats"
+private const val ROUTE_VAULT = "vault"
+
+private const val ROUTE_BOT_ARENA = "sub/bot_arena"
+private const val ROUTE_SETTINGS = "sub/settings"
+private const val ROUTE_EXAM_DOJO = "sub/exam_dojo"
+private const val ROUTE_CUSTOM_LAB = "sub/custom_lab"
+private const val ROUTE_MEMORY_VAULT = "sub/memory_vault"
+private const val ROUTE_MISTAKE_NOTEBOOK = "sub/mistake_notebook"
+private const val ROUTE_EXAM_ELIMINATION = "sub/exam_elimination"
+private const val ROUTE_WORKING_MEMORY = "sub/working_memory"
+private const val ROUTE_DAILY_WARMUP = "sub/daily_warmup"
+private const val ROUTE_SPLIT_DUEL = "arcade/split_duel"
+private const val ROUTE_GAME_DROP = "arcade/drop/{difficulty}"
+private const val ROUTE_GAME_TF = "arcade/tf/{difficulty}"
+private const val ROUTE_GAME_MATRIX = "arcade/matrix/{difficulty}"
+private const val ROUTE_GAME_OPERATOR = "arcade/operator/{difficulty}"
+private const val ROUTE_GAME_TARGET_24 = "arcade/target24/{difficulty}"
+private const val ROUTE_PLAY_PATTERN = "play/{mode}/{difficulty}/{duration}/{operation}/{paramId}"
+
+private data class BottomTab(
+    val route: String,
+    val label: String,
+    val selectedIcon: ImageVector,
+    val unselectedIcon: ImageVector
+)
+
+private val primaryTabs = listOf(
+    BottomTab(ROUTE_HOME, "Train", Icons.Rounded.Home, Icons.Outlined.Home),
+    BottomTab(ROUTE_QUESTS, "Quests", Icons.Rounded.Explore, Icons.Outlined.Explore),
+    BottomTab(ROUTE_GAMES, "Games", Icons.Rounded.SportsEsports, Icons.Outlined.SportsEsports),
+    BottomTab(ROUTE_STATS, "Stats", Icons.Rounded.BarChart, Icons.Outlined.BarChart),
+    BottomTab(ROUTE_VAULT, "Studio", Icons.Rounded.Style, Icons.Outlined.Style)
+)
+
+@Composable
+fun NumSparkApp(
+    repository: NumSparkRepository,
+    onDarkThemeChanged: (Boolean) -> Unit = {}
+) {
+    val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repository))
+    val loadedProfile by appViewModel.loadedProfile.collectAsStateWithLifecycle()
+    val profile by appViewModel.profile.collectAsStateWithLifecycle()
+    val recentSessions by appViewModel.recentSessions.collectAsStateWithLifecycle()
+    val modeRecords by appViewModel.modeRecords.collectAsStateWithLifecycle()
+    val beatenBotNames by appViewModel.beatenBotNames.collectAsStateWithLifecycle()
+    val questProgress by appViewModel.questProgress.collectAsStateWithLifecycle()
+    val unlockedRewards by appViewModel.unlockedRewardIds.collectAsStateWithLifecycle()
+    val claimedChests by appViewModel.claimedChestIds.collectAsStateWithLifecycle()
+    val dailyMissions by appViewModel.dailyMissions.collectAsStateWithLifecycle()
+    val weeklyMissions by appViewModel.weeklyMissions.collectAsStateWithLifecycle()
+    val operationStats by appViewModel.operationStats.collectAsStateWithLifecycle()
+    val heatmapActivity by appViewModel.heatmapActivity.collectAsStateWithLifecycle()
+    val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
+    val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
+    val quickConfig by appViewModel.quickConfig.collectAsStateWithLifecycle()
+    val toastMessage by appViewModel.toastMessage.collectAsStateWithLifecycle()
+    val unlockEvent by appViewModel.unlockEvent.collectAsStateWithLifecycle()
+    val showStreakBanner by appViewModel.showStreakBannerThisSession.collectAsStateWithLifecycle()
+    val showAppTour by appViewModel.showAppTour.collectAsStateWithLifecycle()
+    val recentQuestClearId by appViewModel.recentQuestClearId.collectAsStateWithLifecycle()
+    val showFrostPromoPopup by appViewModel.showFrostPromoPopup.collectAsStateWithLifecycle()
+    val showAureliaPromoPopup by appViewModel.showAureliaPromoPopup.collectAsStateWithLifecycle()
+    val showFrostThemeTour by appViewModel.showFrostThemeTour.collectAsStateWithLifecycle()
+    val requestedVaultCategory by appViewModel.requestedVaultCategory.collectAsStateWithLifecycle()
+    val backupUiState by appViewModel.backupUiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(
+        loadedProfile?.onboardingCompleted,
+        loadedProfile?.frostThemeTourEligible,
+        loadedProfile?.frostThemeTourCompleted,
+        showAppTour,
+        showFrostPromoPopup,
+        showAureliaPromoPopup,
+        unlockEvent
+    ) {
+        if (loadedProfile?.onboardingCompleted == true && !showAppTour) {
+            appViewModel.checkAureliaPromoPopupOnLaunch()
+            appViewModel.checkFrostPromoPopupOnLaunch()
+            if (!showFrostPromoPopup && !showAureliaPromoPopup && unlockEvent == null) {
+                appViewModel.checkFrostThemeTourOnLaunch()
+            }
+        }
+    }
+
+    val activeSurfacePreset = SurfaceThemePreset.fromId(
+        id = profile.surfaceThemeId,
+        fallbackDark = profile.darkThemeEnabled
+    )
+    val activeAtmosphere = AppThemeAtmosphere.fromThemeId(profile.equippedThemeId)
+    val effectiveIsDark = when (activeAtmosphere) {
+        AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> true
+        AppThemeAtmosphere.FREYA_GLACIER_PALACE -> false
+        AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL -> true
+        AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> false
+        AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> true
+        AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> false
+        AppThemeAtmosphere.NONE -> activeSurfacePreset.isDark
+    }
+
+    LaunchedEffect(effectiveIsDark) {
+        onDarkThemeChanged(effectiveIsDark)
+    }
+
+    LaunchedEffect(
+        profile.soundEnabled,
+        profile.sfxVolume,
+        profile.mascotVoicesEnabled,
+        profile.soundPackId
+    ) {
+        SoundEffectEngine.enabled = profile.soundEnabled
+        SoundEffectEngine.sfxVolume = profile.sfxVolume
+        SoundEffectEngine.mascotVoicesEnabled = profile.mascotVoicesEnabled
+        SoundEffectEngine.setSoundPack(profile.soundPackId)
+    }
+
+    val bestScoreByMode = remember(modeRecords) {
+        modeRecords.mapValues { (_, summary) -> summary.bestScore }
+    }
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    LaunchedEffect(toastMessage) {
+        val msg = toastMessage
+        if (msg != null) {
+            snackbarHostState.showSnackbar(msg)
+            appViewModel.clearToast()
+        }
+    }
+
+    NumSparkTheme(
+        surfaceThemeId = profile.surfaceThemeId,
+        accentColorId = profile.accentColorId,
+        equippedThemeId = profile.equippedThemeId,
+        darkThemeFallback = profile.darkThemeEnabled
+    ) {
+        CompositionLocalProvider(LocalCalculatorNumpadLayout provides profile.numpadCalculatorLayout) {
+        val navController = rememberNavController()
+        val navBackStackEntry by navController.currentBackStackEntryAsState()
+        val currentRoute = navBackStackEntry?.destination?.route
+        val isFullScreenRoute = currentRoute?.startsWith("play/") == true ||
+            currentRoute?.startsWith("arcade/") == true ||
+            currentRoute?.startsWith("sub/") == true
+
+        fun launchGame(
+            mode: GameMode,
+            difficulty: Difficulty,
+            durationSeconds: Int,
+            operation: OperationType = OperationType.MIXED,
+            paramId: String = "none"
+        ) {
+            navController.navigate(
+                "play/${mode.name}/${difficulty.name}/$durationSeconds/${operation.name}/$paramId"
+            )
+        }
+
+        val openSettings: () -> Unit = {
+            SoundEffectEngine.playTap()
+            navController.navigate(ROUTE_SETTINGS)
+        }
+
+        fun navigateTab(route: String) {
+            if (currentRoute != route) {
+                SoundEffectEngine.playTap()
+            }
+            if (route != ROUTE_HOME) {
+                appViewModel.dismissStreakBanner()
+            }
+            navController.navigate(route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useRail = maxWidth >= 700.dp && !isFullScreenRoute
+            val palette = LocalNumSparkPalette.current
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
+            ) {
+                Row(modifier = Modifier.fillMaxSize()) {
+                    if (useRail) {
+                        val railActiveBg = if (palette.dockActiveBg != Color.Unspecified) palette.dockActiveBg else palette.heroAccent
+                        val railActiveInk = if (palette.dockActiveInk != Color.Unspecified) palette.dockActiveInk else palette.onHeroAccent
+                        val railInactiveInk = if (palette.dockInactiveInk != Color.Unspecified) palette.dockInactiveInk else palette.heroMutedInk
+                        val railSelectedText = if (palette.isSpatialGlass) railActiveBg else palette.heroInk
+                        val railBorder = when {
+                            palette.isSpatialGlass -> androidx.compose.foundation.BorderStroke(
+                                1.05.dp,
+                                Brush.linearGradient(
+                                    listOf(
+                                        if (palette.glassRimTop != Color.Unspecified) palette.glassRimTop else Color.White,
+                                        if (palette.glassRimBottom != Color.Unspecified) palette.glassRimBottom else Color(0xFF7DD3FC).copy(alpha = 0.50f)
+                                    )
+                                )
+                            )
+                            palette.atmosphere == com.example.ui.theme.AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL ->
+                                androidx.compose.foundation.BorderStroke(
+                                    1.05.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(0xFFFDE68A).copy(alpha = 0.45f),
+                                            Color(0xFF60A5FA).copy(alpha = 0.28f)
+                                        )
+                                    )
+                                )
+                            else -> androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                Color.White.copy(alpha = 0.12f)
+                            )
+                        }
+                        androidx.compose.foundation.layout.Box(
+                            modifier = Modifier
+                                .padding(start = 12.dp, top = 16.dp, bottom = 16.dp)
+                                .navigationBarsPadding()
+                        ) {
+                            androidx.compose.material3.Surface(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(30.dp),
+                                color = palette.dockSurface,
+                                border = railBorder,
+                                shadowElevation = if (palette.isSpatialGlass) 6.dp else 10.dp
+                            ) {
+                                NavigationRail(
+                                    containerColor = Color.Transparent
+                                ) {
+                                    primaryTabs.forEach { tab ->
+                                        val selected = currentRoute == tab.route
+                                        NavigationRailItem(
+                                            selected = selected,
+                                            onClick = { navigateTab(tab.route) },
+                                            icon = {
+                                                Icon(
+                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                    contentDescription = tab.label
+                                                )
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = tab.label,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold
+                                                        else androidx.compose.ui.text.font.FontWeight.Medium
+                                                    )
+                                                )
+                                            },
+                                            colors = androidx.compose.material3.NavigationRailItemDefaults.colors(
+                                                selectedIconColor = railActiveInk,
+                                                selectedTextColor = railSelectedText,
+                                                indicatorColor = railActiveBg,
+                                                unselectedIconColor = railInactiveInk,
+                                                unselectedTextColor = railInactiveInk
+                                            )
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val primaryRouteSet = remember { primaryTabs.map { it.route }.toSet() }
+                    NavHost(
+                        navController = navController,
+                        startDestination = ROUTE_HOME,
+                        modifier = Modifier.weight(1f),
+                        enterTransition = {
+                            val isTabSwitch = initialState.destination.route in primaryRouteSet &&
+                                targetState.destination.route in primaryRouteSet
+                            if (isTabSwitch) {
+                                fadeIn(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            } else {
+                                slideInHorizontally(
+                                    animationSpec = tween(230, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { (it * 0.14f).toInt() }
+                                ) + fadeIn(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                            }
+                        },
+                        exitTransition = {
+                            val isTabSwitch = initialState.destination.route in primaryRouteSet &&
+                                targetState.destination.route in primaryRouteSet
+                            if (isTabSwitch) {
+                                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                            } else {
+                                fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            }
+                        },
+                        popEnterTransition = {
+                            val isTabSwitch = initialState.destination.route in primaryRouteSet &&
+                                targetState.destination.route in primaryRouteSet
+                            if (isTabSwitch) {
+                                fadeIn(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            } else {
+                                slideInHorizontally(
+                                    animationSpec = tween(210, easing = FastOutSlowInEasing),
+                                    initialOffsetX = { -(it * 0.08f).toInt() }
+                                ) + fadeIn(animationSpec = tween(180, easing = FastOutSlowInEasing))
+                            }
+                        },
+                        popExitTransition = {
+                            val isTabSwitch = initialState.destination.route in primaryRouteSet &&
+                                targetState.destination.route in primaryRouteSet
+                            if (isTabSwitch) {
+                                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                            } else {
+                                slideOutHorizontally(
+                                    animationSpec = tween(200, easing = FastOutSlowInEasing),
+                                    targetOffsetX = { (it * 0.16f).toInt() }
+                                ) + fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                            }
+                        }
+                    ) {
+                        composable(ROUTE_HOME) {
+                            val completedLessons = remember(profile.completedLessonIds) {
+                                ExamTricksCatalog.parseCompletedIds(profile.completedLessonIds).size
+                            }
+                            val masteredMemoryCount = remember(memoryFacts) {
+                                memoryFacts.values.count { MemoryCatalog.classifyMastery(it) == FactMasteryTier.INSTANT }
+                            }
+                            val activeMistakeCount = remember(mistakes) {
+                                mistakes.count { !it.mastered }
+                            }
+                            HomeScreen(
+                                profile = profile,
+                                quickConfig = quickConfig,
+                                dailyMissions = dailyMissions,
+                                weeklyMissions = weeklyMissions,
+                                operationStats = operationStats,
+                                heatmapActivity = heatmapActivity,
+                                claimedChestIds = claimedChests,
+                                completedLessonCount = completedLessons,
+                                totalLessonCount = ExamTricksCatalog.lessons.size,
+                                todayEpochDay = appViewModel.todayEpochDay,
+                                showStreakPulse = showStreakBanner && !showAppTour && (loadedProfile?.onboardingCompleted == true),
+                                onDismissStreakPulse = appViewModel::dismissStreakBanner,
+                                onOpenSettings = openSettings,
+                                onSelectDifficulty = appViewModel::selectDifficulty,
+                                onSelectDuration = appViewModel::selectDuration,
+                                onSelectOperation = appViewModel::selectOperation,
+                                onStartSpeedDrill = {
+                                    launchGame(
+                                        mode = GameMode.SPEED_DRILL,
+                                        difficulty = quickConfig.difficulty,
+                                        durationSeconds = quickConfig.durationSeconds,
+                                        operation = quickConfig.operation
+                                    )
+                                },
+                                onStartSurvival = {
+                                    launchGame(
+                                        mode = GameMode.SURVIVAL,
+                                        difficulty = quickConfig.difficulty,
+                                        durationSeconds = 0,
+                                        operation = OperationType.MIXED
+                                    )
+                                },
+                                onStartDailyChallenge = {
+                                    launchGame(
+                                        mode = GameMode.DAILY_CHALLENGE,
+                                        difficulty = Difficulty.MEDIUM,
+                                        durationSeconds = 120,
+                                        operation = OperationType.MIXED
+                                    )
+                                },
+                                onStartSmartDrill = { targetOp ->
+                                    launchGame(
+                                        mode = GameMode.SPEED_DRILL,
+                                        difficulty = quickConfig.difficulty,
+                                        durationSeconds = 60,
+                                        operation = targetOp
+                                    )
+                                },
+                                onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) },
+                                onOpenCustomLab = { navController.navigate(ROUTE_CUSTOM_LAB) },
+                                onOpenGamesTab = { navigateTab(ROUTE_GAMES) },
+                                onOpenStudioTab = { navigateTab(ROUTE_VAULT) },
+                                onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) },
+                                onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) },
+                                onStartDailyWarmup = { navController.navigate(ROUTE_DAILY_WARMUP) },
+                                unlockedRewardIds = unlockedRewards,
+                                masteredMemoryCount = masteredMemoryCount,
+                                activeMistakeCount = activeMistakeCount,
+                                onClaimDailyChest = appViewModel::claimDailyMilestoneChest,
+                                onHighFiveMascot = appViewModel::highFiveMascot,
+                                onClaimMission = appViewModel::claimMission
+                            )
+                        }
+
+                        composable(ROUTE_MEMORY_VAULT) {
+                            MemoryVaultScreen(
+                                profile = profile,
+                                memoryFacts = memoryFacts,
+                                onRecordFactAttempt = appViewModel::recordMemoryFactAttempt,
+                                onGrantBonus = appViewModel::grantTrainingBonus,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_MISTAKE_NOTEBOOK) {
+                            MistakeNotebookScreen(
+                                profile = profile,
+                                mistakes = mistakes,
+                                onRecordRedemption = appViewModel::recordMistakeRedemptionAttempt,
+                                onDeleteMistake = appViewModel::deleteMistakeRecord,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_EXAM_ELIMINATION) {
+                            ExamEliminationScreen(
+                                onGrantBonus = appViewModel::grantTrainingBonus,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_WORKING_MEMORY) {
+                            WorkingMemoryScreen(
+                                profile = profile,
+                                onGrantBonus = appViewModel::grantTrainingBonus,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_DAILY_WARMUP) {
+                            DailyWarmupScreen(
+                                profile = profile,
+                                memoryFacts = memoryFacts,
+                                mistakes = mistakes,
+                                onRecordMemoryFact = appViewModel::recordMemoryFactAttempt,
+                                onRecordMistakeRedemption = { expr, ok ->
+                                    appViewModel.recordMistakeRedemptionAttempt(expr, ok)
+                                },
+                                onCompleteWarmup = { coins, xp, solved ->
+                                    appViewModel.grantTrainingBonus(
+                                        coins = coins,
+                                        xp = xp,
+                                        solvedCount = solved,
+                                        workoutStepBit = 3,
+                                        toast = "3-Min Warm-Up Done! +$coins Coins"
+                                    )
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_EXAM_DOJO) {
+                            ExamDojoScreen(
+                                profile = profile,
+                                onCompleteLesson = appViewModel::completeExamLesson,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_CUSTOM_LAB) {
+                            CustomDrillLabScreen(
+                                profile = profile,
+                                onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
+                                onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
+                                onRecordSession = appViewModel::recordArcadeSession,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_QUESTS) {
+                            QuestMapScreen(
+                                questProgress = questProgress,
+                                claimedChestIds = claimedChests,
+                                equippedMascotId = profile.equippedMascotId,
+                                equippedHatId = profile.equippedHatId,
+                                equippedColorId = profile.equippedColorId,
+                                equippedFxId = profile.equippedFxId,
+                                onStartQuest = { node ->
+                                    launchGame(
+                                        mode = GameMode.QUEST,
+                                        difficulty = node.difficulty,
+                                        durationSeconds = node.durationSeconds,
+                                        operation = node.operation,
+                                        paramId = node.id
+                                    )
+                                },
+                                onClaimChest = appViewModel::claimChapterChest,
+                                onOpenSettings = openSettings,
+                                recentQuestClearId = recentQuestClearId,
+                                onConsumeRecentQuestClear = appViewModel::consumeRecentQuestClear
+                            )
+                        }
+
+                        composable(ROUTE_GAMES) {
+                            GamesHubScreen(
+                                profile = profile,
+                                modeRecords = modeRecords,
+                                onOpenBotArena = { navController.navigate(ROUTE_BOT_ARENA) },
+                                onLaunchMathDrop = { diff -> navController.navigate("arcade/drop/${diff.name}") },
+                                onLaunchTrueFalse = { diff -> navController.navigate("arcade/tf/${diff.name}") },
+                                onLaunchTargetMatrix = { diff -> navController.navigate("arcade/matrix/${diff.name}") },
+                                onLaunchOperatorRush = { diff -> navController.navigate("arcade/operator/${diff.name}") },
+                                onLaunchTarget24 = { diff -> navController.navigate("arcade/target24/${diff.name}") },
+                                onLaunchSplitDuel = { navController.navigate(ROUTE_SPLIT_DUEL) },
+                                onOpenExamElimination = { navController.navigate(ROUTE_EXAM_ELIMINATION) },
+                                onOpenWorkingMemory = { navController.navigate(ROUTE_WORKING_MEMORY) },
+                                onOpenSettings = openSettings
+                            )
+                        }
+
+                        composable(ROUTE_SPLIT_DUEL) {
+                            SplitDuelGameScreen(
+                                hapticsEnabled = profile.hapticsEnabled,
+                                onMatchComplete = appViewModel::markSplitDuelPlayed,
+                                onExit = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_BOT_ARENA) {
+                            BotArenaScreen(
+                                profile = profile,
+                                recentSessions = recentSessions,
+                                beatenBotNames = beatenBotNames,
+                                todayEpochDay = appViewModel.todayEpochDay,
+                                onChallengeBot = { bot ->
+                                    launchGame(
+                                        mode = GameMode.BOT_DUEL,
+                                        difficulty = bot.difficulty,
+                                        durationSeconds = bot.durationSeconds,
+                                        operation = OperationType.MIXED,
+                                        paramId = bot.id
+                                    )
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = ROUTE_GAME_DROP,
+                            arguments = listOf(navArgument("difficulty") { type = NavType.StringType })
+                        ) { entry ->
+                            val diff = Difficulty.entries.firstOrNull {
+                                it.name == entry.arguments?.getString("difficulty")
+                            } ?: Difficulty.EASY
+                            MathDropGameScreen(
+                                difficulty = diff,
+                                highScore = bestScoreByMode[GameMode.ARCADE_DROP.name] ?: 0,
+                                mascotId = profile.equippedMascotId,
+                                hatId = profile.equippedHatId,
+                                colorId = profile.equippedColorId,
+                                fxId = profile.equippedFxId,
+                                soundEnabled = profile.soundEnabled,
+                                hapticsEnabled = profile.hapticsEnabled,
+                                onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
+                                onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
+                                onRecordSession = appViewModel::recordArcadeSession,
+                                onExit = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = ROUTE_GAME_TF,
+                            arguments = listOf(navArgument("difficulty") { type = NavType.StringType })
+                        ) { entry ->
+                            val diff = Difficulty.entries.firstOrNull {
+                                it.name == entry.arguments?.getString("difficulty")
+                            } ?: Difficulty.EASY
+                            TrueFalseBlitzScreen(
+                                difficulty = diff,
+                                highScore = bestScoreByMode[GameMode.ARCADE_TRUE_FALSE.name] ?: 0,
+                                mascotId = profile.equippedMascotId,
+                                hatId = profile.equippedHatId,
+                                colorId = profile.equippedColorId,
+                                fxId = profile.equippedFxId,
+                                soundEnabled = profile.soundEnabled,
+                                hapticsEnabled = profile.hapticsEnabled,
+                                onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
+                                onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
+                                onRecordSession = appViewModel::recordArcadeSession,
+                                onExit = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = ROUTE_GAME_MATRIX,
+                            arguments = listOf(navArgument("difficulty") { type = NavType.StringType })
+                        ) { entry ->
+                            val diff = Difficulty.entries.firstOrNull {
+                                it.name == entry.arguments?.getString("difficulty")
+                            } ?: Difficulty.EASY
+                            TargetMatrixScreen(
+                                difficulty = diff,
+                                highScore = bestScoreByMode[GameMode.ARCADE_MATRIX.name] ?: 0,
+                                mascotId = profile.equippedMascotId,
+                                hatId = profile.equippedHatId,
+                                colorId = profile.equippedColorId,
+                                fxId = profile.equippedFxId,
+                                soundEnabled = profile.soundEnabled,
+                                hapticsEnabled = profile.hapticsEnabled,
+                                onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
+                                onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
+                                onRecordSession = appViewModel::recordArcadeSession,
+                                onExit = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = ROUTE_GAME_OPERATOR,
+                            arguments = listOf(navArgument("difficulty") { type = NavType.StringType })
+                        ) { entry ->
+                            val diff = Difficulty.entries.firstOrNull {
+                                it.name == entry.arguments?.getString("difficulty")
+                            } ?: Difficulty.EASY
+                            OperatorRushScreen(
+                                difficulty = diff,
+                                highScore = bestScoreByMode[GameMode.ARCADE_OPERATOR.name] ?: 0,
+                                mascotId = profile.equippedMascotId,
+                                hatId = profile.equippedHatId,
+                                colorId = profile.equippedColorId,
+                                fxId = profile.equippedFxId,
+                                soundEnabled = profile.soundEnabled,
+                                hapticsEnabled = profile.hapticsEnabled,
+                                onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
+                                onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
+                                onRecordSession = appViewModel::recordArcadeSession,
+                                onExit = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = ROUTE_GAME_TARGET_24,
+                            arguments = listOf(navArgument("difficulty") { type = NavType.StringType })
+                        ) { entry ->
+                            val diff = Difficulty.entries.firstOrNull {
+                                it.name == entry.arguments?.getString("difficulty")
+                            } ?: Difficulty.EASY
+                            Target24GameScreen(
+                                initialDifficulty = diff,
+                                profile = profile,
+                                onGrantBonus = appViewModel::grantTrainingBonus,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(ROUTE_STATS) {
+                            StatsScreen(
+                                profile = profile,
+                                recentSessions = recentSessions,
+                                modeRecords = modeRecords,
+                                operationStats = operationStats,
+                                heatmapActivity = heatmapActivity,
+                                todayEpochDay = appViewModel.todayEpochDay,
+                                questProgress = questProgress,
+                                memoryFacts = memoryFacts,
+                                mistakes = mistakes,
+                                onTrainOperation = { targetOp ->
+                                    launchGame(
+                                        mode = GameMode.SPEED_DRILL,
+                                        difficulty = quickConfig.difficulty,
+                                        durationSeconds = 60,
+                                        operation = targetOp
+                                    )
+                                },
+                                onOpenQuests = { navigateTab(ROUTE_QUESTS) },
+                                onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) },
+                                onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) },
+                                onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) },
+                                onOpenSettings = openSettings
+                            )
+                        }
+
+                        composable(ROUTE_VAULT) {
+                            val canLaunchThemeGuide = profile.frostThemeTourEligible ||
+                                unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID)
+                            VaultProfileScreen(
+                                profile = profile,
+                                unlockedRewardIds = unlockedRewards,
+                                todayEpochDay = appViewModel.todayEpochDay,
+                                requestedCategory = requestedVaultCategory,
+                                onConsumeRequestedCategory = appViewModel::consumeRequestedVaultCategory,
+                                canLaunchThemeGuide = canLaunchThemeGuide,
+                                onOpenThemeGuide = appViewModel::openFrostThemeTour,
+                                onOpenAureliaBannerPreview = appViewModel::openAureliaPromoPreview,
+                                onBuyOrEquipMascot = appViewModel::buyOrEquipMascot,
+                                onBuyOrEquipReward = appViewModel::buyOrEquipReward,
+                                onBuyStreakFreeze = appViewModel::buyStreakFreeze,
+                                onBuyPrestigeStar = appViewModel::buyPrestigeStar,
+                                onUpdateDisplayName = appViewModel::updateDisplayName,
+                                onOpenSettings = openSettings
+                            )
+                        }
+
+                        composable(ROUTE_SETTINGS) {
+                            val settingsContext = androidx.compose.ui.platform.LocalContext.current
+                            SettingsScreen(
+                                profile = profile,
+                                backupState = backupUiState,
+                                onOpenBackupSheet = {
+                                    appViewModel.clearBackupMessages()
+                                    appViewModel.refreshBackupSummary()
+                                },
+                                onExportBackupToUri = { uri ->
+                                    appViewModel.exportBackupToUri(settingsContext, uri)
+                                },
+                                onInspectBackupFromUri = { uri ->
+                                    appViewModel.inspectBackupFromUri(settingsContext, uri)
+                                },
+                                onConfirmRestoreBackup = { onRestored ->
+                                    appViewModel.confirmRestorePendingBackup(settingsContext, onRestored)
+                                },
+                                onCancelPendingImport = appViewModel::cancelPendingImport,
+                                onSelectSurfaceTheme = appViewModel::selectSurfaceTheme,
+                                onSelectAccentColor = appViewModel::selectAccentColor,
+                                onToggleAutoSubmit = appViewModel::toggleAutoSubmit,
+                                onToggleNumpadCalculatorLayout = appViewModel::toggleNumpadCalculatorLayout,
+                                onToggleSound = appViewModel::toggleSound,
+                                onUpdateSfxVolume = appViewModel::updateSfxVolume,
+                                onToggleMascotVoices = appViewModel::toggleMascotVoices,
+                                onSelectSoundPack = appViewModel::selectSoundPack,
+                                onToggleHaptics = appViewModel::toggleHaptics,
+                                onUpdateDailyGoalMinutes = appViewModel::updateDailyGoalMinutes,
+                                onUpdateReminderSettings = appViewModel::updateReminderSettings,
+                                onStartAppTour = {
+                                    navController.popBackStack()
+                                    appViewModel.startAppTour()
+                                },
+                                onReplayGuidedTour = {
+                                    navController.popBackStack()
+                                    appViewModel.replayGuidedTour()
+                                },
+                                onRedeemCode = appViewModel::redeemCode,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = ROUTE_PLAY_PATTERN,
+                            arguments = listOf(
+                                navArgument("mode") { type = NavType.StringType },
+                                navArgument("difficulty") { type = NavType.StringType },
+                                navArgument("duration") { type = NavType.IntType },
+                                navArgument("operation") { type = NavType.StringType },
+                                navArgument("paramId") { type = NavType.StringType }
+                            )
+                        ) { entry ->
+                            val modeArg = entry.arguments?.getString("mode") ?: GameMode.SPEED_DRILL.name
+                            val diffArg = entry.arguments?.getString("difficulty") ?: Difficulty.EASY.name
+                            val durArg = entry.arguments?.getInt("duration") ?: 120
+                            val opArg = entry.arguments?.getString("operation") ?: OperationType.MIXED.name
+                            val paramArg = entry.arguments?.getString("paramId") ?: "none"
+
+                            val mode = GameMode.entries.firstOrNull { it.name == modeArg } ?: GameMode.SPEED_DRILL
+                            val diff = Difficulty.entries.firstOrNull { it.name == diffArg } ?: Difficulty.EASY
+                            val op = OperationType.entries.firstOrNull { it.name == opArg } ?: OperationType.MIXED
+                            val resolvedParam = paramArg.takeIf { it != "none" }
+
+                            val sessionVm: GameSessionViewModel = viewModel(
+                                viewModelStoreOwner = entry,
+                                factory = GameSessionViewModel.Factory(repository)
+                            )
+
+                            LaunchedEffect(entry.id) {
+                                val assistActive = mode == GameMode.QUEST && resolvedParam != null &&
+                                    questProgress[resolvedParam]?.let { it.starsEarned == 0 && it.consecutiveFailures >= 3 } == true
+                                sessionVm.startSession(
+                                    mode = mode,
+                                    difficulty = diff,
+                                    durationSeconds = durArg,
+                                    operation = op,
+                                    autoSubmit = profile.autoSubmitEnabled,
+                                    questNodeId = if (mode == GameMode.QUEST) resolvedParam else null,
+                                    questAssistActive = assistActive,
+                                    botId = if (mode == GameMode.BOT_DUEL) resolvedParam else null
+                                )
+                            }
+
+                            GamePlayScreen(
+                                viewModel = sessionVm,
+                                highScore = bestScoreByMode[mode.name] ?: 0,
+                                soundEnabled = profile.soundEnabled,
+                                hapticsEnabled = profile.hapticsEnabled,
+                                equippedMascotId = profile.equippedMascotId,
+                                equippedHatId = profile.equippedHatId,
+                                equippedColorId = profile.equippedColorId,
+                                equippedFxId = profile.equippedFxId,
+                                onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
+                                onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
+                                onExit = { navController.popBackStack() },
+                                onPlayAgain = {
+                                    val assistActive = mode == GameMode.QUEST && resolvedParam != null && (
+                                        sessionVm.uiState.value.summary?.questAssistNextRun == true ||
+                                            questProgress[resolvedParam]?.let { it.starsEarned == 0 && it.consecutiveFailures >= 3 } == true
+                                        )
+                                    sessionVm.startSession(
+                                        mode = mode,
+                                        difficulty = diff,
+                                        durationSeconds = durArg,
+                                        operation = op,
+                                        autoSubmit = profile.autoSubmitEnabled,
+                                        questNodeId = if (mode == GameMode.QUEST) resolvedParam else null,
+                                        questAssistActive = assistActive,
+                                        botId = if (mode == GameMode.BOT_DUEL) resolvedParam else null
+                                    )
+                                },
+                                onNextQuestStage = { nextNode ->
+                                    navController.navigate(
+                                        "play/${GameMode.QUEST.name}/${nextNode.difficulty.name}/${nextNode.durationSeconds}/${nextNode.operation.name}/${nextNode.id}"
+                                    ) {
+                                        popUpTo(ROUTE_PLAY_PATTERN) { inclusive = true }
+                                    }
+                                },
+                                personalBestQpm = if (mode == GameMode.SPEED_DRILL) {
+                                    modeRecords[GameMode.SPEED_DRILL.name]?.bestQpm ?: profile.bestQpm
+                                } else 0.0,
+                                onOpenMistakeNotebook = {
+                                    navController.navigate(ROUTE_MISTAKE_NOTEBOOK) {
+                                        popUpTo(ROUTE_PLAY_PATTERN) { inclusive = true }
+                                    }
+                                },
+                                onQuestCleared = appViewModel::notifyQuestCleared,
+                                questProgress = questProgress
+                            )
+                        }
+                    }
+                }
+
+                // Floating capsule navigation dock
+                if (!isFullScreenRoute && !useRail) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        MaterialTheme.colorScheme.background.copy(alpha = 0.86f),
+                                        MaterialTheme.colorScheme.background
+                                    )
+                                )
+                            )
+                            .navigationBarsPadding()
+                            .padding(horizontal = 18.dp, vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FloatingCapsuleDock(
+                            tabs = primaryTabs,
+                            currentRoute = currentRoute,
+                            onSelectTab = ::navigateTab
+                        )
+                    }
+                }
+
+                // Floating Snackbar Host positioned cleanly above the dock
+                SnackbarHost(
+                    hostState = snackbarHostState,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(
+                            bottom = if (!isFullScreenRoute && !useRail) 88.dp else 16.dp,
+                            start = 16.dp,
+                            end = 16.dp
+                        )
+                )
+            }
+
+            // Full-Screen Modern Mascot-Guided Onboarding Tour (shown only after Room emits profile)
+            val currentLoaded = loadedProfile
+            if (currentLoaded != null && !currentLoaded.onboardingCompleted) {
+                OnboardingTourScreen(
+                    profile = currentLoaded,
+                    onComplete = appViewModel::completeOnboarding
+                )
+            }
+
+            // Live 5-tab Mascot Walkthrough Overlay
+            GuidedAppTourOverlay(
+                visible = showAppTour,
+                profile = profile,
+                onNavigateTab = ::navigateTab,
+                onFinish = appViewModel::dismissAppTour
+            )
+
+            // Limited-Time Aurelia Launch Pop-Up Banner (Dec 15 8:00 AM – Jan 15, first 3 app opens)
+            val (aureliaMonth, aureliaDay, aureliaHour) = GameCatalog.currentCalendarDateTime()
+            val aureliaDaysLeft = GameCatalog.aureliaBannerDaysRemaining(aureliaMonth, aureliaDay, aureliaHour)
+            val aureliaPromoVisible = showAureliaPromoPopup &&
+                GameCatalog.isAureliaBannerOpenNow(aureliaMonth, aureliaDay, aureliaHour) &&
+                (!GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES || !unlockedRewards.contains(GameCatalog.AURELIA_MASCOT_ID)) &&
+                !showAppTour &&
+                (loadedProfile?.onboardingCompleted == true) &&
+                unlockEvent == null
+            LimitedAureliaPromoDialog(
+                visible = aureliaPromoVisible,
+                daysLeft = aureliaDaysLeft,
+                hapticsEnabled = profile.hapticsEnabled,
+                onOpenStudio = {
+                    appViewModel.dismissAureliaPromoPopup()
+                    appViewModel.requestVaultCategory(RewardCategory.MASCOT)
+                    navigateTab(ROUTE_VAULT)
+                },
+                onDismiss = appViewModel::dismissAureliaPromoPopup
+            )
+
+            // Limited-Time Freya Launch Popup Banner (first 3 opens after update, hidden once owned)
+            val frostDaysLeft = GameCatalog.limitedEventDaysRemaining(
+                firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
+                todayEpochDay = appViewModel.todayEpochDay
+            )
+            val frostPromoVisible = showFrostPromoPopup &&
+                !aureliaPromoVisible &&
+                !unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID) &&
+                frostDaysLeft > 0 &&
+                !showAppTour &&
+                (loadedProfile?.onboardingCompleted == true) &&
+                unlockEvent == null
+            LimitedFrostPromoDialog(
+                visible = frostPromoVisible,
+                daysLeft = frostDaysLeft,
+                hapticsEnabled = profile.hapticsEnabled,
+                onOpenStudio = {
+                    appViewModel.dismissFrostPromoPopup()
+                    navigateTab(ROUTE_VAULT)
+                },
+                onDismiss = appViewModel::dismissFrostPromoPopup
+            )
+
+            // Themes Guided Tour Overlay (prompts on update if skins/Freya owned, otherwise only after buying Freya)
+            FrostThemeTourOverlay(
+                visible = showFrostThemeTour &&
+                    !showAppTour &&
+                    !aureliaPromoVisible &&
+                    !frostPromoVisible &&
+                    (loadedProfile?.onboardingCompleted == true) &&
+                    unlockEvent == null,
+                profile = profile,
+                onOpenThemesTab = {
+                    appViewModel.requestVaultCategory(RewardCategory.THEME)
+                    navigateTab(ROUTE_VAULT)
+                },
+                onApplyTheme = appViewModel::applyThemeById,
+                onFinish = appViewModel::dismissFrostThemeTour
+            )
+
+            // Full-Screen Celebratory Unlock Showcase Overlay (Sunburst + Confetti + Fanfare)
+            UnlockCelebrationOverlay(
+                event = unlockEvent,
+                hapticsEnabled = profile.hapticsEnabled,
+                onDismiss = appViewModel::dismissUnlockEvent
+            )
+        }
+        }
+    }
+}
+
+@Composable
+private fun FloatingCapsuleDock(
+    tabs: List<BottomTab>,
+    currentRoute: String?,
+    onSelectTab: (String) -> Unit
+) {
+    val palette = LocalNumSparkPalette.current
+    val dockBorder = when {
+        palette.atmosphere == AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> remember(palette.heroRimTop, palette.glassRimBottom) {
+            BorderStroke(
+                width = 1.1.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        Color.White,
+                        Color(0xFFFDE68A).copy(alpha = 0.42f),
+                        Color(0xFF93C5FD).copy(alpha = 0.50f)
+                    )
+                )
+            )
+        }
+        palette.isSpatialGlass -> remember(palette.glassRimTop, palette.glassRimBottom) {
+            BorderStroke(
+                width = 1.05.dp,
+                brush = Brush.linearGradient(
+                    listOf(
+                        if (palette.glassRimTop != Color.Unspecified) palette.glassRimTop else Color.White,
+                        if (palette.glassRimBottom != Color.Unspecified) palette.glassRimBottom else Color(0xFF7DD3FC).copy(alpha = 0.45f)
+                    )
+                )
+            )
+        }
+        palette.atmosphere == AppThemeAtmosphere.FREYA_BOREALIS_NIGHT ->
+            BorderStroke(1.dp, Color(0xFF67E8F9).copy(alpha = 0.34f))
+        palette.atmosphere == AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL ->
+            remember {
+                BorderStroke(
+                    width = 1.1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color(0xFFFDE68A).copy(alpha = 0.46f),
+                            Color(0xFF60A5FA).copy(alpha = 0.28f)
+                        )
+                    )
+                )
+            }
+        palette.atmosphere == AppThemeAtmosphere.AURELIA_LANTERN_NIGHT ||
+            palette.atmosphere == AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM ->
+            BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.28f))
+        else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.13f))
+    }
+    val activePillBg = if (palette.dockActiveBg != Color.Unspecified) palette.dockActiveBg else palette.heroAccent
+    val activePillInk = if (palette.dockActiveInk != Color.Unspecified) palette.dockActiveInk else palette.onHeroAccent
+    val inactiveIconInk = if (palette.dockInactiveInk != Color.Unspecified) palette.dockInactiveInk else palette.heroMutedInk
+
+    Surface(
+        shape = RoundedCornerShape(34.dp),
+        color = palette.dockSurface,
+        border = dockBorder,
+        shadowElevation = if (palette.isSpatialGlass) 6.dp else 14.dp,
+        modifier = Modifier
+            .widthIn(max = 430.dp)
+            .fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            tabs.forEach { tab ->
+                val selected = currentRoute == tab.route
+                val pillBg by animateColorAsState(
+                    targetValue = if (selected) activePillBg else Color.Transparent,
+                    animationSpec = tween(220),
+                    label = "dock_pill_bg"
+                )
+                val iconTint by animateColorAsState(
+                    targetValue = if (selected) activePillInk else inactiveIconInk,
+                    animationSpec = tween(220),
+                    label = "dock_icon_tint"
+                )
+                val interactionSource = remember { MutableInteractionSource() }
+
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(pillBg)
+                        .clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClick = { onSelectTab(tab.route) }
+                        )
+                        .padding(
+                            horizontal = if (selected) 15.dp else 11.dp,
+                            vertical = 10.dp
+                        )
+                        .testTag("nav_${tab.route}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(
+                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                        contentDescription = tab.label,
+                        tint = iconTint,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    AnimatedVisibility(
+                        visible = selected,
+                        enter = expandHorizontally(
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
+                        ) + fadeIn(tween(150)),
+                        exit = shrinkHorizontally(
+                            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)
+                        ) + fadeOut(tween(100))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = tab.label,
+                                color = activePillInk,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                ),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
