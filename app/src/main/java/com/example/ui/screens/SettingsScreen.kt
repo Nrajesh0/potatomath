@@ -1200,7 +1200,7 @@ private val editorialPrivacySections = listOf(
         number = "01",
         mascotId = "mascot_pip",
         title = "About this policy",
-        body = "Potato Math is a mental maths practice app made by By Rj for students preparing for competitive exams, including banking and government exams. It combines practice drills, games, and progress rewards. This policy explains how the Android app, package com.byrj.potato, handles information and how to contact the developer."
+        body = "This privacy policy applies to Potato Math, developed and published by By Rj. Potato Math is a mental maths practice app for students preparing for competitive exams, including banking and government exams. It combines practice drills, games, and progress rewards. This policy explains how the Android app, package com.byrj.potato, handles information and how to contact the developer."
     ),
     EditorialPrivacySection(
         number = "02",
@@ -1242,7 +1242,7 @@ private val editorialPrivacySections = listOf(
         number = "08",
         mascotId = "mascot_astro",
         title = "Children and younger users",
-        body = "The same local storage and privacy practices apply to younger users. Potato Math does not knowingly collect children’s personal information through the app and has no advertising or social messaging. Parents and guardians can help younger users choose a nickname, manage permissions, and decide whether to share scores or export backups. If you believe a child has sent personal information to By Rj, contact the email below to request its deletion."
+        body = "Potato Math stores younger users’ practice data on their device, using the same privacy practices described above. Parents and guardians can help younger users choose a nickname and manage permissions, optional score sharing, and local backups."
     ),
     EditorialPrivacySection(
         number = "09",

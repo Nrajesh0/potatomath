@@ -6,7 +6,7 @@ Potato Math keeps your practice data on your device.
 
 ## About this policy
 
-Potato Math is a mental maths practice app made by By Rj for students preparing for competitive exams, including banking and government exams. It combines practice drills, games, and progress rewards. This policy explains how the Android app, package com.byrj.potato, handles information and how to contact the developer.
+This privacy policy applies to Potato Math, developed and published by By Rj. Potato Math is a mental maths practice app for students preparing for competitive exams, including banking and government exams. It combines practice drills, games, and progress rewards. This policy explains how the Android app, package com.byrj.potato, handles information and how to contact the developer.
 
 ## Information stored on your device
 
@@ -40,7 +40,7 @@ Exported backup files remain wherever you saved them. Delete those files and any
 
 ## Children and younger users
 
-The same local storage and privacy practices apply to younger users. Potato Math does not knowingly collect children’s personal information through the app and has no advertising or social messaging. Parents and guardians can help younger users choose a nickname, manage permissions, and decide whether to share scores or export backups. If you believe a child has sent personal information to By Rj, contact the email below to request its deletion.
+Potato Math stores younger users’ practice data on their device, using the same privacy practices described above. Parents and guardians can help younger users choose a nickname and manage permissions, optional score sharing, and local backups.
 
 ## Contact and support emails
 
