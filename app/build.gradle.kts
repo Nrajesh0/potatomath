@@ -12,8 +12,8 @@ android {
     applicationId = "com.byrj.potato"
     minSdk = 24
     targetSdk = 36
-    versionCode = 36
-    versionName = "4.9"
+    versionCode = 1
+    versionName = "1.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
