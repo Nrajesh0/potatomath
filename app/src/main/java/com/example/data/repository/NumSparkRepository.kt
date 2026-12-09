@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import com.example.BuildConfig
 import com.example.data.backup.BackupMetadata
 import com.example.data.backup.BackupParseResult
 import com.example.data.backup.BackupSnapshot
@@ -233,8 +234,6 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             val firstSeenFrost = if (existing.frostEventFirstSeenEpochDay <= 0L) today else existing.frostEventFirstSeenEpochDay
 
             val ownsFreya = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
-            val ownsAurelia = dao.isRewardUnlocked(GameCatalog.AURELIA_MASCOT_ID)
-            val ownsElla = dao.isRewardUnlocked(GameCatalog.CINDERELLA_MASCOT_ID)
             val boughtSkinsBefore = dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID) ||
                 dao.isRewardUnlocked(GameCatalog.FROST_THEME_GLACIER_ID) ||
                 cleanTheme in GameCatalog.frostGiftThemeIds
@@ -242,16 +241,6 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             val shouldGiftFrostThemes = ownsFreya || boughtSkinsBefore
             if (shouldGiftFrostThemes) {
                 GameCatalog.frostGiftThemeIds.forEach { giftId ->
-                    dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
-                }
-            }
-            if (ownsAurelia) {
-                GameCatalog.aureliaGiftThemeIds.forEach { giftId ->
-                    dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
-                }
-            }
-            if (ownsElla) {
-                GameCatalog.cinderellaGiftThemeIds.forEach { giftId ->
                     dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
                 }
             }
@@ -372,7 +361,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     missionType = "SOLVE_COUNT",
                     title = "Solve 40 calculations today",
                     targetCount = 40,
-                    rewardCoins = 50,
+                    rewardCoins = 40,
                     rewardXp = 65
                 ),
                 DailyMissionEntity(
@@ -382,7 +371,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     missionType = "HIGH_ACCURACY",
                     title = "Finish a run with 88%+ accuracy",
                     targetCount = 1,
-                    rewardCoins = 60,
+                    rewardCoins = 50,
                     rewardXp = 80
                 ),
                 DailyMissionEntity(
@@ -392,7 +381,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     missionType = "PLAY_ARCADE_OR_QUEST",
                     title = "Play any Arcade Game or Quest",
                     targetCount = 1,
-                    rewardCoins = 65,
+                    rewardCoins = 55,
                     rewardXp = 90
                 )
             )
@@ -410,7 +399,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     missionType = "WEEKLY_SOLVE",
                     title = "Solve 300 calculations this week",
                     targetCount = 300,
-                    rewardCoins = 220,
+                    rewardCoins = 180,
                     rewardXp = 320
                 ),
                 DailyMissionEntity(
@@ -420,7 +409,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     missionType = "WEEKLY_GAMES",
                     title = "Complete 5 Arcade or Bot Duel games",
                     targetCount = 5,
-                    rewardCoins = 260,
+                    rewardCoins = 210,
                     rewardXp = 360
                 ),
                 DailyMissionEntity(
@@ -430,7 +419,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     missionType = "WEEKLY_QUESTS",
                     title = "Clear 3 Quest stages this week",
                     targetCount = 3,
-                    rewardCoins = 300,
+                    rewardCoins = 240,
                     rewardXp = 420
                 )
             )
@@ -551,7 +540,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     coinsEarned += baseNode.rewardCoins
                 } else {
                     xpEarned += baseNode.rewardXp / 3
-                    coinsEarned += baseNode.rewardCoins / 3
+                    coinsEarned += GameCatalog.questReplayCoins(baseNode.rewardCoins)
                 }
                 dao.upsertQuestProgress(
                     QuestProgressEntity(
@@ -605,7 +594,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     nextDailyBotDay = today
                 } else {
                     xpEarned += (bot.rewardXp * 0.35).roundToInt()
-                    coinsEarned += (bot.rewardCoins * 0.25).roundToInt().coerceAtLeast(10)
+                    coinsEarned += GameCatalog.botRepeatCoins(bot.rewardCoins)
                 }
             } else {
                 if (eloDelta > -4) eloDelta = -4
@@ -1083,14 +1072,14 @@ class NumSparkRepository(private val dao: NumSparkDao) {
 
     /**
      * Companion High-Five / Daily Treat: always boosts Bond XP slightly, and once per day
-     * rewards a cheerful +25 Spark Coins bonus!
+     * rewards a cheerful Spark Coins bonus!
      */
     suspend fun highFiveMascot(): Pair<Boolean, Int> {
         ensureInitialized()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
         val firstToday = p.lastMascotGiftDay != today
-        val bonusCoins = if (firstToday) 25 else 0
+        val bonusCoins = if (firstToday) GameCatalog.DAILY_HIGH_FIVE_COINS else 0
         val bondAdd = if (firstToday) 20 else 3
         dao.upsertProfile(
             p.copy(
@@ -1224,6 +1213,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
      * - "GETLIMITED3": unhides & unlocks Limited Character #3 (Ella) and all her collectibles/themes/quips/sounds.
      */
     suspend fun redeemCode(rawCode: String): RedeemCodeResult {
+        if (!BuildConfig.DEBUG) {
+            return RedeemCodeResult.Failed("Invalid code.")
+        }
         ensureInitialized()
         val normalized = rawCode.trim().replace(" ", "").uppercase()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
@@ -1375,7 +1367,12 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             )
         )
         if (newlyMastered) {
-            grantTrainingBonus(coins = 15, xp = 20, solvedCount = 1, workoutStepBit = 2)
+            grantTrainingBonus(
+                coins = GameCatalog.MISTAKE_MASTERY_COINS,
+                xp = 20,
+                solvedCount = 1,
+                workoutStepBit = 2
+            )
         }
         return newlyMastered
     }
@@ -1461,7 +1458,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
 
     /**
      * Atomically replaces all local progress tables with the validated [snapshot].
-     * Ensures default starter unlocks, limited-character free UI themes, valid equipped IDs,
+     * Ensures default starter unlocks, eligible gift UI themes, valid equipped IDs,
      * clean stat invariants, and hidden-event flags remain consistent after restore.
      */
     suspend fun restoreBackupSnapshot(snapshot: BackupSnapshot): RestoredBackupResult {
@@ -1484,7 +1481,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             rewardMap.putIfAbsent(id, UnlockedRewardEntity(id, now))
         }
 
-        // Guarantee free gift UI themes for any owned limited character
+        // Guarantee free gift UI themes for companions that include gifted themes (Freya)
         listOf(
             GameCatalog.FROST_QUEEN_MASCOT_ID,
             GameCatalog.AURELIA_MASCOT_ID,

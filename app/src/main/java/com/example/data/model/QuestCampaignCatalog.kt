@@ -195,6 +195,22 @@ object QuestCampaignCatalog {
         val drillFocus: QuestDrillFocus? = null
     )
 
+    private fun balancedStageCoins(
+        chapter: Int,
+        stageIndex: Int,
+        totalStages: Int,
+        isBoss: Boolean
+    ): Int {
+        val base = 55 + (chapter - 1) * 10 + stageIndex * 4
+        val raw = when {
+            chapter == 20 && stageIndex == totalStages - 1 -> 500
+            isBoss && stageIndex == totalStages - 1 -> (base * 1.50).toInt()
+            isBoss -> (base * 1.25).toInt()
+            else -> base
+        }
+        return ((raw + 2) / 5) * 5
+    }
+
     private fun ch(
         chapter: Int,
         chapterName: String,
@@ -217,7 +233,7 @@ object QuestCampaignCatalog {
             targetCombo = s.targetCombo,
             operation = s.operation,
             isBoss = s.isBoss,
-            rewardCoins = s.rewardCoins,
+            rewardCoins = balancedStageCoins(chapter, idx, specs.size, s.isBoss),
             rewardXp = s.rewardXp,
             arcName = arcName,
             conceptTag = s.drillTag,
@@ -268,7 +284,7 @@ object QuestCampaignCatalog {
                     title = "First Ignition", subtitle = "Warm up with small, clean sums",
                     ruleType = QuestRuleType.SPEED, difficulty = Difficulty.EASY,
                     durationSeconds = 60, targetCorrect = 9, targetAccuracy = 78,
-                    operation = OperationType.ADD, rewardCoins = 55, rewardXp = 85,
+                    operation = OperationType.ADD, rewardCoins = 45, rewardXp = 85,
                     arcName = ARC_1, conceptTag = "Add Left-to-Right",
                     tipKind = QuestTipKind.SHORTCUT,
                     learningTip = "Add tens first, then ones — or make a clean 10 with small numbers.",
@@ -280,7 +296,7 @@ object QuestCampaignCatalog {
                     title = "Clean Subtracts", subtitle = "Quick small-number subtraction",
                     ruleType = QuestRuleType.SPEED, difficulty = Difficulty.EASY,
                     durationSeconds = 60, targetCorrect = 10, targetAccuracy = 78,
-                    operation = OperationType.SUB, rewardCoins = 65, rewardXp = 95,
+                    operation = OperationType.SUB, rewardCoins = 50, rewardXp = 95,
                     arcName = ARC_1, conceptTag = "Count Up",
                     tipKind = QuestTipKind.SHORTCUT,
                     learningTip = "Count up from the smaller number to 10, then up to the target.",
@@ -292,7 +308,7 @@ object QuestCampaignCatalog {
                     title = "Sniper Trial", subtitle = "86%+ accuracy on mixed +/−",
                     ruleType = QuestRuleType.PRECISION, difficulty = Difficulty.EASY,
                     durationSeconds = 60, targetCorrect = 11, targetAccuracy = 86,
-                    operation = OperationType.MIXED, rewardCoins = 80, rewardXp = 115,
+                    operation = OperationType.MIXED, rewardCoins = 60, rewardXp = 115,
                     arcName = ARC_1, conceptTag = "Accuracy 86%",
                     drillFocus = QuestDrillFocus.ADD_SUB_ONLY,
                     assistEligible = true
@@ -302,7 +318,7 @@ object QuestCampaignCatalog {
                     title = "Valley Guardian", subtitle = "Chapter Boss · 15 solves in 75s",
                     ruleType = QuestRuleType.BOSS, difficulty = Difficulty.EASY,
                     durationSeconds = 75, targetCorrect = 15, targetAccuracy = 82,
-                    operation = OperationType.MIXED, isBoss = true, rewardCoins = 140, rewardXp = 190,
+                    operation = OperationType.MIXED, isBoss = true, rewardCoins = 100, rewardXp = 190,
                     arcName = ARC_1, conceptTag = "Chapter Boss",
                     assistEligible = true
                 )
@@ -317,7 +333,7 @@ object QuestCampaignCatalog {
                     title = "Table 9", subtitle = "Memorize the full 9 times table",
                     ruleType = QuestRuleType.SPEED, difficulty = Difficulty.EASY,
                     durationSeconds = 60, targetCorrect = 12, targetAccuracy = 82,
-                    operation = OperationType.MUL, rewardCoins = 95, rewardXp = 135,
+                    operation = OperationType.MUL, rewardCoins = 65, rewardXp = 135,
                     arcName = ARC_1, conceptTag = "Table 9",
                     tipKind = QuestTipKind.RECALL,
                     learningTip = "Glance over all 8 facts — answer on sight without counting:",
@@ -330,7 +346,7 @@ object QuestCampaignCatalog {
                     title = "Fever Ignition", subtitle = "Hit a 5× streak on division",
                     ruleType = QuestRuleType.COMBO, difficulty = Difficulty.EASY,
                     durationSeconds = 60, targetCorrect = 11, targetAccuracy = 80, targetCombo = 5,
-                    operation = OperationType.DIV, rewardCoins = 110, rewardXp = 155,
+                    operation = OperationType.DIV, rewardCoins = 75, rewardXp = 155,
                     arcName = ARC_1, conceptTag = "Reverse Tables",
                     tipKind = QuestTipKind.SHORTCUT,
                     learningTip = "Don't divide from scratch — recall the multiplication triplet directly.",
@@ -342,7 +358,7 @@ object QuestCampaignCatalog {
                     title = "Square Sparks", subtitle = "Pure recall on 11² through 15²",
                     ruleType = QuestRuleType.SQUARES, difficulty = Difficulty.EASY,
                     durationSeconds = 60, targetCorrect = 12, targetAccuracy = 82,
-                    operation = OperationType.SQUARES, rewardCoins = 125, rewardXp = 175,
+                    operation = OperationType.SQUARES, rewardCoins = 85, rewardXp = 175,
                     arcName = ARC_1, conceptTag = "Squares 11–15",
                     tipKind = QuestTipKind.RECALL,
                     learningTip = "Memorize these 5 until you answer on sight — no multiplying:",
@@ -355,7 +371,7 @@ object QuestCampaignCatalog {
                     title = "Foundry Overlord", subtitle = "Chapter Boss · Medium Mix",
                     ruleType = QuestRuleType.BOSS, difficulty = Difficulty.MEDIUM,
                     durationSeconds = 90, targetCorrect = 18, targetAccuracy = 82,
-                    operation = OperationType.MIXED, isBoss = true, rewardCoins = 210, rewardXp = 290,
+                    operation = OperationType.MIXED, isBoss = true, rewardCoins = 130, rewardXp = 290,
                     arcName = ARC_1, conceptTag = "Chapter Boss",
                     assistEligible = true
                 )
@@ -702,25 +718,25 @@ object QuestCampaignCatalog {
      * Ch 1–4 keep legacy IDs (chest_c1..chest_c4) and 8★ threshold so existing players never lose progress.
      */
     val chests: List<ChapterChest> = listOf(
-        ChapterChest("chest_c1", 1, "Spark Valley Chest", 8, 220, 250),
-        ChapterChest("chest_c2", 2, "Cloud Foundry Chest", 8, 360, 400),
-        ChapterChest("chest_c3", 3, "Cobalt Forge Chest", 8, 420, 500),
-        ChapterChest("chest_c4", 4, "Jade Basin Chest", 8, 480, 580),
-        ChapterChest("chest_c5", 5, "Amber Canyon Chest", 16, 560, 680),
-        ChapterChest("chest_c6", 6, "Crimson Ridge Chest", 16, 640, 780),
-        ChapterChest("chest_c7", 7, "Obsidian Cavern Chest", 16, 720, 880),
-        ChapterChest("chest_c8", 8, "Frost Spire Chest", 16, 800, 980),
-        ChapterChest("chest_c9", 9, "Volt Harbor Chest", 16, 900, 1100),
-        ChapterChest("chest_c10", 10, "Prism Peak Chest", 16, 1020, 1240),
-        ChapterChest("chest_c11", 11, "Solar Bastion Chest", 16, 1140, 1400),
-        ChapterChest("chest_c12", 12, "Horizon Citadel Chest", 16, 1260, 1560),
-        ChapterChest("chest_c13", 13, "Nimbus Spire Chest", 16, 1400, 1740),
-        ChapterChest("chest_c14", 14, "Emerald Vault Chest", 16, 1550, 1920),
-        ChapterChest("chest_c15", 15, "Titan Quarry Chest", 16, 1700, 2120),
-        ChapterChest("chest_c16", 16, "Nova Summit Chest", 16, 1880, 2340),
-        ChapterChest("chest_c17", 17, "Eclipse Keep Chest", 16, 2060, 2580),
-        ChapterChest("chest_c18", 18, "Mirage Observatory Chest", 16, 2260, 2840),
-        ChapterChest("chest_c19", 19, "Singularity Gate Chest", 16, 2500, 3140),
-        ChapterChest("chest_c20", 20, "Astral Crown Vault", 18, 3200, 4000)
+        ChapterChest("chest_c1", 1, "Spark Valley Chest", 8, 150, 250),
+        ChapterChest("chest_c2", 2, "Cloud Foundry Chest", 8, 200, 400),
+        ChapterChest("chest_c3", 3, "Cobalt Forge Chest", 8, 240, 500),
+        ChapterChest("chest_c4", 4, "Jade Basin Chest", 8, 280, 580),
+        ChapterChest("chest_c5", 5, "Amber Canyon Chest", 16, 320, 680),
+        ChapterChest("chest_c6", 6, "Crimson Ridge Chest", 16, 360, 780),
+        ChapterChest("chest_c7", 7, "Obsidian Cavern Chest", 16, 400, 880),
+        ChapterChest("chest_c8", 8, "Frost Spire Chest", 16, 440, 980),
+        ChapterChest("chest_c9", 9, "Volt Harbor Chest", 16, 480, 1100),
+        ChapterChest("chest_c10", 10, "Prism Peak Chest", 16, 520, 1240),
+        ChapterChest("chest_c11", 11, "Solar Bastion Chest", 16, 560, 1400),
+        ChapterChest("chest_c12", 12, "Horizon Citadel Chest", 16, 600, 1560),
+        ChapterChest("chest_c13", 13, "Nimbus Spire Chest", 16, 650, 1740),
+        ChapterChest("chest_c14", 14, "Emerald Vault Chest", 16, 700, 1920),
+        ChapterChest("chest_c15", 15, "Titan Quarry Chest", 16, 750, 2120),
+        ChapterChest("chest_c16", 16, "Nova Summit Chest", 16, 800, 2340),
+        ChapterChest("chest_c17", 17, "Eclipse Keep Chest", 16, 850, 2580),
+        ChapterChest("chest_c18", 18, "Mirage Observatory Chest", 16, 900, 2840),
+        ChapterChest("chest_c19", 19, "Singularity Gate Chest", 16, 950, 3140),
+        ChapterChest("chest_c20", 20, "Astral Crown Vault", 18, 1200, 4000)
     )
 }

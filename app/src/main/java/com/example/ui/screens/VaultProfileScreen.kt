@@ -840,7 +840,7 @@ fun VaultProfileScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                text = "2 free full-app UI themes gifted with every limited buddy",
+                                text = "Full-app UI themes live here — preview and switch anytime",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.weight(1f)

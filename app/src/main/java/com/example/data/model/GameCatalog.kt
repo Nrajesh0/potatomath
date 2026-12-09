@@ -1,10 +1,12 @@
 package com.example.data.model
 
 import com.example.BuildConfig
+import kotlin.math.roundToInt
 
 object GameCatalog {
 
     val unreleasedCompanionsEnabled: Boolean get() = BuildConfig.DEBUG
+    val redeemCodesEnabled: Boolean get() = BuildConfig.DEBUG
 
     fun isMascotEnabled(id: String): Boolean =
         unreleasedCompanionsEnabled || (id != AURELIA_MASCOT_ID && id != CINDERELLA_MASCOT_ID)
@@ -63,13 +65,19 @@ object GameCatalog {
     const val CINDERELLA_THEME_MIDNIGHT_BALL_ID = "theme_midnight_ball"
     const val CINDERELLA_THEME_GLASS_SLIPPER_ID = "theme_glass_slipper"
     val frostGiftThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID, FROST_THEME_GLACIER_ID)
-    val aureliaGiftThemeIds: List<String> = listOf(AURELIA_THEME_LANTERN_NIGHT_ID, AURELIA_THEME_SUNDROP_BLOOM_ID)
-    val cinderellaGiftThemeIds: List<String> = listOf(CINDERELLA_THEME_MIDNIGHT_BALL_ID, CINDERELLA_THEME_GLASS_SLIPPER_ID)
+    val aureliaThemeIds: List<String> = listOf(AURELIA_THEME_LANTERN_NIGHT_ID, AURELIA_THEME_SUNDROP_BLOOM_ID)
+    val cinderellaThemeIds: List<String> = listOf(CINDERELLA_THEME_MIDNIGHT_BALL_ID, CINDERELLA_THEME_GLASS_SLIPPER_ID)
 
+    fun themeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
+        FROST_QUEEN_MASCOT_ID -> frostGiftThemeIds
+        AURELIA_MASCOT_ID -> aureliaThemeIds
+        CINDERELLA_MASCOT_ID -> cinderellaThemeIds
+        else -> emptyList()
+    }
+
+    /** Only Freya (first limited companion) includes her 2 full-app UI themes as free gifts. */
     fun giftThemeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
         FROST_QUEEN_MASCOT_ID -> frostGiftThemeIds
-        AURELIA_MASCOT_ID -> aureliaGiftThemeIds
-        CINDERELLA_MASCOT_ID -> cinderellaGiftThemeIds
         else -> emptyList()
     }
 
@@ -101,7 +109,7 @@ object GameCatalog {
             speciesLabel = "Cloud Bunny",
             personality = "Warm, dreamy cheerleader who celebrates every combo",
             perkLabel = "+15% Combo Coins",
-            costCoins = 400,
+            costCoins = 500,
             defaultColorHex = 0xFFF9A8D4,
             accentHex = 0xFFEC4899
         ),
@@ -111,7 +119,7 @@ object GameCatalog {
             speciesLabel = "Scholar Owl",
             personality = "Cool, analytical tactician obsessed with clean patterns",
             perkLabel = "+20% Squares XP",
-            costCoins = 950,
+            costCoins = 1200,
             defaultColorHex = 0xFF38BDF8,
             accentHex = 0xFF0284C7
         ),
@@ -121,7 +129,7 @@ object GameCatalog {
             speciesLabel = "Starlight Axolotl",
             personality = "Neon bioluminescent axolotl radiating effortless main-character energy",
             perkLabel = "+15% Quest Coins",
-            costCoins = 1650,
+            costCoins = 2200,
             defaultColorHex = 0xFFFF7EB6,
             accentHex = 0xFFEC4899
         ),
@@ -131,7 +139,7 @@ object GameCatalog {
             speciesLabel = "8-Bit Bot",
             personality = "Chaotic retro arcade glitch-hunter chasing top scores",
             perkLabel = "+20% Arcade Coins",
-            costCoins = 2600,
+            costCoins = 3500,
             defaultColorHex = 0xFF06B6D4,
             accentHex = 0xFF0891B2
         ),
@@ -190,7 +198,7 @@ object GameCatalog {
             avgSecondsPerQuestion = 4.6,
             varianceSeconds = 1.1,
             accuracyRate = 0.88,
-            rewardCoins = 55,
+            rewardCoins = 35,
             rewardXp = 70,
             badgeSymbol = "B1",
             accentHex = 0xFF18B86A,
@@ -207,7 +215,7 @@ object GameCatalog {
             avgSecondsPerQuestion = 3.5,
             varianceSeconds = 0.9,
             accuracyRate = 0.91,
-            rewardCoins = 80,
+            rewardCoins = 50,
             rewardXp = 100,
             badgeSymbol = "Z2",
             accentHex = 0xFF0EA5E9,
@@ -224,7 +232,7 @@ object GameCatalog {
             avgSecondsPerQuestion = 3.1,
             varianceSeconds = 0.7,
             accuracyRate = 0.93,
-            rewardCoins = 115,
+            rewardCoins = 75,
             rewardXp = 145,
             badgeSymbol = "P7",
             accentHex = 0xFF6366F1,
@@ -241,7 +249,7 @@ object GameCatalog {
             avgSecondsPerQuestion = 2.7,
             varianceSeconds = 0.6,
             accuracyRate = 0.94,
-            rewardCoins = 155,
+            rewardCoins = 100,
             rewardXp = 210,
             badgeSymbol = "NC",
             accentHex = 0xFFF59E0B,
@@ -258,7 +266,7 @@ object GameCatalog {
             avgSecondsPerQuestion = 2.25,
             varianceSeconds = 0.45,
             accuracyRate = 0.96,
-            rewardCoins = 200,
+            rewardCoins = 130,
             rewardXp = 290,
             badgeSymbol = "CX",
             accentHex = 0xFFEF4444,
@@ -275,7 +283,7 @@ object GameCatalog {
             avgSecondsPerQuestion = 1.9,
             varianceSeconds = 0.35,
             accuracyRate = 0.97,
-            rewardCoins = 260,
+            rewardCoins = 165,
             rewardXp = 420,
             badgeSymbol = "QA",
             accentHex = 0xFFD97706,
@@ -322,14 +330,14 @@ object GameCatalog {
         RewardItem("fx_fairy_godmother", "Comet Trail", "Ella Exclusive · Sweeping golden shooting comets & swirling starlight trails", RewardCategory.FX, 800, 0xFFFDE68A, "fairy_godmother", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("fx_midnight_chime", "Constellation Chart", "Ella Exclusive · Rotating golden star-chart mandala & orbiting lunar crescents", RewardCategory.FX, 1150, 0xFF60A5FA, "midnight_chime", exclusiveMascotId = CINDERELLA_MASCOT_ID),
 
-        // Full-App UI Themes (Free Gifts by default for ALL Limited Characters!)
+        // Full-App UI Themes (Freya's 2 themes are free launch gifts; subsequent limited themes cost 1,400 coins each)
         RewardItem(DEFAULT_THEME_ID, "Standard UI", "Uses your Settings palette & accent color", RewardCategory.THEME, 0, 0xFF94A3B8, "default"),
         RewardItem(FROST_THEME_BOREALIS_ID, "Aurora Night UI", "Freya Gift · Full-app northern lights sky, glowing aurora ribbons & floating light prisms", RewardCategory.THEME, 0, 0xFF67E8F9, "frost_blizzard", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
         RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Gift · Refracted crystal beams, prismatic glass cards & rotating spectrum mandalas", RewardCategory.THEME, 0, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
-        RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Gift · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 0, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID, isGift = true),
-        RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Gift · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 0, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID, isGift = true),
-        RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Gift · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 0, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID, isGift = true),
-        RewardItem(AURELIA_THEME_SUNDROP_BLOOM_ID, "Solstice Meadow UI", "Aurelia Gift · Full-app sunlit ivory & amber theme with blooming sun-lotus petals", RewardCategory.THEME, 0, 0xFFC084FC, "sundrop_bloom", exclusiveMascotId = AURELIA_MASCOT_ID, isGift = true),
+        RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Exclusive · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 1400, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Exclusive · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 1400, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Exclusive · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 1400, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem(AURELIA_THEME_SUNDROP_BLOOM_ID, "Solstice Meadow UI", "Aurelia Exclusive · Full-app sunlit ivory & amber theme with blooming sun-lotus petals", RewardCategory.THEME, 1400, 0xFFC084FC, "sundrop_bloom", exclusiveMascotId = AURELIA_MASCOT_ID),
 
         // Coats / Color Styles
         RewardItem("color_default", "Signature Coat", "Each mascot's original studio colors", RewardCategory.COLOR, 0, 0xFF2ED48F, "default"),
@@ -356,9 +364,17 @@ object GameCatalog {
         RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID)
     )
 
-    const val STREAK_FREEZE_COST = 350
+    const val STREAK_FREEZE_COST = 400
     const val STREAK_FREEZE_MAX = 5
-    const val PRESTIGE_STAR_COST = 1500
+    const val PRESTIGE_STAR_COST = 2000
+    const val DAILY_HIGH_FIVE_COINS = 20
+    const val MISTAKE_MASTERY_COINS = 10
+
+    fun questReplayCoins(baseRewardCoins: Int): Int =
+        (baseRewardCoins / 5).coerceIn(10, 45)
+
+    fun botRepeatCoins(baseRewardCoins: Int): Int =
+        (baseRewardCoins * 0.20).roundToInt().coerceAtLeast(8)
 
     fun dailyChallengeMedalForScore(score: Int): String = when {
         score >= 2000 -> "DIAMOND"
@@ -377,10 +393,10 @@ object GameCatalog {
     }
 
     fun dailyChallengeMedalBonus(medal: String): Int = when (medal) {
-        "DIAMOND" -> 160
-        "GOLD" -> 110
-        "SILVER" -> 65
-        "BRONZE" -> 35
+        "DIAMOND" -> 125
+        "GOLD" -> 85
+        "SILVER" -> 50
+        "BRONZE" -> 25
         else -> 0
     }
 

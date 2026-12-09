@@ -85,6 +85,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.QuestProgressEntity
+import com.example.data.model.GameCatalog
 import com.example.data.model.QuestCampaignCatalog
 import com.example.data.model.QuestNode
 import com.example.data.model.QuestRuleType
@@ -1688,7 +1689,11 @@ fun QuestStageBriefingSheet(
                                 if (assistActive) palette.skyDeep else palette.amberDeep
                             )
                         } else {
-                            val reward = if ((previousProgress?.starsEarned ?: 0) > 0) "+${node.rewardCoins / 3}c" else "+${node.rewardCoins}c"
+                            val reward = if ((previousProgress?.starsEarned ?: 0) > 0) {
+                                "+${GameCatalog.questReplayCoins(node.rewardCoins)}c"
+                            } else {
+                                "+${node.rewardCoins}c"
+                            }
                             StageBriefSpec("REWARD", reward, palette.emeraldDeep)
                         }
                     }

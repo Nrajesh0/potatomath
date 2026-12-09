@@ -359,12 +359,17 @@ class NumSparkRepositoryTest {
     fun redeemCode_frenchFries_grantsCoinsAndNormalizesInput() = runBlocking {
         repo.ensureInitialized()
         val first = repo.redeemCode("  french fries ")
-        assertTrue(first is RedeemCodeResult.CoinsGranted)
-        assertEquals(99_999, dao.currentProfile().sparkCoins)
+        assertEquals(BuildConfig.DEBUG, first is RedeemCodeResult.CoinsGranted)
+        if (BuildConfig.DEBUG) {
+            assertEquals(99_999, dao.currentProfile().sparkCoins)
 
-        val second = repo.redeemCode("FRENCHFRIES")
-        assertTrue(second is RedeemCodeResult.CoinsGranted)
-        assertEquals(109_999, dao.currentProfile().sparkCoins)
+            val second = repo.redeemCode("FRENCHFRIES")
+            assertTrue(second is RedeemCodeResult.CoinsGranted)
+            assertEquals(109_999, dao.currentProfile().sparkCoins)
+        }
+
+        val freyaResult = repo.redeemCode(GameCatalog.FROST_PROMO_CODE)
+        assertEquals(BuildConfig.DEBUG, freyaResult is RedeemCodeResult.MascotUnlocked)
     }
 
     @Test
@@ -718,7 +723,7 @@ class NumSparkRepositoryTest {
         assertEquals("hat_glass_tiara", restored.profile.equippedHatId)
         assertEquals("fx_none", restored.profile.equippedFxId)
         assertEquals(GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID, restored.profile.equippedThemeId)
-        assertTrue(dao.isRewardUnlocked(GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID))
+        assertFalse(dao.isRewardUnlocked(GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID))
         assertEquals(firstSeen, restored.profile.frostEventFirstSeenEpochDay)
         val parsed = repo.parseAndValidateBackup(repo.exportBackupJson().first) as BackupParseResult.Valid
         assertEquals(2, parsed.snapshot.profile.aureliaPromoPopupShownCount)
@@ -734,7 +739,7 @@ class NumSparkRepositoryTest {
         for ((code, mascotId, marker) in cases) {
             val result = repo.redeemCode(code)
             assertEquals(BuildConfig.DEBUG, result is RedeemCodeResult.MascotUnlocked)
-            val theme = GameCatalog.giftThemeIdsForMascot(mascotId).first()
+            val theme = GameCatalog.themeIdsForMascot(mascotId).first()
             val restored = repo.restoreBackupSnapshot(
                 snapshot.copy(
                     profile = snapshot.profile.copy(equippedMascotId = mascotId, equippedFxId = theme),

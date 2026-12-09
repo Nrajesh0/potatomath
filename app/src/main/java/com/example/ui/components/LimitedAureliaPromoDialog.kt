@@ -710,7 +710,7 @@ fun LimitedAureliaPromoDialog(
                                         style = MaterialTheme.typography.labelMedium
                                     )
                                     Text(
-                                        text = "2 Free Themes",
+                                        text = "2 UI Themes",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.Bold
                                         ),

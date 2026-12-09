@@ -44,7 +44,8 @@ class ReminderBroadcastReceiver : BroadcastReceiver() {
         val (title, body) = prompts[daySeed.coerceIn(0, prompts.lastIndex)]
 
         val notification = NotificationCompat.Builder(context, DailyReminderScheduler.CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_stat_notification)
+            .setColor(0xFFF2563E.toInt())
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)

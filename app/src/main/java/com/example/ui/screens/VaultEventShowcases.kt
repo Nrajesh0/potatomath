@@ -538,9 +538,9 @@ internal fun LimitedSunLanternShowcaseCard(
                         )
                         Text(
                             text = if (unlocked) {
-                                "Yours forever · 2 Free Full-App UI Themes gifted in Studio → Themes + solstice crowns & blossom gowns."
+                                "Yours forever · Unlock her 2 exclusive UI Themes in Studio → Themes + solstice crowns & blossom gowns."
                             } else {
-                                "Limited banner · Keep forever + 2 Free Full-App UI Themes gifted on unlock!"
+                                "Limited banner · Keep forever + 2 exclusive Full-App UI Themes in Studio!"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFF3E8FF).copy(alpha = 0.90f),
@@ -813,9 +813,9 @@ internal fun CinderellaShowcaseCard(
                         )
                         Text(
                             text = if (unlocked) {
-                                "Yours forever · 2 Free Full-App UI Themes gifted in Studio → Themes + lunar tiaras & starlight gowns."
+                                "Yours forever · Unlock her 2 exclusive UI Themes in Studio → Themes + lunar tiaras & starlight gowns."
                             } else {
-                                "Limited event · Keep forever + 2 Free Full-App UI Themes gifted on unlock!"
+                                "Limited event · Keep forever + 2 exclusive Full-App UI Themes in Studio!"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFDBEAFE).copy(alpha = 0.90f),

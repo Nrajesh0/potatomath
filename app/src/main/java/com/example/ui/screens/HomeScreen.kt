@@ -802,7 +802,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "5,500 Coins · +25% Rewards + 2 Free UI Themes",
+                                    text = "5,500 Coins · +25% Rewards + 2 Exclusive UI Themes",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFE9D5FF).copy(alpha = 0.90f),
                                     maxLines = 1,

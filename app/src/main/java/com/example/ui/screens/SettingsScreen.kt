@@ -453,18 +453,20 @@ fun SettingsScreen(
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
-                item {
-                    SettingsValueRow(
-                        icon = Icons.Rounded.CardGiftcard,
-                        title = "Redeem Code",
-                        value = "",
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            activeSheet = SettingsSheet.REDEEM_CODE
-                        },
-                        testTag = "toggle_redeem_section"
-                    )
-                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                if (BuildConfig.DEBUG) {
+                    item {
+                        SettingsValueRow(
+                            icon = Icons.Rounded.CardGiftcard,
+                            title = "Redeem Code",
+                            value = "",
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                activeSheet = SettingsSheet.REDEEM_CODE
+                            },
+                            testTag = "toggle_redeem_section"
+                        )
+                        HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                    }
                 }
 
                 item {
@@ -970,59 +972,61 @@ fun SettingsScreen(
                     }
 
                     SettingsSheet.REDEEM_CODE -> {
-                        val submitCode = {
-                            val trimmed = codeDraft.trim()
-                            if (trimmed.isNotEmpty()) {
-                                focusManager.clearFocus()
-                                keyboardController?.hide()
-                                onRedeemCode(trimmed)
-                                codeDraft = ""
-                                activeSheet = null
+                        if (BuildConfig.DEBUG) {
+                            val submitCode = {
+                                val trimmed = codeDraft.trim()
+                                if (trimmed.isNotEmpty()) {
+                                    focusManager.clearFocus()
+                                    keyboardController?.hide()
+                                    onRedeemCode(trimmed)
+                                    codeDraft = ""
+                                    activeSheet = null
+                                }
                             }
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 24.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Text(
-                                text = "Redeem Promo Code",
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = NunitoFontFamily,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Enter a reward or early tester code to claim coins.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            OutlinedTextField(
-                                value = codeDraft,
-                                onValueChange = { if (it.length <= 24) codeDraft = it },
-                                singleLine = true,
-                                placeholder = { Text("Enter code") },
-                                keyboardOptions = KeyboardOptions(
-                                    capitalization = KeyboardCapitalization.Characters,
-                                    imeAction = ImeAction.Done
-                                ),
-                                keyboardActions = KeyboardActions(onDone = { submitCode() }),
-                                shape = RoundedCornerShape(14.dp),
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("redeem_code_input")
-                            )
-                            ChunkyButton(
-                                text = "Redeem Code",
-                                height = 50.dp,
-                                onClick = submitCode,
-                                testTag = "redeem_code_button",
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                            Spacer(Modifier.height(12.dp))
+                                    .navigationBarsPadding()
+                                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Text(
+                                    text = "Redeem Promo Code",
+                                    style = MaterialTheme.typography.titleLarge.copy(
+                                        fontFamily = NunitoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Enter a developer or early tester code.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                OutlinedTextField(
+                                    value = codeDraft,
+                                    onValueChange = { if (it.length <= 24) codeDraft = it },
+                                    singleLine = true,
+                                    placeholder = { Text("Enter code") },
+                                    keyboardOptions = KeyboardOptions(
+                                        capitalization = KeyboardCapitalization.Characters,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(onDone = { submitCode() }),
+                                    shape = RoundedCornerShape(14.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("redeem_code_input")
+                                )
+                                ChunkyButton(
+                                    text = "Redeem Code",
+                                    height = 50.dp,
+                                    onClick = submitCode,
+                                    testTag = "redeem_code_button",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(12.dp))
+                            }
                         }
                     }
 

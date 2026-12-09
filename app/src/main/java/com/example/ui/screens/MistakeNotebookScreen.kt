@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.GameCatalog
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
@@ -271,7 +272,7 @@ fun MistakeNotebookScreen(
                                         color = palette.heroInk
                                     )
                                     Text(
-                                        text = "${masteredMistakes.size} redeemed · Solve any mistake 2× to master (+15c)",
+                                        text = "${masteredMistakes.size} redeemed · Solve any mistake 2× to master (+${GameCatalog.MISTAKE_MASTERY_COINS}c)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.heroMutedInk
                                     )

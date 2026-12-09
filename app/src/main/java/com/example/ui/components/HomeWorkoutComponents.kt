@@ -67,9 +67,9 @@ private data class MilestoneChestSpec(
 )
 
 private val dailyMilestoneChests = listOf(
-    MilestoneChestSpec(1, "Bronze Pouch", "Bronze", 1, 35, 35),
-    MilestoneChestSpec(2, "Silver Crate", "Silver", 2, 60, 60),
-    MilestoneChestSpec(3, "Royal Chest", "Royal", 3, 120, 100)
+    MilestoneChestSpec(1, "Bronze Pouch", "Bronze", 1, 30, 35),
+    MilestoneChestSpec(2, "Silver Crate", "Silver", 2, 50, 60),
+    MilestoneChestSpec(3, "Royal Chest", "Royal", 3, 100, 100)
 )
 
 @Composable

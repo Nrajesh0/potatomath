@@ -64,22 +64,22 @@ private data class ThemeTourStop(
 private val themeTourStops = listOf(
     ThemeTourStop(
         title = "Themes Tab",
-        description = "Full-app themes now live in Studio → Themes! Celebrating our first limited buddy Freya, both themes are free gifts."
+        description = "Full-app themes live in Studio → Themes! Customize your entire app look with companion themes."
     ),
     ThemeTourStop(
         title = "Try & Apply",
-        description = "Preview Aurora Night UI or Prism Glass UI below — or apply any style right from the gallery."
+        description = "Preview Aurora Night UI or Prism Glass UI below — or apply any unlocked theme right from the gallery."
     ),
     ThemeTourStop(
         title = "Switch Anytime",
-        description = "You can swap back to Standard UI or switch between your gifted themes anytime here in Studio."
+        description = "You can swap back to Standard UI or switch between your unlocked themes anytime here in Studio."
     )
 )
 
 /**
  * Compact onboarding-style guided tour matching [GuidedAppTourOverlay]:
- * anchored above the bottom dock, explains that Themes now have their own Studio tab
- * and are free gifts for our first limited character Freya, and lets the user apply them in 1 tap.
+ * anchored above the bottom dock, explains that full-app Themes live in Studio → Themes,
+ * and lets the user preview and apply unlocked themes in 1 tap.
  */
 @Composable
 fun FrostThemeTourOverlay(

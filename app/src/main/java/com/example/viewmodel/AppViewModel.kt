@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.example.BuildConfig
 import com.example.audio.SoundEffectEngine
 import com.example.data.backup.BackupFileHelper
 import com.example.data.backup.BackupParseResult
@@ -641,6 +642,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     }
 
     fun redeemCode(code: String) {
+        if (!BuildConfig.DEBUG) return
         viewModelScope.launch {
             when (val result = repository.redeemCode(code)) {
                 is com.example.data.repository.RedeemCodeResult.CoinsGranted -> {

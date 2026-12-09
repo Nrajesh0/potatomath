@@ -843,7 +843,7 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `aurelia is scheduled for Dec 15 8 AM to Jan 15 with paid gear, 2 free gift UI themes, and 3-open cap`() {
+    fun `aurelia is scheduled for Dec 15 8 AM to Jan 15 with paid gear, 2 paid 1400c UI themes, and 3-open cap`() {
         GameCatalog.resetHiddenEventOverridesForTesting()
         try {
             assertTrue(GameCatalog.SHOW_AURELIA_EVENT)
@@ -890,13 +890,14 @@ class MathQuestionGeneratorTest {
                 )
             }
 
-            // Both Aurelia Full-App UI themes are FREE gifts by default
-            GameCatalog.aureliaGiftThemeIds.forEach { id ->
+            // Both Aurelia Full-App UI themes cost 1,400 coins each (not free gifts)
+            assertTrue(GameCatalog.giftThemeIdsForMascot(GameCatalog.AURELIA_MASCOT_ID).isEmpty())
+            GameCatalog.aureliaThemeIds.forEach { id ->
                 val reward = GameCatalog.rewards.first { it.id == id }
                 assertEquals(com.example.data.model.RewardCategory.THEME, reward.category)
                 assertEquals(GameCatalog.AURELIA_MASCOT_ID, reward.exclusiveMascotId)
-                assertEquals(0, reward.costCoins)
-                assertTrue("Expected Aurelia UI theme $id to be marked isGift", reward.isGift)
+                assertEquals(1400, reward.costCoins)
+                assertFalse("Expected Aurelia UI theme $id not to be marked isGift", reward.isGift)
             }
 
             assertEquals(
@@ -931,7 +932,7 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `ella is hidden by default as 3rd limited character with paid gear and 2 free gift UI themes when unhidden via getlimited3`() {
+    fun `ella is hidden by default as 3rd limited character with paid gear and 2 paid 1400c UI themes when unhidden via getlimited3`() {
         GameCatalog.resetHiddenEventOverridesForTesting()
         try {
             assertFalse(GameCatalog.SHOW_CINDERELLA_EVENT)
@@ -959,7 +960,7 @@ class MathQuestionGeneratorTest {
                 "color_pink_blossom_gown",
                 "title_midnight_royalty"
             )
-            val ellaThemeIds = GameCatalog.cinderellaGiftThemeIds
+            val ellaThemeIds = GameCatalog.cinderellaThemeIds
             val ellaAllIds = ellaPaidGearIds + ellaThemeIds
 
             ellaPaidGearIds.forEach { id ->
@@ -969,11 +970,12 @@ class MathQuestionGeneratorTest {
                 assertTrue("Expected Ella paid gear $id to cost > 0 coins", reward.costCoins > 0)
                 assertFalse("Expected Ella item $id to be hidden by default", GameCatalog.isRewardVisibleInShop(reward, setOf(GameCatalog.CINDERELLA_MASCOT_ID, id), dayZero, dayZero))
             }
+            assertTrue(GameCatalog.giftThemeIdsForMascot(GameCatalog.CINDERELLA_MASCOT_ID).isEmpty())
             ellaThemeIds.forEach { id ->
                 val reward = GameCatalog.rewards.first { it.id == id }
                 assertEquals(GameCatalog.CINDERELLA_MASCOT_ID, reward.exclusiveMascotId)
-                assertEquals(0, reward.costCoins)
-                assertTrue("Expected Ella UI theme $id to be marked isGift", reward.isGift)
+                assertEquals(1400, reward.costCoins)
+                assertFalse("Expected Ella UI theme $id not to be marked isGift", reward.isGift)
                 assertFalse("Expected Ella theme $id to be hidden by default", GameCatalog.isRewardVisibleInShop(reward, setOf(GameCatalog.CINDERELLA_MASCOT_ID, id), dayZero, dayZero))
             }
 
