@@ -44,7 +44,7 @@ The app uses Kotlin, Jetpack Compose, and Room. With JDK 21 and Android SDK 36.1
 
 ## Android builds in GitHub Actions
 
-The **Android Play and Developer Builds** workflow runs when a push to `main` raises `versionCode` in `app/build.gradle.kts`. You can also run it from the **Actions** tab. Both downloads are attached to the workflow run.
+The **Android Play and Developer Builds** workflow runs when a push to `main` raises `versionCode` in `app/build.gradle.kts`. You can also run it from the **Actions** tab. Both downloads are attached to the workflow run and its GitHub Release. The developer APK is published first as a prerelease. After the signed Play bundle passes verification, it is attached and the release is marked complete. A signing failure leaves the developer APK available in the prerelease.
 
 | Download | Application ID | Use |
 | --- | --- | --- |
