@@ -64,18 +64,19 @@ object GameCatalog {
     const val AURELIA_THEME_SUNDROP_BLOOM_ID = "fx_sundrop_bloom"
     const val CINDERELLA_THEME_MIDNIGHT_BALL_ID = "theme_midnight_ball"
     const val CINDERELLA_THEME_GLASS_SLIPPER_ID = "theme_glass_slipper"
-    val frostGiftThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID, FROST_THEME_GLACIER_ID)
+    val frostThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID, FROST_THEME_GLACIER_ID)
+    val frostGiftThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID)
     val aureliaThemeIds: List<String> = listOf(AURELIA_THEME_LANTERN_NIGHT_ID, AURELIA_THEME_SUNDROP_BLOOM_ID)
     val cinderellaThemeIds: List<String> = listOf(CINDERELLA_THEME_MIDNIGHT_BALL_ID, CINDERELLA_THEME_GLASS_SLIPPER_ID)
 
     fun themeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
-        FROST_QUEEN_MASCOT_ID -> frostGiftThemeIds
+        FROST_QUEEN_MASCOT_ID -> frostThemeIds
         AURELIA_MASCOT_ID -> aureliaThemeIds
         CINDERELLA_MASCOT_ID -> cinderellaThemeIds
         else -> emptyList()
     }
 
-    /** Only Freya (first limited companion) includes her 2 full-app UI themes as free gifts. */
+    /** Only Freya's Aurora Night UI theme is included as a free launch gift; all other companion themes cost 1,400 coins. */
     fun giftThemeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
         FROST_QUEEN_MASCOT_ID -> frostGiftThemeIds
         else -> emptyList()
@@ -330,10 +331,10 @@ object GameCatalog {
         RewardItem("fx_fairy_godmother", "Comet Trail", "Ella Exclusive · Sweeping golden shooting comets & swirling starlight trails", RewardCategory.FX, 800, 0xFFFDE68A, "fairy_godmother", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("fx_midnight_chime", "Constellation Chart", "Ella Exclusive · Rotating golden star-chart mandala & orbiting lunar crescents", RewardCategory.FX, 1150, 0xFF60A5FA, "midnight_chime", exclusiveMascotId = CINDERELLA_MASCOT_ID),
 
-        // Full-App UI Themes (Freya's 2 themes are free launch gifts; subsequent limited themes cost 1,400 coins each)
+        // Full-App UI Themes (Freya's Aurora Night UI is a free launch gift; all other companion themes cost 1,400 coins each)
         RewardItem(DEFAULT_THEME_ID, "Standard UI", "Uses your Settings palette & accent color", RewardCategory.THEME, 0, 0xFF94A3B8, "default"),
         RewardItem(FROST_THEME_BOREALIS_ID, "Aurora Night UI", "Freya Gift · Full-app northern lights sky, glowing aurora ribbons & floating light prisms", RewardCategory.THEME, 0, 0xFF67E8F9, "frost_blizzard", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
-        RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Gift · Refracted crystal beams, prismatic glass cards & rotating spectrum mandalas", RewardCategory.THEME, 0, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
+        RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Exclusive · Refracted crystal beams, prismatic glass cards & rotating spectrum mandalas", RewardCategory.THEME, 1400, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
         RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Exclusive · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 1400, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Exclusive · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 1400, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Exclusive · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 1400, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID),

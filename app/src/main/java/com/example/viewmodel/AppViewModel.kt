@@ -373,7 +373,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         accentHex = mascot.accentHex,
                         isMascot = true,
                         customNote = if (hasFreeGiftThemes) {
-                            "Gift Unlocked: 2 Free Full-App UI Themes in Studio → Themes!"
+                            "Bonus Unlocked: Aurora Night UI Theme in Studio → Themes!"
                         } else null
                     )
                 }
@@ -680,7 +680,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         val note = when (result.mascot.id) {
                             GameCatalog.AURELIA_MASCOT_ID -> "Unlocked via GETLIMITED2 · All Aurelia Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
                             GameCatalog.CINDERELLA_MASCOT_ID -> "Unlocked via GETLIMITED3 · All Ella Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
-                            else -> "Unlocked via GETFREYA · Includes All Freya Hats, Effects, Coats, Title & 2 Free Full-App UI Themes!"
+                            else -> "Unlocked via GETFREYA · Includes All Freya Hats, Effects, Coats, Title & UI Themes!"
                         }
                         _unlockEvent.value = UnlockCelebrationEvent(
                             id = result.mascot.id,

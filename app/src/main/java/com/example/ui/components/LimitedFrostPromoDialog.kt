@@ -718,7 +718,7 @@ fun LimitedFrostPromoDialog(
                                 Spacer(Modifier.height(10.dp))
 
                                 Text(
-                                    text = "Includes 2 Free Full-App UI Themes · Keep Freya forever!",
+                                    text = "Includes Aurora Night UI Theme · Keep Freya forever!",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF7DD3FC).copy(alpha = 0.78f),
                                     textAlign = TextAlign.Center

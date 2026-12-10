@@ -64,11 +64,11 @@ private data class ThemeTourStop(
 private val themeTourStops = listOf(
     ThemeTourStop(
         title = "Themes Tab",
-        description = "Full-app themes live in Studio → Themes! Customize your entire app look with companion themes."
+        description = "Full-app themes live in Studio → Themes! Freya unlocks Aurora Night UI right away, plus more themes to collect with coins."
     ),
     ThemeTourStop(
         title = "Try & Apply",
-        description = "Preview Aurora Night UI or Prism Glass UI below — or apply any unlocked theme right from the gallery."
+        description = "Tap Aurora Night below to apply it right now, or toggle back to Standard UI anytime from the gallery."
     ),
     ThemeTourStop(
         title = "Switch Anytime",
@@ -216,10 +216,10 @@ fun FrostThemeTourOverlay(
                                 modifier = Modifier.weight(1f)
                             )
                             QuickThemeChip(
-                                label = "Prism Glass",
-                                isActive = profile.equippedThemeId == GameCatalog.FROST_THEME_GLACIER_ID,
-                                onClick = { onApplyTheme(GameCatalog.FROST_THEME_GLACIER_ID) },
-                                testTag = "frost_theme_tour_apply_glacier",
+                                label = "Standard UI",
+                                isActive = profile.equippedThemeId == GameCatalog.DEFAULT_THEME_ID,
+                                onClick = { onApplyTheme(GameCatalog.DEFAULT_THEME_ID) },
+                                testTag = "frost_theme_tour_apply_standard",
                                 modifier = Modifier.weight(1f)
                             )
                         }

@@ -285,9 +285,9 @@ internal fun LimitedFrostShowcaseCard(
                         )
                         Text(
                             text = if (unlocked) {
-                                "Yours forever · 2 Free Full-App UI Themes gifted in Studio → Themes + prism crowns & aurora gowns."
+                                "Yours forever · Aurora Night UI included in Studio → Themes + Prism Glass UI, prism crowns & aurora gowns."
                             } else {
-                                "30-day event · Keep forever + 2 Free Full-App UI Themes gifted on unlock!"
+                                "30-day event · Keep forever + Aurora Night UI theme included on unlock!"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFBAE6FD).copy(alpha = 0.88f),

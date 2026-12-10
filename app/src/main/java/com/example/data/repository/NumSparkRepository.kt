@@ -236,7 +236,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             val ownsFreya = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
             val boughtSkinsBefore = dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID) ||
                 dao.isRewardUnlocked(GameCatalog.FROST_THEME_GLACIER_ID) ||
-                cleanTheme in GameCatalog.frostGiftThemeIds
+                cleanTheme in GameCatalog.frostThemeIds
 
             val shouldGiftFrostThemes = ownsFreya || boughtSkinsBefore
             if (shouldGiftFrostThemes) {

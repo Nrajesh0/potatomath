@@ -745,17 +745,21 @@ class MathQuestionGeneratorTest {
             assertTrue("Expected Freya item $id to cost > 0 coins", reward.costCoins > 0)
         }
 
-        val freyaGiftThemeIds = listOf(
-            GameCatalog.FROST_THEME_BOREALIS_ID,
-            GameCatalog.FROST_THEME_GLACIER_ID
+        assertEquals(
+            listOf(GameCatalog.FROST_THEME_BOREALIS_ID),
+            GameCatalog.giftThemeIdsForMascot(GameCatalog.FROST_QUEEN_MASCOT_ID)
         )
-        freyaGiftThemeIds.forEach { id ->
-            val reward = GameCatalog.rewards.first { it.id == id }
-            assertEquals(com.example.data.model.RewardCategory.THEME, reward.category)
-            assertEquals(GameCatalog.FROST_QUEEN_MASCOT_ID, reward.exclusiveMascotId)
-            assertEquals(0, reward.costCoins)
-            assertTrue("Expected Freya UI theme $id to be marked isGift", reward.isGift)
-        }
+        val auroraTheme = GameCatalog.rewards.first { it.id == GameCatalog.FROST_THEME_BOREALIS_ID }
+        assertEquals(com.example.data.model.RewardCategory.THEME, auroraTheme.category)
+        assertEquals(GameCatalog.FROST_QUEEN_MASCOT_ID, auroraTheme.exclusiveMascotId)
+        assertEquals(0, auroraTheme.costCoins)
+        assertTrue("Expected Aurora Night UI to be marked isGift", auroraTheme.isGift)
+
+        val prismTheme = GameCatalog.rewards.first { it.id == GameCatalog.FROST_THEME_GLACIER_ID }
+        assertEquals(com.example.data.model.RewardCategory.THEME, prismTheme.category)
+        assertEquals(GameCatalog.FROST_QUEEN_MASCOT_ID, prismTheme.exclusiveMascotId)
+        assertEquals(1400, prismTheme.costCoins)
+        assertFalse("Expected Prism Glass UI not to be marked isGift", prismTheme.isGift)
 
         // No full-app UI theme remains under Effects (FX) category
         assertTrue(
