@@ -155,7 +155,7 @@ class CloudAccountViewModel(
             res.onSuccess {
                 onDeleted()
             }.onFailure { err ->
-                onError(err.localizedMessage ?: "Re-authenticate with Google before deleting your account.")
+                onError(err.localizedMessage ?: "Unable to delete cloud account right now. Please try again.")
             }
         }
     }

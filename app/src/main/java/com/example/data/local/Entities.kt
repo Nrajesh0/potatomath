@@ -164,6 +164,15 @@ data class MistakeRecordEntity(
     val lastMissedMillis: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "credited_purchases")
+data class CreditedPurchaseEntity(
+    @PrimaryKey val tokenHash: String,
+    val productId: String,
+    val coinsCredited: Int,
+    val gemsCredited: Int,
+    val creditedAtMillis: Long = System.currentTimeMillis()
+)
+
 data class DailyActivityCount(
     val epochDay: Long,
     val totalSolved: Int

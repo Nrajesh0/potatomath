@@ -1,6 +1,7 @@
 package com.example
 
 import com.example.data.local.ClaimedChestEntity
+import com.example.data.local.CreditedPurchaseEntity
 import com.example.data.local.DailyActivityCount
 import com.example.data.local.DailyMissionEntity
 import com.example.data.local.MemoryFactEntity
@@ -911,6 +912,112 @@ class NumSparkRepositoryTest {
         assertTrue(dao.currentProfile().mascotSavedCoats.contains("mascot_pip=color_pip_gold"))
         assertTrue(dao.currentProfile().mascotSavedCoats.contains("mascot_mochi=color_mochi_berry"))
     }
+
+    @Test
+    fun applyVerifiedPlayPurchase_isIdempotentAndReconcilesWithServerBalance() = runBlocking {
+        repo.ensureInitialized()
+        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 250, sparkGems = 15))
+
+        val first = repo.applyVerifiedPlayPurchase(
+            tokenHash = "sha256_token_abc",
+            productId = "pack_gems_starter",
+            coinsForToken = 0,
+            gemsForToken = 80,
+            serverSparkCoins = 100,
+            serverSparkGems = 80
+        )
+        assertTrue("First application of verified token must credit", first)
+        assertEquals(250, dao.currentProfile().sparkCoins)
+        assertEquals(95, dao.currentProfile().sparkGems)
+        assertTrue(dao.isPurchaseTokenCredited("sha256_token_abc"))
+
+        // Retry / crash-recovery with the same tokenHash must NOT double-credit
+        val retry = repo.applyVerifiedPlayPurchase(
+            tokenHash = "sha256_token_abc",
+            productId = "pack_gems_starter",
+            coinsForToken = 0,
+            gemsForToken = 80,
+            serverSparkCoins = 100,
+            serverSparkGems = 80
+        )
+        assertFalse("Duplicate tokenHash must be ignored", retry)
+        assertEquals(95, dao.currentProfile().sparkGems)
+
+        // New token where serverSparkCoins exceeds local balance adopts server ceiling
+        val secondToken = repo.applyVerifiedPlayPurchase(
+            tokenHash = "sha256_token_def",
+            productId = "pack_coins_treasury",
+            coinsForToken = 5000,
+            gemsForToken = 0,
+            serverSparkCoins = 6000,
+            serverSparkGems = 80
+        )
+        assertTrue(secondToken)
+        assertEquals(6000, dao.currentProfile().sparkCoins)
+    }
+
+    @Test
+    fun observeCurrentWeekXp_countsOnlyActiveWeekAndExcludesPriorWeeks() = runBlocking {
+        repo.ensureInitialized()
+        val (weekStart, weekEnd) = repo.weekEpochDayRange()
+        dao.upsertProfile(dao.currentProfile().copy(xp = 9999))
+
+        dao.insertSessions(
+            listOf(
+                SessionHistoryEntity(
+                    epochDay = weekStart,
+                    mode = GameMode.SPEED_DRILL.name,
+                    difficulty = Difficulty.MEDIUM.name,
+                    durationSeconds = 60,
+                    totalAnswered = 15,
+                    correctCount = 14,
+                    wrongCount = 1,
+                    accuracyPercent = 93,
+                    score = 500,
+                    qpm = 14.0,
+                    maxCombo = 10,
+                    peakTier = 1,
+                    xpEarned = 140,
+                    coinsEarned = 30
+                ),
+                SessionHistoryEntity(
+                    epochDay = weekEnd,
+                    mode = GameMode.ARCADE_DROP.name,
+                    difficulty = Difficulty.HARD.name,
+                    durationSeconds = 60,
+                    totalAnswered = 12,
+                    correctCount = 10,
+                    wrongCount = 2,
+                    accuracyPercent = 83,
+                    score = 420,
+                    qpm = 10.0,
+                    maxCombo = 7,
+                    peakTier = 1,
+                    xpEarned = 110,
+                    coinsEarned = 25
+                ),
+                SessionHistoryEntity(
+                    epochDay = weekStart - 1L,
+                    mode = GameMode.SPEED_DRILL.name,
+                    difficulty = Difficulty.EXPERT.name,
+                    durationSeconds = 60,
+                    totalAnswered = 30,
+                    correctCount = 30,
+                    wrongCount = 0,
+                    accuracyPercent = 100,
+                    score = 1800,
+                    qpm = 30.0,
+                    maxCombo = 30,
+                    peakTier = 3,
+                    xpEarned = 750,
+                    coinsEarned = 90
+                )
+            )
+        )
+
+        assertEquals(250, repo.observeCurrentWeekXp().first())
+        assertEquals(2, dao.getSessionsForWeekOnce(weekStart, weekEnd).size)
+    }
 }
 
 /**
@@ -926,6 +1033,7 @@ private class FakeNumSparkDao : NumSparkDao {
     private val opStatsFlow = MutableStateFlow<Map<String, OperationStatEntity>>(emptyMap())
     private val memoryFactsFlow = MutableStateFlow<Map<String, MemoryFactEntity>>(emptyMap())
     private val mistakesFlow = MutableStateFlow<Map<String, MistakeRecordEntity>>(emptyMap())
+    private val creditedPurchasesFlow = MutableStateFlow<Map<String, CreditedPurchaseEntity>>(emptyMap())
     private var nextSessionId = 1L
 
     fun currentProfile(): UserProfileEntity = profileFlow.value ?: UserProfileEntity()
@@ -1117,6 +1225,45 @@ private class FakeNumSparkDao : NumSparkDao {
 
     override suspend fun deleteMistake(expression: String) {
         mistakesFlow.value = mistakesFlow.value - expression
+    }
+
+    override fun observeWeeklyXp(startEpochDay: Long, endEpochDay: Long): Flow<Int> =
+        sessionsFlow.map { list ->
+            list.filter { it.epochDay in startEpochDay..endEpochDay }.sumOf { it.xpEarned }
+        }
+
+    override suspend fun getWeeklyXpOnce(startEpochDay: Long, endEpochDay: Long): Int =
+        sessionsFlow.value.filter { it.epochDay in startEpochDay..endEpochDay }.sumOf { it.xpEarned }
+
+    override suspend fun getSessionsForWeekOnce(
+        startEpochDay: Long,
+        endEpochDay: Long
+    ): List<SessionHistoryEntity> =
+        sessionsFlow.value
+            .filter { it.epochDay in startEpochDay..endEpochDay }
+            .sortedByDescending { it.timestampMillis }
+            .take(80)
+
+    override suspend fun isPurchaseTokenCredited(tokenHash: String): Boolean =
+        creditedPurchasesFlow.value.containsKey(tokenHash)
+
+    override suspend fun getAllCreditedPurchasesOnce(): List<CreditedPurchaseEntity> =
+        creditedPurchasesFlow.value.values.toList()
+
+    override suspend fun insertCreditedPurchase(purchase: CreditedPurchaseEntity): Long {
+        if (creditedPurchasesFlow.value.containsKey(purchase.tokenHash)) return -1L
+        creditedPurchasesFlow.value = creditedPurchasesFlow.value + (purchase.tokenHash to purchase)
+        return creditedPurchasesFlow.value.size.toLong()
+    }
+
+    override suspend fun insertCreditedPurchases(purchases: List<CreditedPurchaseEntity>) {
+        val next = creditedPurchasesFlow.value.toMutableMap()
+        purchases.forEach { if (!next.containsKey(it.tokenHash)) next[it.tokenHash] = it }
+        creditedPurchasesFlow.value = next
+    }
+
+    override suspend fun clearAllCreditedPurchases() {
+        creditedPurchasesFlow.value = emptyMap()
     }
 
     override suspend fun clearAllProfiles() {

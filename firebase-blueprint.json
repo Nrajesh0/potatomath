@@ -2,7 +2,7 @@
   "entities": {
     "UserCloudBackup": {
       "title": "UserCloudBackup",
-      "description": "Cloud backup snapshot of a Potato Math learner's profile, currencies, equipped companions, unlocks, and preferences.",
+      "description": "Cloud backup snapshot of a Potato Math learner's profile, server-controlled currencies, equipped companions, unlocks, and preferences.",
       "type": "object",
       "properties": {
         "userId": {
@@ -23,11 +23,19 @@
         },
         "sparkCoins": {
           "type": "integer",
-          "description": "Soft coin balance."
+          "description": "Server-controlled coin balance (starter 100 on creation; IAP credits via verifyPlayPurchase)."
         },
         "sparkGems": {
           "type": "integer",
-          "description": "Premium gem balance."
+          "description": "Server-controlled premium gem balance (0 on creation; IAP credits via verifyPlayPurchase)."
+        },
+        "purchasedCoins": {
+          "type": "integer",
+          "description": "Cumulative Play Billing coins credited by server."
+        },
+        "purchasedGems": {
+          "type": "integer",
+          "description": "Cumulative Play Billing gems credited by server."
         },
         "currentStreak": {
           "type": "integer",
@@ -221,9 +229,40 @@
         "updatedAt"
       ]
     },
+    "CloudPurchaseReceipt": {
+      "title": "CloudPurchaseReceipt",
+      "description": "Server-written Play Billing verification receipt under users/{userId}/receipts/{tokenHash}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "tokenHash": { "type": "string" },
+        "productId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "coinsAdded": { "type": "integer" },
+        "gemsAdded": { "type": "integer" },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "tokenHash", "productId", "quantity", "coinsAdded", "gemsAdded", "verifiedAt"]
+    },
+    "PlayPurchaseTokenRecord": {
+      "title": "PlayPurchaseTokenRecord",
+      "description": "Server-only global anti-replay registry keyed by SHA-256 hash of Play purchase token.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "productId": { "type": "string" },
+        "orderId": { "type": "string" },
+        "quantity": { "type": "integer" },
+        "coinsAdded": { "type": "integer" },
+        "gemsAdded": { "type": "integer" },
+        "verifiedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "productId", "quantity", "coinsAdded", "gemsAdded", "verifiedAt"]
+    },
     "WeeklyLeaderboardEntry": {
       "title": "WeeklyLeaderboardEntry",
-      "description": "Public non-PII weekly ranking record for signed-in learners.",
+      "description": "Server-published weekly ranking record computed from verified sessions.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -255,7 +294,7 @@
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserCloudBackup" },
-      "description": "Owner-private cloud backup snapshot for profile, currencies, and unlocks."
+      "description": "Owner-private cloud backup snapshot; purchased/cloud currencies are server-controlled."
     },
     "/users/{userId}/quests/{nodeId}": {
       "schema": { "$ref": "#/entities/CloudQuestNode" },
@@ -265,9 +304,17 @@
       "schema": { "$ref": "#/entities/CloudSessionRecord" },
       "description": "Owner-private synced training runs."
     },
+    "/users/{userId}/receipts/{tokenHash}": {
+      "schema": { "$ref": "#/entities/CloudPurchaseReceipt" },
+      "description": "Read-only owner purchase receipts written exclusively by verifyPlayPurchase."
+    },
+    "/play_purchase_tokens/{tokenHash}": {
+      "schema": { "$ref": "#/entities/PlayPurchaseTokenRecord" },
+      "description": "Server-only anti-replay purchase token registry (no client access)."
+    },
     "/weekly_leaderboard/{entryId}": {
       "schema": { "$ref": "#/entities/WeeklyLeaderboardEntry" },
-      "description": "Weekly global leaderboard rankings readable by signed-in users, writable only by entry owner."
+      "description": "Weekly global leaderboard readable by signed-in users, written exclusively by publishWeeklyLeaderboard."
     }
   }
 }

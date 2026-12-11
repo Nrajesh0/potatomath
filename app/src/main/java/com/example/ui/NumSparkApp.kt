@@ -57,6 +57,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -210,6 +211,7 @@ fun NumSparkApp(
     val heatmapActivity by appViewModel.heatmapActivity.collectAsStateWithLifecycle()
     val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
     val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
+    val weeklyXp by appViewModel.weeklyXp.collectAsStateWithLifecycle()
     val quickConfig by appViewModel.quickConfig.collectAsStateWithLifecycle()
     val toastMessage by appViewModel.toastMessage.collectAsStateWithLifecycle()
     val unlockEvent by appViewModel.unlockEvent.collectAsStateWithLifecycle()
@@ -257,7 +259,8 @@ fun NumSparkApp(
                                 localDao = repository.localDao
                             ),
                             leaderboardRepository = LeaderboardRepository(
-                                context = context.applicationContext
+                                context = context.applicationContext,
+                                localDao = repository.localDao
                             ),
                             currentUserId = uid
                         )
@@ -305,23 +308,36 @@ fun NumSparkApp(
         }
     }
 
+    val requireSignInHandler = remember { mutableStateOf<() -> Unit>({}) }
+
     val billingManager = remember(context) {
         PlayBillingManager(
             context = context.applicationContext,
-            onPurchaseCredited = { _, coinsDelta, gemsDelta, label ->
-                appViewModel.creditInAppPurchase(
-                    coinsDelta = coinsDelta,
-                    gemsDelta = gemsDelta,
+            onPersistVerifiedPurchase = { tokenHash, productId, coinsForToken, gemsForToken, serverSparkCoins, serverSparkGems, label, alreadyCreditedOnServer ->
+                appViewModel.applyVerifiedPlayPurchase(
+                    tokenHash = tokenHash,
+                    productId = productId,
+                    coinsForToken = coinsForToken,
+                    gemsForToken = gemsForToken,
+                    serverSparkCoins = serverSparkCoins,
+                    serverSparkGems = serverSparkGems,
                     label = label,
-                    onCredited = {
-                        cloudViewModel?.syncNow(silent = true)
-                    }
+                    alreadyCreditedOnServer = alreadyCreditedOnServer
                 )
+            },
+            onRequireSignIn = {
+                requireSignInHandler.value.invoke()
             },
             onBillingMessage = { msg ->
                 appViewModel.showToast(msg)
             }
         )
+    }
+
+    LaunchedEffect(currentUser?.uid) {
+        if (currentUser != null) {
+            billingManager.refreshPurchases()
+        }
     }
 
     DisposableEffect(billingManager) {
@@ -434,6 +450,13 @@ fun NumSparkApp(
         val openAuth: () -> Unit = {
             SoundEffectEngine.playTap()
             navController.navigate("sub/auth?mode=${AuthMode.LOGIN.name}")
+        }
+
+        SideEffect {
+            requireSignInHandler.value = {
+                appViewModel.showToast("Sign in with Google to buy & verify packs")
+                openAuth()
+            }
         }
 
         val openSignUp: () -> Unit = {
@@ -962,6 +985,7 @@ fun NumSparkApp(
                                 onOpenStore = openStore,
                                 onOpenAuth = openAuth,
                                 currentUserUid = currentUser?.uid,
+                                weeklyXp = weeklyXp,
                                 leaderboardState = weeklyLeaderboardState,
                                 onPublishLeaderboardScore = {
                                     cloudViewModel?.publishLeaderboardScore(profile)
@@ -1007,6 +1031,7 @@ fun NumSparkApp(
                                 },
                                 billingState = billingState,
                                 remoteFlags = remoteFlags,
+                                isSignedIn = currentUser != null,
                                 onPurchasePack = { activity, productId ->
                                     billingManager.launchPurchase(activity, productId)
                                 },

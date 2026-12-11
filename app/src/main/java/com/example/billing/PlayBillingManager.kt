@@ -16,6 +16,7 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.functions.functions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -26,8 +27,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import java.util.Collections
+import kotlin.coroutines.resume
 
 data class StoreCurrencyPackCatalogItem(
     val productId: String,
@@ -94,7 +97,17 @@ object StorePackCatalog {
 
 class PlayBillingManager(
     context: Context,
-    private val onPurchaseCredited: (productId: String, coinsDelta: Int, gemsDelta: Int, label: String) -> Unit,
+    private val onPersistVerifiedPurchase: suspend (
+        tokenHash: String,
+        productId: String,
+        coinsForToken: Int,
+        gemsForToken: Int,
+        serverSparkCoins: Int,
+        serverSparkGems: Int,
+        label: String,
+        alreadyCreditedOnServer: Boolean
+    ) -> Boolean,
+    private val onRequireSignIn: () -> Unit,
     private val onBillingMessage: (String) -> Unit
 ) : PurchasesUpdatedListener {
 
@@ -209,6 +222,11 @@ class PlayBillingManager(
     }
 
     fun launchPurchase(activity: Activity?, productId: String) {
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            onRequireSignIn()
+            return
+        }
         if (activity == null) {
             onBillingMessage("Unable to open Play checkout from this context.")
             return
@@ -236,6 +254,7 @@ class PlayBillingManager(
 
         val flowParams = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productDetailsParams))
+            .setObfuscatedAccountId(uid)
             .build()
 
         _uiState.value = _uiState.value.copy(isPurchasingProductId = productId)
@@ -267,12 +286,30 @@ class PlayBillingManager(
         }
     }
 
+    private suspend fun consumePurchaseToken(purchaseToken: String): BillingResult =
+        suspendCancellableCoroutine { cont ->
+            val consumeParams = ConsumeParams.newBuilder()
+                .setPurchaseToken(purchaseToken)
+                .build()
+            billingClient.consumeAsync(consumeParams) { result, _ ->
+                if (cont.isActive) {
+                    cont.resume(result)
+                }
+            }
+        }
+
     private fun handlePurchase(purchase: Purchase) {
         if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
             onBillingMessage("Payment is pending confirmation in Google Play.")
             return
         }
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
+
+        val uid = Firebase.auth.currentUser?.uid
+        if (uid.isNullOrBlank()) {
+            onBillingMessage("Sign in with Google to verify and claim your Google Play purchase.")
+            return
+        }
         if (!processingTokens.add(purchase.purchaseToken)) return
 
         val productId = purchase.products.firstOrNull() ?: run {
@@ -283,52 +320,76 @@ class PlayBillingManager(
             processingTokens.remove(purchase.purchaseToken)
             return
         }
-        val quantity = purchase.quantity.coerceAtLeast(1)
 
         scope.launch {
             try {
-                // Server-side receipt verification via Cloud Function when signed in and deployed
-                if (Firebase.auth.currentUser != null) {
-                    val verifyPayload = hashMapOf(
-                        "productId" to productId,
-                        "purchaseToken" to purchase.purchaseToken,
-                        "orderId" to (purchase.orderId ?: ""),
-                        "quantity" to quantity
-                    )
-                    val verifyResult = Firebase.functions
-                        .getHttpsCallable("verifyPlayPurchase")
-                        .call(verifyPayload)
-                        .await()
-                    val data = verifyResult.data as? Map<*, *>
-                    val verified = data?.get("verified") as? Boolean ?: false
-                    if (!verified) {
-                        onBillingMessage("Purchase verification failed. Contact support if charged.")
-                        processingTokens.remove(purchase.purchaseToken)
-                        return@launch
-                    }
+                // Server verifies token directly with Google Play Android Publisher API,
+                // derives quantity from Play's response, and atomically credits Firestore balance.
+                val verifyPayload = hashMapOf(
+                    "productId" to productId,
+                    "purchaseToken" to purchase.purchaseToken
+                )
+                val verifyResult = Firebase.functions
+                    .getHttpsCallable("verifyPlayPurchase")
+                    .call(verifyPayload)
+                    .await()
+                val data = verifyResult.data as? Map<*, *>
+                val verified = data?.get("verified") as? Boolean ?: false
+                if (!verified) {
+                    onBillingMessage("Purchase verification failed. Contact support if charged.")
+                    return@launch
                 }
 
-                // Consume the one-time consumable pack so it can be bought again cleanly
-                val consumeParams = ConsumeParams.newBuilder()
-                    .setPurchaseToken(purchase.purchaseToken)
-                    .build()
-                billingClient.consumeAsync(consumeParams) { consumeResult, _ ->
-                    processingTokens.remove(purchase.purchaseToken)
-                    if (consumeResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        val coins = catalogPack.coinsGranted * quantity
-                        val gems = catalogPack.gemsGranted * quantity
-                        onPurchaseCredited(productId, coins, gems, catalogPack.amountLabel)
-                    } else {
-                        onBillingMessage("Could not finalize item delivery (${consumeResult.responseCode}).")
-                    }
+                val alreadyCreditedOnServer = data["alreadyCredited"] as? Boolean ?: false
+                val tokenHash = (data["tokenHash"] as? String).orEmpty()
+                val verifiedQuantity = (data["verifiedQuantity"] as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
+                val totalCoinsForToken = (data["totalCoinsForToken"] as? Number)?.toInt()
+                    ?: (catalogPack.coinsGranted * verifiedQuantity)
+                val totalGemsForToken = (data["totalGemsForToken"] as? Number)?.toInt()
+                    ?: (catalogPack.gemsGranted * verifiedQuantity)
+                val serverSparkCoins = (data["serverSparkCoins"] as? Number)?.toInt() ?: 0
+                val serverSparkGems = (data["serverSparkGems"] as? Number)?.toInt() ?: 0
+                val label = if (verifiedQuantity > 1) {
+                    "${verifiedQuantity}× ${catalogPack.amountLabel}"
+                } else {
+                    catalogPack.amountLabel
+                }
+
+                // Persist locally BEFORE consuming so an interrupted consume never causes loss or double-credit.
+                val newlyCreditedLocally = onPersistVerifiedPurchase(
+                    tokenHash,
+                    productId,
+                    totalCoinsForToken,
+                    totalGemsForToken,
+                    serverSparkCoins,
+                    serverSparkGems,
+                    label,
+                    alreadyCreditedOnServer
+                )
+
+                val consumeResult = consumePurchaseToken(purchase.purchaseToken)
+                if (consumeResult.responseCode != BillingClient.BillingResponseCode.OK) {
+                    onBillingMessage("Purchase saved to account; finalizing Play delivery (${consumeResult.responseCode}).")
+                } else if (alreadyCreditedOnServer && !newlyCreditedLocally) {
+                    onBillingMessage("Finalized pending Play delivery for $label.")
                 }
             } catch (e: CancellationException) {
-                processingTokens.remove(purchase.purchaseToken)
                 throw e
+            } catch (e: FirebaseFunctionsException) {
+                Log.w(TAG, "Server verification error for $productId (${e.code}): ${e.message}")
+                val message = when (e.code) {
+                    FirebaseFunctionsException.Code.PERMISSION_DENIED ->
+                        "This purchase belongs to a different Google account."
+                    FirebaseFunctionsException.Code.UNAUTHENTICATED ->
+                        "Sign in with Google to verify your purchase."
+                    else -> "Purchase verification pending — please retry in a moment."
+                }
+                onBillingMessage(message)
             } catch (e: Exception) {
-                processingTokens.remove(purchase.purchaseToken)
                 Log.w(TAG, "Server verification error for $productId: ${e.message}")
                 onBillingMessage("Server verification pending — ensure Cloud Functions & Play API are deployed.")
+            } finally {
+                processingTokens.remove(purchase.purchaseToken)
             }
         }
     }

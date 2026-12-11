@@ -23,8 +23,10 @@ function validUserPayload(uid, ts) {
     displayName: "Speedster",
     xp: 450,
     level: 4,
-    sparkCoins: 240,
-    sparkGems: 15,
+    sparkCoins: 100,
+    sparkGems: 0,
+    purchasedCoins: 0,
+    purchasedGems: 0,
     currentStreak: 3,
     bestStreak: 7,
     lastPlayedEpochDay: 20800,
@@ -103,22 +105,56 @@ test("Unauthenticated users cannot read or write any collection", async () => {
   );
 });
 
-test("Owner can create, partial update, and delete user cloud backup while cross-user access is blocked", async () => {
+test("Owner can create starter backup and update allowed fields, while currency tampering and cross-user access are blocked", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
-  // Create matching Kotlin toCreateMap()
+  // Reject creating backup with inflated coins or gems
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      ...validUserPayload(ALICE_UID, created),
+      sparkCoins: 999999,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      ...validUserPayload(ALICE_UID, created),
+      sparkGems: 5000,
+    })
+  );
+
+  // Create with starter currency (100 coins, 0 gems) succeeds
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID, created))
   );
 
-  // Update matching Kotlin toUpdateMap()
+  // Update matching Kotlin toUpdateMap() succeeds without currency fields
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       xp: 620,
       level: 5,
       updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject client updates attempting to alter cloud currency or purchased totals
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      sparkCoins: 50000,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      sparkGems: 550,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      purchasedGems: 550,
+      updatedAt: new Date(Date.now() - 500),
     })
   );
 
@@ -151,7 +187,7 @@ test("Owner can create, partial update, and delete user cloud backup while cross
   );
 });
 
-test("Owner subcollections quests & sessions match Kotlin writes and prevent cross-user tampering", async () => {
+test("Owner subcollections quests & sessions work while receipts, leaderboard_sessions, and play_purchase_tokens are server-write-only", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 5000);
@@ -219,19 +255,83 @@ test("Owner subcollections quests & sessions match Kotlin writes and prevent cro
     aliceDb.collection("users").doc(ALICE_UID).collection("sessions").get()
   );
 
+  // Seed server-written receipt & global token registry
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("receipts")
+      .doc("hash_abc123")
+      .set({
+        userId: ALICE_UID,
+        tokenHash: "hash_abc123",
+        productId: "pack_gems_starter",
+        orderId: "GPA.1234",
+        quantity: 1,
+        coinsAdded: 0,
+        gemsAdded: 80,
+      });
+    await adminDb.collection("play_purchase_tokens").doc("hash_abc123").set({
+      userId: ALICE_UID,
+      productId: "pack_gems_starter",
+      quantity: 1,
+      coinsAdded: 0,
+      gemsAdded: 80,
+    });
+  });
+
+  // Owner can read receipts for sync reconciliation, but cannot forge or delete them
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("receipts").get()
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("receipts")
+      .doc("forged_hash")
+      .set({ productId: "pack_gems_sovereign", gemsAdded: 550 })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("receipts")
+      .doc("hash_abc123")
+      .delete()
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("leaderboard_sessions")
+      .doc("ls_1")
+      .set({ weekKey: WEEK_KEY, xpEarned: 99999 })
+  );
+
+  // Global play_purchase_tokens registry is completely inaccessible to clients
+  await assertFails(aliceDb.collection("play_purchase_tokens").doc("hash_abc123").get());
+  await assertFails(
+    aliceDb.collection("play_purchase_tokens").doc("hash_new").set({ userId: ALICE_UID })
+  );
+
   // Cross-user access denied
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).collection("quests").get()
   );
+  await assertFails(
+    bobDb.collection("users").doc(ALICE_UID).collection("receipts").get()
+  );
 });
 
-test("Weekly leaderboard supports scoped queries, owner updates, and blocks score/QPM cheats or cross-user edits", async () => {
+test("Weekly leaderboard allows signed-in reads on server-published entries and blocks all client writes", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 5000);
   const entryId = `${WEEK_KEY}_${ALICE_UID}`;
 
-  // Kotlin leaderboard query on empty collection and populated collection
+  // Kotlin leaderboard query on empty collection succeeds for signed-in users
   await assertSucceeds(
     aliceDb
       .collection("weekly_leaderboard")
@@ -241,7 +341,8 @@ test("Weekly leaderboard supports scoped queries, owner updates, and blocks scor
       .get()
   );
 
-  await assertSucceeds(
+  // Direct client create/update/delete on weekly_leaderboard must all be denied
+  await assertFails(
     aliceDb.collection("weekly_leaderboard").doc(entryId).set({
       userId: ALICE_UID,
       weekKey: WEEK_KEY,
@@ -258,15 +359,26 @@ test("Weekly leaderboard supports scoped queries, owner updates, and blocks scor
     })
   );
 
-  await assertSucceeds(
-    aliceDb.collection("weekly_leaderboard").doc(entryId).update({
-      weeklyXp: 1380,
-      bestQpm: 36.4,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
+  // Seed server-published leaderboard entry
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb.collection("weekly_leaderboard").doc(entryId).set({
+      userId: ALICE_UID,
+      weekKey: WEEK_KEY,
+      displayName: "Alice",
+      equippedMascotId: "mascot_pip",
+      equippedHatId: "hat_none",
+      equippedColorId: "color_default",
+      prestigeStars: 1,
+      weeklyXp: 340,
+      bestQpm: 34.2,
+      botElo: 1180,
+      createdAt: ts,
+      updatedAt: ts,
+    });
+  });
 
-  // Populated filtered query works
+  // Populated filtered query and document read succeed for signed-in users
   await assertSucceeds(
     bobDb
       .collection("weekly_leaderboard")
@@ -275,23 +387,16 @@ test("Weekly leaderboard supports scoped queries, owner updates, and blocks scor
       .limit(50)
       .get()
   );
+  await assertSucceeds(bobDb.collection("weekly_leaderboard").doc(entryId).get());
 
-  // Reject QPM cheat > 250 or wrong document ID
+  // Neither Alice nor Bob can mutate or delete leaderboard rows from client SDK
   await assertFails(
-    bobDb.collection("weekly_leaderboard").doc(`${WEEK_KEY}_${BOB_UID}`).set({
-      userId: BOB_UID,
-      weekKey: WEEK_KEY,
-      displayName: "Cheater",
-      equippedMascotId: "mascot_pip",
-      weeklyXp: 500,
-      bestQpm: 999.0,
-      botElo: 1200,
-      createdAt: ts,
-      updatedAt: ts,
+    aliceDb.collection("weekly_leaderboard").doc(entryId).update({
+      weeklyXp: 999999,
+      updatedAt: new Date(Date.now() - 1000),
     })
   );
-
-  // Bob cannot update or delete Alice's leaderboard entry
+  await assertFails(aliceDb.collection("weekly_leaderboard").doc(entryId).delete());
   await assertFails(
     bobDb.collection("weekly_leaderboard").doc(entryId).update({
       weeklyXp: 1,

@@ -2,6 +2,7 @@ package com.example.data.repository
 
 import com.example.BuildConfig
 import com.example.data.local.ClaimedChestEntity
+import com.example.data.local.CreditedPurchaseEntity
 import com.example.data.local.DailyActivityCount
 import com.example.data.local.DailyMissionEntity
 import com.example.data.local.MemoryFactEntity
@@ -45,16 +46,43 @@ class NumSparkRepository(private val dao: NumSparkDao) {
 
     val localDao: NumSparkDao get() = dao
 
-    suspend fun creditInAppPurchase(coinsDelta: Int, gemsDelta: Int) {
-        if (coinsDelta <= 0 && gemsDelta <= 0) return
+    /**
+     * Atomically records [tokenHash] once in `credited_purchases` and reconciles local balances
+     * with the server-verified Google Play purchase reward. Returns `true` if newly credited on
+     * this device, `false` if this token was already processed locally or synced from cloud.
+     */
+    suspend fun applyVerifiedPlayPurchase(
+        tokenHash: String,
+        productId: String,
+        coinsForToken: Int,
+        gemsForToken: Int,
+        serverSparkCoins: Int,
+        serverSparkGems: Int
+    ): Boolean {
+        if (tokenHash.isBlank()) return false
+        val safeCoins = coinsForToken.coerceAtLeast(0)
+        val safeGems = gemsForToken.coerceAtLeast(0)
+        if (safeCoins <= 0 && safeGems <= 0) return false
         ensureInitialized()
+        val insertedRowId = dao.insertCreditedPurchase(
+            CreditedPurchaseEntity(
+                tokenHash = tokenHash,
+                productId = productId,
+                coinsCredited = safeCoins,
+                gemsCredited = safeGems
+            )
+        )
+        if (insertedRowId == -1L) {
+            return false
+        }
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertProfile(
             p.copy(
-                sparkCoins = (p.sparkCoins + coinsDelta.coerceAtLeast(0)).coerceAtLeast(0),
-                sparkGems = (p.sparkGems + gemsDelta.coerceAtLeast(0)).coerceAtLeast(0)
+                sparkCoins = maxOf(p.sparkCoins + safeCoins, serverSparkCoins).coerceAtLeast(0),
+                sparkGems = maxOf(p.sparkGems + safeGems, serverSparkGems).coerceAtLeast(0)
             )
         )
+        return true
     }
 
     fun currentEpochDay(): Long {
@@ -64,6 +92,16 @@ class NumSparkRepository(private val dao: NumSparkDao) {
     }
 
     fun currentEpochWeek(): Long = (currentEpochDay() + 3L) / 7L
+
+    fun weekEpochDayRange(weekNumber: Long = currentEpochWeek()): Pair<Long, Long> {
+        val startEpochDay = weekNumber * 7L - 3L
+        return startEpochDay to (startEpochDay + 6L)
+    }
+
+    fun observeCurrentWeekXp(): Flow<Int> {
+        val (startDay, endDay) = weekEpochDayRange()
+        return dao.observeWeeklyXp(startDay, endDay)
+    }
 
     private val starterRewards = setOf(
         "mascot_pip", "title_spark", "hat_none", "color_default", "fx_none",

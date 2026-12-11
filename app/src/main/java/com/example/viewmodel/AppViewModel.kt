@@ -144,6 +144,12 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = emptyList()
     )
 
+    val weeklyXp: StateFlow<Int> = repository.observeCurrentWeekXp().stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = 0
+    )
+
     private val _quickConfig = MutableStateFlow(QuickDrillConfig())
     val quickConfig: StateFlow<QuickDrillConfig> = _quickConfig.asStateFlow()
 
@@ -850,18 +856,29 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    fun creditInAppPurchase(
-        coinsDelta: Int,
-        gemsDelta: Int,
+    suspend fun applyVerifiedPlayPurchase(
+        tokenHash: String,
+        productId: String,
+        coinsForToken: Int,
+        gemsForToken: Int,
+        serverSparkCoins: Int,
+        serverSparkGems: Int,
         label: String,
-        onCredited: () -> Unit = {}
-    ) {
-        viewModelScope.launch {
-            repository.creditInAppPurchase(coinsDelta = coinsDelta, gemsDelta = gemsDelta)
+        alreadyCreditedOnServer: Boolean
+    ): Boolean {
+        val newlyCreditedLocally = repository.applyVerifiedPlayPurchase(
+            tokenHash = tokenHash,
+            productId = productId,
+            coinsForToken = coinsForToken,
+            gemsForToken = gemsForToken,
+            serverSparkCoins = serverSparkCoins,
+            serverSparkGems = serverSparkGems
+        )
+        if (newlyCreditedLocally && !alreadyCreditedOnServer) {
             SoundEffectEngine.playUnlockFanfare()
             _toastMessage.value = "Unlocked $label!"
-            onCredited()
         }
+        return newlyCreditedLocally
     }
 
     fun showToast(message: String) {

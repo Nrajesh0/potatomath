@@ -99,6 +99,7 @@ fun StoreScreen(
     onOpenStudio: () -> Unit,
     billingState: BillingUiState = BillingUiState(),
     remoteFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
+    isSignedIn: Boolean = false,
     onPurchasePack: (android.app.Activity?, String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -462,7 +463,11 @@ fun StoreScreen(
             item {
                 SectionHeader(
                     title = "Gem & Coin Packs",
-                    subtitle = billingState.statusNotice ?: "Verified via Google Play Billing"
+                    subtitle = if (!isSignedIn) {
+                        "Sign in with Google to buy, verify & sync packs"
+                    } else {
+                        billingState.statusNotice ?: "Verified via Google Play Billing"
+                    }
                 )
             }
 

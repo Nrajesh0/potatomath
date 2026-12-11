@@ -38,13 +38,15 @@ service cloud.firestore {
         data.level is int && data.level >= 1 && data.level <= 10000 &&
         data.sparkCoins is int && data.sparkCoins >= 0 && data.sparkCoins <= 100000000 &&
         data.sparkGems is int && data.sparkGems >= 0 && data.sparkGems <= 10000000 &&
+        (!('purchasedCoins' in data) || (data.purchasedCoins is int && data.purchasedCoins >= 0 && data.purchasedCoins <= 100000000)) &&
+        (!('purchasedGems' in data) || (data.purchasedGems is int && data.purchasedGems >= 0 && data.purchasedGems <= 10000000)) &&
         data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 50000 &&
         data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 50000 &&
         (!('lastPlayedEpochDay' in data) || (data.lastPlayedEpochDay is int && data.lastPlayedEpochDay >= 0)) &&
         (!('botElo' in data) || (data.botElo is int && data.botElo >= 0 && data.botElo <= 10000)) &&
         data.totalSolved is int && data.totalSolved >= 0 &&
         data.totalCorrect is int && data.totalCorrect >= 0 &&
-        (data.bestQpm is number) && data.bestQpm >= 0 && data.bestQpm <= 500 &&
+        (data.bestQpm is number) && data.bestQpm >= 0 && data.bestQpm <= 250 &&
         data.bestScore is int && data.bestScore >= 0 &&
         (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 20)) &&
         (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
@@ -92,16 +94,17 @@ service cloud.firestore {
         data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 48 &&
         data.difficulty is string && data.difficulty.size() >= 1 && data.difficulty.size() <= 24 &&
         (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 3600)) &&
-        (!('totalAnswered' in data) || (data.totalAnswered is int && data.totalAnswered >= 0)) &&
+        (!('totalAnswered' in data) || (data.totalAnswered is int && data.totalAnswered >= 0 && data.totalAnswered <= 1500)) &&
         (!('correctCount' in data) || (data.correctCount is int && data.correctCount >= 0)) &&
         (!('wrongCount' in data) || (data.wrongCount is int && data.wrongCount >= 0)) &&
+        (!('totalAnswered' in data) || !('correctCount' in data) || !('wrongCount' in data) || (data.correctCount + data.wrongCount == data.totalAnswered)) &&
         data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
         data.score is int && data.score >= 0 &&
-        (data.qpm is number) && data.qpm >= 0 && data.qpm <= 500 &&
+        (data.qpm is number) && data.qpm >= 0 && data.qpm <= 250 &&
         (!('maxCombo' in data) || (data.maxCombo is int && data.maxCombo >= 0)) &&
         (!('peakTier' in data) || (data.peakTier is int && data.peakTier >= 0)) &&
-        (!('xpEarned' in data) || (data.xpEarned is int && data.xpEarned >= 0)) &&
-        (!('coinsEarned' in data) || (data.coinsEarned is int && data.coinsEarned >= 0)) &&
+        (!('xpEarned' in data) || (data.xpEarned is int && data.xpEarned >= 0 && data.xpEarned <= 5000)) &&
+        (!('coinsEarned' in data) || (data.coinsEarned is int && data.coinsEarned >= 0 && data.coinsEarned <= 3000)) &&
         (!('botName' in data) || (data.botName is string && data.botName.size() <= 48)) &&
         (!('botScore' in data) || (data.botScore is int && data.botScore >= 0)) &&
         (!('wonBotMatch' in data) || data.wonBotMatch is bool) &&
@@ -110,27 +113,12 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
-    function isValidLeaderboardEntry(data, entryId) {
-      return data.userId is string && data.userId == request.auth.uid &&
-        data.weekKey is string && data.weekKey.size() >= 4 && data.weekKey.size() <= 24 &&
-        data.weekKey.matches('^[a-zA-Z0-9_\\-]+$') &&
-        entryId == (data.weekKey + '_' + request.auth.uid) &&
-        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
-        data.equippedMascotId is string && data.equippedMascotId.size() >= 1 && data.equippedMascotId.size() <= 64 &&
-        (!('equippedHatId' in data) || (data.equippedHatId is string && data.equippedHatId.size() <= 64)) &&
-        (!('equippedColorId' in data) || (data.equippedColorId is string && data.equippedColorId.size() <= 64)) &&
-        (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
-        data.weeklyXp is int && data.weeklyXp >= 0 && data.weeklyXp <= 2000000 &&
-        (data.bestQpm is number) && data.bestQpm >= 0 && data.bestQpm <= 250 &&
-        data.botElo is int && data.botElo >= 0 && data.botElo <= 5000 &&
-        isValidTimestamp(data.createdAt) &&
-        isValidTimestamp(data.updatedAt);
-    }
-
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if isOwner(userId);
 
+      // Client may only initialize starter currency (100 coins, 0 gems, 0 purchased);
+      // all purchased currency credits happen server-side via verifyPlayPurchase.
       allow create: if isOwner(userId) && isValidId(userId) &&
         incoming().keys().hasAll([
           'userId', 'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
@@ -139,6 +127,7 @@ service cloud.firestore {
         ]) &&
         incoming().keys().hasOnly([
           'userId', 'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
+          'purchasedCoins', 'purchasedGems',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
           'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedThemeId',
@@ -149,13 +138,22 @@ service cloud.firestore {
           'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
           'accentColorId', 'soundPackId', 'syncVersion', 'createdAt', 'updatedAt'
         ]) &&
+        incoming().sparkCoins == 100 &&
+        incoming().sparkGems == 0 &&
+        (!('purchasedCoins' in incoming()) || incoming().purchasedCoins == 0) &&
+        (!('purchasedGems' in incoming()) || incoming().purchasedGems == 0) &&
         isValidUserCloudBackup(incoming(), userId);
 
+      // Cloud coin & gem balances are immutable to clients and controlled exclusively by Cloud Functions.
       allow update: if isOwner(userId) && isValidId(userId) &&
         incoming().userId == existing().userId &&
         incoming().createdAt == existing().createdAt &&
+        incoming().sparkCoins == existing().sparkCoins &&
+        incoming().sparkGems == existing().sparkGems &&
+        (!('purchasedCoins' in incoming()) || ('purchasedCoins' in existing() && incoming().purchasedCoins == existing().purchasedCoins)) &&
+        (!('purchasedGems' in incoming()) || ('purchasedGems' in existing() && incoming().purchasedGems == existing().purchasedGems)) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
+          'displayName', 'xp', 'level',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
           'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedThemeId',
@@ -226,36 +224,32 @@ service cloud.firestore {
 
         allow delete: if isOwner(userId) && isValidId(sessionId);
       }
+
+      // Server-only verified IAP receipts; owner can read for sync reconciliation
+      match /receipts/{tokenHash} {
+        allow get: if isOwner(userId) && isValidId(tokenHash);
+        allow list: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
+
+      // Server-only verified leaderboard session deduplication records
+      match /leaderboard_sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
     }
 
+    // Server-only global anti-replay registry for Google Play purchase tokens
+    match /play_purchase_tokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    // Weekly leaderboard is readable by signed-in players, written/deleted exclusively by Cloud Functions
     match /weekly_leaderboard/{entryId} {
       allow get: if isSignedIn() && isValidId(entryId);
       allow list: if isSignedIn() && existing().weekKey is string && existing().weekKey.size() <= 24;
-
-      allow create: if isSignedIn() && isValidId(entryId) &&
-        incoming().keys().hasAll([
-          'userId', 'weekKey', 'displayName', 'equippedMascotId',
-          'weeklyXp', 'bestQpm', 'botElo', 'createdAt', 'updatedAt'
-        ]) &&
-        incoming().keys().hasOnly([
-          'userId', 'weekKey', 'displayName', 'equippedMascotId',
-          'equippedHatId', 'equippedColorId', 'prestigeStars',
-          'weeklyXp', 'bestQpm', 'botElo', 'createdAt', 'updatedAt'
-        ]) &&
-        isValidLeaderboardEntry(incoming(), entryId);
-
-      allow update: if isSignedIn() && isValidId(entryId) &&
-        existing().userId == request.auth.uid &&
-        incoming().userId == existing().userId &&
-        incoming().weekKey == existing().weekKey &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'displayName', 'equippedMascotId', 'equippedHatId', 'equippedColorId',
-          'prestigeStars', 'weeklyXp', 'bestQpm', 'botElo', 'updatedAt'
-        ]) &&
-        isValidLeaderboardEntry(incoming(), entryId);
-
-      allow delete: if isSignedIn() && isValidId(entryId) && existing().userId == request.auth.uid;
+      allow create, update, delete: if false;
     }
   }
 }

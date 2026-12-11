@@ -3,6 +3,7 @@ package com.example.cloud
 import android.content.Context
 import com.example.R
 import com.example.data.local.ClaimedChestEntity
+import com.example.data.local.CreditedPurchaseEntity
 import com.example.data.local.NumSparkDao
 import com.example.data.local.QuestProgressEntity
 import com.example.data.local.SessionHistoryEntity
@@ -13,6 +14,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.functions.functions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.tasks.await
 import java.util.TimeZone
@@ -182,30 +184,6 @@ class CloudSyncRepository(
                 }
             }
 
-            // Update public weekly leaderboard row (no PII)
-            val weekKey = currentWeekKey()
-            val entryId = "${weekKey}_$uid"
-            val lbDocRef = db.collection("weekly_leaderboard").document(entryId)
-            path = lbDocRef.path
-            val existingLb = lbDocRef.get().await()
-            val lbModel = WeeklyLeaderboardEntry(
-                userId = uid,
-                weekKey = weekKey,
-                displayName = profile.displayName,
-                equippedMascotId = profile.equippedMascotId,
-                equippedHatId = profile.equippedHatId,
-                equippedColorId = profile.equippedColorId,
-                prestigeStars = profile.prestigeStars.toLong(),
-                weeklyXp = profile.xp.toLong(),
-                bestQpm = profile.bestQpm,
-                botElo = profile.botElo.toLong()
-            )
-            if (existingLb.exists()) {
-                lbDocRef.update(lbModel.toUpdateMap()).await()
-            } else {
-                lbDocRef.set(lbModel.toCreateMap()).await()
-            }
-
             Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),
@@ -256,6 +234,16 @@ class CloudSyncRepository(
                 DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
             )
 
+            val cloudReceiptsSnap = userDocRef.collection("receipts").get().await()
+            val cloudReceipts = cloudReceiptsSnap.documents.map { doc ->
+                CreditedPurchaseEntity(
+                    tokenHash = doc.id,
+                    productId = doc.getString("productId") ?: "",
+                    coinsCredited = (doc.getLong("coinsAdded") ?: 0L).toInt().coerceAtLeast(0),
+                    gemsCredited = (doc.getLong("gemsAdded") ?: 0L).toInt().coerceAtLeast(0)
+                )
+            }
+
             val localProfile = localDao.getProfileOnce() ?: UserProfileEntity()
             val localUnlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
             val localChests = localDao.getAllClaimedChestsOnce().map { it.chestId }.toSet()
@@ -265,6 +253,7 @@ class CloudSyncRepository(
             val localOpStats = localDao.getAllOperationStatsOnce()
             val localMemory = localDao.getAllMemoryFactsOnce()
             val localMistakes = localDao.getAllMistakesOnce()
+            val localCredited = localDao.getAllCreditedPurchasesOnce()
 
             val mergedProfile = when (strategy) {
                 CloudRestoreStrategy.USE_CLOUD -> cloud.toLocalProfile(localProfile)
@@ -347,6 +336,12 @@ class CloudSyncRepository(
                 }
             }
 
+            val mergedCreditedPurchases = if (strategy == CloudRestoreStrategy.USE_CLOUD) {
+                cloudReceipts
+            } else {
+                (localCredited + cloudReceipts).distinctBy { it.tokenHash }
+            }
+
             localDao.replaceAllDataAtomically(
                 profile = mergedProfile.copy(id = 1, onboardingCompleted = true),
                 sessions = mergedSessions.sortedByDescending { it.timestampMillis }.take(120),
@@ -356,7 +351,8 @@ class CloudSyncRepository(
                 dailyMissions = localMissions,
                 operationStats = localOpStats,
                 memoryFacts = localMemory,
-                mistakes = localMistakes
+                mistakes = localMistakes,
+                creditedPurchases = mergedCreditedPurchases
             )
 
             if (strategy == CloudRestoreStrategy.MERGE_BOTH) {
@@ -382,37 +378,17 @@ class CloudSyncRepository(
     }
 
     suspend fun deleteCloudAccountAndData(): Result<Unit> {
-        var path = "users/unauthenticated"
         return try {
-            val uid = requireUserId()
-            val userDocRef = db.collection("users").document(uid)
-
-            path = "users/$uid/quests"
-            val quests = userDocRef.collection("quests").get().await()
-            quests.documents.forEach { it.reference.delete().await() }
-
-            path = "users/$uid/sessions"
-            val sessions = userDocRef.collection("sessions").get().await()
-            sessions.documents.forEach { it.reference.delete().await() }
-
-            val lbEntryId = "${currentWeekKey()}_$uid"
-            path = "weekly_leaderboard/$lbEntryId"
-            val lbRef = db.collection("weekly_leaderboard").document(lbEntryId)
-            if (lbRef.get().await().exists()) {
-                lbRef.delete().await()
-            }
-
-            path = userDocRef.path
-            if (userDocRef.get().await().exists()) {
-                userDocRef.delete().await()
-            }
-
-            auth.currentUser?.delete()?.await()
+            requireUserId()
+            Firebase.functions
+                .getHttpsCallable("deleteUserAccountData")
+                .call()
+                .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.DELETE, path)
+            handleFirestoreError(e, OperationType.DELETE, "functions/deleteUserAccountData")
             Result.failure(e)
         }
     }

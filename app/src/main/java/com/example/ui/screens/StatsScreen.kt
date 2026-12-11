@@ -75,6 +75,7 @@ fun StatsScreen(
     onOpenStore: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     currentUserUid: String? = null,
+    weeklyXp: Int = 0,
     leaderboardState: CloudUiState<List<WeeklyLeaderboardEntry>> = CloudUiState.Loading,
     onPublishLeaderboardScore: () -> Unit = {},
     onOpenSettings: () -> Unit,
@@ -405,6 +406,7 @@ fun StatsScreen(
                     item {
                         StatsLeaderboardSection(
                             profile = profile,
+                            weeklyXp = weeklyXp,
                             currentUserUid = currentUserUid,
                             leaderboardState = leaderboardState,
                             onPublishScore = onPublishLeaderboardScore,

@@ -2,6 +2,7 @@ package com.example.cloud
 
 import android.content.Context
 import com.example.R
+import com.example.data.local.NumSparkDao
 import com.example.data.local.UserProfileEntity
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -11,6 +12,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
+import com.google.firebase.functions.functions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -22,12 +24,14 @@ import java.util.TimeZone
 
 class LeaderboardRepository(
     private val db: FirebaseFirestore,
+    private val localDao: NumSparkDao,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
-    constructor(context: Context) : this(
+    constructor(context: Context, localDao: NumSparkDao) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
-        )
+        ),
+        localDao = localDao
     )
 
     fun currentWeekKey(): String {
@@ -35,6 +39,12 @@ class LeaderboardRepository(
         val tzOffset = TimeZone.getDefault().getOffset(now)
         val epochDay = (now + tzOffset) / 86_400_000L
         return "w_${(epochDay + 3L) / 7L}"
+    }
+
+    fun weekDayRange(weekKey: String): Pair<Long, Long> {
+        val weekNum = weekKey.removePrefix("w_").toLongOrNull() ?: 0L
+        val startEpochDay = weekNum * 7L - 3L
+        return startEpochDay to (startEpochDay + 6L)
     }
 
     private fun requireUserId(): String {
@@ -79,35 +89,46 @@ class LeaderboardRepository(
         profile: UserProfileEntity,
         weekKey: String = currentWeekKey()
     ): Result<Unit> {
-        var docPath = "weekly_leaderboard/unauthenticated"
         return try {
-            val uid = requireUserId()
-            val entryId = "${weekKey}_$uid"
-            val docRef = db.collection("weekly_leaderboard").document(entryId)
-            docPath = docRef.path
-            val existing = docRef.get().await()
-            val entry = WeeklyLeaderboardEntry(
-                userId = uid,
-                weekKey = weekKey,
-                displayName = profile.displayName.trim().ifBlank { "Speedster" }.take(30),
-                equippedMascotId = profile.equippedMascotId,
-                equippedHatId = profile.equippedHatId,
-                equippedColorId = profile.equippedColorId,
-                prestigeStars = profile.prestigeStars.toLong(),
-                weeklyXp = profile.xp.toLong().coerceIn(0L, 2_000_000L),
-                bestQpm = profile.bestQpm.coerceIn(0.0, 250.0),
-                botElo = profile.botElo.toLong().coerceIn(0L, 5000L)
-            )
-            if (existing.exists()) {
-                docRef.update(entry.toUpdateMap()).await()
-            } else {
-                docRef.set(entry.toCreateMap()).await()
+            requireUserId()
+            val (startEpochDay, endEpochDay) = weekDayRange(weekKey)
+            val weekSessions = localDao.getSessionsForWeekOnce(startEpochDay, endEpochDay)
+            val sessionPayloads = weekSessions.take(80).map { s ->
+                hashMapOf(
+                    "timestampMillis" to s.timestampMillis,
+                    "epochDay" to s.epochDay,
+                    "mode" to s.mode,
+                    "difficulty" to s.difficulty,
+                    "durationSeconds" to s.durationSeconds,
+                    "totalAnswered" to s.totalAnswered,
+                    "correctCount" to s.correctCount,
+                    "wrongCount" to s.wrongCount,
+                    "accuracyPercent" to s.accuracyPercent,
+                    "score" to s.score,
+                    "qpm" to s.qpm,
+                    "maxCombo" to s.maxCombo,
+                    "xpEarned" to s.xpEarned
+                )
             }
+            val payload = hashMapOf(
+                "weekKey" to weekKey,
+                "displayName" to profile.displayName.trim().ifBlank { "Speedster" }.take(30),
+                "equippedMascotId" to profile.equippedMascotId,
+                "equippedHatId" to profile.equippedHatId,
+                "equippedColorId" to profile.equippedColorId,
+                "prestigeStars" to profile.prestigeStars.coerceIn(0, 5000),
+                "botElo" to profile.botElo.coerceIn(600, 5000),
+                "sessions" to sessionPayloads
+            )
+            Firebase.functions
+                .getHttpsCallable("publishWeeklyLeaderboard")
+                .call(payload)
+                .await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, docPath)
+            handleFirestoreError(e, OperationType.WRITE, "functions/publishWeeklyLeaderboard")
             Result.failure(e)
         }
     }

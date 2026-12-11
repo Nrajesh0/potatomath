@@ -1216,6 +1216,7 @@ fun StatsStreakRewardsAndMilestonesCard(
 @Composable
 fun StatsLeaderboardSection(
     profile: UserProfileEntity,
+    weeklyXp: Int = 0,
     currentUserUid: String? = null,
     leaderboardState: CloudUiState<List<WeeklyLeaderboardEntry>> = CloudUiState.Loading,
     onPublishScore: () -> Unit = {},
@@ -1344,7 +1345,7 @@ fun StatsLeaderboardSection(
                             color = palette.heroAccent
                         )
                         Text(
-                            text = "${profile.displayName} · ${profile.xp} XP",
+                            text = "${profile.displayName} · $weeklyXp Weekly XP",
                             style = MaterialTheme.typography.titleMedium.copy(
                                 fontFamily = BricolageFontFamily,
                                 fontWeight = FontWeight.ExtraBold

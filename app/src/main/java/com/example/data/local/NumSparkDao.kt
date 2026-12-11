@@ -145,6 +145,30 @@ interface NumSparkDao {
     @Query("DELETE FROM mistake_records WHERE expression = :expression")
     suspend fun deleteMistake(expression: String)
 
+    @Query("SELECT COALESCE(SUM(xpEarned), 0) FROM session_history WHERE epochDay BETWEEN :startEpochDay AND :endEpochDay")
+    fun observeWeeklyXp(startEpochDay: Long, endEpochDay: Long): Flow<Int>
+
+    @Query("SELECT COALESCE(SUM(xpEarned), 0) FROM session_history WHERE epochDay BETWEEN :startEpochDay AND :endEpochDay")
+    suspend fun getWeeklyXpOnce(startEpochDay: Long, endEpochDay: Long): Int
+
+    @Query("SELECT * FROM session_history WHERE epochDay BETWEEN :startEpochDay AND :endEpochDay ORDER BY timestampMillis DESC LIMIT 80")
+    suspend fun getSessionsForWeekOnce(startEpochDay: Long, endEpochDay: Long): List<SessionHistoryEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM credited_purchases WHERE tokenHash = :tokenHash)")
+    suspend fun isPurchaseTokenCredited(tokenHash: String): Boolean
+
+    @Query("SELECT * FROM credited_purchases")
+    suspend fun getAllCreditedPurchasesOnce(): List<CreditedPurchaseEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCreditedPurchase(purchase: CreditedPurchaseEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCreditedPurchases(purchases: List<CreditedPurchaseEntity>)
+
+    @Query("DELETE FROM credited_purchases")
+    suspend fun clearAllCreditedPurchases()
+
     @Query("DELETE FROM user_profile")
     suspend fun clearAllProfiles()
 
@@ -182,7 +206,8 @@ interface NumSparkDao {
         dailyMissions: List<DailyMissionEntity>,
         operationStats: List<OperationStatEntity>,
         memoryFacts: List<MemoryFactEntity>,
-        mistakes: List<MistakeRecordEntity>
+        mistakes: List<MistakeRecordEntity>,
+        creditedPurchases: List<CreditedPurchaseEntity> = emptyList()
     ) {
         clearAllProfiles()
         clearAllSessions()
@@ -193,6 +218,7 @@ interface NumSparkDao {
         clearAllOperationStats()
         clearAllMemoryFacts()
         clearAllMistakes()
+        clearAllCreditedPurchases()
 
         upsertProfile(profile)
         if (sessions.isNotEmpty()) insertSessions(sessions)
@@ -203,5 +229,6 @@ interface NumSparkDao {
         if (operationStats.isNotEmpty()) upsertOperationStats(operationStats)
         if (memoryFacts.isNotEmpty()) upsertMemoryFacts(memoryFacts)
         if (mistakes.isNotEmpty()) upsertMistakes(mistakes)
+        if (creditedPurchases.isNotEmpty()) insertCreditedPurchases(creditedPurchases)
     }
 }

@@ -17,9 +17,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DailyMissionEntity::class,
         OperationStatEntity::class,
         MemoryFactEntity::class,
-        MistakeRecordEntity::class
+        MistakeRecordEntity::class,
+        CreditedPurchaseEntity::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 abstract class NumSparkDatabase : RoomDatabase() {
@@ -143,6 +144,23 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `credited_purchases` (
+                        `tokenHash` TEXT NOT NULL,
+                        `productId` TEXT NOT NULL,
+                        `coinsCredited` INTEGER NOT NULL,
+                        `gemsCredited` INTEGER NOT NULL,
+                        `creditedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`tokenHash`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_7_8,
             MIGRATION_8_9,
@@ -153,7 +171,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             MIGRATION_13_14,
             MIGRATION_14_15,
             MIGRATION_15_16,
-            MIGRATION_16_17
+            MIGRATION_16_17,
+            MIGRATION_17_18
         )
 
         fun getInstance(context: Context): NumSparkDatabase {
