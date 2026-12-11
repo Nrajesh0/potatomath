@@ -1309,7 +1309,6 @@ class NumSparkRepositoryTest {
     fun detachDeletedCloudProfileLocally_preservesProgressAndSanitizesWalletForOffline() = runBlocking {
         repo.ensureInitialized()
         repo.bindGuestOwnerUidIfBlank("uid_deleted")
-        repo.grantTrainingBonus(coins = 300, xp = 250)
         dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
         dao.insertCreditedPurchase(
             CreditedPurchaseEntity(
@@ -1356,6 +1355,8 @@ class NumSparkRepositoryTest {
         )
         dao.upsertProfile(
             dao.currentProfile().copy(
+                xp = 250,
+                sparkCoins = 400,
                 purchasedCoinsSynced = 500,
                 heldCoins = 9999,
                 heldReason = "Review",
