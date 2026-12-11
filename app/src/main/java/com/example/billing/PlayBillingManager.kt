@@ -517,7 +517,9 @@ class PlayBillingManager(
                 )
 
                 val consumeResult = consumePurchaseToken(purchase.purchaseToken)
-                if (consumeResult.responseCode != BillingClient.BillingResponseCode.OK) {
+                val consumeOk = consumeResult.responseCode == BillingClient.BillingResponseCode.OK ||
+                    consumeResult.responseCode == BillingClient.BillingResponseCode.ITEM_NOT_OWNED
+                if (!consumeOk) {
                     onBillingMessage("Purchase saved to account; finalizing Play delivery (${consumeResult.responseCode}).")
                 } else if (alreadyCreditedOnServer && !newlyCreditedLocally) {
                     onBillingMessage("Finalized pending Play delivery for $label.")

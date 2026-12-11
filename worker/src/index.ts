@@ -32,6 +32,7 @@ import {
   verifyFirebaseIdToken,
 } from "./googleAuth";
 import {
+  consumePlayProductPurchase,
   deleteFirebaseAuthUser,
   getPlayProductPurchase,
   listPlayVoidedPurchases,
@@ -120,6 +121,7 @@ function revokePlayPurchaseInTx(
     productId: string;
     reason: string;
     totalRefundedQuantity?: number;
+    voidedTimeMillis?: number;
   }
 ) {
   const {
@@ -209,6 +211,7 @@ function revokePlayPurchaseInTx(
         coinsRefunded,
         gemsRefunded,
         refundReason: reason,
+        ...(params.voidedTimeMillis ? { lastVoidedTimeMillis: params.voidedTimeMillis } : {}),
         refundedAt: SERVER_TIMESTAMP,
       };
       tx.update(globalTokenPath, refund);
@@ -512,6 +515,12 @@ async function handleVerifyPlayPurchase(
     };
   });
 
+  if (!txResult.refunded && verification.consumptionState !== 1) {
+    await consumePlayProductPurchase(accessToken, env.PLAY_PACKAGE_NAME, productId, purchaseToken).catch(
+      () => false
+    );
+  }
+
   return {
     verified: !txResult.refunded,
     pending: false,
@@ -707,6 +716,14 @@ async function handleReconcilePlayPurchases(
           return payment.remaining > 0;
         });
         if (creditedNow) newlyCreditedCount++;
+        if (verification.consumptionState !== 1) {
+          await consumePlayProductPurchase(
+            accessToken,
+            env.PLAY_PACKAGE_NAME,
+            candidate.productId,
+            candidate.purchaseToken
+          ).catch(() => false);
+        }
       }
     } catch {
       // Transient Play API failures for a single token do not abort reconciliation
@@ -1888,6 +1905,9 @@ async function handleDeleteUserAccountData(
     return { deleted: false, continuationRequired: true };
   }
 
+  const accessToken = await getToken();
+  await deleteFirebaseAuthUser(accessToken, env.FIREBASE_PROJECT_ID, uid);
+
   const rateSnap = await db.queryCollection(`${userPath}/rate_limits`, [], 100);
   if (rateSnap.length > 0) {
     await db.deleteDocs(rateSnap.map((d) => d.path));
@@ -1896,8 +1916,6 @@ async function handleDeleteUserAccountData(
     await db.deleteDocs([userPath]);
   }
 
-  const accessToken = await getToken();
-  await deleteFirebaseAuthUser(accessToken, env.FIREBASE_PROJECT_ID, uid);
   return { deleted: true, continuationRequired: false };
 }
 
@@ -1961,7 +1979,15 @@ async function runReconcileVoidedPlayPurchases(
       const tokenPath = tokenPaths[i];
       const tokenHash = tokenHashes[i];
       const saved = snapMap.get(tokenPath);
-      if (!saved || saved.refunded === true || saved.userId === "__deleted__") continue;
+      const itemVoidedMs = Number(purchase.voidedTimeMillis ?? 0);
+      if (
+        !saved ||
+        saved.refunded === true ||
+        saved.userId === "__deleted__" ||
+        (itemVoidedMs > 0 && Number(saved.lastVoidedTimeMillis ?? 0) >= itemVoidedMs)
+      ) {
+        continue;
+      }
 
       processedInRun++;
       let totalRefundedQuantity: number | undefined;
@@ -2011,6 +2037,7 @@ async function runReconcileVoidedPlayPurchases(
           productId: String(entry.productId ?? ""),
           reason: "PLAY_VOIDED_PURCHASE",
           totalRefundedQuantity,
+          voidedTimeMillis: itemVoidedMs > 0 ? itemVoidedMs : undefined,
         });
       });
     }

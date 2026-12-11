@@ -629,7 +629,7 @@ class CloudSyncRepository(
             requireUserId()
             val walletOutcome = uploadWalletEventsChunked(pendingEvents)
             requireUserId()
-            localDao.reconcileServerWalletAtomically(
+            val walletReconciled = localDao.reconcileServerWalletAtomically(
                 expectedRevision = revisionSnapshot,
                 acceptedEventIds = walletOutcome.acceptedEventIds,
                 heldEventIds = walletOutcome.heldEventIds,
@@ -647,18 +647,22 @@ class CloudSyncRepository(
                 hasOverspendConflict = walletOutcome.overspendConflict
             )
 
-            val postSyncRevision = localDao.getProfileOnce()?.localRevision ?: revisionSnapshot
-            cachedSyncSnapshot = SubcollectionSyncSnapshot(
-                uid = uid,
-                cloudSyncVersion = committedVersion,
-                localRevision = postSyncRevision,
-                quests = nextQuestsMap,
-                sessionIds = nextSessionIds,
-                missions = nextMissionsMap,
-                opStats = nextOpStatsMap,
-                memoryFacts = nextMemoryFactsMap,
-                mistakes = nextMistakesMap
-            )
+            val postSyncRevision = localDao.getProfileOnce()?.localRevision
+            cachedSyncSnapshot = if (walletReconciled && postSyncRevision == revisionSnapshot) {
+                SubcollectionSyncSnapshot(
+                    uid = uid,
+                    cloudSyncVersion = committedVersion,
+                    localRevision = postSyncRevision,
+                    quests = nextQuestsMap,
+                    sessionIds = nextSessionIds,
+                    missions = nextMissionsMap,
+                    opStats = nextOpStatsMap,
+                    memoryFacts = nextMemoryFactsMap,
+                    mistakes = nextMistakesMap
+                )
+            } else {
+                null
+            }
 
             Result.success(
                 CloudSyncSummary(
@@ -1209,7 +1213,10 @@ class CloudSyncRepository(
         }
     }
 
-    suspend fun deleteCloudAccountAndData(eraseLocalData: Boolean = false): Result<Unit> {
+    suspend fun deleteCloudAccountAndData(
+        eraseLocalData: Boolean = false,
+        overwriteExistingGuest: Boolean = false
+    ): Result<Unit> {
         return try {
             val uid = requireUserId()
             var deleted = false
@@ -1233,7 +1240,8 @@ class CloudSyncRepository(
                 NumSparkDatabase.handleDeletedCloudAccount(
                     context = appContext,
                     deletedUid = uid,
-                    eraseLocalData = eraseLocalData
+                    eraseLocalData = eraseLocalData,
+                    overwriteExistingGuest = overwriteExistingGuest
                 )
             } else if (eraseLocalData) {
                 localDao.resetForAccountSwitchAtomically("")

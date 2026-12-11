@@ -122,7 +122,8 @@ fun AuthScreen(
     onClearAuthError: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
-    onDeleteCloudAccount: (eraseLocalData: Boolean) -> Unit = {},
+    hasSavedGuestProgress: Boolean = false,
+    onDeleteCloudAccount: (eraseLocalData: Boolean, replaceExistingGuest: Boolean) -> Unit = { _, _ -> },
     onShowToast: (String) -> Unit = {},
     onBack: () -> Unit,
     initialMode: AuthMode = AuthMode.LOGIN,
@@ -141,6 +142,7 @@ fun AuthScreen(
     var showSignOutConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var eraseLocalProgressOnDelete by remember { mutableStateOf(false) }
+    var replaceExistingGuestOnDelete by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetEmail by remember { mutableStateOf("") }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
@@ -529,6 +531,7 @@ fun AuthScreen(
                                 onClick = {
                                     SoundEffectEngine.playTap()
                                     eraseLocalProgressOnDelete = false
+                                    replaceExistingGuestOnDelete = false
                                     showDeleteConfirm = true
                                 },
                                 enabled = !isDeletingAccount,
@@ -1129,13 +1132,51 @@ fun AuthScreen(
                             )
                             Text(
                                 text = if (eraseLocalProgressOnDelete) {
-                                    "Device progress will be reset to a fresh start."
+                                    if (hasSavedGuestProgress) {
+                                        "Clears this account's local copy; your existing offline Guest save stays untouched."
+                                    } else {
+                                        "Device progress will be reset to a fresh start."
+                                    }
+                                } else if (hasSavedGuestProgress) {
+                                    "Off: keeps your existing offline Guest save untouched."
                                 } else {
-                                    "Off: local progress stays untouched on this phone as an offline profile."
+                                    "Off: local progress stays on this phone as your offline Guest save."
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
+                        }
+                    }
+                    if (!eraseLocalProgressOnDelete && hasSavedGuestProgress) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { replaceExistingGuestOnDelete = !replaceExistingGuestOnDelete }
+                                .padding(vertical = 4.dp)
+                                .testTag("auth_delete_replace_guest_row")
+                        ) {
+                            Checkbox(
+                                checked = replaceExistingGuestOnDelete,
+                                onCheckedChange = { replaceExistingGuestOnDelete = it }
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "Replace existing Guest save with this account's progress",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                                )
+                                Text(
+                                    text = if (replaceExistingGuestOnDelete) {
+                                        "Overwrites the offline Guest save with this account's offline progress."
+                                    } else {
+                                        "Recommended off: keeps your earlier offline Guest progress safe."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
@@ -1144,8 +1185,9 @@ fun AuthScreen(
                 TextButton(
                     onClick = {
                         val eraseLocal = eraseLocalProgressOnDelete
+                        val replaceGuest = !eraseLocal && replaceExistingGuestOnDelete
                         showDeleteConfirm = false
-                        onDeleteCloudAccount(eraseLocal)
+                        onDeleteCloudAccount(eraseLocal, replaceGuest)
                     }
                 ) {
                     Text(

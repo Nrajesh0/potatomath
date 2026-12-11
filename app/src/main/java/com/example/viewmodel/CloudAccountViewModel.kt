@@ -317,19 +317,25 @@ class CloudAccountViewModel(
     }
 
     private var pendingDeleteEraseLocal: Boolean = false
+    private var pendingDeleteOverwriteGuest: Boolean = false
 
     fun deleteAccountAndCloudData(
         eraseLocalData: Boolean = false,
+        overwriteExistingGuest: Boolean = false,
         onDeleted: (Boolean) -> Unit,
         onError: (String) -> Unit
     ) {
         viewModelScope.launch {
             pendingDeleteEraseLocal = eraseLocalData
+            pendingDeleteOverwriteGuest = overwriteExistingGuest
             _isDeletingAccount.value = true
             _requiresReauthForDelete.value = false
             activeSyncJob?.cancel()
             _isSyncing.value = true
-            val res = syncRepository.deleteCloudAccountAndData(eraseLocalData = eraseLocalData)
+            val res = syncRepository.deleteCloudAccountAndData(
+                eraseLocalData = eraseLocalData,
+                overwriteExistingGuest = overwriteExistingGuest
+            )
             _isSyncing.value = false
             res.onSuccess {
                 onDeleted(eraseLocalData)
@@ -350,6 +356,7 @@ class CloudAccountViewModel(
     ) {
         deleteAccountAndCloudData(
             eraseLocalData = pendingDeleteEraseLocal,
+            overwriteExistingGuest = pendingDeleteOverwriteGuest,
             onDeleted = onDeleted,
             onError = onError
         )

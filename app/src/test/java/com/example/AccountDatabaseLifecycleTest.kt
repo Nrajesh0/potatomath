@@ -140,15 +140,38 @@ class AccountDatabaseLifecycleTest {
         assertEquals(1200, profileA.xp)
         assertTrue(dbARestored.numSparkDao().isRewardUnlocked("mascot_mochi"))
 
-        // Now Bob deletes Bob's account (keeping local progress) -> moves to guest without touching Alice.
+        // Now Bob deletes Bob's account -> preserves Guest's existing 75 XP save & Alice's 1200 XP save.
         NumSparkDatabase.handleDeletedCloudAccount(context, "uid_bob", eraseLocalData = false)
         val guestAfterBobDelete = NumSparkDatabase.forAccount(context, null)
         val postDeleteGuestProfile = guestAfterBobDelete.numSparkDao().getProfileOnce()!!
         assertEquals("", postDeleteGuestProfile.ownerUid)
-        assertEquals("Bob", postDeleteGuestProfile.displayName)
-        assertEquals(330, postDeleteGuestProfile.xp)
+        assertEquals("GuestPlayer", postDeleteGuestProfile.displayName)
+        assertEquals(75, postDeleteGuestProfile.xp)
 
         val aliceStillIntact = NumSparkDatabase.forAccount(context, "uid_alice").numSparkDao().getProfileOnce()!!
         assertEquals(1200, aliceStillIntact.xp)
+    }
+
+    @Test
+    fun deleteSecondaryAccount_explicitOverwriteImportsIntoGuestOnlyWhenChosen() = runBlocking {
+        val guestDb = NumSparkDatabase.forAccount(context, null)
+        guestDb.numSparkDao().upsertProfile(
+            UserProfileEntity(ownerUid = "", displayName = "GuestPlayer", xp = 75, onboardingCompleted = true)
+        )
+        val dbB = NumSparkDatabase.forAccount(context, "uid_bob")
+        val profileB = dbB.numSparkDao().getProfileOnce()!!
+        dbB.numSparkDao().upsertProfile(profileB.copy(displayName = "Bob", xp = 330, onboardingCompleted = true))
+
+        NumSparkDatabase.handleDeletedCloudAccount(
+            context = context,
+            deletedUid = "uid_bob",
+            eraseLocalData = false,
+            overwriteExistingGuest = true
+        )
+
+        val guestAfterOverwrite = NumSparkDatabase.forAccount(context, null).numSparkDao().getProfileOnce()!!
+        assertEquals("", guestAfterOverwrite.ownerUid)
+        assertEquals("Bob", guestAfterOverwrite.displayName)
+        assertEquals(330, guestAfterOverwrite.xp)
     }
 }

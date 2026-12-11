@@ -3,6 +3,7 @@ import { ApiError } from "./googleAuth";
 export interface PlayProductPurchase {
   orderId?: string;
   purchaseState?: number;
+  consumptionState?: number;
   quantity?: number;
   refundableQuantity?: number;
   obfuscatedExternalAccountId?: string;
@@ -11,6 +12,7 @@ export interface PlayProductPurchase {
 export interface PlayVoidedPurchase {
   purchaseToken?: string;
   voidedQuantity?: number;
+  voidedTimeMillis?: string | number;
 }
 
 export interface VoidedPurchasesResponse {
@@ -39,6 +41,26 @@ export async function getPlayProductPurchase(
     );
   }
   return (await res.json()) as PlayProductPurchase;
+}
+
+export async function consumePlayProductPurchase(
+  accessToken: string,
+  packageName: string,
+  productId: string,
+  purchaseToken: string
+): Promise<boolean> {
+  const url =
+    `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/` +
+    `${encodeURIComponent(packageName)}/purchases/products/` +
+    `${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}:consume`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (res.ok || res.status === 400 || res.status === 404 || res.status === 410) {
+    return true;
+  }
+  return false;
 }
 
 export async function listPlayVoidedPurchases(

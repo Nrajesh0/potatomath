@@ -324,15 +324,31 @@ abstract class NumSparkDatabase : RoomDatabase() {
             return account
         }
 
+        suspend fun hasSavedGuestProgress(context: Context): Boolean {
+            val guest = accountDatabase(context, "guest")
+            return guest.withTransaction {
+                val dao = guest.numSparkDao()
+                val p = dao.getProfileOnce()
+                (p != null && (p.xp > 0 || p.totalSolved > 0)) ||
+                    dao.getAllSessionsOnce().isNotEmpty() ||
+                    dao.getAllClaimedChestsOnce().isNotEmpty() ||
+                    dao.getAllUnlockedRewardsOnce().count {
+                        it.rewardId !in listOf("mascot_pip", "title_spark", "theme_default", "hat_none", "color_default", "fx_none")
+                    } > 0
+            }
+        }
+
         /**
          * Preserves or erases a deleted cloud account's local database before signing out so
-         * signed-out guest mode either retains the player's local progress (with ownerUid cleared)
-         * or resets cleanly according to the user's choice.
+         * signed-out guest mode retains the player's local progress (with ownerUid cleared)
+         * when no separate guest progress exists (or overwriteExistingGuest is explicitly set),
+         * without clobbering an unrelated pre-existing guest save.
          */
         suspend fun handleDeletedCloudAccount(
             context: Context,
             deletedUid: String,
-            eraseLocalData: Boolean = false
+            eraseLocalData: Boolean = false,
+            overwriteExistingGuest: Boolean = false
         ) {
             if (deletedUid.isBlank()) return
             val legacy = getInstance(context)
@@ -355,7 +371,13 @@ abstract class NumSparkDatabase : RoomDatabase() {
 
             if (eraseLocalData) {
                 account.numSparkDao().resetForAccountSwitchAtomically("")
-                guest.numSparkDao().resetForAccountSwitchAtomically("")
+                return
+            }
+
+            val guestAlreadyHasSave = hasSavedGuestProgress(context)
+            if (guestAlreadyHasSave && !overwriteExistingGuest) {
+                // Keep unrelated offline guest progress untouched in its own slot.
+                account.numSparkDao().resetForAccountSwitchAtomically("")
                 return
             }
 

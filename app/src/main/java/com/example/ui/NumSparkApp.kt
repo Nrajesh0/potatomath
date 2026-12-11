@@ -1203,6 +1203,16 @@ fun NumSparkApp(
                             val lastSyncLabel = lastSyncSummary?.let { summary ->
                                 "Synced Lv ${summary.level} · ${summary.questCount} quests"
                             }
+                            var hasSavedGuestProgress by remember { mutableStateOf(false) }
+                            LaunchedEffect(currentUser?.uid) {
+                                hasSavedGuestProgress = if (currentUser != null) {
+                                    runCatching {
+                                        com.example.data.local.NumSparkDatabase.hasSavedGuestProgress(context)
+                                    }.getOrDefault(false)
+                                } else {
+                                    false
+                                }
+                            }
                             AuthScreen(
                                 profile = profile,
                                 currentUser = currentUser,
@@ -1213,6 +1223,7 @@ fun NumSparkApp(
                                 authError = authError,
                                 authNotice = authNotice,
                                 lastSyncLabel = lastSyncLabel,
+                                hasSavedGuestProgress = hasSavedGuestProgress,
                                 onGoogleSignIn = {
                                     isSigningIn = true
                                     authError = null
@@ -1341,9 +1352,10 @@ fun NumSparkApp(
                                         }
                                     )
                                 },
-                                onDeleteCloudAccount = { eraseLocal ->
+                                onDeleteCloudAccount = { eraseLocal, replaceGuest ->
                                     cloudViewModel?.deleteAccountAndCloudData(
                                         eraseLocalData = eraseLocal,
+                                        overwriteExistingGuest = replaceGuest,
                                         onDeleted = { erasedLocal ->
                                             signOutGoogleAccount(
                                                 credentialManager = credentialManager,
