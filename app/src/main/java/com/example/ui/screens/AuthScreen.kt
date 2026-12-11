@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -121,7 +122,7 @@ fun AuthScreen(
     onClearAuthError: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
-    onDeleteCloudAccount: () -> Unit = {},
+    onDeleteCloudAccount: (eraseLocalData: Boolean) -> Unit = {},
     onShowToast: (String) -> Unit = {},
     onBack: () -> Unit,
     initialMode: AuthMode = AuthMode.LOGIN,
@@ -137,7 +138,9 @@ fun AuthScreen(
     var confirmPassword by remember { mutableStateOf("") }
     var passwordVisible by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
+    var eraseLocalProgressOnDelete by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetEmail by remember { mutableStateOf("") }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
@@ -500,7 +503,7 @@ fun AuthScreen(
                             OutlinedButton(
                                 onClick = {
                                     SoundEffectEngine.playTap()
-                                    onSignOut()
+                                    showSignOutConfirm = true
                                 },
                                 enabled = !isDeletingAccount,
                                 modifier = Modifier
@@ -525,6 +528,7 @@ fun AuthScreen(
                             TextButton(
                                 onClick = {
                                     SoundEffectEngine.playTap()
+                                    eraseLocalProgressOnDelete = false
                                     showDeleteConfirm = true
                                 },
                                 enabled = !isDeletingAccount,
@@ -1052,6 +1056,43 @@ fun AuthScreen(
         }
     }
 
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            title = {
+                Text(
+                    text = "Sign Out?",
+                    fontFamily = BricolageFontFamily,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Text(
+                    text = "Your cloud progress stays safely locked to your account. Signing out switches this device to a separate guest profile until you sign back in."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showSignOutConfirm = false
+                        onSignOut()
+                    },
+                    modifier = Modifier.testTag("auth_sign_out_confirm_button")
+                ) {
+                    Text(
+                        text = "Sign Out",
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
     if (showDeleteConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
@@ -1063,15 +1104,48 @@ fun AuthScreen(
                 )
             },
             text = {
-                Text(
-                    text = "This permanently deletes your cloud backup, session records, and leaderboard rank from Firebase. Local progress on this phone stays untouched."
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        text = "This permanently deletes your cloud account, cloud backup, session records, and leaderboard rank from Firebase."
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { eraseLocalProgressOnDelete = !eraseLocalProgressOnDelete }
+                            .padding(vertical = 4.dp)
+                            .testTag("auth_delete_erase_local_row")
+                    ) {
+                        Checkbox(
+                            checked = eraseLocalProgressOnDelete,
+                            onCheckedChange = { eraseLocalProgressOnDelete = it }
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "Also erase local progress on this phone",
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                            )
+                            Text(
+                                text = if (eraseLocalProgressOnDelete) {
+                                    "Device progress will be reset to a fresh start."
+                                } else {
+                                    "Off: local progress stays untouched on this phone as an offline profile."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
             },
             confirmButton = {
                 TextButton(
                     onClick = {
+                        val eraseLocal = eraseLocalProgressOnDelete
                         showDeleteConfirm = false
-                        onDeleteCloudAccount()
+                        onDeleteCloudAccount(eraseLocal)
                     }
                 ) {
                     Text(

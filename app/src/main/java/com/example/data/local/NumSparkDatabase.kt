@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import android.content.Context
+import androidx.annotation.VisibleForTesting
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -321,6 +322,114 @@ abstract class NumSparkDatabase : RoomDatabase() {
                 if (dao.getProfileOnce() == null) dao.upsertProfile(UserProfileEntity(ownerUid = uid))
             }
             return account
+        }
+
+        /**
+         * Preserves or erases a deleted cloud account's local database before signing out so
+         * signed-out guest mode either retains the player's local progress (with ownerUid cleared)
+         * or resets cleanly according to the user's choice.
+         */
+        suspend fun handleDeletedCloudAccount(
+            context: Context,
+            deletedUid: String,
+            eraseLocalData: Boolean = false
+        ) {
+            if (deletedUid.isBlank()) return
+            val legacy = getInstance(context)
+            val legacyOwner = legacy.withTransaction {
+                legacy.numSparkDao().getProfileOnce()?.ownerUid.orEmpty()
+            }
+            if (legacyOwner == deletedUid) {
+                if (eraseLocalData) {
+                    legacy.numSparkDao().resetForAccountSwitchAtomically("")
+                } else {
+                    legacy.numSparkDao().detachDeletedCloudProfileLocally()
+                }
+                return
+            }
+
+            val uidHash = MessageDigest.getInstance("SHA-256").digest(deletedUid.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val account = accountDatabase(context, uidHash)
+            val guest = accountDatabase(context, "guest")
+
+            if (eraseLocalData) {
+                account.numSparkDao().resetForAccountSwitchAtomically("")
+                guest.numSparkDao().resetForAccountSwitchAtomically("")
+                return
+            }
+
+            data class AccountSnapshot(
+                val profile: UserProfileEntity,
+                val sessions: List<SessionHistoryEntity>,
+                val quests: List<QuestProgressEntity>,
+                val rewards: List<UnlockedRewardEntity>,
+                val chests: List<ClaimedChestEntity>,
+                val missions: List<DailyMissionEntity>,
+                val opStats: List<OperationStatEntity>,
+                val memoryFacts: List<MemoryFactEntity>,
+                val mistakes: List<MistakeRecordEntity>,
+                val currencyEvents: List<CurrencyChangeEventEntity>,
+                val claimedRewardKeys: List<ClaimedRewardKeyEntity>
+            )
+
+            val snapshot = account.withTransaction {
+                val dao = account.numSparkDao()
+                val rawProfile = dao.getProfileOnce() ?: UserProfileEntity()
+                AccountSnapshot(
+                    profile = rawProfile.copy(
+                        id = 1,
+                        ownerUid = "",
+                        heldCoins = 0,
+                        heldGems = 0,
+                        heldReason = "",
+                        pendingSpendConflict = false,
+                        purchasedCoinsSynced = 0,
+                        purchasedGemsSynced = 0
+                    ),
+                    sessions = dao.getAllSessionsOnce(),
+                    quests = dao.getAllQuestProgressOnce(),
+                    rewards = dao.getAllUnlockedRewardsOnce(),
+                    chests = dao.getAllClaimedChestsOnce(),
+                    missions = dao.getAllMissionsOnce(),
+                    opStats = dao.getAllOperationStatsOnce(),
+                    memoryFacts = dao.getAllMemoryFactsOnce(),
+                    mistakes = dao.getAllMistakesOnce(),
+                    currencyEvents = detachCurrencyEventsForOffline(dao.getAllCurrencyEventsOnce()),
+                    claimedRewardKeys = dao.getAllClaimedRewardKeysOnce()
+                )
+            }
+
+            guest.withTransaction {
+                val guestDao = guest.numSparkDao()
+                val expectedGuest = guestDao.getProfileOnce() ?: UserProfileEntity()
+                guestDao.replaceAllDataAtomically(
+                    profile = snapshot.profile,
+                    sessions = snapshot.sessions,
+                    questProgress = snapshot.quests,
+                    unlockedRewards = snapshot.rewards,
+                    claimedChests = snapshot.chests,
+                    dailyMissions = snapshot.missions,
+                    operationStats = snapshot.opStats,
+                    memoryFacts = snapshot.memoryFacts,
+                    mistakes = snapshot.mistakes,
+                    creditedPurchases = emptyList(),
+                    currencyEvents = snapshot.currencyEvents,
+                    claimedRewardKeys = snapshot.claimedRewardKeys,
+                    expectedProfile = expectedGuest
+                )
+            }
+            account.numSparkDao().resetForAccountSwitchAtomically("")
+        }
+
+        @VisibleForTesting
+        internal fun clearCachedInstancesForTests() {
+            synchronized(this) {
+                INSTANCE?.close()
+                INSTANCE = null
+                accountDatabases.values.forEach { it.close() }
+                accountDatabases.clear()
+            }
         }
 
         fun getInstance(context: Context): NumSparkDatabase {

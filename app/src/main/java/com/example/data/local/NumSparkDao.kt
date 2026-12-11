@@ -589,4 +589,68 @@ interface NumSparkDao {
         if (claimedRewardKeys.isNotEmpty()) insertClaimedRewardKeys(claimedRewardKeys)
         return true
     }
+
+    /**
+     * Converts a permanently deleted cloud account's local profile into an unlinked offline profile
+     * while keeping all user learning progress, companions, streaks, quests, and balances intact.
+     */
+    @Transaction
+    suspend fun detachDeletedCloudProfileLocally() {
+        val current = getProfileOnce() ?: return
+        clearAllCreditedPurchases()
+        val detachedEvents = detachCurrencyEventsForOffline(getAllCurrencyEventsOnce())
+        clearAllCurrencyEvents()
+        if (detachedEvents.isNotEmpty()) {
+            upsertCurrencyEvents(detachedEvents)
+        }
+        upsertProfile(
+            current.copy(
+                ownerUid = "",
+                heldCoins = 0,
+                heldGems = 0,
+                heldReason = "",
+                pendingSpendConflict = false,
+                purchasedCoinsSynced = 0,
+                purchasedGemsSynced = 0,
+                localRevision = current.localRevision + 1L
+            )
+        )
+    }
+}
+
+/**
+ * Prepares historical currency events from a deleted cloud account so that if the user later
+ * links a new cloud account, legitimately earned events replay cleanly without triggering an
+ * overspend conflict from previously consumed Play purchases.
+ */
+internal fun detachCurrencyEventsForOffline(
+    events: List<CurrencyChangeEventEntity>
+): List<CurrencyChangeEventEntity> {
+    val active = events
+        .filter { it.syncStatus == "ACCEPTED" || it.syncStatus == "PENDING" }
+        .sortedBy { it.createdAtMillis }
+
+    val earnEvents = active.filter {
+        it.direction == "EARN" && it.sourceType != "LEGACY_SPEND"
+    }
+    var availableCoins = 100 + earnEvents.sumOf { it.coinsDelta.coerceAtLeast(0) }
+    var availableGems = earnEvents.sumOf { it.gemsDelta.coerceAtLeast(0) }
+
+    val kept = ArrayList<CurrencyChangeEventEntity>(active.size)
+    for (event in active) {
+        if (event.direction == "EARN") {
+            if (event.sourceType != "LEGACY_SPEND") {
+                kept.add(event.copy(syncStatus = "PENDING"))
+            }
+        } else if (event.direction == "SPEND" && event.sourceType != "LEGACY_SPEND") {
+            val c = event.coinsDelta.coerceAtLeast(0)
+            val g = event.gemsDelta.coerceAtLeast(0)
+            if (c <= availableCoins && g <= availableGems) {
+                availableCoins -= c
+                availableGems -= g
+                kept.add(event.copy(syncStatus = "PENDING"))
+            }
+        }
+    }
+    return kept
 }

@@ -1330,18 +1330,27 @@ fun NumSparkApp(
                                         credentialManager = credentialManager,
                                         scope = appScope,
                                         onSignOutComplete = {
-                                            appViewModel.showToast("Signed out — offline profile kept on device")
+                                            appViewModel.showToast(
+                                                "Signed out — switched to guest profile. Sign back in anytime to restore your save."
+                                            )
                                         }
                                     )
                                 },
-                                onDeleteCloudAccount = {
+                                onDeleteCloudAccount = { eraseLocal ->
                                     cloudViewModel?.deleteAccountAndCloudData(
-                                        onDeleted = {
+                                        eraseLocalData = eraseLocal,
+                                        onDeleted = { erasedLocal ->
                                             signOutGoogleAccount(
                                                 credentialManager = credentialManager,
                                                 scope = appScope,
                                                 onSignOutComplete = {
-                                                    appViewModel.showToast("Cloud account and backup deleted")
+                                                    appViewModel.showToast(
+                                                        if (erasedLocal) {
+                                                            "Cloud account and local progress deleted"
+                                                        } else {
+                                                            "Cloud account deleted — local progress kept on device"
+                                                        }
+                                                    )
                                                 }
                                             )
                                         },
@@ -1834,14 +1843,20 @@ fun NumSparkApp(
                 var isReauthenticating by remember { mutableStateOf(false) }
 
                 val retryCloudDeletion = {
-                    cloudViewModel?.deleteAccountAndCloudData(
-                        onDeleted = {
+                    cloudViewModel?.retryDeleteAccountAfterReauth(
+                        onDeleted = { erasedLocal ->
                             isReauthenticating = false
                             signOutGoogleAccount(
                                 credentialManager = credentialManager,
                                 scope = appScope,
                                 onSignOutComplete = {
-                                    appViewModel.showToast("Cloud account and backup deleted")
+                                    appViewModel.showToast(
+                                        if (erasedLocal) {
+                                            "Cloud account and local progress deleted"
+                                        } else {
+                                            "Cloud account deleted — local progress kept on device"
+                                        }
+                                    )
                                 }
                             )
                         },

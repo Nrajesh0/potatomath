@@ -303,16 +303,23 @@ class CloudAccountViewModel(
         }
     }
 
-    fun deleteAccountAndCloudData(onDeleted: () -> Unit, onError: (String) -> Unit) {
+    private var pendingDeleteEraseLocal: Boolean = false
+
+    fun deleteAccountAndCloudData(
+        eraseLocalData: Boolean = false,
+        onDeleted: (Boolean) -> Unit,
+        onError: (String) -> Unit
+    ) {
         viewModelScope.launch {
+            pendingDeleteEraseLocal = eraseLocalData
             _isDeletingAccount.value = true
             _requiresReauthForDelete.value = false
             activeSyncJob?.cancel()
             _isSyncing.value = true
-            val res = syncRepository.deleteCloudAccountAndData()
+            val res = syncRepository.deleteCloudAccountAndData(eraseLocalData = eraseLocalData)
             _isSyncing.value = false
             res.onSuccess {
-                onDeleted()
+                onDeleted(eraseLocalData)
             }.onFailure { err ->
                 _isDeletingAccount.value = false
                 if (err is ReauthRequiredForDeleteException) {
@@ -322,6 +329,17 @@ class CloudAccountViewModel(
                 }
             }
         }
+    }
+
+    fun retryDeleteAccountAfterReauth(
+        onDeleted: (Boolean) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        deleteAccountAndCloudData(
+            eraseLocalData = pendingDeleteEraseLocal,
+            onDeleted = onDeleted,
+            onError = onError
+        )
     }
 
     fun dismissHeldCurrencyNotice() {

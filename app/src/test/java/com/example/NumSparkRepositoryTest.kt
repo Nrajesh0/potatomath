@@ -11,6 +11,7 @@ import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.ModeRecordSummary
 import com.example.data.local.NumSparkDao
 import com.example.data.local.OperationStatEntity
+import com.example.data.local.detachCurrencyEventsForOffline
 import com.example.data.local.QuestProgressEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.UnlockedRewardEntity
@@ -1302,6 +1303,99 @@ class NumSparkRepositoryTest {
         assertFalse(dao.isRewardUnlocked("mascot_mochi"))
         assertTrue(dao.getAllMistakesOnce().isEmpty())
         assertTrue(repo.pendingCurrencyEvents().isEmpty())
+    }
+
+    @Test
+    fun detachDeletedCloudProfileLocally_preservesProgressAndSanitizesWalletForOffline() = runBlocking {
+        repo.ensureInitialized()
+        repo.bindGuestOwnerUidIfBlank("uid_deleted")
+        repo.grantTrainingBonus(coins = 300, xp = 250)
+        dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
+        dao.insertCreditedPurchase(
+            CreditedPurchaseEntity(
+                tokenHash = "tok_1",
+                productId = "coins_small",
+                coinsCredited = 500,
+                gemsCredited = 0,
+                purchaseState = "VERIFIED"
+            )
+        )
+        dao.upsertCurrencyEvents(
+            listOf(
+                CurrencyChangeEventEntity(
+                    eventId = "earn_1",
+                    direction = "EARN",
+                    sourceType = "QUIZ_REWARD",
+                    sourceId = "s1",
+                    coinsDelta = 150,
+                    epochDay = 10L,
+                    createdAtMillis = 100L,
+                    syncStatus = "ACCEPTED"
+                ),
+                CurrencyChangeEventEntity(
+                    eventId = "spend_iap_1",
+                    direction = "SPEND",
+                    sourceType = "MASCOT_PURCHASE",
+                    sourceId = "mascot_mochi",
+                    coinsDelta = 400,
+                    epochDay = 10L,
+                    createdAtMillis = 200L,
+                    syncStatus = "ACCEPTED"
+                ),
+                CurrencyChangeEventEntity(
+                    eventId = "held_1",
+                    direction = "EARN",
+                    sourceType = "QUIZ_REWARD",
+                    sourceId = "s2",
+                    coinsDelta = 9999,
+                    epochDay = 10L,
+                    createdAtMillis = 300L,
+                    syncStatus = "HELD"
+                )
+            )
+        )
+        dao.upsertProfile(
+            dao.currentProfile().copy(
+                purchasedCoinsSynced = 500,
+                heldCoins = 9999,
+                heldReason = "Review",
+                pendingSpendConflict = true
+            )
+        )
+
+        dao.detachDeletedCloudProfileLocally()
+
+        val profile = dao.currentProfile()
+        assertEquals("", profile.ownerUid)
+        assertEquals(250, profile.xp)
+        assertEquals(400, profile.sparkCoins)
+        assertEquals(0, profile.purchasedCoinsSynced)
+        assertEquals(0, profile.heldCoins)
+        assertEquals("", profile.heldReason)
+        assertFalse(profile.pendingSpendConflict)
+        assertTrue(dao.isRewardUnlocked("mascot_mochi"))
+        assertTrue(dao.getAllCreditedPurchasesOnce().isEmpty())
+
+        val detachedEvents = dao.getAllCurrencyEventsOnce()
+        // starter(100) + earn_1(150) = 250, so spend_iap_1(400) and HELD event are excluded from PENDING replay
+        assertEquals(listOf("earn_1"), detachedEvents.map { it.eventId })
+        assertEquals("PENDING", detachedEvents.single().syncStatus)
+    }
+
+    @Test
+    fun detachCurrencyEventsForOffline_capsAcceptedSpendsToAvailableEarnedPool() {
+        val result = detachCurrencyEventsForOffline(
+            listOf(
+                CurrencyChangeEventEntity("e1", "EARN", "QUIZ_REWARD", "q1", coinsDelta = 200, createdAtMillis = 1L, syncStatus = "ACCEPTED"),
+                CurrencyChangeEventEntity("s1", "SPEND", "REWARD_PURCHASE", "hat_1", coinsDelta = 250, createdAtMillis = 2L, syncStatus = "ACCEPTED"),
+                CurrencyChangeEventEntity("s2", "SPEND", "REWARD_PURCHASE", "hat_2", coinsDelta = 100, createdAtMillis = 3L, syncStatus = "ACCEPTED"),
+                CurrencyChangeEventEntity("r1", "SPEND", "REWARD_PURCHASE", "hat_3", coinsDelta = 50, createdAtMillis = 4L, syncStatus = "REVERTED")
+            )
+        )
+
+        // 100 starter + 200 e1 = 300 available; s1(250) fits, s2(100) exceeds remaining 50, r1 is REVERTED.
+        assertEquals(listOf("e1", "s1"), result.map { it.eventId })
+        assertTrue(result.all { it.syncStatus == "PENDING" })
     }
 }
 

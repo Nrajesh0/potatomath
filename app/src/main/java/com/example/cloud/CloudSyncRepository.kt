@@ -10,6 +10,7 @@ import com.example.data.local.DailyMissionEntity
 import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.NumSparkDao
+import com.example.data.local.NumSparkDatabase
 import com.example.data.local.OperationStatEntity
 import com.example.data.local.QuestProgressEntity
 import com.example.data.local.SessionHistoryEntity
@@ -113,7 +114,8 @@ class CloudSyncRepository(
     private val localDao: NumSparkDao,
     private val auth: FirebaseAuth = Firebase.auth,
     private val accountUid: String? = auth.currentUser?.uid,
-    private val workerBaseUrl: String = ""
+    private val workerBaseUrl: String = "",
+    private val appContext: Context? = null
 ) {
     constructor(context: Context, localDao: NumSparkDao, accountUid: String) : this(
         db = FirebaseFirestore.getInstance(
@@ -121,7 +123,8 @@ class CloudSyncRepository(
         ),
         localDao = localDao,
         accountUid = accountUid,
-        workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url)
+        workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url),
+        appContext = context.applicationContext
     )
 
     private fun requireUserId(): String {
@@ -1069,15 +1072,26 @@ class CloudSyncRepository(
         }
     }
 
-    suspend fun deleteCloudAccountAndData(): Result<Unit> {
+    suspend fun deleteCloudAccountAndData(eraseLocalData: Boolean = false): Result<Unit> {
         return try {
-            requireUserId()
+            val uid = requireUserId()
             WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
                 functionName = "deleteUserAccountData",
                 auth = auth
             )
             cachedSyncSnapshot = null
+            if (appContext != null) {
+                NumSparkDatabase.handleDeletedCloudAccount(
+                    context = appContext,
+                    deletedUid = uid,
+                    eraseLocalData = eraseLocalData
+                )
+            } else if (eraseLocalData) {
+                localDao.resetForAccountSwitchAtomically("")
+            } else {
+                localDao.detachDeletedCloudProfileLocally()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
