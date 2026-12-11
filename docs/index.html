@@ -3,24 +3,23 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Potato Math — Next-Gen Mental Math &amp; Exam Prep</title>
-  <meta name="description" content="Train mental math at lightning speed. 10 sprint modes, 16 exam calculation tricks, 170 quest stages, 6 arcade mini-games, zero ads, works offline." />
+  <title>Potato Math — From Beginner to Mental Math Pro</title>
+  <meta name="description" content="Go from mental math beginner to speed pro the fun way. 170 quest stages, 16 exam tricks, 6 arcade games, smart mistake review, zero ads, works offline." />
+  <link rel="icon" type="image/png" href="/logo.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:wght@600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet" />
   <style>
     :root {
       --bg: #050811;
-      --surface: rgba(15, 23, 42, 0.58);
-      --surface-solid: #0d1526;
-      --border: rgba(148, 163, 184, 0.14);
-      --border-strong: rgba(52, 211, 153, 0.32);
+      --surface: rgba(15, 23, 42, 0.62);
+      --border: rgba(148, 163, 184, 0.16);
       --ink: #f8fafc;
       --muted: #94a3b8;
       --emerald: #10b981;
       --emerald-bright: #34d399;
+      --blue: #4f6df5;
       --sky: #38bdf8;
-      --indigo: #818cf8;
       --amber: #f59e0b;
       --coral: #fb7185;
       --font-display: "Bricolage Grotesque", -apple-system, BlinkMacSystemFont, sans-serif;
@@ -39,6 +38,7 @@
       -webkit-font-smoothing: antialiased;
     }
     a { color: inherit; text-decoration: none; }
+    button { font-family: inherit; }
 
     /* Interactive Canvas & Aurora Mesh */
     #math-canvas {
@@ -54,36 +54,35 @@
       inset: -20%;
       z-index: 0;
       pointer-events: none;
-      filter: blur(110px);
-      opacity: 0.55;
-      animation: auroraDrift 22s ease-in-out infinite alternate;
+      filter: blur(115px);
+      opacity: 0.56;
+      animation: auroraDrift 20s ease-in-out infinite alternate;
       background:
-        radial-gradient(circle at 20% 25%, rgba(16, 185, 129, 0.24), transparent 38%),
-        radial-gradient(circle at 80% 20%, rgba(56, 189, 248, 0.22), transparent 40%),
-        radial-gradient(circle at 60% 80%, rgba(129, 140, 248, 0.18), transparent 42%);
+        radial-gradient(circle at 18% 22%, rgba(249, 115, 22, 0.18), transparent 36%),
+        radial-gradient(circle at 78% 20%, rgba(79, 109, 245, 0.25), transparent 40%),
+        radial-gradient(circle at 58% 82%, rgba(16, 185, 129, 0.2), transparent 42%);
     }
     @keyframes auroraDrift {
       0% { transform: translate3d(0, 0, 0) scale(1); }
-      50% { transform: translate3d(-2%, 3%, 0) scale(1.06); }
-      100% { transform: translate3d(3%, -2%, 0) scale(1.02); }
+      50% { transform: translate3d(-2.5%, 2.5%, 0) scale(1.06); }
+      100% { transform: translate3d(2.5%, -2%, 0) scale(1.02); }
     }
-
     .grid-overlay {
       position: fixed;
       inset: 0;
       z-index: 0;
       pointer-events: none;
       background-image:
-        linear-gradient(to right, rgba(148, 163, 184, 0.04) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(148, 163, 184, 0.04) 1px, transparent 1px);
+        linear-gradient(to right, rgba(148, 163, 184, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.045) 1px, transparent 1px);
       background-size: 56px 56px;
-      mask-image: radial-gradient(ellipse 80% 70% at 50% 25%, #000 40%, transparent 100%);
+      mask-image: radial-gradient(ellipse 85% 75% at 50% 20%, #000 40%, transparent 100%);
     }
 
     .shell {
       position: relative;
       z-index: 2;
-      max-width: 1160px;
+      max-width: 1180px;
       margin: 0 auto;
       padding: 0 22px;
     }
@@ -91,20 +90,20 @@
     /* Floating Glass Navbar */
     .nav-wrap {
       position: sticky;
-      top: 16px;
-      z-index: 50;
-      padding-top: 16px;
+      top: 14px;
+      z-index: 60;
+      padding-top: 14px;
     }
     nav {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 16px;
-      padding: 10px 16px 10px 18px;
-      background: rgba(11, 17, 32, 0.68);
-      backdrop-filter: blur(20px);
-      -webkit-backdrop-filter: blur(20px);
-      border: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 9px 14px 9px 16px;
+      background: rgba(10, 15, 28, 0.72);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
       border-radius: 999px;
       box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
     }
@@ -117,17 +116,13 @@
       font-size: 18px;
       letter-spacing: -0.02em;
     }
-    .brand-orb {
+    .brand-logo {
       width: 34px;
       height: 34px;
-      border-radius: 11px;
-      background: linear-gradient(135deg, var(--emerald-bright), var(--sky));
-      color: #03150e;
-      display: grid;
-      place-items: center;
-      font-weight: 900;
-      font-family: var(--font-mono);
-      box-shadow: 0 0 24px rgba(16, 185, 129, 0.45);
+      border-radius: 10px;
+      object-fit: cover;
+      box-shadow: 0 0 20px rgba(249, 115, 22, 0.45);
+      border: 1px solid rgba(255, 255, 255, 0.22);
     }
     .nav-links {
       display: flex;
@@ -142,9 +137,9 @@
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      background: linear-gradient(135deg, var(--emerald-bright), #059669);
-      color: #022c22;
-      font-weight: 800;
+      background: linear-gradient(135deg, #60a5fa, #4f6df5);
+      color: #ffffff;
+      font-weight: 700;
       font-size: 13px;
       padding: 9px 16px;
       border-radius: 999px;
@@ -152,30 +147,35 @@
     }
     .nav-cta:hover {
       transform: translateY(-1px);
-      box-shadow: 0 8px 25px rgba(16, 185, 129, 0.45);
+      box-shadow: 0 8px 25px rgba(79, 109, 245, 0.48);
     }
 
     /* Hero Section */
     .hero {
-      padding: 64px 0 44px;
+      padding: 54px 0 36px;
       display: grid;
-      grid-template-columns: 1.12fr 0.88fr;
-      gap: 44px;
+      grid-template-columns: 1.08fr 0.92fr;
+      gap: 42px;
       align-items: center;
     }
     .eyebrow {
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
+      gap: 10px;
+      padding: 6px 14px 6px 8px;
       border-radius: 999px;
-      background: rgba(16, 185, 129, 0.1);
-      border: 1px solid rgba(52, 211, 153, 0.28);
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.14);
       font-family: var(--font-mono);
       font-size: 12px;
       font-weight: 700;
-      color: var(--emerald-bright);
+      color: #e2e8f0;
       margin-bottom: 20px;
+    }
+    .eyebrow img {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
     }
     .pulse-dot {
       width: 8px;
@@ -192,14 +192,14 @@
     }
     h1 {
       font-family: var(--font-display);
-      font-size: clamp(38px, 5.4vw, 64px);
+      font-size: clamp(38px, 5.2vw, 62px);
       font-weight: 800;
       line-height: 1.04;
       letter-spacing: -0.035em;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
     .shimmer-text {
-      background: linear-gradient(110deg, #34d399 10%, #38bdf8 40%, #a5b4fc 60%, #34d399 90%);
+      background: linear-gradient(110deg, #fb923c 5%, #34d399 35%, #60a5fa 65%, #fb923c 95%);
       background-size: 220% auto;
       -webkit-background-clip: text;
       background-clip: text;
@@ -210,48 +210,48 @@
       to { background-position: 220% center; }
     }
     .hero-sub {
-      font-size: 18px;
+      font-size: 17px;
       color: var(--muted);
       max-width: 540px;
-      margin-bottom: 26px;
+      margin-bottom: 22px;
     }
 
     .live-ticker {
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      padding: 10px 16px;
+      padding: 10px 15px;
       border-radius: 14px;
-      background: rgba(15, 23, 42, 0.75);
-      border: 1px solid rgba(56, 189, 248, 0.25);
+      background: rgba(15, 23, 42, 0.78);
+      border: 1px solid rgba(96, 165, 250, 0.3);
       font-family: var(--font-mono);
       font-size: 13px;
-      color: var(--sky);
-      margin-bottom: 28px;
+      color: #93c5fd;
+      margin-bottom: 26px;
       min-height: 44px;
     }
     .ticker-badge {
-      background: rgba(56, 189, 248, 0.16);
+      background: rgba(79, 109, 245, 0.25);
       padding: 2px 8px;
       border-radius: 6px;
       font-weight: 800;
       font-size: 11px;
-      color: #7dd3fc;
+      color: #bfdbfe;
     }
 
     .hero-actions {
       display: flex;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
       align-items: center;
-      margin-bottom: 34px;
+      margin-bottom: 30px;
     }
     .btn-glow {
       position: relative;
       display: inline-flex;
       align-items: center;
       gap: 10px;
-      padding: 15px 26px;
+      padding: 14px 24px;
       border-radius: 16px;
       background: linear-gradient(135deg, #34d399, #10b981);
       color: #022c22;
@@ -277,16 +277,16 @@
       100% { left: 140%; }
     }
     .btn-glow:hover {
-      transform: translateY(-2px) scale(1.015);
+      transform: translateY(-2px);
       box-shadow: 0 18px 46px rgba(16, 185, 129, 0.5);
     }
     .btn-glass {
       display: inline-flex;
       align-items: center;
       gap: 8px;
-      padding: 14px 22px;
+      padding: 14px 20px;
       border-radius: 16px;
-      background: rgba(255, 255, 255, 0.05);
+      background: rgba(255, 255, 255, 0.06);
       border: 1px solid rgba(255, 255, 255, 0.14);
       font-weight: 600;
       font-size: 14px;
@@ -295,18 +295,18 @@
       transition: background 0.2s ease, border-color 0.2s ease;
     }
     .btn-glass:hover {
-      background: rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.12);
       border-color: rgba(255, 255, 255, 0.28);
     }
 
     .stats-row {
       display: grid;
       grid-template-columns: repeat(4, minmax(0, 1fr));
-      gap: 14px;
+      gap: 12px;
       max-width: 540px;
     }
     .stat-mini {
-      padding: 12px 14px;
+      padding: 12px 13px;
       border-radius: 14px;
       background: rgba(15, 23, 42, 0.55);
       border: 1px solid var(--border);
@@ -314,7 +314,7 @@
     .stat-mini strong {
       display: block;
       font-family: var(--font-mono);
-      font-size: 20px;
+      font-size: 19px;
       font-weight: 800;
       color: var(--ink);
     }
@@ -322,10 +322,10 @@
       font-size: 11px;
       color: var(--muted);
       text-transform: uppercase;
-      letter-spacing: 0.06em;
+      letter-spacing: 0.05em;
     }
 
-    /* Interactive 3D Phone Demo */
+    /* Authentic Potato Math Speed Sprint Phone UI */
     .phone-stage {
       perspective: 1200px;
       display: flex;
@@ -333,125 +333,256 @@
     }
     .phone-frame {
       width: 100%;
-      max-width: 340px;
-      border-radius: 38px;
-      padding: 14px;
-      background: linear-gradient(155deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03));
-      border: 1px solid rgba(255, 255, 255, 0.18);
+      max-width: 348px;
+      border-radius: 40px;
+      padding: 11px;
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.04));
+      border: 1px solid rgba(255, 255, 255, 0.22);
       box-shadow:
-        0 35px 90px rgba(0, 0, 0, 0.65),
-        inset 0 1px 1px rgba(255, 255, 255, 0.25);
+        0 35px 95px rgba(0, 0, 0, 0.7),
+        0 0 60px rgba(79, 109, 245, 0.18),
+        inset 0 1px 1px rgba(255, 255, 255, 0.3);
       transform-style: preserve-3d;
       transition: transform 0.18s ease-out;
     }
-    .phone-screen {
-      background: radial-gradient(circle at top, #13223b, #070d1a 70%);
-      border-radius: 28px;
-      padding: 18px 16px 16px;
-      border: 1px solid rgba(148, 163, 184, 0.12);
+    .pm-screen {
+      background: #eef1fa;
+      color: #0f172a;
+      border-radius: 30px;
+      padding: 14px 13px 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+      box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.08);
     }
-    .phone-top {
+    .pm-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .pm-pause {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      background: #e2e7f4;
+      color: #334155;
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      font-weight: 800;
+      border: none;
+      cursor: pointer;
+    }
+    .pm-timer {
+      padding: 5px 12px;
+      border-radius: 999px;
+      background: #ffffff;
+      border: 1px solid #dfe4f2;
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 800;
+      color: #0f172a;
+    }
+    .pm-hud-right {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .pm-hi {
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: #e4e8f5;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      color: #475569;
+    }
+    .pm-auto-btn {
+      padding: 4px 9px;
+      border-radius: 999px;
+      border: none;
+      cursor: pointer;
+      font-size: 11px;
+      font-weight: 800;
+      background: #dbeafe;
+      color: #1d4ed8;
+      transition: all 0.15s ease;
+    }
+    .pm-auto-btn.manual {
+      background: #e2e8f0;
+      color: #475569;
+    }
+    .pm-subbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 14px;
       font-family: var(--font-mono);
       font-size: 11px;
+      color: #64748b;
+      padding: 0 2px;
     }
-    .combo-pill {
-      padding: 4px 10px;
+    .pm-progress-track {
+      height: 3px;
       border-radius: 999px;
-      background: rgba(245, 158, 11, 0.16);
-      color: #fbbf24;
-      border: 1px solid rgba(245, 158, 11, 0.35);
-      font-weight: 800;
+      background: #dfe4f2;
+      overflow: hidden;
     }
-    .score-pill {
-      padding: 4px 10px;
+    .pm-progress-fill {
+      height: 100%;
+      width: 24%;
       border-radius: 999px;
-      background: rgba(16, 185, 129, 0.15);
-      color: var(--emerald-bright);
-      font-weight: 800;
+      background: #4f6df5;
+      transition: width 0.3s ease;
     }
-    .demo-question-card {
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid rgba(52, 211, 153, 0.28);
-      border-radius: 20px;
-      padding: 18px 14px;
-      text-align: center;
-      margin-bottom: 14px;
+    .pm-stage-card {
+      background: #ffffff;
+      border-radius: 22px;
+      border: 1.5px solid #e2e8f0;
+      padding: 13px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      min-height: 228px;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.04);
       transition: border-color 0.2s ease, transform 0.15s ease;
     }
-    .demo-question-card.flash-ok {
-      border-color: #34d399;
-      box-shadow: 0 0 28px rgba(52, 211, 153, 0.28);
-      transform: scale(1.02);
+    .pm-stage-card.flash-ok {
+      border-color: #10b981;
+      transform: scale(1.015);
     }
-    .demo-question-card.flash-bad {
-      border-color: var(--coral);
+    .pm-stage-card.flash-bad {
+      border-color: #ef4444;
       animation: shake 0.28s ease;
     }
     @keyframes shake {
       25% { transform: translateX(-6px); }
       75% { transform: translateX(6px); }
     }
-    .demo-tag {
-      font-family: var(--font-mono);
-      font-size: 10px;
-      color: var(--sky);
-      text-transform: uppercase;
-      letter-spacing: 0.08em;
-      margin-bottom: 6px;
+    .pm-card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
     }
-    .demo-expr {
-      font-family: var(--font-mono);
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: -0.02em;
-      margin-bottom: 8px;
-    }
-    .demo-input {
-      font-family: var(--font-mono);
-      font-size: 24px;
-      font-weight: 800;
-      color: var(--emerald-bright);
-      min-height: 34px;
-      border-bottom: 2px solid rgba(52, 211, 153, 0.45);
-      display: inline-block;
-      min-width: 96px;
-      padding: 0 8px 2px;
-    }
-    .demo-hint {
-      margin-top: 8px;
+    .pm-op-chip {
+      padding: 3px 9px;
+      border-radius: 9px;
+      background: #eef2f8;
+      color: #64748b;
       font-size: 11px;
-      color: var(--muted);
+      font-weight: 700;
     }
-    .keypad {
+    .pm-dots {
+      display: flex;
+      gap: 5px;
+    }
+    .pm-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #2563eb;
+      transition: background 0.2s ease, transform 0.2s ease;
+    }
+    .pm-dot.lost {
+      background: #cbd5e1;
+      transform: scale(0.75);
+    }
+    .pm-score-chip {
+      padding: 3px 9px;
+      border-radius: 9px;
+      background: #e0e7ff;
+      color: #4338ca;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 800;
+    }
+    .pm-center {
+      text-align: center;
+      padding: 16px 0 10px;
+    }
+    .pm-expr {
+      font-family: var(--font-mono);
+      font-size: 27px;
+      font-weight: 800;
+      color: #0f172a;
+      letter-spacing: -0.02em;
+      margin-bottom: 14px;
+    }
+    .pm-answer-line {
+      margin: 0 auto;
+      width: 130px;
+      min-height: 30px;
+      border-bottom: 2px solid #cbd5e1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: var(--font-mono);
+      font-size: 22px;
+      font-weight: 800;
+      color: #2563eb;
+      transition: border-color 0.15s ease;
+    }
+    .pm-answer-line.typing { border-color: #2563eb; }
+    .pm-caret {
+      width: 2px;
+      height: 20px;
+      background: #cbd5e1;
+      border-radius: 2px;
+      animation: blink 1s steps(1) infinite;
+    }
+    @keyframes blink { 50% { opacity: 0; } }
+    .pm-mascot-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding-top: 4px;
+    }
+    .pm-pip-svg {
+      width: 28px;
+      height: 28px;
+      flex-shrink: 0;
+    }
+    .pm-pip-line {
+      font-size: 11px;
+      color: #64748b;
+      font-weight: 500;
+    }
+    .pm-keypad {
       display: grid;
       grid-template-columns: repeat(3, 1fr);
-      gap: 7px;
+      gap: 6px;
+      background: #e6eaf6;
+      padding: 6px;
+      border-radius: 18px;
     }
-    .key-btn {
-      border: 1px solid rgba(255, 255, 255, 0.09);
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--ink);
+    .pm-key {
+      border: none;
+      background: #ffffff;
+      color: #0f172a;
       font-family: var(--font-mono);
       font-size: 16px;
       font-weight: 700;
-      padding: 11px 0;
+      padding: 10px 0;
       border-radius: 12px;
       cursor: pointer;
-      transition: transform 0.08s ease, background 0.15s ease;
+      box-shadow: 0 2px 0 rgba(15, 23, 42, 0.06);
+      transition: transform 0.07s ease, background 0.15s ease;
+      display: flex;
+      align-items: center;
+      justify-content: center;
     }
-    .key-btn:hover { background: rgba(255, 255, 255, 0.12); }
-    .key-btn:active { transform: scale(0.94); }
-    .key-btn.go {
-      background: linear-gradient(135deg, var(--emerald-bright), var(--emerald));
-      color: #022c22;
-      border-color: transparent;
-      font-weight: 800;
+    .pm-key:hover { background: #f8fafc; }
+    .pm-key:active { transform: translateY(1px) scale(0.97); }
+    .pm-key.muted { color: #64748b; }
+    .pm-key-del-badge {
+      background: #475569;
+      color: #ffffff;
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 5px;
+      line-height: 1.1;
     }
-    .key-btn.clear { color: var(--coral); }
 
     /* Infinite Marquee */
     .marquee {
@@ -467,7 +598,7 @@
       display: flex;
       gap: 28px;
       width: max-content;
-      animation: marqueeScroll 28s linear infinite;
+      animation: marqueeScroll 30s linear infinite;
     }
     .marquee:hover .marquee-track { animation-play-state: paused; }
     @keyframes marqueeScroll {
@@ -485,21 +616,184 @@
     }
     .marquee-item b { color: var(--emerald-bright); }
 
-    /* Bento Grid with Mouse Spotlight */
+    /* Shared Section Header */
     .section-head {
       text-align: center;
-      max-width: 680px;
+      max-width: 720px;
       margin: 0 auto 38px;
+    }
+    .section-head .pill-mini {
+      display: inline-block;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #7dd3fc;
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid rgba(56, 189, 248, 0.28);
+      padding: 4px 11px;
+      border-radius: 999px;
+      margin-bottom: 12px;
     }
     .section-head h2 {
       font-family: var(--font-display);
-      font-size: clamp(28px, 4vw, 42px);
+      font-size: clamp(28px, 4vw, 44px);
       font-weight: 800;
       letter-spacing: -0.03em;
       margin-bottom: 10px;
     }
     .section-head p { color: var(--muted); font-size: 16px; }
 
+    /* Beginner -> Pro Rank Progression Strip */
+    .journey-grid {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+      margin-bottom: 78px;
+    }
+    .journey-step {
+      position: relative;
+      background: var(--surface);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 22px;
+      padding: 22px 20px;
+      transition: transform 0.25s ease, border-color 0.25s ease;
+    }
+    .journey-step:hover {
+      transform: translateY(-4px);
+      border-color: rgba(96, 165, 250, 0.45);
+    }
+    .step-num {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 800;
+      color: var(--emerald-bright);
+      margin-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .step-rank {
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(79, 109, 245, 0.2);
+      color: #a5b4fc;
+      font-size: 10px;
+    }
+    .journey-step h3 {
+      font-family: var(--font-display);
+      font-size: 19px;
+      font-weight: 800;
+      margin-bottom: 7px;
+    }
+    .journey-step p {
+      font-size: 13.5px;
+      color: var(--muted);
+    }
+
+    /* Interactive App Explorer with REAL Screenshots */
+    .explorer {
+      display: grid;
+      grid-template-columns: 1fr 0.9fr;
+      gap: 36px;
+      align-items: center;
+      background: var(--surface);
+      backdrop-filter: blur(22px);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 30px;
+      padding: 34px;
+      margin-bottom: 78px;
+    }
+    .explorer-tabs {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .exp-tab {
+      text-align: left;
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 15px 18px;
+      cursor: pointer;
+      color: var(--ink);
+      transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .exp-tab:hover {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: rgba(148, 163, 184, 0.3);
+    }
+    .exp-tab.active {
+      background: linear-gradient(135deg, rgba(79, 109, 245, 0.2), rgba(16, 185, 129, 0.12));
+      border-color: rgba(96, 165, 250, 0.55);
+      transform: translateX(4px);
+    }
+    .exp-tab-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 4px;
+    }
+    .exp-tab strong {
+      font-family: var(--font-display);
+      font-size: 17px;
+      font-weight: 800;
+    }
+    .exp-tab span.badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.15);
+      color: var(--emerald-bright);
+    }
+    .exp-tab p {
+      font-size: 13.5px;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .explorer-stage {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      position: relative;
+    }
+    .screen-glow {
+      position: absolute;
+      width: 280px;
+      height: 440px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(79, 109, 245, 0.38), rgba(16, 185, 129, 0.2), transparent 70%);
+      filter: blur(40px);
+      z-index: 0;
+    }
+    .real-phone {
+      position: relative;
+      z-index: 1;
+      width: 292px;
+      border-radius: 36px;
+      padding: 8px;
+      background: linear-gradient(155deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.05));
+      border: 1px solid rgba(255, 255, 255, 0.22);
+      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65);
+    }
+    .real-phone img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-radius: 29px;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+    }
+    .real-phone img.switching {
+      opacity: 0.25;
+      transform: scale(0.97);
+    }
+
+    /* Interactive Exam Tricks + Why Different Bento */
     .bento {
       display: grid;
       grid-template-columns: repeat(12, 1fr);
@@ -514,17 +808,13 @@
       border-radius: 24px;
       padding: 26px;
       overflow: hidden;
-      transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.25s ease;
+      transition: transform 0.25s ease, border-color 0.25s ease;
     }
     .bento-card::before {
       content: "";
       position: absolute;
       inset: 0;
-      background: radial-gradient(
-        420px circle at var(--mx, 50%) var(--my, 50%),
-        rgba(56, 189, 248, 0.14),
-        transparent 60%
-      );
+      background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 50%), rgba(96, 165, 250, 0.14), transparent 60%);
       opacity: 0;
       transition: opacity 0.25s ease;
       pointer-events: none;
@@ -537,7 +827,7 @@
     .span-7 { grid-column: span 7; }
     .span-5 { grid-column: span 5; }
     .span-6 { grid-column: span 6; }
-    .span-4 { grid-column: span 4; }
+    .span-12 { grid-column: span 12; }
 
     .card-kicker {
       display: inline-block;
@@ -559,12 +849,8 @@
       letter-spacing: -0.02em;
       margin-bottom: 8px;
     }
-    .bento-card p {
-      font-size: 14px;
-      color: var(--muted);
-    }
+    .bento-card p { font-size: 14px; color: var(--muted); }
 
-    /* Interactive Trick Switcher inside Bento */
     .trick-tabs {
       display: flex;
       gap: 8px;
@@ -584,13 +870,13 @@
       transition: all 0.2s ease;
     }
     .trick-tab.active {
-      background: rgba(56, 189, 248, 0.16);
-      border-color: rgba(56, 189, 248, 0.5);
-      color: #7dd3fc;
+      background: rgba(79, 109, 245, 0.22);
+      border-color: rgba(96, 165, 250, 0.55);
+      color: #bfdbfe;
     }
     .trick-box {
-      background: rgba(5, 8, 17, 0.65);
-      border: 1px solid rgba(148, 163, 184, 0.15);
+      background: rgba(5, 8, 17, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.16);
       border-radius: 14px;
       padding: 14px 16px;
       font-family: var(--font-mono);
@@ -599,73 +885,38 @@
     .trick-box .eq { color: var(--emerald-bright); font-weight: 800; font-size: 15px; margin-bottom: 4px; }
     .trick-box .step { color: var(--muted); }
 
-    /* Animated Quest Nodes */
-    .quest-chain {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      margin-top: 18px;
-      flex-wrap: wrap;
-    }
-    .q-node {
-      width: 44px;
-      height: 44px;
-      border-radius: 14px;
-      display: grid;
-      place-items: center;
-      font-family: var(--font-mono);
-      font-weight: 800;
-      font-size: 13px;
-      background: rgba(16, 185, 129, 0.15);
-      border: 1px solid rgba(52, 211, 153, 0.4);
-      color: var(--emerald-bright);
-    }
-    .q-node.boss {
-      background: rgba(245, 158, 11, 0.16);
-      border-color: rgba(245, 158, 11, 0.5);
-      color: #fbbf24;
-      animation: pulseBoss 2.6s ease-in-out infinite;
-    }
-    @keyframes pulseBoss {
-      0%, 100% { transform: scale(1); }
-      50% { transform: scale(1.08); }
-    }
-    .q-line {
-      flex: 1;
-      min-width: 14px;
-      height: 2px;
-      background: linear-gradient(90deg, rgba(52, 211, 153, 0.5), rgba(56, 189, 248, 0.25));
-    }
-
-    /* Mini-Game Pills */
-    .game-pills {
+    .feature-chips {
       display: flex;
       flex-wrap: wrap;
       gap: 8px;
       margin-top: 16px;
     }
-    .g-pill {
+    .f-chip {
       padding: 7px 12px;
-      border-radius: 12px;
-      font-size: 12px;
-      font-weight: 700;
-      background: rgba(129, 140, 248, 0.12);
-      border: 1px solid rgba(129, 140, 248, 0.28);
-      color: #c7d2fe;
-      transition: transform 0.2s ease;
+      border-radius: 11px;
+      font-size: 12.5px;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      color: #e2e8f0;
     }
-    .g-pill:hover { transform: translateY(-2px); }
 
     /* Final CTA Panel */
     .cta-panel {
       position: relative;
       border-radius: 28px;
-      padding: 46px 32px;
+      padding: 44px 32px;
       text-align: center;
-      background: linear-gradient(135deg, rgba(16, 185, 129, 0.14), rgba(56, 189, 248, 0.12) 60%, rgba(129, 140, 248, 0.12));
+      background: linear-gradient(135deg, rgba(249, 115, 22, 0.14), rgba(79, 109, 245, 0.16) 55%, rgba(16, 185, 129, 0.14));
       border: 1px solid rgba(255, 255, 255, 0.14);
-      overflow: hidden;
       margin-bottom: 52px;
+    }
+    .cta-logo {
+      width: 60px;
+      height: 60px;
+      border-radius: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 12px 35px rgba(249, 115, 22, 0.4);
     }
     .cta-panel h2 {
       font-family: var(--font-display);
@@ -702,6 +953,16 @@
       font-size: 13px;
       color: var(--muted);
     }
+    .footer-brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .footer-brand img {
+      width: 24px;
+      height: 24px;
+      border-radius: 7px;
+    }
     .footer-links {
       display: flex;
       gap: 20px;
@@ -709,11 +970,15 @@
     }
     .footer-links a:hover { color: var(--emerald-bright); }
 
-    @media (max-width: 900px) {
-      .hero { grid-template-columns: 1fr; padding-top: 38px; gap: 36px; }
-      .span-7, .span-5, .span-6, .span-4 { grid-column: span 12; }
+    @media (max-width: 960px) {
+      .hero, .explorer { grid-template-columns: 1fr; }
+      .journey-grid { grid-template-columns: repeat(2, 1fr); }
+      .span-7, .span-5, .span-6, .span-12 { grid-column: span 12; }
       .nav-links { display: none; }
-      .stats-row { grid-template-columns: repeat(2, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .journey-grid, .stats-row { grid-template-columns: repeat(2, 1fr); }
+      .explorer { padding: 22px 18px; }
     }
     @media (prefers-reduced-motion: reduce) {
       *, *::before, *::after {
@@ -732,14 +997,14 @@
   <div class="nav-wrap shell">
     <nav>
       <a href="/" class="brand">
-        <span class="brand-orb">P</span>
+        <img src="/logo.png" alt="Potato Math logo" class="brand-logo" />
         <span>Potato Math</span>
       </a>
       <div class="nav-links">
-        <a href="#features">Features</a>
+        <a href="#journey">Beginner to Pro</a>
+        <a href="#screens">Inside the App</a>
+        <a href="#tricks">Exam Tricks</a>
         <a href="/privacy-policy.html">Privacy</a>
-        <a href="/terms.html">Terms</a>
-        <a href="/delete-account.html">Account Deletion</a>
       </div>
       <a class="nav-cta" href="https://play.google.com/store/apps/details?id=com.byrj.potato" target="_blank" rel="noopener">
         Get App &rarr;
@@ -751,14 +1016,15 @@
     <section class="hero">
       <div>
         <div class="eyebrow">
+          <img src="/logo.png" alt="" />
           <span class="pulse-dot"></span>
-          <span>OFFLINE-FIRST &middot; ZERO ADS &middot; ANDROID</span>
+          <span>BEGINNER &rarr; PRO &middot; ZERO ADS &middot; OFFLINE</span>
         </div>
-        <h1>Mental math at <span class="shimmer-text">lightning speed.</span></h1>
-        <p class="hero-sub">Built for competitive exam aspirants and fast thinkers. Master 16 calculation tricks, race timed speed sprints, conquer 170 quest stages, and play 6 arcade brain games anywhere.</p>
+        <h1>Go from math beginner to <span class="shimmer-text">speed pro — the fun way.</span></h1>
+        <p class="hero-sub">No dry worksheets. Potato Math builds true calculation instinct through bite-sized sprints, 170 quest stages, 16 exam shortcuts, and 6 arcade games — all offline with zero ads.</p>
 
         <div class="live-ticker" aria-live="polite">
-          <span class="ticker-badge">TRICK</span>
+          <span class="ticker-badge">SHORTCUT</span>
           <span id="ticker-text">35&sup2; = 3 &times; 4 | 25 &rarr; 1225</span>
         </div>
 
@@ -767,56 +1033,98 @@
             <span>Get on Google Play</span>
             <span>&rarr;</span>
           </a>
-          <a class="btn-glass" href="mailto:support@potatomath.net">support@potatomath.net</a>
+          <a class="btn-glass" href="#screens">See Inside the App</a>
         </div>
 
         <div class="stats-row">
           <div class="stat-mini">
-            <strong data-count="170">170</strong>
-            <span>Quests</span>
+            <strong>170</strong>
+            <span>Quest Stages</span>
           </div>
           <div class="stat-mini">
-            <strong data-count="16">16</strong>
+            <strong>16</strong>
             <span>Exam Tricks</span>
           </div>
           <div class="stat-mini">
-            <strong data-count="10">10</strong>
-            <span>Drill Modes</span>
+            <strong>6</strong>
+            <span>Arcade Games</span>
           </div>
           <div class="stat-mini">
             <strong>0 Ads</strong>
-            <span>100% Clean</span>
+            <span>Pure Focus</span>
           </div>
         </div>
       </div>
 
-      <!-- 3D Interactive Playable Phone Demo -->
+      <!-- Interactive Playable Speed Sprint Matching Real App UI -->
       <div class="phone-stage">
         <div class="phone-frame" id="phone-card">
-          <div class="phone-screen">
-            <div class="phone-top">
-              <span class="combo-pill" id="demo-streak">&#128293; 3&times; STREAK</span>
-              <span class="score-pill" id="demo-score">TRY IT LIVE</span>
+          <div class="pm-screen">
+            <div class="pm-topbar">
+              <button class="pm-pause" id="demo-reset" title="Next question">&#10074;&#10074;</button>
+              <div class="pm-timer" id="demo-timer">2:00</div>
+              <div class="pm-hud-right">
+                <span class="pm-hi" id="demo-hi">&#127942; HI 910</span>
+                <button class="pm-auto-btn" id="demo-auto-toggle" title="Toggle Auto-Submit">Auto</button>
+              </div>
             </div>
-            <div class="demo-question-card" id="demo-card">
-              <div class="demo-tag" id="demo-tag">SPEED SPRINT</div>
-              <div class="demo-expr" id="demo-expr">25 &times; 16</div>
-              <div class="demo-input" id="demo-input">_</div>
-              <div class="demo-hint" id="demo-hint">Tap the answer below!</div>
+
+            <div class="pm-subbar">
+              <span id="demo-tier">Hard &middot; Tier 1/4</span>
+              <span id="demo-solved">0 solved</span>
             </div>
-            <div class="keypad">
-              <button class="key-btn" data-key="1">1</button>
-              <button class="key-btn" data-key="2">2</button>
-              <button class="key-btn" data-key="3">3</button>
-              <button class="key-btn" data-key="4">4</button>
-              <button class="key-btn" data-key="5">5</button>
-              <button class="key-btn" data-key="6">6</button>
-              <button class="key-btn" data-key="7">7</button>
-              <button class="key-btn" data-key="8">8</button>
-              <button class="key-btn" data-key="9">9</button>
-              <button class="key-btn clear" data-key="C">CLR</button>
-              <button class="key-btn" data-key="0">0</button>
-              <button class="key-btn go" data-key="OK">GO</button>
+            <div class="pm-progress-track">
+              <div class="pm-progress-fill" id="demo-progress"></div>
+            </div>
+
+            <div class="pm-stage-card" id="demo-card">
+              <div class="pm-card-top">
+                <span class="pm-op-chip" id="demo-tag">Mixed</span>
+                <div class="pm-dots" id="demo-dots">
+                  <span class="pm-dot"></span>
+                  <span class="pm-dot"></span>
+                  <span class="pm-dot"></span>
+                </div>
+                <span class="pm-score-chip" id="demo-score">0</span>
+              </div>
+
+              <div class="pm-center">
+                <div class="pm-expr" id="demo-expr">126 &divide; 6 + 49</div>
+                <div class="pm-answer-line" id="demo-answer">
+                  <span class="pm-caret"></span>
+                </div>
+              </div>
+
+              <div class="pm-mascot-row">
+                <svg class="pm-pip-svg" viewBox="0 0 64 64" aria-hidden="true">
+                  <polygon points="14,22 20,8 28,20" fill="#10b981"/>
+                  <polygon points="50,22 44,8 36,20" fill="#10b981"/>
+                  <circle cx="32" cy="34" r="20" fill="#10b981"/>
+                  <ellipse cx="32" cy="39" rx="14" ry="12" fill="#a7f3d0"/>
+                  <circle cx="25" cy="31" r="3" fill="#0f172a"/>
+                  <circle cx="39" cy="31" r="3" fill="#0f172a"/>
+                  <path d="M28 38 Q32 42 36 38" stroke="#0f172a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+                  <polygon points="31,18 34,12 32,12 35,7 30,13 32,13" fill="#fbbf24"/>
+                </svg>
+                <span class="pm-pip-line" id="demo-hint">Build a streak to level up!</span>
+              </div>
+            </div>
+
+            <div class="pm-keypad">
+              <button class="pm-key" data-key="1">1</button>
+              <button class="pm-key" data-key="2">2</button>
+              <button class="pm-key" data-key="3">3</button>
+              <button class="pm-key" data-key="4">4</button>
+              <button class="pm-key" data-key="5">5</button>
+              <button class="pm-key" data-key="6">6</button>
+              <button class="pm-key" data-key="7">7</button>
+              <button class="pm-key" data-key="8">8</button>
+              <button class="pm-key" data-key="9">9</button>
+              <button class="pm-key muted" data-key="C">C</button>
+              <button class="pm-key" data-key="0">0</button>
+              <button class="pm-key muted" data-key="BACK" aria-label="Backspace">
+                <span class="pm-key-del-badge">&#9003;</span>
+              </button>
             </div>
           </div>
         </div>
@@ -828,95 +1136,159 @@
   <div class="marquee" aria-hidden="true">
     <div class="marquee-track">
       <span class="marquee-item"><b>01</b> Speed Sprint</span>
-      <span class="marquee-item"><b>02</b> Exam Tricks Dojo</span>
-      <span class="marquee-item"><b>03</b> Unit-Digit MCQ</span>
-      <span class="marquee-item"><b>04</b> Math Drop Arcade</span>
-      <span class="marquee-item"><b>05</b> Target 24</span>
-      <span class="marquee-item"><b>06</b> 170 Quest Stages</span>
-      <span class="marquee-item"><b>07</b> Audio &amp; Flash Drills</span>
+      <span class="marquee-item"><b>02</b> 170 Quest Stages</span>
+      <span class="marquee-item"><b>03</b> 16 Exam Tricks Dojo</span>
+      <span class="marquee-item"><b>04</b> Math Drop</span>
+      <span class="marquee-item"><b>05</b> Target Matrix</span>
+      <span class="marquee-item"><b>06</b> True/False Blitz</span>
+      <span class="marquee-item"><b>07</b> Bot Arena (6 AI Rivals)</span>
       <span class="marquee-item"><b>08</b> Memory Vault</span>
-      <span class="marquee-item"><b>09</b> 2-Player Split Duel</span>
-      <span class="marquee-item"><b>10</b> Bot Arena</span>
+      <span class="marquee-item"><b>09</b> Mistake Notebook</span>
+      <span class="marquee-item"><b>10</b> Companion Studio</span>
       <span class="marquee-item"><b>01</b> Speed Sprint</span>
-      <span class="marquee-item"><b>02</b> Exam Tricks Dojo</span>
-      <span class="marquee-item"><b>03</b> Unit-Digit MCQ</span>
-      <span class="marquee-item"><b>04</b> Math Drop Arcade</span>
-      <span class="marquee-item"><b>05</b> Target 24</span>
-      <span class="marquee-item"><b>06</b> 170 Quest Stages</span>
-      <span class="marquee-item"><b>07</b> Audio &amp; Flash Drills</span>
+      <span class="marquee-item"><b>02</b> 170 Quest Stages</span>
+      <span class="marquee-item"><b>03</b> 16 Exam Tricks Dojo</span>
+      <span class="marquee-item"><b>04</b> Math Drop</span>
+      <span class="marquee-item"><b>05</b> Target Matrix</span>
+      <span class="marquee-item"><b>06</b> True/False Blitz</span>
+      <span class="marquee-item"><b>07</b> Bot Arena (6 AI Rivals)</span>
       <span class="marquee-item"><b>08</b> Memory Vault</span>
-      <span class="marquee-item"><b>09</b> 2-Player Split Duel</span>
-      <span class="marquee-item"><b>10</b> Bot Arena</span>
+      <span class="marquee-item"><b>09</b> Mistake Notebook</span>
+      <span class="marquee-item"><b>10</b> Companion Studio</span>
     </div>
   </div>
 
-  <section id="features" class="shell">
+  <!-- Beginner to Pro Path -->
+  <section id="journey" class="shell">
     <div class="section-head reveal">
-      <h2>Designed for serious speed. Fun enough to binge.</h2>
-      <p>Every mode works completely offline in a crisp, ad-free studio crafted for banking, SSC, CAT, and everyday brain training.</p>
+      <span class="pill-mini">PROGRESSION SYSTEM</span>
+      <h2>Your path from Rookie to Grandmaster.</h2>
+      <p>Start calmly without pressure, learn shortcuts that cut calculation time in half, and level up your Brain Score at your own pace.</p>
     </div>
 
+    <div class="journey-grid">
+      <article class="journey-step reveal">
+        <div class="step-num"><span>STEP 01</span><span class="step-rank">ROOKIE</span></div>
+        <h3>Build Clean Basics</h3>
+        <p>Start in <strong>Spark Valley</strong> quests &amp; <strong>Memory Vault</strong> to lock in tables, squares, cubes, and fraction-to-% fluency.</p>
+      </article>
+      <article class="journey-step reveal">
+        <div class="step-num"><span>STEP 02</span><span class="step-rank">TACTICIAN</span></div>
+        <h3>Learn 16 Exam Shortcuts</h3>
+        <p>Practice Base-100 multiplication, reverse percentages, unit-digit MCQ elimination, and two-step chains inside <strong>Exam Dojo</strong>.</p>
+      </article>
+      <article class="journey-step reveal">
+        <div class="step-num"><span>STEP 03</span><span class="step-rank">PRODIGY</span></div>
+        <h3>Play &amp; Fix Weak Spots</h3>
+        <p>Every missed equation goes into your <strong>Mistake Notebook</strong> automatically — while <strong>Math Drop</strong> &amp; <strong>Bot Arena</strong> keep training fun.</p>
+      </article>
+      <article class="journey-step reveal">
+        <div class="step-num"><span>STEP 04</span><span class="step-rank">GRANDMASTER</span></div>
+        <h3>Hit 35+ QPM Speeds</h3>
+        <p>Climb tiers dynamically inside <strong>Speed Sprint</strong>, grow your <strong>Speed Index</strong>, and unlock rare themes &amp; companions in <strong>Studio</strong>.</p>
+      </article>
+    </div>
+  </section>
+
+  <!-- Interactive App Screen Showcase -->
+  <section id="screens" class="shell">
+    <div class="section-head reveal">
+      <span class="pill-mini">ACTUAL IN-APP UI</span>
+      <h2>Every screen built for flow, clarity, and momentum.</h2>
+      <p>Click any tab below to explore the real Potato Math experience.</p>
+    </div>
+
+    <div class="explorer reveal">
+      <div class="explorer-tabs">
+        <button class="exp-tab active" data-screen="/screens/train.webp">
+          <div class="exp-tab-head">
+            <strong>Train &amp; Exam Dojo</strong>
+            <span class="badge">HOME DECK</span>
+          </div>
+          <p>Launch timed Speed Sprints, 3-Minute Warm-Ups, Custom Drill Lab, Memory Vault, or 16 calculation shortcuts in one tap.</p>
+        </button>
+        <button class="exp-tab" data-screen="/screens/quests.webp">
+          <div class="exp-tab-head">
+            <strong>20-Chapter Quest Campaign</strong>
+            <span class="badge">170 STAGES</span>
+          </div>
+          <p>Travel from basic arithmetic to multi-step boss trials with star goals, chests, and adaptive assist if a stage trips you up.</p>
+        </button>
+        <button class="exp-tab" data-screen="/screens/games.webp">
+          <div class="exp-tab-head">
+            <strong>6 Arcade Games &amp; Bot Arena</strong>
+            <span class="badge">OFFLINE FUN</span>
+          </div>
+          <p>Play Math Drop, True/False Blitz, Target Matrix, Operator Rush, Target 24, 2P Split Duel, or climb ELO against 6 offline AI bots.</p>
+        </button>
+        <button class="exp-tab" data-screen="/screens/mathdrop.webp">
+          <div class="exp-tab-head">
+            <strong>Math Drop Action</strong>
+            <span class="badge">3 LIVES</span>
+          </div>
+          <p>Type any falling equation's answer to blast it before it crosses the red laser line — pure reflex meets mental math.</p>
+        </button>
+        <button class="exp-tab" data-screen="/screens/stats.webp">
+          <div class="exp-tab-head">
+            <strong>Speed Index &amp; Streaks</strong>
+            <span class="badge">ANALYTICS</span>
+          </div>
+          <p>Watch your Speed Index rise from Rookie to Grandmaster with QPM progression, accuracy tracking, heatmaps, and streak freezes.</p>
+        </button>
+        <button class="exp-tab" data-screen="/screens/studio.webp">
+          <div class="exp-tab-head">
+            <strong>Companion Studio</strong>
+            <span class="badge">COLLECTIBLES</span>
+          </div>
+          <p>Bond with Pip and unlock companions, coats, hats, custom UI themes like Freya’s Aurora Night, and sound packs using earned Coins &amp; Gems.</p>
+        </button>
+      </div>
+
+      <div class="explorer-stage">
+        <div class="screen-glow"></div>
+        <div class="real-phone">
+          <img id="explorer-img" src="/screens/train.webp" alt="Potato Math app screen preview" />
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tricks & Privacy Bento -->
+  <section id="tricks" class="shell">
     <div class="bento">
       <article class="bento-card span-7 reveal">
-        <span class="card-kicker">20 Chapters &middot; 170 Stages</span>
-        <h3>Progressive Quest Campaign</h3>
-        <p>Start with crisp two-digit arithmetic and climb all the way to boss challenges, chapter chests, star mastery goals, and adaptive assist if a stage trips you up.</p>
-        <div class="quest-chain">
-          <div class="q-node">Ch 1</div>
-          <div class="q-line"></div>
-          <div class="q-node">Ch 5</div>
-          <div class="q-line"></div>
-          <div class="q-node">Ch 12</div>
-          <div class="q-line"></div>
-          <div class="q-node boss">BOSS</div>
-        </div>
-      </article>
-
-      <article class="bento-card span-5 reveal">
-        <span class="card-kicker">Interactive Preview</span>
-        <h3>16 Exam Tricks Dojo</h3>
-        <p>Tap a shortcut to see how Potato Math trains exam intuition:</p>
+        <span class="card-kicker">Interactive Trick Dojo</span>
+        <h3>Solve Faster Without A Calculator</h3>
+        <p>Tap a shortcut to see how Potato Math teaches instant mental shortcuts:</p>
         <div class="trick-tabs">
           <button class="trick-tab active" data-trick="0">Squares &#215;5</button>
           <button class="trick-tab" data-trick="1">Reverse %</button>
           <button class="trick-tab" data-trick="2">&times; 25 Fast</button>
+          <button class="trick-tab" data-trick="3">Base-100</button>
         </div>
         <div class="trick-box" id="trick-display">
           <div class="eq">65&sup2; = 4225</div>
-          <div class="step">Multiply 6 &times; (6 + 1) = 42, append 25. Done in 0.4s.</div>
+          <div class="step">Multiply 6 &times; (6 + 1) = 42, then stick 25 at the end. Done in 0.4s.</div>
         </div>
       </article>
 
-      <article class="bento-card span-6 reveal">
-        <span class="card-kicker">Arcade &amp; Competition</span>
-        <h3>6 Arcade Games + 6 Offline AI Bots</h3>
-        <p>Give drills a twist or play a friend on the same screen with zero internet required.</p>
-        <div class="game-pills">
-          <span class="g-pill">Math Drop</span>
-          <span class="g-pill">True / False Blitz</span>
-          <span class="g-pill">Target Matrix</span>
-          <span class="g-pill">Operator Rush</span>
-          <span class="g-pill">Target 24</span>
-          <span class="g-pill">Split Duel (2P)</span>
+      <article class="bento-card span-5 reveal">
+        <span class="card-kicker">Built Respectfully</span>
+        <h3>Offline-First. Zero Ads. Private.</h3>
+        <p>Everything runs locally on Android with zero ads or tracking. Sign in with Google or Email only if you want optional encrypted cloud backup.</p>
+        <div class="feature-chips">
+          <span class="f-chip">&#10003; Works on Airplane Mode</span>
+          <span class="f-chip">&#10003; Flash &amp; Audio Drills</span>
+          <span class="f-chip">&#10003; Unit-Digit MCQ</span>
+          <span class="f-chip">&#10003; Mistake Notebook</span>
         </div>
-      </article>
-
-      <article class="bento-card span-6 reveal">
-        <span class="card-kicker">Retention &amp; Mastery</span>
-        <h3>Memory Vault, Mistake Notebook &amp; Studio</h3>
-        <p>Drill squares to 50, cubes, and fraction-to-percentage tables. Every missed question automatically goes into your Mistake Notebook for targeted spaced review — while earning coins for companions, coats, themes, and custom sound packs.</p>
-      </article>
-
-      <article class="bento-card span-12 reveal" style="grid-column: span 12;">
-        <span class="card-kicker">Privacy First &middot; Transparent By Design</span>
-        <h3>Zero Ads. No Account Required. Optional Encrypted Sync.</h3>
-        <p>All core drills, quests, mini-games, and analytics run locally inside Android private storage. Create an account with Google or Email only if you want cross-device cloud backup — and delete your cloud account permanently anytime inside the app.</p>
       </article>
     </div>
 
     <div class="cta-panel reveal">
+      <img src="/logo.png" alt="Potato Math logo" class="cta-logo" />
       <h2>Ready to halve your calculation time?</h2>
-      <p>Download Potato Math for Android today, or reach out anytime for support and feedback.</p>
+      <p>Download Potato Math for Android today, or reach out anytime for feedback and support.</p>
       <div class="hero-actions" style="justify-content: center; margin-bottom: 0;">
         <a class="btn-glow" href="https://play.google.com/store/apps/details?id=com.byrj.potato" target="_blank" rel="noopener">Get on Google Play &rarr;</a>
         <a class="btn-glass" href="/privacy-policy.html">Privacy Policy</a>
@@ -925,7 +1297,10 @@
     </div>
 
     <footer>
-      <span>&copy; 2026 By Rj &middot; Potato Math (com.byrj.potato)</span>
+      <div class="footer-brand">
+        <img src="/logo.png" alt="" />
+        <span>&copy; 2026 By Rj &middot; Potato Math (com.byrj.potato)</span>
+      </div>
       <div class="footer-links">
         <a href="/privacy-policy.html">Privacy Policy</a>
         <a href="/terms.html">Terms of Service</a>
@@ -936,7 +1311,7 @@
   </section>
 
   <script>
-    // 1. Subtle 60fps floating math-symbol particle field
+    // 1. 60fps floating math symbols canvas
     (function initCanvas() {
       const canvas = document.getElementById("math-canvas");
       const ctx = canvas.getContext("2d");
@@ -956,7 +1331,7 @@
       window.addEventListener("pointermove", (e) => { pointer.x = e.clientX; pointer.y = e.clientY; });
       resize();
 
-      for (let i = 0; i < 34; i++) {
+      for (let i = 0; i < 32; i++) {
         nodes.push({
           x: Math.random() * w,
           y: Math.random() * h,
@@ -982,12 +1357,12 @@
           const dy = pointer.y - p.y;
           const dist = Math.hypot(dx, dy);
           if (dist < 140 && dist > 1) {
-            p.x -= (dx / dist) * 0.6;
-            p.y -= (dy / dist) * 0.6;
+            p.x -= (dx / dist) * 0.55;
+            p.y -= (dy / dist) * 0.55;
           }
 
           ctx.font = `700 ${p.size}px "JetBrains Mono", monospace`;
-          ctx.fillStyle = `rgba(52, 211, 153, ${p.alpha})`;
+          ctx.fillStyle = `rgba(96, 165, 250, ${p.alpha})`;
           ctx.fillText(p.sym, p.x, p.y);
         }
         requestAnimationFrame(frame);
@@ -997,7 +1372,7 @@
       }
     })();
 
-    // 2. 3D tilt on hero phone mockup
+    // 2. 3D tilt on hero Speed Sprint phone mockup
     (function initPhoneTilt() {
       const card = document.getElementById("phone-card");
       if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -1005,14 +1380,14 @@
         const rect = card.getBoundingClientRect();
         const x = (e.clientX - rect.left) / rect.width - 0.5;
         const y = (e.clientY - rect.top) / rect.height - 0.5;
-        card.style.transform = `rotateY(${x * 14}deg) rotateX(${-y * 12}deg)`;
+        card.style.transform = `rotateY(${x * 13}deg) rotateX(${-y * 10}deg)`;
       });
       card.addEventListener("pointerleave", () => {
         card.style.transform = "rotateY(0deg) rotateX(0deg)";
       });
     })();
 
-    // 3. Bento mouse-follow spotlight
+    // 3. Bento cursor spotlight
     document.querySelectorAll(".bento-card").forEach((card) => {
       card.addEventListener("pointermove", (e) => {
         const r = card.getBoundingClientRect();
@@ -1021,28 +1396,47 @@
       });
     });
 
-    // 4. Cycling math trick ticker
+    // 4. Cycling math shortcut ticker
     (function initTicker() {
       const lines = [
         "35² = 3 × 4 | 25 → 1225",
-        "28% of 50 = 50% of 28 → 14",
+        "126 ÷ 6 + 49 = 21 + 49 → 70",
         "44 × 25 = 44 ÷ 4 × 100 → 1100",
-        "98 × 97 = 95 | 06 → 9506"
+        "28% of 50 = 50% of 28 → 14"
       ];
       let idx = 0;
       const el = document.getElementById("ticker-text");
       setInterval(() => {
         idx = (idx + 1) % lines.length;
         el.textContent = lines[idx];
-      }, 2800);
+      }, 2900);
     })();
 
-    // 5. Interactive Exam Tricks Dojo preview
+    // 5. Real App Screen Explorer switcher
+    (function initScreenExplorer() {
+      const img = document.getElementById("explorer-img");
+      document.querySelectorAll(".exp-tab").forEach((tab) => {
+        tab.addEventListener("click", () => {
+          document.querySelectorAll(".exp-tab").forEach((t) => t.classList.remove("active"));
+          tab.classList.add("active");
+          const nextSrc = tab.dataset.screen;
+          if (img.getAttribute("src") === nextSrc) return;
+          img.classList.add("switching");
+          setTimeout(() => {
+            img.src = nextSrc;
+            img.onload = () => img.classList.remove("switching");
+          }, 140);
+        });
+      });
+    })();
+
+    // 6. Interactive Trick Switcher
     (function initTrickTabs() {
       const tricks = [
-        { eq: "65² = 4225", step: "Multiply 6 × (6 + 1) = 42, append 25. Done in 0.4s." },
-        { eq: "16% of 50 = 8", step: "Flip it: 50% of 16 is effortless → half of 16 = 8." },
-        { eq: "48 × 25 = 1200", step: "Divide 48 by 4 (= 12), then multiply by 100 → 1200." }
+        { eq: "65² = 4225", step: "Multiply 6 × (6 + 1) = 42, then stick 25 at the end. Done in 0.4s." },
+        { eq: "16% of 50 = 8", step: "Percentages flip! 16% of 50 is the same as 50% of 16 → half of 16 = 8." },
+        { eq: "48 × 25 = 1200", step: "Divide 48 by 4 (= 12), then multiply by 100 → 1200." },
+        { eq: "104 × 103 = 10712", step: "Add excess (104 + 3 = 107), then multiply excesses (4 × 3 = 12) → 10712." }
       ];
       const box = document.getElementById("trick-display");
       document.querySelectorAll(".trick-tab").forEach((btn) => {
@@ -1055,88 +1449,151 @@
       });
     })();
 
-    // 6. Live Interactive Mini-Game inside the Hero Phone
-    (function initLiveDemo() {
+    // 7. Authentic Speed Sprint Mini-Game matching Potato Math UI
+    (function initSpeedSprintDemo() {
       const problems = [
-        { tag: "× 25 TRICK", expr: "25 × 16", ans: "400", hint: "Tip: 16 ÷ 4 = 4 → add 00!" },
-        { tag: "SPEED SQUARES", expr: "45²", ans: "2025", hint: "Tip: 4 × 5 = 20 → append 25!" },
-        { tag: "REVERSE %", expr: "18% of 50", ans: "9", hint: "Tip: Same as 50% of 18!" },
-        { tag: "BASE-100", expr: "104 × 102", ans: "10608", hint: "Tip: (104+2) | (4×2)" },
-        { tag: "FAST SUM", expr: "198 + 47", ans: "245", hint: "Tip: Add 200 − 2!" }
+        { tag: "Mixed", tier: "Hard · Tier 1/4", expr: "126 ÷ 6 + 49", ans: "70", hint: "Tip: 126 ÷ 6 = 21, then + 49!" },
+        { tag: "2-Step", tier: "Hard · Tier 1/4", expr: "225 ÷ 15 + 14", ans: "29", hint: "Tip: 15² = 225 → 15 + 14!" },
+        { tag: "× 25 Trick", tier: "Medium · Tier 2/4", expr: "25 × 16", ans: "400", hint: "Tip: 16 ÷ 4 = 4 → add 00!" },
+        { tag: "Squares", tier: "Expert · Tier 3/4", expr: "45²", ans: "2025", hint: "Tip: 4 × 5 = 20 | 25!" },
+        { tag: "Reverse %", tier: "Pro · Tier 4/4", expr: "18% of 50", ans: "9", hint: "Tip: Same as 50% of 18!" }
       ];
       let pIdx = 0;
       let typed = "";
-      let streak = 3;
-      let score = 120;
+      let score = 0;
+      let solved = 0;
+      let triesLeft = 3;
+      let autoSubmit = true;
+      let secondsLeft = 120;
 
       const card = document.getElementById("demo-card");
       const tagEl = document.getElementById("demo-tag");
+      const tierEl = document.getElementById("demo-tier");
+      const solvedEl = document.getElementById("demo-solved");
+      const progressEl = document.getElementById("demo-progress");
       const exprEl = document.getElementById("demo-expr");
-      const inputEl = document.getElementById("demo-input");
+      const answerEl = document.getElementById("demo-answer");
       const hintEl = document.getElementById("demo-hint");
-      const streakEl = document.getElementById("demo-streak");
       const scoreEl = document.getElementById("demo-score");
+      const timerEl = document.getElementById("demo-timer");
+      const dotsEl = document.getElementById("demo-dots");
+      const autoBtn = document.getElementById("demo-auto-toggle");
+      const backBtn = document.querySelector('.pm-key[data-key="BACK"]');
 
-      function renderProblem() {
-        const cur = problems[pIdx];
-        tagEl.textContent = cur.tag;
-        exprEl.textContent = cur.expr;
-        hintEl.textContent = cur.hint;
-        typed = "";
-        inputEl.textContent = "_";
+      function renderDots() {
+        const dots = dotsEl.querySelectorAll(".pm-dot");
+        dots.forEach((d, i) => d.classList.toggle("lost", i >= triesLeft));
       }
 
-      function submitAnswer() {
-        const cur = problems[pIdx];
-        if (!typed) return;
-        if (typed === cur.ans) {
-          streak++;
-          score += 40;
-          streakEl.textContent = `🔥 ${streak}× STREAK`;
-          scoreEl.textContent = `${score} PTS`;
-          card.classList.add("flash-ok");
-          setTimeout(() => card.classList.remove("flash-ok"), 320);
-          pIdx = (pIdx + 1) % problems.length;
-          renderProblem();
+      function renderAnswer() {
+        answerEl.classList.toggle("typing", typed.length > 0);
+        if (typed.length === 0) {
+          answerEl.innerHTML = '<span class="pm-caret"></span>';
         } else {
-          streak = 0;
-          streakEl.textContent = "🔥 0× STREAK";
-          card.classList.add("flash-bad");
-          hintEl.textContent = `Almost! ${cur.hint}`;
-          setTimeout(() => card.classList.remove("flash-bad"), 300);
-          typed = "";
-          inputEl.textContent = "_";
+          answerEl.textContent = typed;
+        }
+        if (!autoSubmit && typed.length > 0) {
+          backBtn.innerHTML = '<span class="pm-key-del-badge" style="background:#2563eb;">GO</span>';
+        } else {
+          backBtn.innerHTML = '<span class="pm-key-del-badge">&#9003;</span>';
         }
       }
 
-      document.querySelectorAll(".key-btn").forEach((btn) => {
+      function loadProblem(nextMsg) {
+        const cur = problems[pIdx];
+        tagEl.textContent = cur.tag;
+        tierEl.textContent = cur.tier;
+        exprEl.textContent = cur.expr;
+        hintEl.textContent = nextMsg || "Build a streak to level up!";
+        typed = "";
+        triesLeft = 3;
+        renderDots();
+        renderAnswer();
+      }
+
+      function checkAnswer(fromAuto) {
+        const cur = problems[pIdx];
+        if (!typed) return;
+        if (typed === cur.ans) {
+          solved++;
+          score += 35 + Math.min(solved * 5, 40);
+          scoreEl.textContent = String(score);
+          solvedEl.textContent = `${solved} solved`;
+          progressEl.style.width = `${Math.min(100, 15 + solved * 17)}%`;
+          card.classList.add("flash-ok");
+          setTimeout(() => card.classList.remove("flash-ok"), 280);
+          pIdx = (pIdx + 1) % problems.length;
+          loadProblem("Nice! Keep the streak alive!");
+        } else if (!fromAuto || typed.length >= cur.ans.length) {
+          triesLeft = Math.max(0, triesLeft - 1);
+          renderDots();
+          card.classList.add("flash-bad");
+          setTimeout(() => card.classList.remove("flash-bad"), 280);
+          hintEl.textContent = cur.hint;
+          typed = "";
+          renderAnswer();
+          if (triesLeft === 0) {
+            setTimeout(() => {
+              pIdx = (pIdx + 1) % problems.length;
+              loadProblem("Fresh equation — keep going!");
+            }, 420);
+          }
+        }
+      }
+
+      autoBtn.addEventListener("click", () => {
+        autoSubmit = !autoSubmit;
+        autoBtn.textContent = autoSubmit ? "Auto" : "Manual";
+        autoBtn.classList.toggle("manual", !autoSubmit);
+        renderAnswer();
+      });
+
+      document.getElementById("demo-reset").addEventListener("click", () => {
+        pIdx = (pIdx + 1) % problems.length;
+        loadProblem("Switched equation!");
+      });
+
+      document.querySelectorAll(".pm-key").forEach((btn) => {
         btn.addEventListener("click", () => {
           const k = btn.dataset.key;
           if (k === "C") {
             typed = "";
-            inputEl.textContent = "_";
+            renderAnswer();
             return;
           }
-          if (k === "OK") {
-            submitAnswer();
+          if (k === "BACK") {
+            if (!autoSubmit && typed.length > 0) {
+              checkAnswer(false);
+            } else {
+              typed = typed.slice(0, -1);
+              renderAnswer();
+            }
             return;
           }
           if (typed.length < 6) {
             typed += k;
-            inputEl.textContent = typed;
-            if (typed === problems[pIdx].ans) {
-              setTimeout(submitAnswer, 110);
+            renderAnswer();
+            if (autoSubmit && (typed === problems[pIdx].ans || typed.length >= problems[pIdx].ans.length)) {
+              setTimeout(() => checkAnswer(true), 120);
             }
           }
         });
       });
-      renderProblem();
+
+      setInterval(() => {
+        secondsLeft = secondsLeft > 1 ? secondsLeft - 1 : 120;
+        const m = Math.floor(secondsLeft / 60);
+        const s = String(secondsLeft % 60).padStart(2, "0");
+        timerEl.textContent = `${m}:${s}`;
+      }, 1000);
+
+      loadProblem("Build a streak to level up!");
     })();
 
-    // 7. Scroll reveal
+    // 8. Scroll reveal
     const io = new IntersectionObserver(
       (entries) => entries.forEach((e) => e.isIntersecting && e.target.classList.add("visible")),
-      { threshold: 0.14 }
+      { threshold: 0.12 }
     );
     document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
   </script>
