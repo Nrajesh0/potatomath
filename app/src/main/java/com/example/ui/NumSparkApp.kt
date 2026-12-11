@@ -378,7 +378,7 @@ fun NumSparkApp(
             overspendConflict.isEmpty() &&
             !isDeletingAccount
         ) {
-            delay(2500L)
+            delay(8000L)
             cloudViewModel.syncNow(silent = true)
         }
     }

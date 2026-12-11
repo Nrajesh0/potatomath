@@ -19,3 +19,7 @@ local.properties
 *.jks
 *-debug.log
 google-services.json
+node_modules/
+functions/lib/
+.wrangler/
+.dev.vars

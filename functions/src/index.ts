@@ -2,6 +2,7 @@ import { createHash, randomInt, randomUUID } from "node:crypto";
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { setGlobalOptions } from "firebase-functions/v2/options";
 import { onSchedule } from "firebase-functions/v2/scheduler";
+import { onMessagePublished } from "firebase-functions/v2/pubsub";
 import { initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import {
@@ -16,7 +17,7 @@ import { google } from "googleapis";
 
 initializeApp();
 setGlobalOptions({
-  maxInstances: 10,
+  maxInstances: 3,
   memory: "256MiB",
 });
 
@@ -796,7 +797,7 @@ export const verifyPlayPurchase = onCall(async (request) => {
   }
 
   const uid = request.auth.uid;
-  await enforceRateLimit(uid, "verifyPlayPurchase", 30, 60_000);
+  await enforceRateLimit(uid, "verifyPlayPurchase", 15, 60_000);
 
   const productId = String(request.data?.productId ?? "").trim();
   const purchaseToken = String(request.data?.purchaseToken ?? "").trim();
@@ -1099,7 +1100,7 @@ export const reconcilePlayPurchases = onCall(async (request) => {
   }
 
   const uid = request.auth.uid;
-  await enforceRateLimit(uid, "reconcilePlayPurchases", 20, 60_000);
+  await enforceRateLimit(uid, "reconcilePlayPurchases", 10, 60_000);
 
   const userRef = db.collection("users").doc(uid);
   const pendingSnap = await userRef.collection("pending_purchases").limit(20).get();
@@ -1870,7 +1871,7 @@ export const syncCloudWallet = onCall(async (request) => {
   }
 
   const uid = request.auth.uid;
-  await enforceRateLimit(uid, "syncCloudWallet", 40, 60_000);
+  await enforceRateLimit(uid, "syncCloudWallet", 15, 60_000);
 
   const rawEvents = Array.isArray(request.data?.events)
     ? (request.data.events as Array<Record<string, unknown>>).slice(0, 150)
@@ -2448,7 +2449,7 @@ export const startLeaderboardChallenge = onCall(async (request) => {
   }
 
   const uid = request.auth.uid;
-  await enforceRateLimit(uid, "startLeaderboardChallenge", 20, 60_000);
+  await enforceRateLimit(uid, "startLeaderboardChallenge", 10, 60_000);
 
   const mode = String(request.data?.mode ?? "").trim();
   const difficulty = String(request.data?.difficulty ?? "").trim();
@@ -2553,7 +2554,7 @@ export const publishWeeklyLeaderboard = onCall(async (request) => {
   }
 
   const uid = request.auth.uid;
-  await enforceRateLimit(uid, "publishWeeklyLeaderboard", 30, 60_000);
+  await enforceRateLimit(uid, "publishWeeklyLeaderboard", 15, 60_000);
 
   const rawWeekKey = String(request.data?.weekKey ?? "").trim();
   const weekMatch = /^w_(\d+)$/.exec(rawWeekKey);
@@ -2944,3 +2945,79 @@ export const archiveWeeklyLeaderboard = onSchedule("every sunday 23:55", async (
   oldEntries.docs.forEach((doc) => batch.delete(doc.ref));
   await batch.commit();
 });
+
+interface BillingBudgetNotification {
+  budgetDisplayName?: string;
+  costAmount?: number;
+  budgetAmount?: number;
+  currencyCode?: string;
+}
+
+/**
+ * Budget kill-switch triggered by Cloud Billing Pub/Sub notifications on the "billing-alerts" topic.
+ * Unlinks billing from the project once reported cost reaches or exceeds the configured budgetAmount.
+ */
+export const stopBillingOnBudget = onMessagePublished(
+  { topic: "billing-alerts", maxInstances: 1 },
+  async (event) => {
+    let payload: BillingBudgetNotification | undefined;
+    try {
+      payload = event.data.message.json as BillingBudgetNotification | undefined;
+    } catch {
+      const raw = event.data.message.data
+        ? Buffer.from(event.data.message.data, "base64").toString("utf8")
+        : "";
+      if (raw) {
+        payload = JSON.parse(raw) as BillingBudgetNotification;
+      }
+    }
+
+    const costAmount = Number(payload?.costAmount ?? 0);
+    const budgetAmount = Number(payload?.budgetAmount ?? 0);
+    if (!Number.isFinite(costAmount) || !Number.isFinite(budgetAmount) || budgetAmount <= 0) {
+      console.info("Ignoring billing alert without valid budget/cost amounts.", { payload });
+      return;
+    }
+
+    if (costAmount < budgetAmount) {
+      console.info("Billing threshold alert below budget cap; keeping billing active.", {
+        budgetDisplayName: payload?.budgetDisplayName,
+        costAmount,
+        budgetAmount,
+        currencyCode: payload?.currencyCode,
+      });
+      return;
+    }
+
+    const projectId =
+      process.env.GCLOUD_PROJECT ||
+      process.env.GCP_PROJECT ||
+      "gen-lang-client-0320073518";
+    const projectName = `projects/${projectId}`;
+
+    const authClient = await google.auth.getClient({
+      scopes: [
+        "https://www.googleapis.com/auth/cloud-billing",
+        "https://www.googleapis.com/auth/cloud-platform",
+      ],
+    });
+    const billing = google.cloudbilling({ version: "v1", auth: authClient });
+    const infoRes = await billing.projects.getBillingInfo({ name: projectName });
+    if (!infoRes.data.billingEnabled) {
+      console.info("Billing is already disabled for project.", { projectName });
+      return;
+    }
+
+    await billing.projects.updateBillingInfo({
+      name: projectName,
+      requestBody: { billingAccountName: "" },
+    });
+    console.warn("Billing kill-switch triggered: unlinked billing account.", {
+      projectName,
+      budgetDisplayName: payload?.budgetDisplayName,
+      costAmount,
+      budgetAmount,
+      currencyCode: payload?.currencyCode,
+    });
+  }
+);

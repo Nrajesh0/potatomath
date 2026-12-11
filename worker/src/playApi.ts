@@ -1,0 +1,90 @@
+import { ApiError } from "./googleAuth";
+
+export interface PlayProductPurchase {
+  orderId?: string;
+  purchaseState?: number;
+  quantity?: number;
+  refundableQuantity?: number;
+  obfuscatedExternalAccountId?: string;
+}
+
+export interface PlayVoidedPurchase {
+  purchaseToken?: string;
+  voidedQuantity?: number;
+}
+
+export interface VoidedPurchasesResponse {
+  voidedPurchases?: PlayVoidedPurchase[];
+  tokenPagination?: { nextPageToken?: string };
+}
+
+export async function getPlayProductPurchase(
+  accessToken: string,
+  packageName: string,
+  productId: string,
+  purchaseToken: string
+): Promise<PlayProductPurchase> {
+  const url =
+    `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/` +
+    `${encodeURIComponent(packageName)}/purchases/products/` +
+    `${encodeURIComponent(productId)}/tokens/${encodeURIComponent(purchaseToken)}`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new ApiError(
+      res.status === 404 ? "not-found" : "failed-precondition",
+      `Google Play verification failed (${res.status}): ${body.slice(0, 200)}`
+    );
+  }
+  return (await res.json()) as PlayProductPurchase;
+}
+
+export async function listPlayVoidedPurchases(
+  accessToken: string,
+  packageName: string,
+  startTimeMs: number,
+  endTimeMs: number,
+  pageToken?: string
+): Promise<VoidedPurchasesResponse> {
+  const params = new URLSearchParams({
+    startTime: String(startTimeMs),
+    endTime: String(endTimeMs),
+    maxResults: "100",
+    includeQuantityBasedPartialRefund: "true",
+  });
+  if (pageToken) params.set("token", pageToken);
+
+  const url =
+    `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/` +
+    `${encodeURIComponent(packageName)}/purchases/voidedpurchases?${params.toString()}`;
+  const res = await fetch(url, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new ApiError("internal", `Play voidedpurchases query failed (${res.status}): ${body.slice(0, 200)}`);
+  }
+  return (await res.json()) as VoidedPurchasesResponse;
+}
+
+export async function deleteFirebaseAuthUser(
+  accessToken: string,
+  projectId: string,
+  uid: string
+): Promise<void> {
+  const url = `https://identitytoolkit.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/accounts:delete`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ localId: uid }),
+  });
+  if (res.ok) return;
+  const text = await res.text();
+  if (/USER_NOT_FOUND/i.test(text)) return;
+  throw new ApiError("internal", `Failed to delete Firebase Auth user (${res.status}): ${text.slice(0, 200)}`);
+}

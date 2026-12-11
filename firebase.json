@@ -2,7 +2,8 @@
   "firestore": [
     {
       "database": "ai-studio-android-potatoma-3c20f765-b19e-425b-9dc3-94909886f158",
-      "rules": "firestore.rules"
+      "rules": "firestore.rules",
+      "indexes": "firestore.indexes.json"
     }
   ],
   "functions": [

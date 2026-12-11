@@ -204,7 +204,11 @@ class CloudAccountViewModel(
                 proceedWithInitialCloudCheck()
                 return@launch
             }
-            val res = syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+            val res = if (silent) {
+                syncRepository.pushIncrementalBackupIfInSync()
+            } else {
+                syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+            }
             _isSyncing.value = false
             handleSyncResult(res, silent = silent)
         }

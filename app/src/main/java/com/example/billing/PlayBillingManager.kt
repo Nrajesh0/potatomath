@@ -14,10 +14,11 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import com.example.R
+import com.example.cloud.WorkerApiClient
+import com.example.cloud.WorkerApiException
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
-import com.google.firebase.functions.FirebaseFunctionsException
-import com.google.firebase.functions.functions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -126,6 +127,10 @@ class PlayBillingManager(
 
     companion object {
         private const val TAG = "PlayBilling"
+    }
+
+    private val workerBaseUrl: String by lazy {
+        runCatching { context.applicationContext.getString(R.string.cloud_worker_base_url) }.getOrDefault("")
     }
 
     private val appContext = context.applicationContext
@@ -373,15 +378,14 @@ class PlayBillingManager(
                         onRecordPendingPurchase(localTokenHash, productId)
                         if (!Firebase.auth.currentUser?.uid.isNullOrBlank()) {
                             runCatching {
-                                Firebase.functions
-                                    .getHttpsCallable("verifyPlayPurchase")
-                                    .call(
-                                        hashMapOf(
-                                            "productId" to productId,
-                                            "purchaseToken" to purchase.purchaseToken
-                                        )
+                                WorkerApiClient.callFunction(
+                                    baseUrl = workerBaseUrl,
+                                    functionName = "verifyPlayPurchase",
+                                    payload = hashMapOf(
+                                        "productId" to productId,
+                                        "purchaseToken" to purchase.purchaseToken
                                     )
-                                    .await()
+                                )
                             }
                         }
                     } finally {
@@ -409,16 +413,16 @@ class PlayBillingManager(
                     "productId" to productId,
                     "purchaseToken" to purchase.purchaseToken
                 )
-                val verifyResult = Firebase.functions
-                    .getHttpsCallable("verifyPlayPurchase")
-                    .call(verifyPayload)
-                    .await()
+                val data = WorkerApiClient.callFunction(
+                    baseUrl = workerBaseUrl,
+                    functionName = "verifyPlayPurchase",
+                    payload = verifyPayload
+                )
                 if (Firebase.auth.currentUser?.uid != uid) return@launch
-                val data = verifyResult.data as? Map<*, *>
-                val isPending = data?.get("pending") as? Boolean ?: false
-                val isRefunded = data?.get("refunded") as? Boolean ?: false
-                val verified = data?.get("verified") as? Boolean ?: false
-                val tokenHash = (data?.get("tokenHash") as? String).orEmpty().ifBlank { localTokenHash }
+                val isPending = data["pending"] as? Boolean ?: false
+                val isRefunded = data["refunded"] as? Boolean ?: false
+                val verified = data["verified"] as? Boolean ?: false
+                val tokenHash = (data["tokenHash"] as? String).orEmpty().ifBlank { localTokenHash }
 
                 if (isPending) {
                     _uiState.value = _uiState.value.copy(
@@ -448,16 +452,16 @@ class PlayBillingManager(
                     pendingProductIds = _uiState.value.pendingProductIds - productId
                 )
 
-                val alreadyCreditedOnServer = data?.get("alreadyCredited") as? Boolean ?: false
-                val verifiedQuantity = (data?.get("verifiedQuantity") as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
-                val totalCoinsForToken = (data?.get("totalCoinsForToken") as? Number)?.toInt()
+                val alreadyCreditedOnServer = data["alreadyCredited"] as? Boolean ?: false
+                val verifiedQuantity = (data["verifiedQuantity"] as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
+                val totalCoinsForToken = (data["totalCoinsForToken"] as? Number)?.toInt()
                     ?: (catalogPack.coinsGranted * verifiedQuantity)
-                val totalGemsForToken = (data?.get("totalGemsForToken") as? Number)?.toInt()
+                val totalGemsForToken = (data["totalGemsForToken"] as? Number)?.toInt()
                     ?: (catalogPack.gemsGranted * verifiedQuantity)
-                val serverSparkCoins = (data?.get("serverSparkCoins") as? Number)?.toInt() ?: 0
-                val serverSparkGems = (data?.get("serverSparkGems") as? Number)?.toInt() ?: 0
-                val serverPurchasedCoins = (data?.get("serverPurchasedCoins") as? Number)?.toInt() ?: 0
-                val serverPurchasedGems = (data?.get("serverPurchasedGems") as? Number)?.toInt() ?: 0
+                val serverSparkCoins = (data["serverSparkCoins"] as? Number)?.toInt() ?: 0
+                val serverSparkGems = (data["serverSparkGems"] as? Number)?.toInt() ?: 0
+                val serverPurchasedCoins = (data["serverPurchasedCoins"] as? Number)?.toInt() ?: 0
+                val serverPurchasedGems = (data["serverPurchasedGems"] as? Number)?.toInt() ?: 0
                 val label = if (verifiedQuantity > 1) {
                     "${verifiedQuantity}× ${catalogPack.amountLabel}"
                 } else {
@@ -486,19 +490,19 @@ class PlayBillingManager(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: FirebaseFunctionsException) {
+            } catch (e: WorkerApiException) {
                 Log.w(TAG, "Server verification error for $productId (${e.code}): ${e.message}")
                 val message = when (e.code) {
-                    FirebaseFunctionsException.Code.PERMISSION_DENIED ->
+                    "permission-denied" ->
                         "This purchase belongs to a different account."
-                    FirebaseFunctionsException.Code.UNAUTHENTICATED ->
+                    "unauthenticated" ->
                         "Sign in to verify your purchase."
                     else -> "Purchase verification pending — please retry in a moment."
                 }
                 onBillingMessage(message)
             } catch (e: Exception) {
                 Log.w(TAG, "Server verification error for $productId: ${e.message}")
-                onBillingMessage("Server verification pending — ensure Cloud Functions & Play API are deployed.")
+                onBillingMessage("Server verification pending — ensure the cloud backend is deployed.")
             } finally {
                 processingTokens.remove(purchase.purchaseToken)
             }

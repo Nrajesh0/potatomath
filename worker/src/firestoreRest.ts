@@ -1,0 +1,460 @@
+import { ApiError } from "./googleAuth";
+
+export const SERVER_TIMESTAMP = { __serverTimestamp: true } as const;
+export type DocData = Record<string, unknown>;
+
+export interface FirestoreDocSnapshot {
+  path: string;
+  id: string;
+  parentId: string;
+  exists: boolean;
+  data(): DocData | undefined;
+}
+
+export interface QueryFilter {
+  field: string;
+  op: "EQUAL" | "LESS_THAN" | "GREATER_THAN" | "LESS_THAN_OR_EQUAL" | "GREATER_THAN_OR_EQUAL";
+  value: unknown;
+}
+
+type FirestoreValue =
+  | { nullValue: null }
+  | { booleanValue: boolean }
+  | { integerValue: string }
+  | { doubleValue: number }
+  | { timestampValue: string }
+  | { stringValue: string }
+  | { arrayValue: { values?: FirestoreValue[] } }
+  | { mapValue: { fields?: Record<string, FirestoreValue> } };
+
+interface FirestoreRestDocument {
+  name: string;
+  fields?: Record<string, FirestoreValue>;
+}
+
+interface FieldTransform {
+  fieldPath: string;
+  setToServerValue: "REQUEST_TIME";
+}
+
+interface FirestoreWrite {
+  update?: { name: string; fields: Record<string, FirestoreValue> };
+  delete?: string;
+  updateMask?: { fieldPaths: string[] };
+  updateTransforms?: FieldTransform[];
+  currentDocument?: { exists?: boolean };
+}
+
+function escapeFieldSegment(seg: string): string {
+  return /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(seg) ? seg : `\`${seg.replace(/`/g, "\\`")}\``;
+}
+
+function encodeValue(val: unknown): FirestoreValue {
+  if (val === null || val === undefined) return { nullValue: null };
+  if (typeof val === "boolean") return { booleanValue: val };
+  if (typeof val === "number") {
+    if (Number.isInteger(val) && Number.isSafeInteger(val)) {
+      return { integerValue: String(val) };
+    }
+    return { doubleValue: Number.isFinite(val) ? val : 0 };
+  }
+  if (typeof val === "string") return { stringValue: val };
+  if (val instanceof Date) return { timestampValue: val.toISOString() };
+  if (Array.isArray(val)) {
+    return { arrayValue: { values: val.map((item) => encodeValue(item)) } };
+  }
+  if (typeof val === "object") {
+    const fields: Record<string, FirestoreValue> = {};
+    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+      if (v !== undefined && v !== SERVER_TIMESTAMP) {
+        fields[k] = encodeValue(v);
+      }
+    }
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(val) };
+}
+
+function decodeValue(val: FirestoreValue | undefined): unknown {
+  if (!val) return undefined;
+  if ("nullValue" in val) return null;
+  if ("booleanValue" in val) return val.booleanValue;
+  if ("integerValue" in val) return Number(val.integerValue);
+  if ("doubleValue" in val) return val.doubleValue;
+  if ("timestampValue" in val) return Date.parse(val.timestampValue);
+  if ("stringValue" in val) return val.stringValue;
+  if ("arrayValue" in val) return (val.arrayValue.values ?? []).map((item) => decodeValue(item));
+  if ("mapValue" in val) {
+    const out: DocData = {};
+    for (const [k, v] of Object.entries(val.mapValue.fields ?? {})) {
+      out[k] = decodeValue(v);
+    }
+    return out;
+  }
+  return undefined;
+}
+
+function decodeDocFields(fields?: Record<string, FirestoreValue>): DocData {
+  const out: DocData = {};
+  for (const [k, v] of Object.entries(fields ?? {})) {
+    out[k] = decodeValue(v);
+  }
+  return out;
+}
+
+function encodeDocumentWrite(
+  fullName: string,
+  data: DocData,
+  mode: "create" | "set" | "merge" | "update"
+): FirestoreWrite {
+  const fields: Record<string, FirestoreValue> = {};
+  const maskPaths: string[] = [];
+  const transforms: FieldTransform[] = [];
+
+  for (const [k, v] of Object.entries(data)) {
+    if (v === undefined) continue;
+    const escaped = escapeFieldSegment(k);
+    if (v === SERVER_TIMESTAMP) {
+      transforms.push({ fieldPath: escaped, setToServerValue: "REQUEST_TIME" });
+    } else {
+      fields[k] = encodeValue(v);
+      if (mode === "merge" || mode === "update") {
+        maskPaths.push(escaped);
+      }
+    }
+  }
+
+  const write: FirestoreWrite = {
+    update: { name: fullName, fields },
+  };
+  if (mode === "merge" || mode === "update") {
+    write.updateMask = { fieldPaths: maskPaths };
+  }
+  if (transforms.length > 0) {
+    write.updateTransforms = transforms;
+  }
+  if (mode === "create") {
+    write.currentDocument = { exists: false };
+  } else if (mode === "update") {
+    write.currentDocument = { exists: true };
+  }
+  return write;
+}
+
+function makeSnapshot(relPath: string, doc?: FirestoreRestDocument): FirestoreDocSnapshot {
+  const parts = relPath.split("/");
+  const id = parts[parts.length - 1] ?? "";
+  const parentId = parts.length >= 2 ? parts[parts.length - 2] : "";
+  const decoded = doc ? decodeDocFields(doc.fields) : undefined;
+  return {
+    path: relPath,
+    id,
+    parentId,
+    exists: Boolean(doc),
+    data: () => decoded,
+  };
+}
+
+export class FirestoreTx {
+  private readonly writes: FirestoreWrite[] = [];
+
+  constructor(
+    private readonly client: FirestoreRestClient,
+    private readonly transactionId: string
+  ) {}
+
+  async get(relPath: string): Promise<FirestoreDocSnapshot> {
+    const snaps = await this.client.batchGet([relPath], this.transactionId);
+    return snaps[0];
+  }
+
+  async getAll(...relPaths: string[]): Promise<FirestoreDocSnapshot[]> {
+    if (relPaths.length === 0) return [];
+    return this.client.batchGet(relPaths, this.transactionId);
+  }
+
+  async query(
+    collectionPath: string,
+    filters: QueryFilter[],
+    limit: number
+  ): Promise<FirestoreDocSnapshot[]> {
+    return this.client.queryCollection(collectionPath, filters, limit, this.transactionId);
+  }
+
+  create(relPath: string, data: DocData): void {
+    this.writes.push(encodeDocumentWrite(this.client.docResourceName(relPath), data, "create"));
+  }
+
+  set(relPath: string, data: DocData, options?: { merge?: boolean }): void {
+    this.writes.push(
+      encodeDocumentWrite(
+        this.client.docResourceName(relPath),
+        data,
+        options?.merge ? "merge" : "set"
+      )
+    );
+  }
+
+  update(relPath: string, data: DocData): void {
+    this.writes.push(encodeDocumentWrite(this.client.docResourceName(relPath), data, "update"));
+  }
+
+  delete(relPath: string): void {
+    this.writes.push({ delete: this.client.docResourceName(relPath) });
+  }
+
+  getPendingWrites(): FirestoreWrite[] {
+    return this.writes;
+  }
+}
+
+export class FirestoreRestClient {
+  private readonly baseDocsPath: string;
+  private readonly baseUrl: string;
+
+  constructor(
+    projectId: string,
+    databaseId: string,
+    private readonly getToken: () => Promise<string>
+  ) {
+    this.baseDocsPath = `projects/${projectId}/databases/${databaseId}/documents`;
+    this.baseUrl = `https://firestore.googleapis.com/v1/${this.baseDocsPath}`;
+  }
+
+  docResourceName(relPath: string): string {
+    const clean = relPath.replace(/^\/+/, "");
+    return `${this.baseDocsPath}/${clean}`;
+  }
+
+  private relPathFromName(fullName: string): string {
+    const prefix = `${this.baseDocsPath}/`;
+    return fullName.startsWith(prefix) ? fullName.slice(prefix.length) : fullName;
+  }
+
+  private async requestJson<T>(url: string, init: RequestInit): Promise<T> {
+    const token = await this.getToken();
+    const res = await fetch(url, {
+      ...init,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...(init.headers ?? {}),
+      },
+    });
+    const text = await res.text();
+    let parsed: unknown = {};
+    if (text) {
+      try {
+        parsed = JSON.parse(text);
+      } catch {
+        parsed = { raw: text };
+      }
+    }
+    if (!res.ok) {
+      const errObj = (parsed as { error?: { status?: string; message?: string } })?.error;
+      const status = errObj?.status ?? "";
+      const message = errObj?.message ?? `Firestore HTTP ${res.status}`;
+      if (status === "ABORTED") {
+        throw new ApiError("already-exists", message, 409);
+      }
+      if (status === "ALREADY_EXISTS") {
+        throw new ApiError("already-exists", message, 409);
+      }
+      if (status === "NOT_FOUND") {
+        throw new ApiError("not-found", message, 404);
+      }
+      if (status === "FAILED_PRECONDITION") {
+        throw new ApiError("failed-precondition", message, 412);
+      }
+      if (status === "PERMISSION_DENIED") {
+        throw new ApiError("permission-denied", message, 403);
+      }
+      throw new ApiError("internal", `Firestore error (${status || res.status}): ${message}`);
+    }
+    return parsed as T;
+  }
+
+  async getDoc(relPath: string): Promise<FirestoreDocSnapshot> {
+    const snaps = await this.batchGet([relPath]);
+    return snaps[0];
+  }
+
+  async batchGet(relPaths: string[], transactionId?: string): Promise<FirestoreDocSnapshot[]> {
+    if (relPaths.length === 0) return [];
+    const resultsByPath = new Map<string, FirestoreDocSnapshot>();
+
+    for (let i = 0; i < relPaths.length; i += 100) {
+      const chunk = relPaths.slice(i, i + 100);
+      const body: Record<string, unknown> = {
+        documents: chunk.map((p) => this.docResourceName(p)),
+      };
+      if (transactionId) body.transaction = transactionId;
+
+      const entries = await this.requestJson<
+        Array<{ found?: FirestoreRestDocument; missing?: string }>
+      >(`${this.baseUrl}:batchGet`, {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+
+      for (const entry of entries) {
+        if (entry.found) {
+          const rel = this.relPathFromName(entry.found.name);
+          resultsByPath.set(rel, makeSnapshot(rel, entry.found));
+        } else if (entry.missing) {
+          const rel = this.relPathFromName(entry.missing);
+          resultsByPath.set(rel, makeSnapshot(rel, undefined));
+        }
+      }
+    }
+
+    return relPaths.map((p) => resultsByPath.get(p) ?? makeSnapshot(p, undefined));
+  }
+
+  async queryCollection(
+    collectionPath: string,
+    filters: QueryFilter[],
+    limit: number,
+    transactionId?: string
+  ): Promise<FirestoreDocSnapshot[]> {
+    const parts = collectionPath.replace(/^\/+/, "").split("/");
+    const collectionId = parts[parts.length - 1];
+    const parentRel = parts.slice(0, -1).join("/");
+    const parentUrl = parentRel ? `${this.baseUrl}/${parentRel}` : this.baseUrl;
+
+    const fieldFilters = filters.map((f) => ({
+      fieldFilter: {
+        field: { fieldPath: escapeFieldSegment(f.field) },
+        op: f.op,
+        value: encodeValue(f.value),
+      },
+    }));
+
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId }],
+      limit,
+    };
+    if (fieldFilters.length === 1) {
+      structuredQuery.where = fieldFilters[0];
+    } else if (fieldFilters.length > 1) {
+      structuredQuery.where = { compositeFilter: { op: "AND", filters: fieldFilters } };
+    }
+
+    const body: Record<string, unknown> = { structuredQuery };
+    if (transactionId) body.transaction = transactionId;
+
+    const rows = await this.requestJson<Array<{ document?: FirestoreRestDocument }>>(
+      `${parentUrl}:runQuery`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    );
+
+    return rows
+      .filter((r): r is { document: FirestoreRestDocument } => Boolean(r.document))
+      .map((r) => makeSnapshot(this.relPathFromName(r.document.name), r.document));
+  }
+
+  async createDoc(relPath: string, data: DocData): Promise<void> {
+    await this.commitWrites([encodeDocumentWrite(this.docResourceName(relPath), data, "create")]);
+  }
+
+  async setDoc(relPath: string, data: DocData, options?: { merge?: boolean }): Promise<void> {
+    await this.commitWrites([
+      encodeDocumentWrite(this.docResourceName(relPath), data, options?.merge ? "merge" : "set"),
+    ]);
+  }
+
+  async updateDoc(relPath: string, data: DocData): Promise<void> {
+    await this.commitWrites([encodeDocumentWrite(this.docResourceName(relPath), data, "update")]);
+  }
+
+  async deleteDocs(relPaths: string[]): Promise<void> {
+    for (let i = 0; i < relPaths.length; i += 400) {
+      const writes = relPaths.slice(i, i + 400).map((p) => ({ delete: this.docResourceName(p) }));
+      await this.commitWrites(writes);
+    }
+  }
+
+  async updateDocs(items: Array<{ path: string; data: DocData }>): Promise<void> {
+    for (let i = 0; i < items.length; i += 400) {
+      const writes = items
+        .slice(i, i + 400)
+        .map((item) => encodeDocumentWrite(this.docResourceName(item.path), item.data, "update"));
+      await this.commitWrites(writes);
+    }
+  }
+
+  async commitWrites(writes: FirestoreWrite[], transactionId?: string): Promise<void> {
+    if (writes.length === 0 && !transactionId) return;
+    const body: Record<string, unknown> = { writes };
+    if (transactionId) body.transaction = transactionId;
+    await this.requestJson(`${this.baseUrl}:commit`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  }
+
+  async runTransaction<T>(fn: (tx: FirestoreTx) => Promise<T>): Promise<T> {
+    let attempt = 0;
+    while (true) {
+      attempt++;
+      const beginRes = await this.requestJson<{ transaction: string }>(
+        `${this.baseUrl}:beginTransaction`,
+        {
+          method: "POST",
+          body: JSON.stringify({ options: { readWrite: {} } }),
+        }
+      );
+      const txId = beginRes.transaction;
+      const tx = new FirestoreTx(this, txId);
+      try {
+        const result = await fn(tx);
+        await this.commitWrites(tx.getPendingWrites(), txId);
+        return result;
+      } catch (err) {
+        await this.requestJson(`${this.baseUrl}:rollback`, {
+          method: "POST",
+          body: JSON.stringify({ transaction: txId }),
+        }).catch(() => undefined);
+
+        const isRetryableAbort =
+          err instanceof ApiError &&
+          err.status === 409 &&
+          /ABORTED|transaction/i.test(err.message) &&
+          attempt < 3;
+        if (isRetryableAbort) {
+          continue;
+        }
+        throw err;
+      }
+    }
+  }
+
+  async listCollectionIds(docRelPath: string): Promise<string[]> {
+    const res = await this.requestJson<{ collectionIds?: string[] }>(
+      `${this.baseUrl}/${docRelPath}:listCollectionIds`,
+      {
+        method: "POST",
+        body: JSON.stringify({ pageSize: 100 }),
+      }
+    );
+    return res.collectionIds ?? [];
+  }
+
+  async recursiveDelete(docRelPath: string): Promise<void> {
+    const subcollections = await this.listCollectionIds(docRelPath);
+    for (const sub of subcollections) {
+      const colPath = `${docRelPath}/${sub}`;
+      while (true) {
+        const snap = await this.queryCollection(colPath, [], 400);
+        if (snap.length === 0) break;
+        for (const child of snap) {
+          await this.recursiveDelete(child.path);
+        }
+      }
+    }
+    await this.deleteDocs([docRelPath]);
+  }
+}

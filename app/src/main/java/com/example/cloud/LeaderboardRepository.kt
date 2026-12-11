@@ -18,7 +18,6 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.snapshots
-import com.google.firebase.functions.functions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -43,13 +42,15 @@ data class SubmittedChallengeAnswer(
 class LeaderboardRepository(
     private val db: FirebaseFirestore,
     private val localDao: NumSparkDao,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val workerBaseUrl: String = ""
 ) {
     constructor(context: Context, localDao: NumSparkDao) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ),
-        localDao = localDao
+        localDao = localDao,
+        workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url)
     )
 
     fun isSignedIn(): Boolean = !auth.currentUser?.uid.isNullOrBlank()
@@ -140,12 +141,12 @@ class LeaderboardRepository(
                 payload["drillFocus"] = drillFocus.name
             }
 
-            val res = Firebase.functions
-                .getHttpsCallable("startLeaderboardChallenge")
-                .call(payload)
-                .await()
-            val data = res.data as? Map<*, *>
-                ?: return Result.failure(IllegalStateException("Malformed challenge response."))
+            val data = WorkerApiClient.callFunction(
+                baseUrl = workerBaseUrl,
+                functionName = "startLeaderboardChallenge",
+                payload = payload,
+                auth = auth
+            )
             val challengeId = (data["challengeId"] as? String).orEmpty()
             val weekKey = (data["weekKey"] as? String).orEmpty().ifBlank { currentWeekKey() }
             val rawQuestions = data["questions"] as? List<*>
@@ -211,10 +212,12 @@ class LeaderboardRepository(
                     )
                 }
             )
-            Firebase.functions
-                .getHttpsCallable("publishWeeklyLeaderboard")
-                .call(payload)
-                .await()
+            WorkerApiClient.callFunction(
+                baseUrl = workerBaseUrl,
+                functionName = "publishWeeklyLeaderboard",
+                payload = payload,
+                auth = auth
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -240,10 +243,12 @@ class LeaderboardRepository(
                 "prestigeStars" to profile.prestigeStars.coerceIn(0, 5000),
                 "botElo" to profile.botElo.coerceIn(600, 5000)
             )
-            Firebase.functions
-                .getHttpsCallable("publishWeeklyLeaderboard")
-                .call(payload)
-                .await()
+            WorkerApiClient.callFunction(
+                baseUrl = workerBaseUrl,
+                functionName = "publishWeeklyLeaderboard",
+                payload = payload,
+                auth = auth
+            )
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
