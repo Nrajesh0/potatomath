@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
@@ -1218,12 +1219,186 @@ fun StatsLeaderboardSection(
     profile: UserProfileEntity,
     weeklyXp: Int = 0,
     currentUserUid: String? = null,
+    weeklyLeaderboardEnabled: Boolean = false,
     leaderboardState: CloudUiState<List<WeeklyLeaderboardEntry>> = CloudUiState.Loading,
     onPublishScore: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
+
+    if (!weeklyLeaderboardEnabled) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("stats_online_leagues_card"),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            ObsidianHeroCard(
+                glowColor = palette.sky,
+                contentPadding = PaddingValues(22.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.heroAccent.copy(alpha = 0.16f),
+                        border = BorderStroke(1.dp, palette.heroAccent.copy(alpha = 0.35f))
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                tint = palette.heroAccent,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "COMING SOON",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.8.sp
+                                ),
+                                color = palette.heroAccent
+                            )
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(104.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.radialGradient(
+                                    colors = listOf(
+                                        palette.sky.copy(alpha = 0.22f),
+                                        palette.emerald.copy(alpha = 0.08f),
+                                        Color.Transparent
+                                    )
+                                )
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        MascotAvatar2D(
+                            mascotId = profile.equippedMascotId,
+                            mood = PipMood.CHEER,
+                            hatId = profile.equippedHatId,
+                            colorId = profile.equippedColorId,
+                            fxId = profile.equippedFxId,
+                            size = 82.dp,
+                            animated = true
+                        )
+                    }
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Weekly Global Leagues",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = BricolageFontFamily,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = palette.heroInk,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = "Live weekly divisions, verified speed runs, and Sunday league prizes are launching soon. Everything you play offline is already counted locally!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.heroMutedInk,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.widthIn(max = 310.dp)
+                        )
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White.copy(alpha = 0.07f),
+                        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = "YOUR LOCAL WEEKLY PACE",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold,
+                                        letterSpacing = 0.6.sp
+                                    ),
+                                    color = palette.heroAccent
+                                )
+                                Text(
+                                    text = "$weeklyXp Weekly XP · Peak ${String.format(Locale.US, "%.1f", profile.bestQpm)} QPM",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = palette.heroInk
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.EmojiEvents,
+                                contentDescription = null,
+                                tint = palette.amber,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            CleanCard(contentPadding = PaddingValues(18.dp)) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = "What's Launching",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = BricolageFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    LeaderboardPreviewRow(
+                        icon = Icons.Rounded.EmojiEvents,
+                        tint = palette.amberDeep,
+                        title = "Weekly Skill Divisions",
+                        subtitle = "Match against players with a similar QPM pace every Monday."
+                    )
+                    LeaderboardPreviewRow(
+                        icon = Icons.Rounded.Speed,
+                        tint = palette.skyDeep,
+                        title = "Verified Ranked Challenges",
+                        subtitle = "Anti-cheat timed sprints keep every weekly board fair."
+                    )
+                    LeaderboardPreviewRow(
+                        icon = Icons.Rounded.Diamond,
+                        tint = palette.emeraldDeep,
+                        title = "Sunday League Rewards",
+                        subtitle = "Top finishers unlock bonus Coins and Gems each week."
+                    )
+                }
+            }
+        }
+        return
+    }
 
     if (currentUserUid == null) {
         CleanCard(
@@ -1555,6 +1730,47 @@ fun StatsLeaderboardSection(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LeaderboardPreviewRow(
+    icon: ImageVector,
+    tint: Color,
+    title: String,
+    subtitle: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(tint.copy(alpha = 0.13f)),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }

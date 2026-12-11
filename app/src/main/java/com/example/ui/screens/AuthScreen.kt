@@ -123,6 +123,7 @@ fun AuthScreen(
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
     hasSavedGuestProgress: Boolean = false,
+    weeklyLeaderboardEnabled: Boolean = false,
     onDeleteCloudAccount: (eraseLocalData: Boolean, replaceExistingGuest: Boolean) -> Unit = { _, _ -> },
     onShowToast: (String) -> Unit = {},
     onBack: () -> Unit,
@@ -572,7 +573,11 @@ fun AuthScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Sign in with Email or Google to back up your streak, companions, and join the Weekly Global League.",
+                            text = if (weeklyLeaderboardEnabled) {
+                                "Sign in with Email or Google to back up your streak, companions, and join the Weekly Global League."
+                            } else {
+                                "Sign in with Email or Google to back up your streak, quests, and companions across devices."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1010,7 +1015,11 @@ fun AuthScreen(
                                     )
                                     AuthBenefitLine(
                                         icon = Icons.Rounded.Leaderboard,
-                                        text = "Compete in live Weekly Global Leagues",
+                                        text = if (weeklyLeaderboardEnabled) {
+                                            "Compete in live Weekly Global Leagues"
+                                        } else {
+                                            "Weekly Global Leagues — Coming soon"
+                                        },
                                         tint = palette.skyDeep
                                     )
                                     AuthBenefitLine(

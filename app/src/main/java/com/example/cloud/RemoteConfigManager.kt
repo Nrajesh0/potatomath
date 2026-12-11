@@ -13,7 +13,9 @@ import kotlinx.coroutines.tasks.await
 data class RemoteFeatureFlags(
     val storeBannerTagline: String = "Signature themes & boosts",
     val bonusCoinsMultiplier: Double = 1.0,
-    val seasonTwoPreviewEnabled: Boolean = false
+    val seasonTwoPreviewEnabled: Boolean = false,
+    val storeCurrencyPacksEnabled: Boolean = false,
+    val weeklyLeaderboardEnabled: Boolean = false
 )
 
 class RemoteConfigManager {
@@ -31,7 +33,9 @@ class RemoteConfigManager {
                 mapOf(
                     "store_banner_tagline" to "Signature themes & boosts",
                     "bonus_coins_multiplier" to 1.0,
-                    "season_two_preview_enabled" to false
+                    "season_two_preview_enabled" to false,
+                    "store_currency_packs_enabled" to false,
+                    "weekly_leaderboard_enabled" to false
                 )
             ).await()
             remoteConfig.fetchAndActivate().await()
@@ -40,7 +44,9 @@ class RemoteConfigManager {
                     .ifBlank { "Signature themes & boosts" },
                 bonusCoinsMultiplier = remoteConfig.getDouble("bonus_coins_multiplier")
                     .coerceIn(1.0, 5.0),
-                seasonTwoPreviewEnabled = remoteConfig.getBoolean("season_two_preview_enabled")
+                seasonTwoPreviewEnabled = remoteConfig.getBoolean("season_two_preview_enabled"),
+                storeCurrencyPacksEnabled = remoteConfig.getBoolean("store_currency_packs_enabled"),
+                weeklyLeaderboardEnabled = remoteConfig.getBoolean("weekly_leaderboard_enabled")
             )
         } catch (e: CancellationException) {
             throw e

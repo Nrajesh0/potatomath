@@ -316,8 +316,11 @@ fun NumSparkApp(
         ?: remember { mutableStateOf(false) })
     val emailVerified by (cloudViewModel?.emailVerified?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(true) })
-    val weeklyLeaderboardState by (cloudViewModel?.weeklyLeaderboardState?.collectAsStateWithLifecycle()
-        ?: remember { mutableStateOf(CloudUiState.Loading) })
+    val weeklyLeaderboardState by if (remoteFlags.weeklyLeaderboardEnabled && cloudViewModel != null) {
+        cloudViewModel.weeklyLeaderboardState.collectAsStateWithLifecycle()
+    } else {
+        remember { mutableStateOf(CloudUiState.Idle) }
+    }
 
     LaunchedEffect(cloudViewModel) {
         cloudViewModel?.runInitialSignInSyncCheck()
@@ -1098,6 +1101,7 @@ fun NumSparkApp(
                                 onOpenAuth = openAuth,
                                 currentUserUid = currentUser?.uid,
                                 weeklyXp = weeklyXp,
+                                weeklyLeaderboardEnabled = remoteFlags.weeklyLeaderboardEnabled,
                                 leaderboardState = weeklyLeaderboardState,
                                 onPublishLeaderboardScore = {
                                     cloudViewModel?.publishLeaderboardScore(profile)
@@ -1224,6 +1228,7 @@ fun NumSparkApp(
                                 authNotice = authNotice,
                                 lastSyncLabel = lastSyncLabel,
                                 hasSavedGuestProgress = hasSavedGuestProgress,
+                                weeklyLeaderboardEnabled = remoteFlags.weeklyLeaderboardEnabled,
                                 onGoogleSignIn = {
                                     isSigningIn = true
                                     authError = null
@@ -1414,7 +1419,11 @@ fun NumSparkApp(
                                 viewModelStoreOwner = entry,
                                 factory = GameSessionViewModel.Factory(
                                     repository = repository,
-                                    leaderboardRepository = leaderboardRepo
+                                    leaderboardRepository = if (remoteFlags.weeklyLeaderboardEnabled) {
+                                        leaderboardRepo
+                                    } else {
+                                        null
+                                    }
                                 )
                             )
 

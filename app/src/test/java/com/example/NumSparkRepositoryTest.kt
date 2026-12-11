@@ -26,6 +26,7 @@ import com.example.data.model.QuestRuleType
 import com.example.data.model.RewardCategory
 import com.example.billing.StorePackCatalog
 import com.example.billing.buildOfferDiscountDisplay
+import com.example.cloud.RemoteFeatureFlags
 import com.example.cloud.UserCloudBackup
 import com.example.cloud.isSameProgressSnapshot
 import com.example.cloud.isValidEmailFormat
@@ -1483,6 +1484,13 @@ class NumSparkRepositoryTest {
         assertTrue(prioritized.containsAll(chapterChests))
         assertTrue(prioritized.contains("daily_milestone_20120_1"))
         assertFalse(prioritized.contains("daily_milestone_20001_1"))
+    }
+
+    @Test
+    fun remoteFeatureFlags_defaultComingSoonForStorePacksAndLeaderboard() {
+        val defaults = RemoteFeatureFlags()
+        assertFalse(defaults.storeCurrencyPacksEnabled)
+        assertFalse(defaults.weeklyLeaderboardEnabled)
     }
 }
 

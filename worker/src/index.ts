@@ -1726,27 +1726,41 @@ async function handlePublishWeeklyLeaderboard(
     });
   }
 
-  const weekSessionsSnap = await db.queryCollection(
-    lbSessionsCol,
-    [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
-    300
-  );
-
-  let serverWeeklyXp = 0;
-  let serverBestQpm = 0;
-  weekSessionsSnap.forEach((doc) => {
-    const d = doc.data() ?? {};
-    serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
-    serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
-  });
-  serverWeeklyXp = Math.min(2_000_000, Math.floor(serverWeeklyXp));
-  serverBestQpm = Number(Math.min(180, serverBestQpm).toFixed(2));
-
   const [userSnap, existingLb] = await Promise.all([db.getDoc(userPath), db.getDoc(lbPath)]);
   const userData = userSnap.exists ? userSnap.data() : undefined;
   if (userData?.deletingAccount === true) {
     throw new ApiError("failed-precondition", "Account deletion is in progress.");
   }
+
+  const rawCache =
+    typeof userData?.weeklyLeaderboardCache === "object" && userData.weeklyLeaderboardCache !== null
+      ? (userData.weeklyLeaderboardCache as Record<string, { xp?: unknown; bestQpm?: unknown }>)
+      : {};
+  const cachedWeek = rawCache[rawWeekKey];
+  let serverWeeklyXp = 0;
+  let serverBestQpm = 0;
+
+  if (
+    cachedWeek != null &&
+    Number.isFinite(Number(cachedWeek.xp)) &&
+    Number.isFinite(Number(cachedWeek.bestQpm))
+  ) {
+    serverWeeklyXp = Math.max(0, Number(cachedWeek.xp));
+    serverBestQpm = Math.min(180, Number(cachedWeek.bestQpm));
+  } else {
+    const weekSessionsSnap = await db.queryCollection(
+      lbSessionsCol,
+      [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
+      300
+    );
+    weekSessionsSnap.forEach((doc) => {
+      const d = doc.data() ?? {};
+      serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
+      serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
+    });
+  }
+  serverWeeklyXp = Math.min(2_000_000, Math.floor(serverWeeklyXp));
+  serverBestQpm = Number(Math.min(180, serverBestQpm).toFixed(2));
 
   const displayName =
     (String(userData?.displayName ?? data.displayName ?? "Speedster").trim() || "Speedster").slice(0, 30);
