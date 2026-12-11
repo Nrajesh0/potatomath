@@ -1,5 +1,8 @@
 package com.example.ui
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -106,7 +109,6 @@ import com.example.cloud.CloudUiState
 import com.example.cloud.LeaderboardRepository
 import com.example.cloud.RemoteConfigManager
 import com.example.cloud.attemptAutoSignIn
-import com.example.cloud.authStateFlow
 import com.example.cloud.createAccountWithEmail
 import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.reauthenticateWithEmailPassword
@@ -164,9 +166,10 @@ import com.example.ui.theme.SurfaceThemePreset
 import com.example.viewmodel.AppViewModel
 import com.example.viewmodel.CloudAccountViewModel
 import com.example.viewmodel.GameSessionViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.auth.FirebaseUser
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 
 private const val ROUTE_HOME = "home"
@@ -212,6 +215,7 @@ private val primaryTabs = listOf(
 @Composable
 fun NumSparkApp(
     repository: NumSparkRepository,
+    currentUser: FirebaseUser?,
     onDarkThemeChanged: (Boolean) -> Unit = {}
 ) {
     val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repository))
@@ -244,9 +248,6 @@ fun NumSparkApp(
     val context = LocalContext.current
     val appScope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    val currentUser by remember { Firebase.auth.authStateFlow() }
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
-
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var authNotice by remember { mutableStateOf<String?>(null) }
@@ -266,7 +267,7 @@ fun NumSparkApp(
     }
 
     val cloudViewModel: CloudAccountViewModel? = if (currentUser != null) {
-        val uid = currentUser!!.uid
+        val uid = currentUser.uid
         key(uid) {
             viewModel<CloudAccountViewModel>(
                 key = "cloud_$uid",
@@ -275,7 +276,8 @@ fun NumSparkApp(
                         CloudAccountViewModel(
                             syncRepository = CloudSyncRepository(
                                 context = context.applicationContext,
-                                localDao = repository.localDao
+                                localDao = repository.localDao,
+                                accountUid = uid
                             ),
                             leaderboardRepository = LeaderboardRepository(
                                 context = context.applicationContext,
@@ -325,10 +327,33 @@ fun NumSparkApp(
         }
     }
 
-    // Debounced auto-sync when profile progress or wallet ledger advances while signed in;
+    val internetAvailable by remember(context) {
+        val connectivity = requireNotNull(context.getSystemService(ConnectivityManager::class.java))
+        callbackFlow {
+            fun publishConnectivity() {
+                val capabilities = connectivity.getNetworkCapabilities(connectivity.activeNetwork)
+                trySend(capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true)
+            }
+            val networkCallback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    trySend(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED))
+                }
+
+                override fun onLost(network: Network) {
+                    trySend(false)
+                }
+            }
+            connectivity.registerDefaultNetworkCallback(networkCallback)
+            publishConnectivity()
+            awaitClose { connectivity.unregisterNetworkCallback(networkCallback) }
+        }
+    }.collectAsStateWithLifecycle(initialValue = false)
+
+    // Debounced auto-sync when connectivity returns or profile progress advances while signed in;
     // paused whenever an account switch, conflict resolution, overspend selection, or delete is active.
     LaunchedEffect(
         cloudViewModel,
+        internetAvailable,
         pendingAccountSwitch,
         pendingConflict,
         overspendConflict,
@@ -346,6 +371,7 @@ fun NumSparkApp(
     ) {
         if (
             cloudViewModel != null &&
+            internetAvailable &&
             loadedProfile != null &&
             pendingAccountSwitch == null &&
             pendingConflict == null &&
@@ -1628,20 +1654,10 @@ fun NumSparkApp(
                     },
                     text = {
                         Text(
-                            text = "This device currently holds local progress and coins belonging to another signed-in account. To prevent mixing accounts, confirm clearing the previous account's local cache before syncing the new account."
+                            text = "This save belongs to another account. Sign out and sign in again to reopen the right save."
                         )
                     },
                     confirmButton = {
-                        TextButton(
-                            onClick = { cloudViewModel?.confirmAccountSwitch() },
-                            modifier = Modifier
-                                .defaultMinSize(minHeight = 48.dp)
-                                .testTag("dialog_confirm_account_switch")
-                        ) {
-                            Text("Clear Cache & Switch", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
                         TextButton(
                             onClick = {
                                 signOutGoogleAccount(
@@ -1656,7 +1672,7 @@ fun NumSparkApp(
                                 .defaultMinSize(minHeight = 48.dp)
                                 .testTag("dialog_cancel_account_switch")
                         ) {
-                            Text("Cancel & Sign Out")
+                            Text("Sign Out")
                         }
                     }
                 )

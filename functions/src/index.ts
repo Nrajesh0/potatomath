@@ -7,6 +7,7 @@ import { getAuth } from "firebase-admin/auth";
 import {
   getFirestore,
   FieldValue,
+  DocumentData,
   DocumentReference,
   DocumentSnapshot,
   Transaction,
@@ -211,6 +212,8 @@ const DAILY_MILESTONE_CHESTS: Record<number, number> = {
   3: 100,
 };
 
+const DAILY_MEDAL_MIN_SCORES: Record<string, number> = { BRONZE: 350, SILVER: 750, GOLD: 1300, DIAMOND: 2000 };
+
 const DAILY_MEDAL_BONUSES: Record<string, number> = {
   BRONZE: 25,
   SILVER: 50,
@@ -325,7 +328,7 @@ function questFirstClearCoins(nodeId: string): number | null {
     q_2_3: 85,
     q_2_4: 130,
   };
-  if (nodeId in legacy) return legacy[nodeId];
+  if (Object.hasOwn(legacy, nodeId)) return legacy[nodeId];
   const m = /^q_(\d+)_(\d+)$/.exec(nodeId);
   if (!m) return null;
   const ch = Number(m[1]);
@@ -614,6 +617,7 @@ function revokePlayPurchaseInTx(
     uid: string;
     productId: string;
     reason: string;
+    totalRefundedQuantity?: number;
   }
 ): {
   refunded: boolean;
@@ -663,19 +667,37 @@ function revokePlayPurchaseInTx(
   if (tokenSnap.exists) {
     const tokenData = tokenSnap.data()!;
     if (tokenData.userId === uid && tokenData.refunded !== true) {
-      const coinsAdded = Math.max(0, Math.floor(Number(tokenData.coinsAdded ?? 0)));
-      const gemsAdded = Math.max(0, Math.floor(Number(tokenData.gemsAdded ?? 0)));
-      purchasedCoins = Math.max(0, purchasedCoins - coinsAdded);
-      purchasedGems = Math.max(0, purchasedGems - gemsAdded);
+      const quantity = Math.max(1, Number(tokenData.quantity ?? 1));
+      const previousQuantity = Math.min(quantity, Math.max(0, Number(tokenData.refundedQuantity ?? 0)));
+      const refundedQuantity = Math.min(quantity, Math.max(previousQuantity, params.totalRefundedQuantity ?? quantity));
+      if (refundedQuantity === previousQuantity) {
+        return {
+          refunded: false,
+          serverSparkCoins: sparkCoins,
+          serverSparkGems: sparkGems,
+          serverPurchasedCoins: purchasedCoins,
+          serverPurchasedGems: purchasedGems,
+          heldCoins,
+          heldGems,
+          heldReason,
+        };
+      }
+      const fullyRefunded = refundedQuantity === quantity;
+      const coinsRefunded = Math.floor(Number(tokenData.coinsAdded ?? 0) * refundedQuantity / quantity);
+      const gemsRefunded = Math.floor(Number(tokenData.gemsAdded ?? 0) * refundedQuantity / quantity);
+      const previousRawCoins = 100 + purchasedCoins + earnedCoins - spentCoins;
+      const previousRawGems = purchasedGems + earnedGems - spentGems;
+      purchasedCoins = Math.max(0, purchasedCoins - (coinsRefunded - Number(tokenData.coinsRefunded ?? 0)));
+      purchasedGems = Math.max(0, purchasedGems - (gemsRefunded - Number(tokenData.gemsRefunded ?? 0)));
 
       const rawCoins = 100 + purchasedCoins + earnedCoins - spentCoins;
       const rawGems = purchasedGems + earnedGems - spentGems;
       if (rawCoins < 0) {
-        heldCoins += Math.abs(rawCoins);
+        heldCoins += Math.max(0, -rawCoins - Math.max(0, -previousRawCoins));
         pendingSpendConflict = true;
       }
       if (rawGems < 0) {
-        heldGems += Math.abs(rawGems);
+        heldGems += Math.max(0, -rawGems - Math.max(0, -previousRawGems));
         pendingSpendConflict = true;
       }
       sparkCoins = Math.max(0, rawCoins);
@@ -685,17 +707,19 @@ function revokePlayPurchaseInTx(
           ? `Refunded purchase (${productId}) exceeded remaining balance; revert conflicting items or earn back the difference.`
           : `Google Play purchase (${productId}) was refunded and deducted from your balance.`;
 
-      tx.update(globalTokenRef, {
-        refunded: true,
+      const refund = {
+        refunded: fullyRefunded,
+        refundedQuantity,
+        coinsRefunded,
+        gemsRefunded,
         refundReason: reason,
         refundedAt: FieldValue.serverTimestamp(),
-      });
+      };
+      tx.update(globalTokenRef, refund);
       if (receiptSnap.exists) {
         tx.update(receiptRef, {
-          status: "REFUNDED",
-          refunded: true,
-          refundReason: reason,
-          refundedAt: FieldValue.serverTimestamp(),
+          ...refund,
+          status: fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
         });
       }
       if (userSnap.exists) {
@@ -711,7 +735,7 @@ function revokePlayPurchaseInTx(
           updatedAt: FieldValue.serverTimestamp(),
         });
       }
-      refundedNow = true;
+      refundedNow = fullyRefunded;
     }
   }
 
@@ -728,6 +752,35 @@ function revokePlayPurchaseInTx(
     heldCoins,
     heldGems,
     heldReason,
+  };
+}
+
+function verifiedPackCredit(
+  productId: string,
+  playQuantity: number | null | undefined,
+  refundableQuantity: number | null | undefined,
+) {
+  const quantity = playQuantity ?? 1;
+  const remaining = refundableQuantity ?? quantity;
+  if (!Number.isInteger(quantity) || quantity < 1 || quantity > MAX_VERIFIED_QUANTITY ||
+      !Number.isInteger(remaining) || remaining < 0 || remaining > quantity) {
+    throw new HttpsError("failed-precondition", "Unexpected Google Play purchase quantity.");
+  }
+  const pack = PACK_REWARDS[productId];
+  return {
+    remaining,
+    coins: pack.coins * remaining,
+    gems: pack.gems * remaining,
+    record: {
+      quantity,
+      coinsAdded: pack.coins * quantity,
+      gemsAdded: pack.gems * quantity,
+      refundedQuantity: quantity - remaining,
+      coinsRefunded: pack.coins * (quantity - remaining),
+      gemsRefunded: pack.gems * (quantity - remaining),
+      refunded: remaining === 0,
+    },
+    status: remaining === 0 ? "REFUNDED" : remaining < quantity ? "PARTIALLY_REFUNDED" : "VERIFIED",
   };
 }
 
@@ -748,7 +801,7 @@ export const verifyPlayPurchase = onCall(async (request) => {
   const productId = String(request.data?.productId ?? "").trim();
   const purchaseToken = String(request.data?.purchaseToken ?? "").trim();
 
-  if (!productId || !purchaseToken || !(productId in PACK_REWARDS)) {
+  if (!productId || !purchaseToken || !(Object.hasOwn(PACK_REWARDS, productId))) {
     throw new HttpsError("invalid-argument", "Invalid product ID or purchase token.");
   }
 
@@ -777,11 +830,11 @@ export const verifyPlayPurchase = onCall(async (request) => {
         alreadyCredited: false,
         tokenHash,
         productId: String(tokenData.productId ?? productId),
-        verifiedQuantity: Number(tokenData.quantity ?? 1),
+        verifiedQuantity: Number(tokenData.quantity ?? 1) - Number(tokenData.refundedQuantity ?? 0),
         coinsAdded: 0,
         gemsAdded: 0,
-        totalCoinsForToken: Number(tokenData.coinsAdded ?? 0),
-        totalGemsForToken: Number(tokenData.gemsAdded ?? 0),
+        totalCoinsForToken: Math.max(0, Number(tokenData.coinsAdded ?? 0) - Number(tokenData.coinsRefunded ?? 0)),
+        totalGemsForToken: Math.max(0, Number(tokenData.gemsAdded ?? 0) - Number(tokenData.gemsRefunded ?? 0)),
         serverSparkCoins: Number(uData?.sparkCoins ?? 100),
         serverSparkGems: Number(uData?.sparkGems ?? 0),
         serverPurchasedCoins: Number(uData?.purchasedCoins ?? 0),
@@ -797,11 +850,11 @@ export const verifyPlayPurchase = onCall(async (request) => {
       alreadyCredited: true,
       tokenHash,
       productId: String(tokenData.productId ?? productId),
-      verifiedQuantity: Number(tokenData.quantity ?? 1),
+      verifiedQuantity: Number(tokenData.quantity ?? 1) - Number(tokenData.refundedQuantity ?? 0),
       coinsAdded: 0,
       gemsAdded: 0,
-      totalCoinsForToken: Number(tokenData.coinsAdded ?? 0),
-      totalGemsForToken: Number(tokenData.gemsAdded ?? 0),
+      totalCoinsForToken: Math.max(0, Number(tokenData.coinsAdded ?? 0) - Number(tokenData.coinsRefunded ?? 0)),
+      totalGemsForToken: Math.max(0, Number(tokenData.gemsAdded ?? 0) - Number(tokenData.gemsRefunded ?? 0)),
       serverSparkCoins: Number(uData?.sparkCoins ?? 100),
       serverSparkGems: Number(uData?.sparkGems ?? 0),
       serverPurchasedCoins: Number(uData?.purchasedCoins ?? 0),
@@ -821,7 +874,7 @@ export const verifyPlayPurchase = onCall(async (request) => {
   });
 
   const obfuscatedAccountId = verification.data.obfuscatedExternalAccountId;
-  if (obfuscatedAccountId && obfuscatedAccountId !== uid) {
+  if (obfuscatedAccountId !== uid) {
     throw new HttpsError(
       "permission-denied",
       "Google Play purchase belongs to a different account."
@@ -906,21 +959,10 @@ export const verifyPlayPurchase = onCall(async (request) => {
     throw new HttpsError("failed-precondition", "Purchase is not in completed state.");
   }
 
-  const rawPlayQuantity = verification.data.quantity;
-  const verifiedQuantity =
-    rawPlayQuantity === null || rawPlayQuantity === undefined ? 1 : Number(rawPlayQuantity);
-  if (
-    !Number.isInteger(verifiedQuantity) ||
-    verifiedQuantity < 1 ||
-    verifiedQuantity > MAX_VERIFIED_QUANTITY
-  ) {
-    throw new HttpsError("failed-precondition", "Unexpected Google Play purchase quantity.");
-  }
-
+  const payment = verifiedPackCredit(productId, verification.data.quantity, verification.data.refundableQuantity);
   const verifiedOrderId = String(verification.data.orderId ?? "");
-  const reward = PACK_REWARDS[productId];
-  const coinsAdded = reward.coins * verifiedQuantity;
-  const gemsAdded = reward.gems * verifiedQuantity;
+  const coinsAdded = payment.coins;
+  const gemsAdded = payment.gems;
 
   const txResult = await db.runTransaction(async (tx) => {
     const [tokenSnap, userSnap, pendingSnap] = await tx.getAll(
@@ -944,8 +986,8 @@ export const verifyPlayPurchase = onCall(async (request) => {
         refunded: existingData.refunded === true,
         coinsAdded: 0,
         gemsAdded: 0,
-        totalCoinsForToken: Number(existingData.coinsAdded ?? coinsAdded),
-        totalGemsForToken: Number(existingData.gemsAdded ?? gemsAdded),
+        totalCoinsForToken: Math.max(0, Number(existingData.coinsAdded ?? coinsAdded) - Number(existingData.coinsRefunded ?? 0)),
+        totalGemsForToken: Math.max(0, Number(existingData.gemsAdded ?? gemsAdded) - Number(existingData.gemsRefunded ?? 0)),
         serverSparkCoins: Number(uData?.sparkCoins ?? 100),
         serverSparkGems: Number(uData?.sparkGems ?? 0),
         serverPurchasedCoins: Number(uData?.purchasedCoins ?? 0),
@@ -976,10 +1018,7 @@ export const verifyPlayPurchase = onCall(async (request) => {
       userId: uid,
       productId,
       orderId: verifiedOrderId,
-      quantity: verifiedQuantity,
-      coinsAdded,
-      gemsAdded,
-      refunded: false,
+      ...payment.record,
       verifiedAt: FieldValue.serverTimestamp(),
     });
 
@@ -988,11 +1027,8 @@ export const verifyPlayPurchase = onCall(async (request) => {
       tokenHash,
       productId,
       orderId: verifiedOrderId,
-      quantity: verifiedQuantity,
-      coinsAdded,
-      gemsAdded,
-      status: "VERIFIED",
-      refunded: false,
+      ...payment.record,
+      status: payment.status,
       verifiedAt: FieldValue.serverTimestamp(),
     });
 
@@ -1031,7 +1067,7 @@ export const verifyPlayPurchase = onCall(async (request) => {
 
     return {
       alreadyCredited: false,
-      refunded: false,
+      refunded: payment.record.refunded,
       coinsAdded,
       gemsAdded,
       totalCoinsForToken: coinsAdded,
@@ -1048,7 +1084,7 @@ export const verifyPlayPurchase = onCall(async (request) => {
     pending: false,
     tokenHash,
     productId,
-    verifiedQuantity,
+    verifiedQuantity: payment.remaining,
     ...txResult,
   };
 });
@@ -1073,7 +1109,7 @@ export const reconcilePlayPurchases = onCall(async (request) => {
     const d = doc.data();
     const productId = String(d.productId ?? "").trim();
     const purchaseToken = String(d.purchaseToken ?? "").trim();
-    if (productId in PACK_REWARDS && purchaseToken) {
+    if (Object.hasOwn(PACK_REWARDS, productId) && purchaseToken) {
       candidateTokens.set(doc.id, { productId, purchaseToken });
     }
   });
@@ -1084,7 +1120,7 @@ export const reconcilePlayPurchases = onCall(async (request) => {
   for (const item of incoming) {
     const productId = String(item?.productId ?? "").trim();
     const purchaseToken = String(item?.purchaseToken ?? "").trim();
-    if (productId in PACK_REWARDS && purchaseToken) {
+    if (Object.hasOwn(PACK_REWARDS, productId) && purchaseToken) {
       candidateTokens.set(hashPurchaseToken(purchaseToken), { productId, purchaseToken });
     }
   }
@@ -1108,7 +1144,7 @@ export const reconcilePlayPurchases = onCall(async (request) => {
         token: candidate.purchaseToken,
       });
       const obfuscatedAccountId = verification.data.obfuscatedExternalAccountId;
-      if (obfuscatedAccountId && obfuscatedAccountId !== uid) {
+      if (obfuscatedAccountId !== uid) {
         continue;
       }
 
@@ -1156,14 +1192,9 @@ export const reconcilePlayPurchases = onCall(async (request) => {
           refundedTokenHashes.push(tokenHash);
         }
       } else if (playState === 0) {
-        const rawQty = verification.data.quantity;
-        const verifiedQuantity = rawQty === null || rawQty === undefined ? 1 : Number(rawQty);
-        if (!Number.isInteger(verifiedQuantity) || verifiedQuantity < 1 || verifiedQuantity > MAX_VERIFIED_QUANTITY) {
-          continue;
-        }
-        const reward = PACK_REWARDS[candidate.productId];
-        const coinsAdded = reward.coins * verifiedQuantity;
-        const gemsAdded = reward.gems * verifiedQuantity;
+        const payment = verifiedPackCredit(candidate.productId, verification.data.quantity, verification.data.refundableQuantity);
+        const coinsAdded = payment.coins;
+        const gemsAdded = payment.gems;
         const verifiedOrderId = String(verification.data.orderId ?? "");
 
         const creditedNow = await db.runTransaction(async (tx) => {
@@ -1194,10 +1225,7 @@ export const reconcilePlayPurchases = onCall(async (request) => {
             userId: uid,
             productId: candidate.productId,
             orderId: verifiedOrderId,
-            quantity: verifiedQuantity,
-            coinsAdded,
-            gemsAdded,
-            refunded: false,
+            ...payment.record,
             verifiedAt: FieldValue.serverTimestamp(),
           });
           tx.create(userReceiptRef, {
@@ -1205,17 +1233,27 @@ export const reconcilePlayPurchases = onCall(async (request) => {
             tokenHash,
             productId: candidate.productId,
             orderId: verifiedOrderId,
-            quantity: verifiedQuantity,
-            coinsAdded,
-            gemsAdded,
-            status: "VERIFIED",
-            refunded: false,
+            ...payment.record,
+            status: payment.status,
             verifiedAt: FieldValue.serverTimestamp(),
           });
           if (pendSnap.exists) tx.delete(pendingRef);
           tx.set(
             userRef,
             {
+              ...(!userSnap.exists ? {
+                displayName: "Speedster",
+                xp: 0,
+                level: 1,
+                currentStreak: 0,
+                bestStreak: 0,
+                totalSolved: 0,
+                totalCorrect: 0,
+                bestQpm: 0,
+                bestScore: 0,
+                syncVersion: 1,
+                createdAt: FieldValue.serverTimestamp(),
+              } : {}),
               userId: uid,
               sparkCoins: newSparkCoins,
               sparkGems: newSparkGems,
@@ -1229,64 +1267,13 @@ export const reconcilePlayPurchases = onCall(async (request) => {
             },
             { merge: true }
           );
-          return true;
+          return payment.remaining > 0;
         });
         if (creditedNow) newlyCreditedCount++;
       }
     } catch {
       // Transient Play API failures for a single token do not abort reconciliation of other tokens
     }
-  }
-
-  // Check Play Voided Purchases list to revoke any refunded receipts belonging to uid
-  try {
-    const voidedRes = await androidPublisher.purchases.voidedpurchases.list({
-      packageName: PACKAGE_NAME,
-      maxResults: 50,
-    });
-    const voidedList = voidedRes.data.voidedPurchases ?? [];
-    for (const voided of voidedList) {
-      const pToken = String(voided.purchaseToken ?? "").trim();
-      if (!pToken) continue;
-      const tokenHash = hashPurchaseToken(pToken);
-      const globalTokenRef = db.collection("play_purchase_tokens").doc(tokenHash);
-      const userReceiptRef = userRef.collection("receipts").doc(tokenHash);
-      const pendingRef = userRef.collection("pending_purchases").doc(tokenHash);
-
-      const globalSnapPre = await globalTokenRef.get();
-      if (!globalSnapPre.exists) continue;
-      const gData = globalSnapPre.data()!;
-      if (gData.userId !== uid || gData.refunded === true) continue;
-
-      const productId = String(gData.productId ?? "");
-      const rev = await db.runTransaction(async (tx) => {
-        const [userSnap, tokenSnap, receiptSnap, pendSnap] = await tx.getAll(
-          userRef,
-          globalTokenRef,
-          userReceiptRef,
-          pendingRef
-        );
-        return revokePlayPurchaseInTx(tx, {
-          userRef,
-          receiptRef: userReceiptRef,
-          globalTokenRef,
-          pendingRef,
-          userSnap,
-          tokenSnap,
-          receiptSnap,
-          pendingSnap: pendSnap,
-          uid,
-          productId,
-          reason: "PLAY_VOIDED_PURCHASE",
-        });
-      });
-      if (rev.refunded) {
-        refundedCount++;
-        refundedTokenHashes.push(tokenHash);
-      }
-    }
-  } catch {
-    // Non-fatal if Play Console voided purchases scope/data is empty or unavailable in test environments
   }
 
   const finalUserSnap = await userRef.get();
@@ -1313,12 +1300,294 @@ export const reconcilePlayPurchases = onCall(async (request) => {
   };
 });
 
+/**
+ * Poll Google Play independently of app launches. Only advance the checkpoint after
+ * all pages have been processed. Replaying a page is safe because revocation is transactional.
+ */
+export const reconcileVoidedPlayPurchases = onSchedule({
+  schedule: "every 6 hours",
+  retryCount: 3,
+  timeoutSeconds: 540,
+}, async () => {
+  const checkpoint = db.collection("billing_jobs").doc("voided_play_purchases");
+  const previous = await checkpoint.get();
+  const now = Date.now();
+  const day = 86_400_000;
+  const through = now;
+  const last = Number(previous.data()?.throughMillis ?? now - 29 * day);
+  const start = Math.max(now - 29 * day, Math.min(last, through) - 6 * 60 * 60 * 1000);
+  const authClient = new google.auth.GoogleAuth({
+    scopes: ["https://www.googleapis.com/auth/androidpublisher"],
+  });
+  const publisher = google.androidpublisher({ version: "v3", auth: authClient });
+  let page: string | undefined;
+  do {
+    const response = await publisher.purchases.voidedpurchases.list({
+      packageName: PACKAGE_NAME,
+      startTime: String(start),
+      endTime: String(through),
+      maxResults: 100,
+      includeQuantityBasedPartialRefund: true,
+      token: page,
+    });
+    for (const purchase of response.data.voidedPurchases ?? []) {
+      if (!purchase.purchaseToken) continue;
+      const tokenHash = hashPurchaseToken(purchase.purchaseToken);
+      const tokenRef = db.collection("play_purchase_tokens").doc(tokenHash);
+      let totalRefundedQuantity: number | undefined;
+      if (purchase.voidedQuantity != null) {
+        const saved = (await tokenRef.get()).data();
+        if (!saved || saved.refunded || saved.userId === "__deleted__") continue;
+        const verified = await publisher.purchases.products.get({
+          packageName: PACKAGE_NAME,
+          productId: String(saved.productId),
+          token: purchase.purchaseToken,
+        });
+        const refundable = verified.data.refundableQuantity;
+        const quantity = Number(saved.quantity ?? 1);
+        if (verified.data.purchaseState === 1) {
+          totalRefundedQuantity = quantity;
+        } else if (refundable != null && Number.isInteger(refundable) && refundable >= 0 && refundable <= quantity) {
+          totalRefundedQuantity = quantity - refundable;
+        } else {
+          throw new Error("Google Play did not report the remaining refundable quantity.");
+        }
+      }
+      await db.runTransaction(async (tx) => {
+        const token = await tx.get(tokenRef);
+        const entry = token.data();
+        const uid = String(entry?.userId ?? "");
+        if (!entry || !uid || uid === "__deleted__" || entry.refunded === true) return;
+        const userRef = db.collection("users").doc(uid);
+        const receiptRef = userRef.collection("receipts").doc(tokenHash);
+        const pendingRef = userRef.collection("pending_purchases").doc(tokenHash);
+        const [user, receipt, pending] = await tx.getAll(userRef, receiptRef, pendingRef);
+        if (!user.exists) return;
+        revokePlayPurchaseInTx(tx, {
+          userRef,
+          receiptRef,
+          globalTokenRef: tokenRef,
+          pendingRef,
+          userSnap: user,
+          tokenSnap: token,
+          receiptSnap: receipt,
+          pendingSnap: pending,
+          uid,
+          productId: String(entry.productId ?? ""),
+          reason: "PLAY_VOIDED_PURCHASE",
+          totalRefundedQuantity,
+        });
+      });
+    }
+    page = response.data.tokenPagination?.nextPageToken || undefined;
+  } while (page);
+
+  await db.runTransaction(async (tx) => {
+    const current = await tx.get(checkpoint);
+    if (Number(current.data()?.throughMillis ?? 0) < through) {
+      tx.set(checkpoint, { throughMillis: through, updatedAt: FieldValue.serverTimestamp() });
+    }
+  });
+});
+
 interface EvaluatedEvent {
   valid: boolean;
   heldReason?: string;
   serverCoins: number;
   serverGems: number;
   extraClaimKey?: string;
+}
+
+const SESSION_EVIDENCE_SOURCES = new Set([
+  "SESSION", "QUEST_FIRST_CLEAR", "QUEST_REPLAY", "BOT_DAILY_WIN", "BOT_REPEAT_WIN",
+  "DAILY_CHALLENGE_MEDAL", "DAILY_ARCADE_BONUS",
+]);
+
+const MISSION_TARGETS: Record<string, number> = {
+  "D:1_solve": 40,
+  "D:2_accuracy": 1,
+  "D:3_game": 1,
+  "W:1_solve": 300,
+  "W:2_games": 5,
+  "W:3_quests": 3,
+};
+
+function evidencePaths(ev: IncomingCurrencyEvent): string[] {
+  const paths: string[] = [];
+  const timestamp = Number(ev.metadata.sessionTimestamp);
+  const mode = String(ev.metadata.sessionMode ?? ev.metadata.mode ?? "");
+  if (SESSION_EVIDENCE_SOURCES.has(ev.sourceType) && Number.isSafeInteger(timestamp) &&
+      timestamp > 0 && ALLOWED_GAME_MODES.has(mode)) {
+    paths.push(`sessions/s_${timestamp}_${mode}`);
+  }
+  if (ev.sourceType === "QUEST_FIRST_CLEAR" || ev.sourceType === "QUEST_REPLAY") {
+    if (questFirstClearCoins(ev.sourceId) !== null) paths.push(`quests/${ev.sourceId}`);
+  }
+  if (ev.sourceType === "CHAPTER_CHEST" && Object.hasOwn(CHAPTER_CHESTS, ev.sourceId)) {
+    const chapter = Number(ev.sourceId.slice("chest_c".length));
+    for (let stage = 1; stage <= (chapter <= 2 ? 4 : 9); stage++) {
+      paths.push(`quests/q_${chapter}_${stage}`);
+    }
+  }
+  if (ev.sourceType === "DAILY_MISSION" || ev.sourceType === "WEEKLY_MISSION") {
+    if (/^[DW]_\d{1,6}_[123]_[a-z]{4,9}$/.test(ev.sourceId)) paths.push(`missions/${ev.sourceId}`);
+  }
+  if (ev.sourceType === "WEEKLY_ALL_MISSIONS_GEM" && /^\d{1,6}$/.test(ev.sourceId)) {
+    for (const mission of ["1_solve", "2_games", "3_quests"]) {
+      paths.push(`missions/W_${ev.sourceId}_${mission}`);
+    }
+  }
+  if (ev.sourceType === "MISTAKE_MASTERY" && ev.sourceId.length <= 128) {
+    paths.push(`mistakes/m_${hashPurchaseToken(ev.sourceId).slice(0, 24)}`);
+  }
+  return paths;
+}
+
+function matchesSession(ev: IncomingCurrencyEvent, session: DocumentData): boolean {
+  if (session.epochDay !== ev.epochDay) return false;
+  switch (ev.sourceType) {
+    case "SESSION":
+      return session.mode === ev.sourceId && session.difficulty === ev.metadata.difficulty &&
+        session.correctCount === ev.metadata.correctCount && session.wrongCount === ev.metadata.wrongCount &&
+        session.maxCombo === ev.metadata.maxCombo;
+    case "QUEST_FIRST_CLEAR":
+    case "QUEST_REPLAY":
+      return session.mode === "QUEST" && session.questNodeId === ev.sourceId;
+    case "BOT_DAILY_WIN":
+    case "BOT_REPEAT_WIN":
+      return session.mode === "BOT_DUEL" && session.wonBotMatch === true;
+    case "DAILY_ARCADE_BONUS":
+      return session.mode === ev.sourceId && String(session.mode).startsWith("ARCADE_") &&
+        Number(session.correctCount) >= 3;
+    case "DAILY_CHALLENGE_MEDAL":
+      return session.mode === "DAILY_CHALLENGE" && Number(session.score) >= DAILY_MEDAL_MIN_SCORES[ev.sourceId];
+    default:
+      return false;
+  }
+}
+
+function validateActivity(
+  ev: IncomingCurrencyEvent,
+  profile: DocumentData | undefined,
+  evidence: Map<string, DocumentData>,
+  fallbackSessions: DocumentData[],
+): { claimKey: string | null; reason?: string } {
+  const reject = (reason: string) => ({ claimKey: null, reason });
+  const claim = (claimKey: string | null = null) => ({ claimKey });
+  if (ev.direction === "SPEND") {
+    if (ev.sourceType === "LEGACY_SPEND") return claim("legacy_spend_v21");
+    return claim(["MASCOT_PURCHASE", "REWARD_PURCHASE"].includes(ev.sourceType) ? `unlock:${ev.sourceId}` : null);
+  }
+  if (ev.sourceType !== "LEGACY_BALANCE") {
+    const utcDay = Math.floor(ev.createdAtMillis / 86_400_000);
+    if (!Number.isSafeInteger(ev.epochDay) || Math.abs(ev.epochDay - utcDay) > 1 ||
+        ev.createdAtMillis > Date.now() + 86_400_000) {
+      return reject("Reward date did not match the saved activity.");
+    }
+  }
+  let session: DocumentData | undefined;
+  if (SESSION_EVIDENCE_SOURCES.has(ev.sourceType)) {
+    const sessionPath = evidencePaths(ev).find((path) => path.startsWith("sessions/"));
+    session = sessionPath ? evidence.get(sessionPath) : fallbackSessions.find((saved) => matchesSession(ev, saved));
+    if (!session || !matchesSession(ev, session)) return reject("Reward did not match a backed-up session.");
+  }
+  switch (ev.sourceType) {
+    case "SESSION":
+      return claim(`session:${session?.timestampMillis}:${session?.mode}`);
+    case "QUEST_FIRST_CLEAR":
+    case "QUEST_REPLAY": {
+      const quest = evidence.get(`quests/${ev.sourceId}`);
+      if (Number(quest?.starsEarned ?? 0) < 1) return reject("Quest clear did not match backed-up progress.");
+      return claim(ev.sourceType === "QUEST_FIRST_CLEAR"
+        ? `quest_first:${ev.sourceId}`
+        : `quest_replay:${ev.sourceId}:${session?.timestampMillis}`);
+    }
+    case "BOT_DAILY_WIN":
+      return claim(`bot_daily:${ev.epochDay}:${ev.sourceId}`);
+    case "BOT_REPEAT_WIN":
+      return claim(`bot_repeat:${session?.timestampMillis}`);
+    case "DAILY_CHALLENGE_MEDAL":
+      return claim(`daily_medal:${ev.epochDay}:${ev.sourceId}`);
+    case "DAILY_ARCADE_BONUS":
+      return claim(`daily_arcade:${ev.epochDay}`);
+    case "SPLIT_DUEL_BONUS":
+      return Number(profile?.dailySplitDuelBonusEpochDay ?? 0) >= ev.epochDay
+        ? claim(`split_duel:${ev.epochDay}`) : reject("Split Duel activity is missing from the backup.");
+    case "HIGH_FIVE":
+      return Number(profile?.lastMascotGiftDay ?? 0) >= ev.epochDay
+        ? claim(`high_five:${ev.epochDay}`) : reject("The companion interaction is missing from the backup.");
+    case "ONBOARDING_WELCOME":
+      return profile?.onboardingCompleted === true ? claim("onboarding") : reject("Onboarding is incomplete.");
+    case "STREAK_DAY": {
+      const streak = Number(ev.metadata.streak);
+      const day = Number(ev.sourceId);
+      return Number.isSafeInteger(streak) && streak > 0 && streak <= Number(profile?.bestStreak ?? 0) &&
+        ((streak - 1) % 7) + 1 === day && Number(profile?.lastPlayedEpochDay ?? 0) >= ev.epochDay
+        ? claim(`streak_day:${ev.epochDay}`) : reject("Streak reward did not match backed-up progress.");
+    }
+    case "STREAK_MILESTONE":
+      return Number(profile?.bestStreak ?? 0) >= Number(ev.sourceId)
+        ? claim(`streak_milestone:${ev.sourceId}`) : reject("The streak milestone has not been reached.");
+    case "LEVEL_UP":
+    case "LEVEL_UP_BONUS": {
+      const level = Number(ev.sourceId);
+      const steps = level - 1;
+      const requiredXp = 120 * steps + 40 * steps * (steps - 1);
+      if (Number(profile?.xp ?? 0) < requiredXp) return reject("The level reward did not match backed-up XP.");
+      return claim(`${ev.sourceType === "LEVEL_UP" ? "level_up" : "level_gem"}:${level}`);
+    }
+    case "DAILY_MISSION":
+    case "WEEKLY_MISSION": {
+      const match = /^([DW])_(\d{1,6})_([123]_[a-z]+)$/.exec(ev.sourceId);
+      const mission = evidence.get(`missions/${ev.sourceId}`);
+      const group = ev.sourceType === "DAILY_MISSION" ? "D" : "W";
+      if (match?.[1] !== group || Number(match[2]) !== (group === "D" ? ev.epochDay : Math.floor((ev.epochDay + 3) / 7)) ||
+          mission?.claimed !== true || Number(mission.currentCount) < (MISSION_TARGETS[`${group}:${match[3]}`] ?? Infinity)) {
+        return reject("Mission reward did not match completed progress.");
+      }
+      return claim(`mission:${ev.sourceId}`);
+    }
+    case "WEEKLY_ALL_MISSIONS_GEM": {
+      const week = Math.floor((ev.epochDay + 3) / 7);
+      const completed = ["1_solve", "2_games", "3_quests"].every((mission) => {
+        const saved = evidence.get(`missions/W_${week}_${mission}`);
+        return saved?.claimed === true && Number(saved.currentCount) >= MISSION_TARGETS[`W:${mission}`];
+      });
+      return Number(ev.sourceId) === week && completed
+        ? claim(`weekly_all_missions:${week}`) : reject("All three weekly missions must be completed.");
+    }
+    case "CHAPTER_CHEST": {
+      const chapter = Number(ev.sourceId.slice("chest_c".length));
+      const stars = evidencePaths(ev).reduce((total, path) => total + Number(evidence.get(path)?.starsEarned ?? 0), 0);
+      const required = chapter <= 4 ? 8 : chapter === 20 ? 18 : 16;
+      return stars >= required ? claim(`chapter_chest:${ev.sourceId}`) : reject("The chapter chest has insufficient stars.");
+    }
+    case "DAILY_MILESTONE_CHEST": {
+      const mask = Number(profile?.dailyWorkoutStepsMask ?? 0);
+      const steps = Number(Boolean(mask & 1)) + Number(Boolean(mask & 2)) + Number(Boolean(mask & 4));
+      const recorded = Array.isArray(profile?.claimedChestIds) &&
+        profile.claimedChestIds.includes(`daily_milestone_${ev.epochDay}_${ev.sourceId}`);
+      // Older days retain the claimed chest record after the current workout mask resets.
+      return recorded && (profile?.dailyWorkoutEpochDay !== ev.epochDay || steps >= Number(ev.sourceId))
+        ? claim(`daily_milestone:${ev.epochDay}:${ev.sourceId}`) : reject("The daily milestone is incomplete.");
+    }
+    case "EXAM_LESSON_FIRST":
+    case "EXAM_LESSON_REPLAY":
+      return String(profile?.completedLessonIds ?? "").split(",").includes(ev.sourceId)
+        ? claim(ev.sourceType === "EXAM_LESSON_FIRST" ? `exam_first:${ev.sourceId}` : null)
+        : reject("The exam lesson is incomplete.");
+    case "MISTAKE_MASTERY":
+      return evidence.get(`mistakes/m_${hashPurchaseToken(ev.sourceId).slice(0, 24)}`)?.mastered === true
+        ? claim(`mastery:${hashPurchaseToken(ev.sourceId)}`) : reject("Mistake mastery did not match the backed-up record.");
+    case "TRAINING_BONUS":
+      return Number.isSafeInteger(Number(ev.metadata.solvedCount)) &&
+        Number(ev.metadata.solvedCount) > 0 && Number(profile?.totalSolved ?? 0) >= Number(ev.metadata.solvedCount)
+        ? claim() : reject("Training reward did not match backed-up practice.");
+    case "LEGACY_BALANCE":
+      return claim("legacy_wallet_v21");
+    default:
+      return claim();
+  }
 }
 
 function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
@@ -1421,7 +1690,7 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
         return { valid: true, serverCoins: replay, serverGems: 0 };
       }
       case "BOT_DAILY_WIN": {
-        const c = BOT_REWARD_COINS[ev.sourceId];
+        const c = Object.hasOwn(BOT_REWARD_COINS, ev.sourceId) ? BOT_REWARD_COINS[ev.sourceId] : undefined;
         if (c === undefined) {
           return {
             valid: false,
@@ -1433,7 +1702,7 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
         return { valid: true, serverCoins: c, serverGems: 0 };
       }
       case "BOT_REPEAT_WIN": {
-        const base = BOT_REWARD_COINS[ev.sourceId];
+        const base = Object.hasOwn(BOT_REWARD_COINS, ev.sourceId) ? BOT_REWARD_COINS[ev.sourceId] : undefined;
         if (base === undefined) {
           return {
             valid: false,
@@ -1445,19 +1714,11 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
         return { valid: true, serverCoins: Math.max(8, Math.round(base * 0.2)), serverGems: 0 };
       }
       case "DAILY_CHALLENGE_MEDAL": {
-        const medal = String(m.medal ?? ev.sourceId ?? "").trim();
-        const prevMedal = String(m.prevMedal ?? "").trim();
-        const nextBonus = DAILY_MEDAL_BONUSES[medal];
-        const prevBonus = prevMedal ? DAILY_MEDAL_BONUSES[prevMedal] ?? 0 : 0;
-        if (nextBonus === undefined || nextBonus <= prevBonus) {
-          return {
-            valid: false,
-            heldReason: "Invalid daily challenge medal progression.",
-            serverCoins: 0,
-            serverGems: 0,
-          };
+        const bonus = Object.hasOwn(DAILY_MEDAL_BONUSES, ev.sourceId) ? DAILY_MEDAL_BONUSES[ev.sourceId] : undefined;
+        if (bonus === undefined) {
+          return { valid: false, heldReason: "Unknown daily challenge medal.", serverCoins: 0, serverGems: 0 };
         }
-        return { valid: true, serverCoins: nextBonus - prevBonus, serverGems: 0 };
+        return { valid: true, serverCoins: bonus, serverGems: 0 };
       }
       case "DAILY_ARCADE_BONUS":
         return { valid: true, serverCoins: 60, serverGems: 0 };
@@ -1468,7 +1729,7 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
       case "ONBOARDING_WELCOME":
         return { valid: true, serverCoins: 60, serverGems: 0 };
       case "STREAK_DAY": {
-        const day = Number(m.dayInCycle ?? ev.sourceId ?? 0);
+        const day = Number(ev.sourceId);
         const reward = STREAK_DAY_REWARDS[day];
         if (!reward) {
           return { valid: false, heldReason: "Invalid streak calendar day.", serverCoins: 0, serverGems: 0 };
@@ -1476,7 +1737,7 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
         return { valid: true, serverCoins: reward.coins, serverGems: reward.gems };
       }
       case "STREAK_MILESTONE": {
-        const days = Number(m.streakDays ?? ev.sourceId ?? 0);
+        const days = Number(ev.sourceId);
         const gems = STREAK_MILESTONES[days];
         if (!gems) {
           return { valid: false, heldReason: "Invalid streak milestone.", serverCoins: 0, serverGems: 0 };
@@ -1484,7 +1745,7 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
         return { valid: true, serverCoins: 0, serverGems: gems };
       }
       case "LEVEL_UP": {
-        const lv = Number(m.level ?? ev.sourceId ?? 0);
+        const lv = Number(ev.sourceId);
         if (!Number.isInteger(lv) || lv < 2 || lv > 1000) {
           return { valid: false, heldReason: "Invalid level-up value.", serverCoins: 0, serverGems: 0 };
         }
@@ -1496,7 +1757,7 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
         };
       }
       case "LEVEL_UP_BONUS": {
-        const lv = Number(m.level ?? ev.sourceId ?? 0);
+        const lv = Number(ev.sourceId);
         if (!Number.isInteger(lv) || lv < 5 || lv > 1000 || lv % 5 !== 0) {
           return { valid: false, heldReason: "Invalid 5-level gem milestone.", serverCoins: 0, serverGems: 0 };
         }
@@ -1509,48 +1770,36 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
       }
       case "DAILY_MISSION":
       case "WEEKLY_MISSION": {
-        const missionType = String(m.missionType ?? "").trim();
-        let coins = 0;
-        if (missionType === "SOLVE_COUNT") coins = MISSION_REWARDS["1_solve"];
-        else if (missionType === "HIGH_ACCURACY") coins = MISSION_REWARDS["2_accuracy"];
-        else if (missionType === "PLAY_ARCADE_OR_QUEST") coins = MISSION_REWARDS["3_game"];
-        else if (missionType === "WEEKLY_SOLVE") coins = MISSION_REWARDS["1_solve_w"];
-        else if (missionType === "WEEKLY_GAMES") coins = MISSION_REWARDS["2_games"];
-        else if (missionType === "WEEKLY_QUESTS") coins = MISSION_REWARDS["3_quests"];
-        else if (ev.sourceId.includes("1_solve")) {
-          coins = ev.sourceId.startsWith("W_") ? MISSION_REWARDS["1_solve_w"] : MISSION_REWARDS["1_solve"];
-        } else if (ev.sourceId.includes("2_accuracy")) coins = MISSION_REWARDS["2_accuracy"];
-        else if (ev.sourceId.includes("3_game")) coins = MISSION_REWARDS["3_game"];
-        else if (ev.sourceId.includes("2_games")) coins = MISSION_REWARDS["2_games"];
-        else if (ev.sourceId.includes("3_quests")) coins = MISSION_REWARDS["3_quests"];
-        if (coins <= 0) {
-          return { valid: false, heldReason: "Unknown mission reward type.", serverCoins: 0, serverGems: 0 };
-        }
-        return { valid: true, serverCoins: coins, serverGems: 0 };
+        const match = /^([DW])_\d{1,6}_([123]_[a-z]+)$/.exec(ev.sourceId);
+        const rewardKey = match ? match[2] + (match[1] === "W" && match[2] === "1_solve" ? "_w" : "") : "";
+        const coins = MISSION_REWARDS[rewardKey];
+        return coins > 0
+          ? { valid: true, serverCoins: coins, serverGems: 0 }
+          : { valid: false, heldReason: "Unknown mission reward type.", serverCoins: 0, serverGems: 0 };
       }
       case "WEEKLY_ALL_MISSIONS_GEM":
         return { valid: true, serverCoins: 0, serverGems: 10 };
       case "CHAPTER_CHEST": {
-        const ch = CHAPTER_CHESTS[ev.sourceId];
+        const ch = Object.hasOwn(CHAPTER_CHESTS, ev.sourceId) ? CHAPTER_CHESTS[ev.sourceId] : undefined;
         if (!ch) {
           return { valid: false, heldReason: `Unknown chest "${ev.sourceId}".`, serverCoins: 0, serverGems: 0 };
         }
         return { valid: true, serverCoins: ch.coins, serverGems: ch.gems };
       }
       case "EXAM_LESSON_FIRST": {
-        const c = EXAM_LESSON_COINS[ev.sourceId];
+        const c = Object.hasOwn(EXAM_LESSON_COINS, ev.sourceId) ? EXAM_LESSON_COINS[ev.sourceId] : undefined;
         if (c === undefined) {
           return { valid: false, heldReason: `Unknown exam lesson "${ev.sourceId}".`, serverCoins: 0, serverGems: 0 };
         }
         return { valid: true, serverCoins: c, serverGems: 0 };
       }
       case "EXAM_LESSON_REPLAY":
-        if (!(ev.sourceId in EXAM_LESSON_COINS)) {
+        if (!Object.hasOwn(EXAM_LESSON_COINS, ev.sourceId)) {
           return { valid: false, heldReason: `Unknown exam lesson "${ev.sourceId}".`, serverCoins: 0, serverGems: 0 };
         }
         return { valid: true, serverCoins: 15, serverGems: 0 };
       case "DAILY_MILESTONE_CHEST": {
-        const tier = Number(m.tier ?? ev.sourceId ?? 0);
+        const tier = Number(ev.sourceId);
         const c = DAILY_MILESTONE_CHESTS[tier];
         if (!c) {
           return { valid: false, heldReason: "Invalid daily milestone chest tier.", serverCoins: 0, serverGems: 0 };
@@ -1559,6 +1808,8 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
       }
       case "MISTAKE_MASTERY":
         return { valid: true, serverCoins: 10, serverGems: 0 };
+      case "LEGACY_BALANCE":
+        return { valid: true, serverCoins: 0, serverGems: 0 };
       case "TRAINING_BONUS": {
         if (ev.gemsDelta > 0 || ev.coinsDelta < 1 || ev.coinsDelta > 220) {
           return { valid: false, heldReason: "Training bonus exceeded valid range.", serverCoins: 0, serverGems: 0 };
@@ -1576,15 +1827,17 @@ function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
   } else {
     // SPEND event - resolve price from authoritative server catalog
     switch (ev.sourceType) {
+      case "LEGACY_SPEND":
+        return { valid: true, serverCoins: 0, serverGems: 0 };
       case "MASCOT_PURCHASE": {
-        const cost = MASCOT_COSTS[ev.sourceId];
+        const cost = Object.hasOwn(MASCOT_COSTS, ev.sourceId) ? MASCOT_COSTS[ev.sourceId] : undefined;
         if (cost === undefined) {
           return { valid: false, heldReason: `Unknown mascot "${ev.sourceId}".`, serverCoins: 0, serverGems: 0 };
         }
         return { valid: true, serverCoins: cost, serverGems: 0 };
       }
       case "REWARD_PURCHASE": {
-        const cost = REWARD_COSTS[ev.sourceId];
+        const cost = Object.hasOwn(REWARD_COSTS, ev.sourceId) ? REWARD_COSTS[ev.sourceId] : undefined;
         if (!cost) {
           return { valid: false, heldReason: `Unknown store item "${ev.sourceId}".`, serverCoins: 0, serverGems: 0 };
         }
@@ -1620,7 +1873,7 @@ export const syncCloudWallet = onCall(async (request) => {
   await enforceRateLimit(uid, "syncCloudWallet", 40, 60_000);
 
   const rawEvents = Array.isArray(request.data?.events)
-    ? (request.data.events as Array<Record<string, unknown>>).slice(0, 250)
+    ? (request.data.events as Array<Record<string, unknown>>).slice(0, 150)
     : [];
   const rawRevertIds = Array.isArray(request.data?.revertEventIds)
     ? (request.data.revertEventIds as unknown[])
@@ -1629,13 +1882,16 @@ export const syncCloudWallet = onCall(async (request) => {
         .slice(0, 100)
     : [];
 
+  if (rawEvents.length > 0 && rawRevertIds.length > 0) {
+    throw new HttpsError("invalid-argument", "Sync rewards and resolve spending in separate requests.");
+  }
+
   const parsedEvents: IncomingCurrencyEvent[] = [];
   for (const raw of rawEvents) {
     const eventId = String(raw?.eventId ?? "").trim();
     const direction = String(raw?.direction ?? "").trim();
     const sourceType = String(raw?.sourceType ?? "").trim();
     const sourceId = String(raw?.sourceId ?? "").trim();
-    const rawClaimKey = raw?.claimKey ? String(raw.claimKey).trim() : "";
     const coinsDelta = Math.max(0, Math.floor(Number(raw?.coinsDelta ?? 0)));
     const gemsDelta = Math.max(0, Math.floor(Number(raw?.gemsDelta ?? 0)));
     const epochDay = Math.max(0, Math.floor(Number(raw?.epochDay ?? 0)));
@@ -1644,7 +1900,8 @@ export const syncCloudWallet = onCall(async (request) => {
     if (
       !/^[a-zA-Z0-9_:\-]{4,128}$/.test(eventId) ||
       (direction !== "EARN" && direction !== "SPEND") ||
-      !sourceType ||
+      !/^[A-Z_]{1,48}$/.test(sourceType) ||
+      sourceId.length > 128 ||
       !Number.isFinite(coinsDelta) ||
       !Number.isFinite(gemsDelta)
     ) {
@@ -1656,7 +1913,7 @@ export const syncCloudWallet = onCall(async (request) => {
       direction,
       sourceType,
       sourceId,
-      claimKey: rawClaimKey || null,
+      claimKey: null,
       coinsDelta,
       gemsDelta,
       epochDay,
@@ -1666,16 +1923,45 @@ export const syncCloudWallet = onCall(async (request) => {
   }
 
   const userRef = db.collection("users").doc(uid);
+  const orderedEvents = parsedEvents.sort((a, b) =>
+    Number(b.sourceType === "LEGACY_BALANCE") - Number(a.sourceType === "LEGACY_BALANCE"));
+  const evidenceRefs = [...new Set(orderedEvents.flatMap(evidencePaths))].map((path) => userRef.collection(path.split("/")[0]).doc(path.split("/")[1]));
 
   const result = await db.runTransaction(async (tx) => {
+    const [profileSnapshot, savedEvidence] = await Promise.all([
+      tx.get(userRef),
+      evidenceRefs.length > 0 ? tx.getAll(...evidenceRefs) : Promise.resolve([] as DocumentSnapshot[]),
+    ]);
+    const evidence = new Map<string, DocumentData>();
+    for (const doc of savedEvidence) {
+      const data = doc.data();
+      if (data) evidence.set(`${doc.ref.parent.id}/${doc.id}`, data);
+    }
+    const fallbackDays = new Set(orderedEvents
+      .filter((ev) => SESSION_EVIDENCE_SOURCES.has(ev.sourceType) && !ev.metadata.sessionTimestamp)
+      .map((ev) => ev.epochDay));
+    const fallbackSessions = new Map<number, DocumentData[]>();
+    for (const day of fallbackDays) {
+      const saved = await tx.get(userRef.collection("sessions").where("epochDay", "==", day).limit(500));
+      fallbackSessions.set(day, saved.docs.map((doc) => doc.data()));
+    }
+
     // 1. Collect EVERY ref we need to read BEFORE performing any writes.
     const eventDocsToRead = new Map<string, DocumentReference>();
     const claimDocsToRead = new Map<string, DocumentReference>();
 
-    const evaluatedList = parsedEvents.map((ev) => ({
-      ev,
-      evalRes: evaluateIncomingEvent(ev),
-    }));
+    const evaluatedList = orderedEvents.map((ev) => {
+      const price = evaluateIncomingEvent(ev);
+      const activity = price.valid
+        ? validateActivity(ev, profileSnapshot.data(), evidence, fallbackSessions.get(ev.epochDay) ?? [])
+        : { claimKey: null };
+      return {
+        ev: { ...ev, claimKey: activity.claimKey },
+        evalRes: activity.reason
+          ? { valid: false, heldReason: activity.reason, serverCoins: 0, serverGems: 0 }
+          : price,
+      };
+    });
 
     for (const { ev, evalRes } of evaluatedList) {
       const evRef = userRef.collection("currency_events").doc(safeFirestoreDocId(ev.eventId));
@@ -1683,6 +1969,12 @@ export const syncCloudWallet = onCall(async (request) => {
       if (ev.claimKey) {
         const cRef = userRef.collection("claimed_rewards").doc(safeFirestoreDocId(ev.claimKey));
         claimDocsToRead.set(cRef.path, cRef);
+      }
+      if (ev.sourceType === "DAILY_CHALLENGE_MEDAL") {
+        for (const medal of Object.keys(DAILY_MEDAL_BONUSES)) {
+          const cRef = userRef.collection("claimed_rewards").doc(`daily_medal:${ev.epochDay}:${medal}`);
+          claimDocsToRead.set(cRef.path, cRef);
+        }
       }
       if (evalRes.extraClaimKey) {
         const exRef = userRef.collection("claimed_rewards").doc(safeFirestoreDocId(evalRes.extraClaimKey));
@@ -1762,6 +2054,8 @@ export const syncCloudWallet = onCall(async (request) => {
     );
 
     const claimedInTx = new Set<string>();
+    const eventsInTx = new Set<string>();
+    const revertedInTx = new Set<string>();
     const isClaimUsed = (key: string): boolean => {
       const path = userRef.collection("claimed_rewards").doc(safeFirestoreDocId(key)).path;
       return claimedInTx.has(path) || Boolean(snapByPath.get(path)?.exists);
@@ -1788,6 +2082,7 @@ export const syncCloudWallet = onCall(async (request) => {
     >();
     activeSpendsSnap.docs.forEach((d) => {
       const sd = d.data();
+      if (sd.sourceType === "LEGACY_SPEND") return;
       activeSpendMap.set(d.id, {
         eventId: String(sd.eventId ?? d.id),
         sourceType: String(sd.sourceType ?? ""),
@@ -1801,11 +2096,14 @@ export const syncCloudWallet = onCall(async (request) => {
     // 3. Process explicit spend-conflict rollbacks FIRST
     for (const revId of rawRevertIds) {
       const docId = safeFirestoreDocId(revId);
+      if (!data?.pendingSpendConflict || revertedInTx.has(docId)) continue;
+      revertedInTx.add(docId);
       const revRef = userRef.collection("currency_events").doc(docId);
       const revSnap = snapByPath.get(revRef.path);
       if (!revSnap?.exists) continue;
       const revData = revSnap.data()!;
-      if (revData.direction !== "SPEND" || revData.syncStatus !== "ACCEPTED") continue;
+      if (revData.direction !== "SPEND" || revData.syncStatus !== "ACCEPTED" ||
+          revData.sourceType === "LEGACY_SPEND") continue;
 
       const cDelta = Math.max(0, Math.floor(Number(revData.coinsDelta ?? 0)));
       const gDelta = Math.max(0, Math.floor(Number(revData.gemsDelta ?? 0)));
@@ -1844,6 +2142,8 @@ export const syncCloudWallet = onCall(async (request) => {
     // 4. Process incoming currency events
     for (const { ev, evalRes } of evaluatedList) {
       const docId = safeFirestoreDocId(ev.eventId);
+      if (eventsInTx.has(docId)) continue;
+      eventsInTx.add(docId);
       const evRef = userRef.collection("currency_events").doc(docId);
       const existingEvSnap = snapByPath.get(evRef.path);
 
@@ -1928,8 +2228,26 @@ export const syncCloudWallet = onCall(async (request) => {
       }
 
       // Guard against duplicate 5-level gem claims across SESSION vs MISSION/CHEST paths
+      let finalServerCoins = evalRes.serverCoins;
       let finalServerGems = evalRes.serverGems;
-      if (evalRes.extraClaimKey && isClaimUsed(evalRes.extraClaimKey)) {
+      const existingExtraClaim = evalRes.extraClaimKey && isClaimUsed(evalRes.extraClaimKey);
+      if (ev.sourceType === "DAILY_CHALLENGE_MEDAL") {
+        const previous = Math.max(0, ...Object.entries(DAILY_MEDAL_BONUSES)
+          .filter(([medal]) => isClaimUsed(`daily_medal:${ev.epochDay}:${medal}`))
+          .map(([, reward]) => reward));
+        finalServerCoins = Math.max(0, finalServerCoins - previous);
+      }
+      if (ev.sourceType === "LEGACY_BALANCE") {
+        // Old clients saved only a balance. Use a single bounded credit for the part
+        // that is still missing from the account; Play receipts never enter this path.
+        const solved = Math.max(0, Number(data?.totalSolved ?? 0));
+        const xp = Math.max(0, Number(data?.xp ?? 0));
+        finalServerCoins = Math.max(0, Math.min(ev.coinsDelta, 25_000, 300 + solved * 6 + Math.floor(xp / 2)) -
+          Math.max(0, earnedCoins - spentCoins));
+        finalServerGems = Math.max(0, Math.min(ev.gemsDelta, 500, Math.floor(xp / 100) + Math.floor(solved / 15)) -
+          Math.max(0, earnedGems - spentGems));
+      }
+      if (existingExtraClaim) {
         if (ev.sourceType === "LEVEL_UP_BONUS") {
           tx.create(evRef, {
             userId: uid,
@@ -1958,21 +2276,26 @@ export const syncCloudWallet = onCall(async (request) => {
         }
       }
 
+      if (ev.sourceType === "LEGACY_SPEND") {
+        finalServerCoins = Math.max(0, Math.min(ev.coinsDelta - spentCoins, 100 + purchasedCoins + earnedCoins - spentCoins));
+        finalServerGems = Math.max(0, Math.min(ev.gemsDelta - spentGems, purchasedGems + earnedGems - spentGems));
+      }
+
       if (ev.direction === "EARN") {
         // Hold any excess client-claimed coins/gems beyond the server catalog value
-        const excessCoins = Math.max(0, ev.coinsDelta - evalRes.serverCoins);
+        const excessCoins = Math.max(0, ev.coinsDelta - finalServerCoins);
         const excessGems = Math.max(0, ev.gemsDelta - finalServerGems);
         if (excessCoins > 0 || excessGems > 0) {
           heldCoins += excessCoins;
           heldGems += excessGems;
           heldReason = `Adjusted offline reward (${ev.sourceType}) to match official values.`;
         }
-        earnedCoins += evalRes.serverCoins;
+        earnedCoins += finalServerCoins;
         earnedGems += finalServerGems;
       } else {
-        spentCoins += evalRes.serverCoins;
+        spentCoins += finalServerCoins;
         spentGems += finalServerGems;
-        activeSpendMap.set(docId, {
+        if (ev.sourceType !== "LEGACY_SPEND") activeSpendMap.set(docId, {
           eventId: ev.eventId,
           sourceType: ev.sourceType,
           sourceId: ev.sourceId,
@@ -1993,7 +2316,7 @@ export const syncCloudWallet = onCall(async (request) => {
           claimedAt: FieldValue.serverTimestamp(),
         });
       }
-      if (evalRes.extraClaimKey) {
+      if (evalRes.extraClaimKey && !existingExtraClaim) {
         const exRef = userRef.collection("claimed_rewards").doc(safeFirestoreDocId(evalRes.extraClaimKey));
         claimedInTx.add(exRef.path);
         tx.create(exRef, {
@@ -2012,7 +2335,7 @@ export const syncCloudWallet = onCall(async (request) => {
         sourceType: ev.sourceType,
         sourceId: ev.sourceId,
         claimKey: ev.claimKey,
-        coinsDelta: evalRes.serverCoins,
+        coinsDelta: finalServerCoins,
         gemsDelta: finalServerGems,
         epochDay: ev.epochDay,
         createdAtMillis: ev.createdAtMillis,

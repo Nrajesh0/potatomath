@@ -108,6 +108,21 @@ jobs:
               -dname "CN=Potato Math Developer"
           fi
 
+      - name: Prepare Firebase configuration
+        env:
+          FIREBASE_DEV_CONFIG_BASE64: ${{ secrets.FIREBASE_DEV_CONFIG_BASE64 }}
+          FIREBASE_PLAY_CONFIG_BASE64: ${{ secrets.FIREBASE_PLAY_CONFIG_BASE64 }}
+        shell: bash
+        run: |
+          if [[ -z "$FIREBASE_DEV_CONFIG_BASE64" || -z "$FIREBASE_PLAY_CONFIG_BASE64" ]]; then
+            echo "::error::Set FIREBASE_DEV_CONFIG_BASE64 and FIREBASE_PLAY_CONFIG_BASE64 to the Firebase Android configurations for this repository."
+            exit 1
+          fi
+          umask 077
+          mkdir -p app/src/debug app/src/release
+          printf '%s' "$FIREBASE_DEV_CONFIG_BASE64" | base64 --decode > app/src/debug/google-services.json
+          printf '%s' "$FIREBASE_PLAY_CONFIG_BASE64" | base64 --decode > app/src/release/google-services.json
+
       - name: Build and test developer APK
         run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon
 
@@ -197,6 +212,6 @@ jobs:
           fail_on_unmatched_files: true
           files: release-assets/*
 
-      - name: Remove developer signing key
+      - name: Remove local build configuration
         if: always()
-        run: rm -f debug.keystore
+        run: rm -f debug.keystore app/src/debug/google-services.json app/src/release/google-services.json

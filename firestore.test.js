@@ -203,6 +203,7 @@ test("Owner can create starter backup and update allowed fields, while currency/
   await assertFails(
     bobDb.collection("users").doc(ALICE_UID).update({ xp: 99999, updatedAt: created })
   );
+  await assertFails(aliceDb.collection("users").doc(ALICE_UID).delete());
 });
 
 test("Owner missions, op_stats, memory_facts, and mistakes subcollections work; currency_events, pending_purchases, claimed_rewards, and rate_limits are server-controlled", async () => {

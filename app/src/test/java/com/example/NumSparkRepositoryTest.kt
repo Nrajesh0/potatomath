@@ -1125,6 +1125,24 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun offlineWelcomeAndCompanionCoinsHaveLedgerEntries() = runBlocking {
+        repo.ensureInitialized()
+        val startingCoins = dao.currentProfile().sparkCoins
+
+        assertTrue(repo.completeOnboarding("Solver", 10, false, 19, 0))
+        assertTrue(repo.highFiveMascot().first)
+        assertFalse(repo.highFiveMascot().first)
+        repo.resetOnboardingForReplay()
+        assertTrue(repo.completeOnboarding("Solver", 10, false, 19, 0))
+
+        val rewards = repo.pendingCurrencyEvents().filter {
+            it.sourceType == "ONBOARDING_WELCOME" || it.sourceType == "HIGH_FIVE"
+        }
+        assertEquals(2, rewards.size)
+        assertEquals(dao.currentProfile().sparkCoins - startingCoins, rewards.sumOf { it.coinsDelta })
+    }
+
+    @Test
     fun currencyEventLedger_recordsEventsAndPreventsDoubleClaims() = runBlocking {
         repo.ensureInitialized()
         repo.grantTrainingBonus(coins = 700, xp = 50)
@@ -1136,8 +1154,8 @@ class NumSparkRepositoryTest {
 
         val events = repo.pendingCurrencyEvents()
         assertTrue(events.any { it.direction == "EARN" && it.coinsDelta == 700 })
-        assertTrue(events.any { it.direction == "SPEND" && it.sourceType == "STREAK_FREEZE" && it.coinsDelta == GameCatalog.STREAK_FREEZE_COST })
-        assertEquals(1, events.count { it.sourceType == "CHAPTER_CHEST" && it.sourceId == chest.id })
+        assertTrue(events.any { it.direction == "SPEND" && it.sourceType == "STREAK_FREEZE_BUY" && it.coinsDelta == GameCatalog.STREAK_FREEZE_COST })
+        assertEquals(1, events.count { it.sourceType == "CHAPTER_CHEST" && it.sourceId == chest.chestId })
         assertEquals(events.size, events.map { it.eventId }.toSet().size)
     }
 

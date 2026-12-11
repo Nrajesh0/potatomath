@@ -21,6 +21,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.Source
 import com.google.firebase.functions.FirebaseFunctionsException
 import com.google.firebase.functions.functions
 import kotlinx.coroutines.CancellationException
@@ -91,18 +92,21 @@ class ReauthRequiredForDeleteException(
 class CloudSyncRepository(
     private val db: FirebaseFirestore,
     private val localDao: NumSparkDao,
-    private val auth: FirebaseAuth = Firebase.auth
+    private val auth: FirebaseAuth = Firebase.auth,
+    private val accountUid: String? = auth.currentUser?.uid
 ) {
-    constructor(context: Context, localDao: NumSparkDao) : this(
+    constructor(context: Context, localDao: NumSparkDao, accountUid: String) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ),
-        localDao = localDao
+        localDao = localDao,
+        accountUid = accountUid
     )
 
     private fun requireUserId(): String {
         val uid = auth.currentUser?.uid
         check(!uid.isNullOrBlank()) { "User must be signed in before accessing cloud backup." }
+        check(uid == accountUid) { "The active cloud account changed. Please sync again." }
         return uid
     }
 
@@ -135,17 +139,13 @@ class CloudSyncRepository(
         }
     }
 
-    suspend fun resetLocalForAccountSwitch(newUid: String) {
-        localDao.resetForAccountSwitchAtomically(newUid)
-    }
-
     suspend fun checkCloudBackup(): Result<UserCloudBackup?> {
         var docPath = "users/unauthenticated"
         return try {
             val uid = requireUserId()
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
-            val snap = docRef.get().await()
+            val snap = docRef.get(Source.SERVER).await()
             val backup = if (snap.exists()) {
                 snap.toObject(UserCloudBackup::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             } else null
@@ -178,7 +178,7 @@ class CloudSyncRepository(
         }
     }
 
-    suspend fun pushBackupToCloud(): Result<CloudSyncSummary> {
+    suspend fun pushBackupToCloud(expectedCloudVersion: Long? = null): Result<CloudSyncSummary> {
         var path = "users/unauthenticated"
         return try {
             val uid = requireUserId()
@@ -197,7 +197,7 @@ class CloudSyncRepository(
             val unlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.distinct()
             val chests = localDao.getAllClaimedChestsOnce().map { it.chestId }.distinct()
             val quests = localDao.getAllQuestProgressOnce()
-            val sessions = localDao.getAllSessionsOnce().take(200)
+            val sessions = localDao.getAllSessionsOnce()
             val missions = localDao.getAllMissionsOnce()
             val opStats = localDao.getAllOperationStatsOnce()
             val memoryFacts = localDao.getAllMemoryFactsOnce()
@@ -206,23 +206,27 @@ class CloudSyncRepository(
 
             val userDocRef = db.collection("users").document(uid)
             path = userDocRef.path
-            val existingUserSnap = userDocRef.get().await()
-            val payloadModel = profile.toCloudBackup(
-                uid = uid,
-                unlockedIds = unlocked,
-                chestIds = chests
-            )
-            if (existingUserSnap.exists()) {
-                userDocRef.update(payloadModel.toUpdateMap()).await()
-            } else {
-                userDocRef.set(payloadModel.toCreateMap()).await()
-            }
+            val payload = profile.toCloudBackup(uid = uid, unlockedIds = unlocked, chestIds = chests)
+            requireUserId()
+            db.runTransaction { transaction ->
+                val existing = transaction.get(userDocRef)
+                val version = if (existing.exists()) existing.getLong("syncVersion") ?: 1L else 0L
+                check(expectedCloudVersion == null || version == expectedCloudVersion) {
+                    "Another device updated the backup. Please sync again."
+                }
+                val nextPayload = payload.copy(syncVersion = version + 1L)
+                if (existing.exists()) {
+                    transaction.update(userDocRef, nextPayload.toUpdateMap())
+                } else {
+                    transaction.set(userDocRef, nextPayload.toCreateMap())
+                }
+            }.await()
 
             quests.forEach { q ->
                 val safeNodeId = safeDocId(q.nodeId)
                 val questDocRef = userDocRef.collection("quests").document(safeNodeId)
                 path = questDocRef.path
-                val existingQuest = questDocRef.get().await()
+                val existingQuest = questDocRef.get(Source.SERVER).await()
                 val questModel = CloudQuestNode(
                     userId = uid,
                     nodeId = safeNodeId,
@@ -243,7 +247,7 @@ class CloudSyncRepository(
                 val sessionKey = "s_${s.timestampMillis}_${s.mode.replace(Regex("[^a-zA-Z0-9_\\-]"), "")}"
                 val sessionDocRef = userDocRef.collection("sessions").document(safeDocId(sessionKey))
                 path = sessionDocRef.path
-                val existingSession = sessionDocRef.get().await()
+                val existingSession = sessionDocRef.get(Source.SERVER).await()
                 if (!existingSession.exists()) {
                     val safeCorrect = s.correctCount.coerceAtLeast(0).toLong()
                     val safeWrong = s.wrongCount.coerceAtLeast(0).toLong()
@@ -277,7 +281,7 @@ class CloudSyncRepository(
                 val safeMissionId = safeDocId(m.missionKey)
                 val missionRef = userDocRef.collection("missions").document(safeMissionId)
                 path = missionRef.path
-                val existingMission = missionRef.get().await()
+                val existingMission = missionRef.get(Source.SERVER).await()
                 val missionModel = CloudMissionRecord(
                     userId = uid,
                     missionKey = m.missionKey,
@@ -302,7 +306,7 @@ class CloudSyncRepository(
                 val safeOpId = safeDocId(stat.operation)
                 val statRef = userDocRef.collection("op_stats").document(safeOpId)
                 path = statRef.path
-                val existingStat = statRef.get().await()
+                val existingStat = statRef.get(Source.SERVER).await()
                 val statModel = CloudOperationStat(
                     userId = uid,
                     operation = safeOpId,
@@ -321,7 +325,7 @@ class CloudSyncRepository(
                 val safeFactId = deterministicHashId("f", fact.factKey)
                 val factRef = userDocRef.collection("memory_facts").document(safeFactId)
                 path = factRef.path
-                val existingFact = factRef.get().await()
+                val existingFact = factRef.get(Source.SERVER).await()
                 val factModel = CloudMemoryFact(
                     userId = uid,
                     factKey = fact.factKey,
@@ -345,7 +349,7 @@ class CloudSyncRepository(
                 val safeMistakeId = deterministicHashId("m", mistake.expression)
                 val mistakeRef = userDocRef.collection("mistakes").document(safeMistakeId)
                 path = mistakeRef.path
-                val existingMistake = mistakeRef.get().await()
+                val existingMistake = mistakeRef.get(Source.SERVER).await()
                 val mistakeModel = CloudMistakeRecord(
                     userId = uid,
                     mistakeId = safeMistakeId,
@@ -366,7 +370,9 @@ class CloudSyncRepository(
                 }
             }
 
+            requireUserId()
             val walletOutcome = uploadWalletEventsChunked(pendingEvents)
+            requireUserId()
             localDao.reconcileServerWalletAtomically(
                 expectedRevision = revisionSnapshot,
                 acceptedEventIds = walletOutcome.acceptedEventIds,
@@ -421,41 +427,42 @@ class CloudSyncRepository(
                 return pushBackupToCloud()
             }
 
-            val cloudSnap = userDocRef.get().await()
+            val deviceAtStart = localDao.getProfileOnce() ?: UserProfileEntity()
+            val cloudSnap = userDocRef.get(Source.SERVER).await()
             val cloud = if (cloudSnap.exists()) {
                 cloudSnap.toObject(UserCloudBackup::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             } else null
 
             if (cloud == null) {
-                return pushBackupToCloud()
+                return pushBackupToCloud(expectedCloudVersion = 0L)
             }
 
-            val cloudQuests = userDocRef.collection("quests").get().await()
+            val cloudQuests = userDocRef.collection("quests").get(Source.SERVER).await()
                 .toObjects(CloudQuestNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudSessions = userDocRef.collection("sessions").get().await()
+            val cloudSessions = userDocRef.collection("sessions").get(Source.SERVER).await()
                 .toObjects(CloudSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudMissions = userDocRef.collection("missions").get().await()
+            val cloudMissions = userDocRef.collection("missions").get(Source.SERVER).await()
                 .toObjects(CloudMissionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudOpStats = userDocRef.collection("op_stats").get().await()
+            val cloudOpStats = userDocRef.collection("op_stats").get(Source.SERVER).await()
                 .toObjects(CloudOperationStat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudMemory = userDocRef.collection("memory_facts").get().await()
+            val cloudMemory = userDocRef.collection("memory_facts").get(Source.SERVER).await()
                 .toObjects(CloudMemoryFact::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudMistakes = userDocRef.collection("mistakes").get().await()
+            val cloudMistakes = userDocRef.collection("mistakes").get(Source.SERVER).await()
                 .toObjects(CloudMistakeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
 
-            val cloudReceiptsSnap = userDocRef.collection("receipts").get().await()
+            val cloudReceiptsSnap = userDocRef.collection("receipts").get(Source.SERVER).await()
             val cloudReceipts = cloudReceiptsSnap.documents.map { doc ->
                 val isRefunded = doc.getBoolean("refunded") == true || doc.getString("status") == "REFUNDED"
                 CreditedPurchaseEntity(
                     tokenHash = doc.id,
                     productId = doc.getString("productId") ?: "",
-                    coinsCredited = (doc.getLong("coinsAdded") ?: 0L).toInt().coerceAtLeast(0),
-                    gemsCredited = (doc.getLong("gemsAdded") ?: 0L).toInt().coerceAtLeast(0),
+                    coinsCredited = ((doc.getLong("coinsAdded") ?: 0L) - (doc.getLong("coinsRefunded") ?: 0L)).toInt().coerceAtLeast(0),
+                    gemsCredited = ((doc.getLong("gemsAdded") ?: 0L) - (doc.getLong("gemsRefunded") ?: 0L)).toInt().coerceAtLeast(0),
                     purchaseState = if (isRefunded) "REFUNDED" else "VERIFIED"
                 )
             }
 
-            val cloudEventsSnap = userDocRef.collection("currency_events").get().await()
+            val cloudEventsSnap = userDocRef.collection("currency_events").get(Source.SERVER).await()
             val cloudEvents = cloudEventsSnap.documents.mapNotNull { doc ->
                 val eventId = doc.getString("eventId") ?: doc.id
                 if (eventId.isBlank()) null else {
@@ -487,17 +494,24 @@ class CloudSyncRepository(
             val localPendingEvents = localDao.getPendingCurrencyEventsOnce()
             val localClaimedKeys = localDao.getAllClaimedRewardKeysOnce()
 
+            val cloudEventIds = cloudEvents.mapTo(HashSet()) { it.eventId }
+            val unconfirmedEvents = localPendingEvents.filterNot { it.eventId in cloudEventIds }
             val mergedProfile = when (strategy) {
                 CloudRestoreStrategy.USE_CLOUD -> cloud.toLocalProfile(localProfile, uid)
-                CloudRestoreStrategy.MERGE_BOTH -> mergeProfiles(localProfile, cloud, uid)
+                CloudRestoreStrategy.MERGE_BOTH -> mergeProfiles(localProfile, cloud, uid, unconfirmedEvents)
                 CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL -> localProfile.copy(ownerUid = uid)
             }
 
-            val mergedUnlockedIds = if (strategy == CloudRestoreStrategy.USE_CLOUD) {
+            val removedUnlocks = cloudEvents.asSequence()
+                .filter { it.sourceType == "MASCOT_PURCHASE" || it.sourceType == "REWARD_PURCHASE" }
+                .groupBy { it.sourceId }
+                .filterValues { events -> events.maxBy { it.createdAtMillis }.syncStatus == "REVERTED" }
+                .keys - unconfirmedEvents.filter { it.direction == "SPEND" }.map { it.sourceId }.toSet()
+            val mergedUnlockedIds = (if (strategy == CloudRestoreStrategy.USE_CLOUD) {
                 cloud.unlockedRewardIds.toSet()
             } else {
                 localUnlocked + cloud.unlockedRewardIds
-            }
+            }) - removedUnlocks
 
             val mergedChestIds = if (strategy == CloudRestoreStrategy.USE_CLOUD) {
                 cloud.claimedChestIds.toSet()
@@ -643,8 +657,7 @@ class CloudSyncRepository(
                 val map = LinkedHashMap<String, CreditedPurchaseEntity>()
                 localCredited.forEach { map[it.tokenHash] = it }
                 cloudReceipts.forEach { cr ->
-                    val prev = map[cr.tokenHash]
-                    map[cr.tokenHash] = if (prev == null || cr.purchaseState == "REFUNDED") cr else prev
+                    map[cr.tokenHash] = cr
                 }
                 map.values.toList()
             }
@@ -663,9 +676,15 @@ class CloudSyncRepository(
                 }
             }
 
-            localDao.replaceAllDataAtomically(
+            requireUserId()
+            val latestCloud = userDocRef.get(Source.SERVER).await()
+            check(latestCloud.exists() && latestCloud.getLong("syncVersion") == cloudSnap.getLong("syncVersion")) {
+                "Another device updated the backup. Please sync again."
+            }
+            val restored = localDao.replaceAllDataAtomically(
+                expectedProfile = if (strategy == CloudRestoreStrategy.USE_CLOUD) deviceAtStart else localProfile,
                 profile = mergedProfile.copy(id = 1, ownerUid = uid, onboardingCompleted = true),
-                sessions = mergedSessions.sortedByDescending { it.timestampMillis }.take(200),
+                sessions = mergedSessions.sortedByDescending { it.timestampMillis },
                 questProgress = mergedQuestsMap.values.toList(),
                 unlockedRewards = mergedUnlockedIds.map { UnlockedRewardEntity(it) },
                 claimedChests = mergedChestIds.map { ClaimedChestEntity(it) },
@@ -678,8 +697,9 @@ class CloudSyncRepository(
                 claimedRewardKeys = claimKeySet.toList()
             )
 
+            check(restored) { "Device progress changed while loading the backup. Please sync again." }
             if (strategy == CloudRestoreStrategy.MERGE_BOTH) {
-                val pushRes = pushBackupToCloud()
+                val pushRes = pushBackupToCloud(expectedCloudVersion = cloud.syncVersion)
                 return pushRes.map { it.copy(restoredFromCloud = true) }
             }
 
@@ -765,7 +785,7 @@ class CloudSyncRepository(
 
     suspend fun reconcilePlayPurchases(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> {
         return try {
-            requireUserId()
+            val uid = requireUserId()
             val profileSnapshot = localDao.getProfileOnce() ?: UserProfileEntity()
             val revisionSnapshot = profileSnapshot.localRevision
             val payload = hashMapOf(
@@ -778,14 +798,30 @@ class CloudSyncRepository(
                 .call(payload)
                 .await()
             val map = res.data as? Map<*, *> ?: emptyMap<Any, Any>()
-            val refundedHashes = (map["refundedTokenHashes"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            val refundedInResponse = (map["refundedTokenHashes"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            val cloudRefunds = db.collection("users").document(uid).collection("receipts")
+                .get(Source.SERVER).await().documents.filter {
+                    it.getBoolean("refunded") == true || (it.getLong("refundedQuantity") ?: 0L) > 0L
+                }
+            requireUserId()
+            val knownRefunds = localDao.getAllCreditedPurchasesOnce()
+                .filter { it.purchaseState == "REFUNDED" }.mapTo(mutableSetOf()) { it.tokenHash }
+            val refundedHashes = (refundedInResponse + cloudRefunds.filter { it.getBoolean("refunded") == true }
+                .map { it.id }).distinct().filterNot { it in knownRefunds }
+            val partialAdjustments = cloudRefunds.filter { it.getBoolean("refunded") != true }.mapNotNull { doc ->
+                val old = localDao.getCreditedPurchaseOnce(doc.id) ?: return@mapNotNull null
+                val coins = ((doc.getLong("coinsAdded") ?: 0L) - (doc.getLong("coinsRefunded") ?: 0L)).toInt().coerceAtLeast(0)
+                val gems = ((doc.getLong("gemsAdded") ?: 0L) - (doc.getLong("gemsRefunded") ?: 0L)).toInt().coerceAtLeast(0)
+                old.copy(coinsCredited = coins, gemsCredited = gems).takeIf { it != old }
+            }
             val pendingProducts = (map["pendingProductIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val newlyCredited = (map["newlyCreditedCount"] as? Number)?.toInt() ?: 0
 
             refundedHashes.forEach { tokenHash ->
                 localDao.applyRefundedPlayPurchaseAtomically(tokenHash = tokenHash, productId = "")
             }
-            if (newlyCredited > 0 || refundedHashes.isNotEmpty()) {
+            partialAdjustments.forEach { localDao.upsertCreditedPurchase(it) }
+            if (newlyCredited > 0 || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
                 localDao.reconcileServerWalletAtomically(
                     expectedRevision = revisionSnapshot,
                     acceptedEventIds = emptySet(),
@@ -890,11 +926,16 @@ class CloudSyncRepository(
                     "metadataJson" to ev.metadataJson
                 )
             }
+            requireUserId()
             val walletRes = Firebase.functions
                 .getHttpsCallable("syncCloudWallet")
                 .call(hashMapOf("events" to serializedEvents))
                 .await()
-            val map = walletRes.data as? Map<*, *> ?: continue
+            val map = walletRes.data as? Map<*, *>
+                ?: error("Cloud wallet returned an invalid response. Device balances were kept.")
+            check(map["sparkCoins"] is Number && map["sparkGems"] is Number) {
+                "Cloud wallet returned an incomplete balance. Device balances were kept."
+            }
             lastMap = map
             (map["acceptedEventIds"] as? List<*>)?.mapNotNull { it as? String }?.let { allAccepted.addAll(it) }
             (map["heldEventIds"] as? List<*>)?.mapNotNull { it as? String }?.let { allHeld.addAll(it) }
@@ -947,7 +988,12 @@ class CloudSyncRepository(
         else -> sourceId.ifBlank { sourceType }
     }
 
-    private fun mergeProfiles(local: UserProfileEntity, cloud: UserCloudBackup, uid: String): UserProfileEntity {
+    private fun mergeProfiles(
+        local: UserProfileEntity,
+        cloud: UserCloudBackup,
+        uid: String,
+        pending: List<CurrencyChangeEventEntity>
+    ): UserProfileEntity {
         val localLessons = local.completedLessonIds.split(",").filter { it.isNotBlank() }.toSet()
         val cloudLessons = cloud.completedLessonIds.split(",").filter { it.isNotBlank() }.toSet()
         val localMilestones = local.claimedStreakMilestones.split(",").filter { it.isNotBlank() }.toSet()
@@ -960,19 +1006,26 @@ class CloudSyncRepository(
         val cloudEarnedGems = cloud.earnedGems.toInt().coerceAtLeast(0)
         val cloudSpentGems = cloud.spentGems.toInt().coerceAtLeast(0)
 
+        val pendingEarns = pending.filter { it.direction == "EARN" }
+        val pendingSpends = pending.filter { it.direction == "SPEND" }
+        val earnedCoins = cloudEarnedCoins + pendingEarns.sumOf { it.coinsDelta }
+        val spentCoins = cloudSpentCoins + pendingSpends.sumOf { it.coinsDelta }
+        val earnedGems = cloudEarnedGems + pendingEarns.sumOf { it.gemsDelta }
+        val spentGems = cloudSpentGems + pendingSpends.sumOf { it.gemsDelta }
+
         return local.copy(
             ownerUid = uid,
             displayName = if (cloud.xp > local.xp) cloud.displayName else local.displayName,
             xp = maxOf(local.xp, cloud.xp.toInt()),
             level = maxOf(local.level, cloud.level.toInt()),
-            sparkCoins = cloud.sparkCoins.toInt().coerceAtLeast(0),
-            sparkGems = cloud.sparkGems.toInt().coerceAtLeast(0),
-            purchasedCoinsSynced = maxOf(local.purchasedCoinsSynced, cloudPurchasedCoins),
-            purchasedGemsSynced = maxOf(local.purchasedGemsSynced, cloudPurchasedGems),
-            earnedCoins = maxOf(local.earnedCoins, cloudEarnedCoins),
-            spentCoins = maxOf(local.spentCoins, cloudSpentCoins),
-            earnedGems = maxOf(local.earnedGems, cloudEarnedGems),
-            spentGems = maxOf(local.spentGems, cloudSpentGems),
+            sparkCoins = (100 + cloudPurchasedCoins + earnedCoins - spentCoins).coerceAtLeast(0),
+            sparkGems = (cloudPurchasedGems + earnedGems - spentGems).coerceAtLeast(0),
+            purchasedCoinsSynced = cloudPurchasedCoins,
+            purchasedGemsSynced = cloudPurchasedGems,
+            earnedCoins = earnedCoins,
+            spentCoins = spentCoins,
+            earnedGems = earnedGems,
+            spentGems = spentGems,
             heldCoins = cloud.heldCoins.toInt().coerceAtLeast(0),
             heldGems = cloud.heldGems.toInt().coerceAtLeast(0),
             heldReason = cloud.heldReason,

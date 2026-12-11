@@ -413,6 +413,7 @@ class PlayBillingManager(
                     .getHttpsCallable("verifyPlayPurchase")
                     .call(verifyPayload)
                     .await()
+                if (Firebase.auth.currentUser?.uid != uid) return@launch
                 val data = verifyResult.data as? Map<*, *>
                 val isPending = data?.get("pending") as? Boolean ?: false
                 val isRefunded = data?.get("refunded") as? Boolean ?: false

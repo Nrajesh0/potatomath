@@ -117,7 +117,6 @@ class CloudAccountViewModel(
 
     fun runInitialSignInSyncCheck() {
         if (initialCheckDone || _isDeletingAccount.value) return
-        initialCheckDone = true
         activeSyncJob?.cancel()
         activeSyncJob = viewModelScope.launch {
             _isSyncing.value = true
@@ -127,15 +126,6 @@ class CloudAccountViewModel(
                 _isSyncing.value = false
                 return@launch
             }
-            proceedWithInitialCloudCheck()
-        }
-    }
-
-    fun confirmAccountSwitch() {
-        viewModelScope.launch {
-            _pendingAccountSwitch.value = null
-            _isSyncing.value = true
-            syncRepository.resetLocalForAccountSwitch(currentUserId)
             proceedWithInitialCloudCheck()
         }
     }
@@ -171,9 +161,10 @@ class CloudAccountViewModel(
         val res = if (cloudExists) {
             syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
         } else {
-            syncRepository.pushBackupToCloud()
+            syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
         }
         _isSyncing.value = false
+        initialCheckDone = res.isSuccess
         handleSyncResult(res, silent = false)
     }
 
@@ -181,9 +172,12 @@ class CloudAccountViewModel(
         if (_isDeletingAccount.value) return
         activeSyncJob?.cancel()
         activeSyncJob = viewModelScope.launch {
-            _pendingConflict.value = null
             _isSyncing.value = true
             val res = syncRepository.syncWithStrategy(strategy)
+            if (res.isSuccess) {
+                _pendingConflict.value = null
+                initialCheckDone = true
+            }
             _isSyncing.value = false
             handleSyncResult(res, silent = false, explicitPrefix = when (strategy) {
                 CloudRestoreStrategy.MERGE_BOTH -> "Merged device & cloud progress"
@@ -206,7 +200,11 @@ class CloudAccountViewModel(
                 _isSyncing.value = false
                 return@launch
             }
-            val res = syncRepository.pushBackupToCloud()
+            if (!initialCheckDone) {
+                proceedWithInitialCloudCheck()
+                return@launch
+            }
+            val res = syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
             _isSyncing.value = false
             handleSyncResult(res, silent = silent)
         }

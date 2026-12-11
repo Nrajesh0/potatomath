@@ -234,7 +234,8 @@ service cloud.firestore {
         isValidUserStats(request.resource.data, userId) &&
         isValidUserOptionals(request.resource.data);
 
-      allow delete: if isOwner(userId) && isValidId(userId);
+      // The account-deletion callable removes the profile, ledger, and receipts together.
+      allow delete: if false;
 
       match /quests/{nodeId} {
         allow get: if isOwner(userId) && isValidId(nodeId);

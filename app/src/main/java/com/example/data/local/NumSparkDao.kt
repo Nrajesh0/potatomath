@@ -558,8 +558,10 @@ interface NumSparkDao {
         mistakes: List<MistakeRecordEntity>,
         creditedPurchases: List<CreditedPurchaseEntity> = emptyList(),
         currencyEvents: List<CurrencyChangeEventEntity> = emptyList(),
-        claimedRewardKeys: List<ClaimedRewardKeyEntity> = emptyList()
-    ) {
+        claimedRewardKeys: List<ClaimedRewardKeyEntity> = emptyList(),
+        expectedProfile: UserProfileEntity = profile
+    ): Boolean {
+        if ((getProfileOnce() ?: UserProfileEntity()) != expectedProfile) return false
         clearAllProfiles()
         clearAllSessions()
         clearAllQuestProgress()
@@ -585,5 +587,6 @@ interface NumSparkDao {
         if (creditedPurchases.isNotEmpty()) insertCreditedPurchases(creditedPurchases)
         if (currencyEvents.isNotEmpty()) upsertCurrencyEvents(currencyEvents)
         if (claimedRewardKeys.isNotEmpty()) insertClaimedRewardKeys(claimedRewardKeys)
+        return true
     }
 }

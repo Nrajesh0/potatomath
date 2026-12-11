@@ -6,14 +6,25 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import com.example.cloud.authStateFlow
 import com.example.data.local.NumSparkDatabase
 import com.example.data.repository.NumSparkRepository
 import com.example.ui.NumSparkApp
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -26,9 +37,6 @@ class MainActivity : ComponentActivity() {
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         com.example.audio.SoundEffectEngine.bindContext(applicationContext)
         com.example.notifications.DailyReminderScheduler.ensureChannel(applicationContext)
-
-        val database = NumSparkDatabase.getInstance(applicationContext)
-        val repository = NumSparkRepository(database.numSparkDao())
 
         setContent {
             var isDarkTheme by remember { mutableStateOf(false) }
@@ -45,10 +53,33 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            NumSparkApp(
-                repository = repository,
-                onDarkThemeChanged = { isDarkTheme = it }
-            )
+            val currentUser by remember { Firebase.auth.authStateFlow() }
+                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+            val uid = currentUser?.uid
+            key(uid) {
+                val repository by produceState<NumSparkRepository?>(null) {
+                    val database = NumSparkDatabase.forAccount(applicationContext, uid)
+                    value = NumSparkRepository(database.numSparkDao(), database)
+                }
+                val active = repository
+                if (active != null) {
+                    val owner = remember {
+                        object : ViewModelStoreOwner {
+                            override val viewModelStore = ViewModelStore()
+                        }
+                    }
+                    DisposableEffect(owner) {
+                        onDispose { owner.viewModelStore.clear() }
+                    }
+                    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                        NumSparkApp(
+                            repository = active,
+                            currentUser = currentUser,
+                            onDarkThemeChanged = { isDarkTheme = it }
+                        )
+                    }
+                }
+            }
         }
     }
 

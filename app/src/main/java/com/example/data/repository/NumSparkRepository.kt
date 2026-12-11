@@ -1,5 +1,6 @@
 package com.example.data.repository
 
+import androidx.room.withTransaction
 import com.example.BuildConfig
 import com.example.data.local.ClaimedChestEntity
 import com.example.data.local.ClaimedRewardKeyEntity
@@ -11,6 +12,7 @@ import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.ModeRecordSummary
 import com.example.data.local.NumSparkDao
+import com.example.data.local.NumSparkDatabase
 import com.example.data.local.OperationStatEntity
 import com.example.data.local.QuestProgressEntity
 import com.example.data.local.SessionHistoryEntity
@@ -45,7 +47,13 @@ sealed class RedeemCodeResult {
     data class Failed(val message: String) : RedeemCodeResult()
 }
 
-class NumSparkRepository(private val dao: NumSparkDao) {
+class NumSparkRepository(
+    private val dao: NumSparkDao,
+    private val database: NumSparkDatabase? = null
+) {
+    private suspend fun <T> walletMutation(block: suspend () -> T): T =
+        if (database == null) block() else database.withTransaction(block)
+
 
     val localDao: NumSparkDao get() = dao
 
@@ -103,7 +111,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         ensureInitialized()
         val p = dao.getProfileOnce() ?: return
         if (p.ownerUid.isBlank()) {
-            dao.upsertProfile(p.copy(ownerUid = uid))
+            dao.upsertLocalProfileMutation(p.copy(ownerUid = uid))
         }
     }
 
@@ -199,7 +207,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             localRevision = p.localRevision + 1L
         )
         if (updated != p) {
-            dao.upsertProfile(updated)
+            dao.upsertLocalProfileMutation(updated)
         }
     }
 
@@ -408,9 +416,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         GameCatalog.wukongUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)
         val saved = dao.getProfileOnce()
         val existing = saved?.withAvailableEquipment()
-        if (existing != null && existing != saved) dao.upsertProfile(existing)
+        if (existing != null && existing != saved) dao.upsertLocalProfileMutation(existing)
         if (existing == null) {
-            dao.upsertProfile(
+            dao.upsertLocalProfileMutation(
                 UserProfileEntity(
                     frostEventFirstSeenEpochDay = today,
                     frostThemeUpgradeChecked = true,
@@ -552,7 +560,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 nextUpgradeChecked != existing.frostThemeUpgradeChecked ||
                 nextTourEligible != existing.frostThemeTourEligible
             ) {
-                dao.upsertProfile(
+                dao.upsertLocalProfileMutation(
                     existing.copy(
                         equippedMascotId = cleanMascot,
                         equippedHatId = cleanHat,
@@ -583,7 +591,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
     suspend fun markFrostThemeTourCompleted() {
         val p = dao.getProfileOnce() ?: return
         if (!p.frostThemeTourCompleted) {
-            dao.upsertProfile(p.copy(frostThemeTourCompleted = true))
+            dao.upsertLocalProfileMutation(p.copy(frostThemeTourCompleted = true))
         }
     }
 
@@ -604,7 +612,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             todayEpochDay = currentEpochDay()
         )
         if (!eligible) return false
-        dao.upsertProfile(
+        dao.upsertLocalProfileMutation(
             profile.copy(frostPromoPopupShownCount = profile.frostPromoPopupShownCount + 1)
         )
         return true
@@ -631,7 +639,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         )
         if (!eligible) return false
         if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES) {
-            dao.upsertProfile(
+            dao.upsertLocalProfileMutation(
                 profile.copy(aureliaPromoPopupShownCount = profile.aureliaPromoPopupShownCount + 1)
             )
         }
@@ -732,7 +740,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         botId: String? = null,
         botScore: Int = 0,
         missedQuestions: List<MissedQuestionReview> = emptyList()
-    ): SessionSummaryResult {
+    ): SessionSummaryResult = walletMutation {
         ensureInitialized()
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
@@ -740,7 +748,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         val totalAnswered = correctCount + wrongCount
         if (totalAnswered == 0) {
             val botNameIdle = if (mode == GameMode.BOT_DUEL && botId != null) GameCatalog.getBotById(botId).name else null
-            return SessionSummaryResult(
+            return@walletMutation SessionSummaryResult(
                 mode = mode,
                 difficulty = difficulty,
                 durationSeconds = durationSeconds,
@@ -796,13 +804,14 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         }
         var coinsEarned = baseSessionCoins
         val sessionEvents = mutableListOf<CurrencyChangeEventEntity>()
+        val sessionTimestamp = System.currentTimeMillis()
         val sessionMetadata = buildMetadataJson(
             "mode" to mode.name,
             "difficulty" to difficulty.name,
             "correctCount" to correctCount,
             "wrongCount" to wrongCount,
             "maxCombo" to maxCombo,
-            "elapsedSeconds" to elapsedSeconds,
+            "elapsedSeconds" to elapsedSeconds.coerceAtLeast(5),
             "mascotId" to activeMascotId
         )
         if (baseSessionCoins > 0) {
@@ -1166,7 +1175,12 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         val nextWorkoutMask = existingWorkoutMask or workoutBit
 
         if (sessionEvents.isNotEmpty()) {
-            dao.upsertCurrencyEvents(sessionEvents)
+            val sessionLink = buildMetadataJson("sessionTimestamp" to sessionTimestamp, "sessionMode" to mode.name)
+            dao.upsertCurrencyEvents(sessionEvents.map { event ->
+                val metadata = if (event.metadataJson == "{}") sessionLink
+                    else event.metadataJson.dropLast(1) + "," + sessionLink.drop(1)
+                event.copy(metadataJson = metadata)
+            })
         }
 
         dao.upsertLocalProfileMutation(
@@ -1202,6 +1216,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
 
         dao.insertSession(
             SessionHistoryEntity(
+                timestampMillis = sessionTimestamp,
                 epochDay = today,
                 mode = mode.name,
                 difficulty = difficulty.name,
@@ -1294,7 +1309,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         }
         if (updatedWeekly.isNotEmpty()) dao.upsertDailyMissions(updatedWeekly)
 
-        return SessionSummaryResult(
+        return@walletMutation SessionSummaryResult(
             mode = mode,
             difficulty = difficulty,
             durationSeconds = durationSeconds,
@@ -1333,14 +1348,14 @@ class NumSparkRepository(private val dao: NumSparkDao) {
      * Collects today's 7-day streak reward directly from the Home screen streak bar.
      * Returns a toast summary string if claimed, or `null` if already claimed today.
      */
-    suspend fun claimDailyStreakReward(): String? {
+    suspend fun claimDailyStreakReward(): String? = walletMutation {
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
-        if (profile.lastStreakRewardEpochDay == today) return null
+        if (profile.lastStreakRewardEpochDay == today) return@walletMutation null
         val streakClaimKey = "streak_day:$today"
         if (!claimSingleKey(streakClaimKey)) {
             dao.upsertLocalProfileMutation(profile.copy(lastStreakRewardEpochDay = today))
-            return null
+            return@walletMutation null
         }
 
         var nextStreakFreezes = profile.streakFreezes
@@ -1417,7 +1432,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 streakFreezes = nextStreakFreezes
             )
         )
-        return label
+        return@walletMutation label
     }
 
     suspend fun claimMission(mission: DailyMissionEntity): Boolean =
@@ -1428,13 +1443,13 @@ class NumSparkRepository(private val dao: NumSparkDao) {
      * Returns `(claimedSuccessfully, bonusGemsEarned)` where `bonusGemsEarned` includes
      * the +10 Gem Weekly Completion bonus when all 3 weekly missions are claimed.
      */
-    suspend fun claimMissionWithBonus(mission: DailyMissionEntity): Pair<Boolean, Int> {
+    suspend fun claimMissionWithBonus(mission: DailyMissionEntity): Pair<Boolean, Int> = walletMutation {
         val latest = dao.getMissionsOnce(mission.epochDay, mission.periodType)
             .firstOrNull { it.missionKey == mission.missionKey }
-            ?: return false to 0
-        if (latest.claimed || latest.currentCount < latest.targetCount) return false to 0
+            ?: return@walletMutation false to 0
+        if (latest.claimed || latest.currentCount < latest.targetCount) return@walletMutation false to 0
         val missionClaimKey = "mission:${latest.missionKey}"
-        if (!claimSingleKey(missionClaimKey)) return false to 0
+        if (!claimSingleKey(missionClaimKey)) return@walletMutation false to 0
 
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val oldLevel = profile.level
@@ -1510,14 +1525,14 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 weeklyGemBonusWeekKey = nextWeeklyGemKey
             )
         )
-        return true to bonusGems
+        return@walletMutation true to bonusGems
     }
 
-    suspend fun claimChapterChest(chest: ChapterChest): Boolean {
+    suspend fun claimChapterChest(chest: ChapterChest): Boolean = walletMutation {
         val insertedRowId = dao.insertClaimedChest(ClaimedChestEntity(chest.chestId))
-        if (insertedRowId == -1L) return false
+        if (insertedRowId == -1L) return@walletMutation false
         val chestClaimKey = "chapter_chest:${chest.chestId}"
-        if (!claimSingleKey(chestClaimKey)) return false
+        if (!claimSingleKey(chestClaimKey)) return@walletMutation false
 
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val oldLevel = profile.level
@@ -1562,14 +1577,14 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 earnedGems = profile.earnedGems + (chest.rewardGems + bonusLevelGems).coerceAtLeast(0)
             )
         )
-        return true
+        return@walletMutation true
     }
 
-    suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean {
-        if (mascot !in GameCatalog.mascots) return false
-        if (!GameCatalog.isAureliaEventActive && mascot.id == GameCatalog.AURELIA_MASCOT_ID) return false
-        if (!GameCatalog.isCinderellaEventActive && mascot.id == GameCatalog.CINDERELLA_MASCOT_ID) return false
-        if (!GameCatalog.isWukongEventActive && mascot.id == GameCatalog.WUKONG_MASCOT_ID) return false
+    suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean = walletMutation {
+        if (mascot !in GameCatalog.mascots) return@walletMutation false
+        if (!GameCatalog.isAureliaEventActive && mascot.id == GameCatalog.AURELIA_MASCOT_ID) return@walletMutation false
+        if (!GameCatalog.isCinderellaEventActive && mascot.id == GameCatalog.CINDERELLA_MASCOT_ID) return@walletMutation false
+        if (!GameCatalog.isWukongEventActive && mascot.id == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = alreadyUnlocked || dao.isRewardUnlocked(mascot.id)
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
@@ -1604,9 +1619,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                         durationDays = mascot.limitedDurationDays
                     ) > 0
                 }
-                if (!windowOpen) return false
+                if (!windowOpen) return@walletMutation false
             }
-            if (mascot.costCoins > 0 && profile.sparkCoins < mascot.costCoins) return false
+            if (mascot.costCoins > 0 && profile.sparkCoins < mascot.costCoins) return@walletMutation false
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(mascot.id))
             giftThemeIds.forEach { giftId ->
                 dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
@@ -1620,7 +1635,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                         frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
                     )
                 )
-                return true
+                return@walletMutation true
             }
             val mascotSpend = mascot.costCoins.coerceAtLeast(0).coerceAtMost(profile.sparkCoins.coerceAtLeast(0))
             if (mascotSpend > 0) {
@@ -1645,7 +1660,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
                 )
             )
-            return true
+            return@walletMutation true
         } else {
             giftThemeIds.forEach { giftId ->
                 dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
@@ -1658,21 +1673,21 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
                 )
             )
-            return true
+            return@walletMutation true
         }
     }
 
-    suspend fun purchaseOrEquipReward(item: RewardItem, alreadyUnlocked: Boolean): Boolean {
-        if (item !in GameCatalog.rewards) return false
-        if (!GameCatalog.isAureliaEventActive && item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID) return false
-        if (!GameCatalog.isCinderellaEventActive && item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID) return false
-        if (!GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID) return false
+    suspend fun purchaseOrEquipReward(item: RewardItem, alreadyUnlocked: Boolean): Boolean = walletMutation {
+        if (item !in GameCatalog.rewards) return@walletMutation false
+        if (!GameCatalog.isAureliaEventActive && item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID) return@walletMutation false
+        if (!GameCatalog.isCinderellaEventActive && item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID) return@walletMutation false
+        if (!GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = alreadyUnlocked || dao.isRewardUnlocked(item.id)
         val requiredMascotId = item.exclusiveMascotId
         if (requiredMascotId != null && requiredMascotId != "mascot_pip" && !isOwnedInDb) {
             val isUnlocked = dao.isRewardUnlocked(requiredMascotId)
-            if (!isUnlocked) return false
+            if (!isUnlocked) return@walletMutation false
         }
 
         fun applyColorEquip(baseProfile: UserProfileEntity): UserProfileEntity {
@@ -1692,8 +1707,8 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         }
 
         if (!isOwnedInDb) {
-            if (item.costCoins > 0 && profile.sparkCoins < item.costCoins) return false
-            if (item.costGems > 0 && profile.sparkGems < item.costGems) return false
+            if (item.costCoins > 0 && profile.sparkCoins < item.costCoins) return@walletMutation false
+            if (item.costGems > 0 && profile.sparkGems < item.costGems) return@walletMutation false
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(item.id))
             val coinsToDeduct = (if (inserted == -1L) 0 else item.costCoins)
                 .coerceAtLeast(0)
@@ -1728,7 +1743,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 RewardCategory.MASCOT, RewardCategory.BOOST -> paidProfile
             }
             dao.upsertLocalProfileMutation(updated)
-            return true
+            return@walletMutation true
         } else {
             val updated = when (item.category) {
                 RewardCategory.TITLE -> profile.copy(equippedTitleId = item.id)
@@ -1739,17 +1754,17 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 RewardCategory.MASCOT, RewardCategory.BOOST -> profile
             }
             dao.upsertLocalProfileMutation(updated)
-            return true
+            return@walletMutation true
         }
     }
 
-    suspend fun buyStreakFreeze(): Pair<Boolean, String> {
+    suspend fun buyStreakFreeze(): Pair<Boolean, String> = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         if (p.streakFreezes >= GameCatalog.STREAK_FREEZE_MAX) {
-            return false to "You already hold the max (${GameCatalog.STREAK_FREEZE_MAX}) Streak Freezes!"
+            return@walletMutation false to "You already hold the max (${GameCatalog.STREAK_FREEZE_MAX}) Streak Freezes!"
         }
         if (p.sparkCoins < GameCatalog.STREAK_FREEZE_COST) {
-            return false to "Need ${GameCatalog.STREAK_FREEZE_COST} coins for a Streak Freeze"
+            return@walletMutation false to "Need ${GameCatalog.STREAK_FREEZE_COST} coins for a Streak Freeze"
         }
         recordCurrencyEvent(
             direction = "SPEND",
@@ -1768,13 +1783,13 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 streakFreezes = p.streakFreezes + 1
             )
         )
-        return true to "Streak Freeze stocked! (${p.streakFreezes + 1}/${GameCatalog.STREAK_FREEZE_MAX})"
+        return@walletMutation true to "Streak Freeze stocked! (${p.streakFreezes + 1}/${GameCatalog.STREAK_FREEZE_MAX})"
     }
 
-    suspend fun buyPrestigeStar(): Triple<Boolean, String, Int> {
+    suspend fun buyPrestigeStar(): Triple<Boolean, String, Int> = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         if (p.sparkCoins < GameCatalog.PRESTIGE_STAR_COST) {
-            return Triple(false, "Need ${GameCatalog.PRESTIGE_STAR_COST} coins for a Mastery Prestige Star", p.prestigeStars)
+            return@walletMutation Triple(false, "Need ${GameCatalog.PRESTIGE_STAR_COST} coins for a Mastery Prestige Star", p.prestigeStars)
         }
         val nextStars = p.prestigeStars + 1
         recordCurrencyEvent(
@@ -1795,37 +1810,37 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 mascotBondXp = (p.mascotBondXp + 60).coerceAtMost(9999)
             )
         )
-        return Triple(true, "Mastery Star ★$nextStars unlocked! (+60 Companion Bond)", nextStars)
+        return@walletMutation Triple(true, "Mastery Star ★$nextStars unlocked! (+60 Companion Bond)", nextStars)
     }
 
     suspend fun updateAutoSubmit(enabled: Boolean) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(autoSubmitEnabled = enabled))
+        dao.upsertLocalProfileMutation(p.copy(autoSubmitEnabled = enabled))
     }
 
     suspend fun updateHaptics(enabled: Boolean) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(hapticsEnabled = enabled))
+        dao.upsertLocalProfileMutation(p.copy(hapticsEnabled = enabled))
     }
 
     suspend fun updateSoundEnabled(enabled: Boolean) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(soundEnabled = enabled))
+        dao.upsertLocalProfileMutation(p.copy(soundEnabled = enabled))
     }
 
     suspend fun updateSfxVolume(volume: Float) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(sfxVolume = volume.coerceIn(0f, 1f)))
+        dao.upsertLocalProfileMutation(p.copy(sfxVolume = volume.coerceIn(0f, 1f)))
     }
 
     suspend fun updateMascotVoicesEnabled(enabled: Boolean) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(mascotVoicesEnabled = enabled))
+        dao.upsertLocalProfileMutation(p.copy(mascotVoicesEnabled = enabled))
     }
 
     suspend fun updateSoundPack(packId: String) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(soundPackId = packId))
+        dao.upsertLocalProfileMutation(p.copy(soundPackId = packId))
     }
 
     suspend fun updateDarkTheme(enabled: Boolean) {
@@ -1835,7 +1850,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         } else {
             if (p.surfaceThemeId.startsWith("light_")) p.surfaceThemeId else "light_paper"
         }
-        dao.upsertProfile(
+        dao.upsertLocalProfileMutation(
             p.copy(
                 darkThemeEnabled = enabled,
                 surfaceThemeId = nextSurface,
@@ -1847,7 +1862,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
     suspend fun updateSurfaceTheme(themeId: String) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val isDark = themeId.startsWith("dark_")
-        dao.upsertProfile(
+        dao.upsertLocalProfileMutation(
             p.copy(
                 surfaceThemeId = themeId,
                 darkThemeEnabled = isDark,
@@ -1858,7 +1873,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
 
     suspend fun updateAccentColor(accentId: String) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(
+        dao.upsertLocalProfileMutation(
             p.copy(
                 accentColorId = accentId,
                 equippedThemeId = GameCatalog.DEFAULT_THEME_ID
@@ -1869,21 +1884,22 @@ class NumSparkRepository(private val dao: NumSparkDao) {
     suspend fun updateDisplayName(name: String) {
         val trimmed = name.trim().take(20).ifEmpty { "Speedster" }
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(displayName = trimmed))
+        dao.upsertLocalProfileMutation(p.copy(displayName = trimmed))
     }
 
     /**
      * Companion High-Five / Daily Treat: always boosts Bond XP slightly, and once per day
      * rewards a cheerful Spark Coins bonus!
      */
-    suspend fun highFiveMascot(): Pair<Boolean, Int> {
+    suspend fun highFiveMascot(): Pair<Boolean, Int> = walletMutation {
         ensureInitialized()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
         val firstToday = p.lastMascotGiftDay != today
         val bonusCoins = if (firstToday) GameCatalog.DAILY_HIGH_FIVE_COINS else 0
         val bondAdd = if (firstToday) 20 else 3
-        dao.upsertProfile(
+        recordCurrencyEvent("EARN", "HIGH_FIVE", claimKey = "high_five:$today", coinsDelta = bonusCoins, epochDay = today)
+        dao.upsertLocalProfileMutation(
             p.copy(
                 sparkCoins = p.sparkCoins + bonusCoins,
                 earnedCoins = p.earnedCoins + bonusCoins.coerceAtLeast(0),
@@ -1891,7 +1907,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 lastMascotGiftDay = today
             )
         )
-        return firstToday to bonusCoins
+        return@walletMutation firstToday to bonusCoins
     }
 
     suspend fun completeOnboarding(
@@ -1902,16 +1918,17 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         reminderMinute: Int,
         welcomeCoins: Int = 60,
         welcomeXp: Int = 40
-    ): Boolean {
+    ): Boolean = walletMutation {
         ensureInitialized()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val firstCompletion = !p.onboardingCompleted
         val trimmed = displayName.trim().take(20).ifEmpty { p.displayName.ifBlank { "Speedster" } }
-        val bonusCoins = if (firstCompletion) welcomeCoins else 0
+        val bonusCoins = if (firstCompletion && claimSingleKey("onboarding")) welcomeCoins else 0
         val bonusXp = if (firstCompletion) welcomeXp else 0
         val newXp = p.xp + bonusXp
         val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
-        dao.upsertProfile(
+        recordCurrencyEvent("EARN", "ONBOARDING_WELCOME", claimKey = "onboarding", coinsDelta = bonusCoins)
+        dao.upsertLocalProfileMutation(
             p.copy(
                 displayName = trimmed,
                 dailyGoalMinutes = dailyGoalMinutes.coerceIn(5, 30),
@@ -1925,22 +1942,22 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 level = newLv
             )
         )
-        return firstCompletion
+        return@walletMutation firstCompletion
     }
 
     suspend fun resetOnboardingForReplay() {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(onboardingCompleted = false))
+        dao.upsertLocalProfileMutation(p.copy(onboardingCompleted = false))
     }
 
     suspend fun updateDailyGoalMinutes(minutes: Int) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(dailyGoalMinutes = minutes.coerceIn(5, 30)))
+        dao.upsertLocalProfileMutation(p.copy(dailyGoalMinutes = minutes.coerceIn(5, 30)))
     }
 
     suspend fun updateReminderSettings(enabled: Boolean, hour: Int, minute: Int) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(
+        dao.upsertLocalProfileMutation(
             p.copy(
                 reminderEnabled = enabled,
                 reminderHour = hour.coerceIn(0, 23),
@@ -1949,15 +1966,19 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         )
     }
 
-    suspend fun claimDailyMilestoneChest(tier: Int, rewardCoins: Int, rewardXp: Int): Boolean {
+    suspend fun claimDailyMilestoneChest(tier: Int, rewardCoins: Int, rewardXp: Int): Boolean = walletMutation {
         val today = currentEpochDay()
         val chestId = "daily_milestone_${today}_$tier"
         val inserted = dao.insertClaimedChest(ClaimedChestEntity(chestId))
-        if (inserted == -1L) return false
+        if (inserted == -1L) return@walletMutation false
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val newXp = p.xp + rewardXp
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
-        dao.upsertProfile(
+        recordCurrencyEvent(
+            "EARN", "DAILY_MILESTONE_CHEST", tier.toString(), "daily_milestone:$today:$tier",
+            coinsDelta = rewardCoins, epochDay = today
+        )
+        dao.upsertLocalProfileMutation(
             p.copy(
                 xp = newXp,
                 level = newLevel,
@@ -1966,14 +1987,14 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 mascotBondXp = (p.mascotBondXp + 12).coerceAtMost(9999)
             )
         )
-        return true
+        return@walletMutation true
     }
 
     suspend fun markDailyWorkoutStep(stepBit: Int) {
         val today = currentEpochDay()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
-        dao.upsertProfile(
+        dao.upsertLocalProfileMutation(
             p.copy(
                 dailyWorkoutEpochDay = today,
                 dailyWorkoutStepsMask = curMask or stepBit
@@ -1985,7 +2006,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
      * Marks Split Duel daily workout step and awards a once-per-day +40 Coin bonus
      * so head-to-head Split Duels feel rewarding without enabling coin farming.
      */
-    suspend fun claimSplitDuelDailyBonus(): Int {
+    suspend fun claimSplitDuelDailyBonus(): Int = walletMutation {
         ensureInitialized()
         val today = currentEpochDay()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
@@ -1993,7 +2014,8 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         val bonus = if (p.dailySplitDuelBonusEpochDay != today) {
             GameCatalog.DAILY_SPLIT_DUEL_BONUS_COINS
         } else 0
-        dao.upsertProfile(
+        recordCurrencyEvent("EARN", "SPLIT_DUEL_BONUS", claimKey = "split_duel:$today", coinsDelta = bonus, epochDay = today)
+        dao.upsertLocalProfileMutation(
             p.copy(
                 sparkCoins = p.sparkCoins + bonus,
                 earnedCoins = p.earnedCoins + bonus.coerceAtLeast(0),
@@ -2002,10 +2024,10 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 dailySplitDuelBonusEpochDay = if (bonus > 0) today else p.dailySplitDuelBonusEpochDay
             )
         )
-        return bonus
+        return@walletMutation bonus
     }
 
-    suspend fun completeExamLesson(lessonId: String, rewardCoins: Int, rewardXp: Int): Boolean {
+    suspend fun completeExamLesson(lessonId: String, rewardCoins: Int, rewardXp: Int): Boolean = walletMutation {
         ensureInitialized()
         val today = currentEpochDay()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
@@ -2020,7 +2042,12 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         val newXp = p.xp + grantedXp
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
-        dao.upsertProfile(
+        recordCurrencyEvent(
+            "EARN", if (firstTime) "EXAM_LESSON_FIRST" else "EXAM_LESSON_REPLAY",
+            sourceId = lessonId, claimKey = if (firstTime) "exam_first:$lessonId" else null,
+            coinsDelta = grantedCoins, epochDay = today
+        )
+        dao.upsertLocalProfileMutation(
             p.copy(
                 completedLessonIds = completed.joinToString(","),
                 sparkCoins = p.sparkCoins + grantedCoins,
@@ -2032,7 +2059,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 dailyWorkoutStepsMask = curMask or 2
             )
         )
-        return firstTime
+        return@walletMutation firstTime
     }
 
     /**
@@ -2053,7 +2080,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             "FRENCHFRIES" -> {
                 val grantedCoins = if (p.sparkCoins < 99_999) 99_999 else p.sparkCoins + 10_000
                 val deltaCoins = (grantedCoins - p.sparkCoins).coerceAtLeast(0)
-                dao.upsertProfile(
+                dao.upsertLocalProfileMutation(
                     p.copy(
                         sparkCoins = grantedCoins,
                         earnedCoins = p.earnedCoins + deltaCoins
@@ -2071,7 +2098,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                     GameCatalog.rewards
                         .filter { it.exclusiveMascotId == freya.id }
                         .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
-                    dao.upsertProfile(
+                    dao.upsertLocalProfileMutation(
                         p.copy(
                             equippedMascotId = freya.id,
                             frostThemeTourEligible = true
@@ -2086,7 +2113,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 GameCatalog.rewards
                     .filter { it.exclusiveMascotId == freya.id }
                     .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
-                dao.upsertProfile(
+                dao.upsertLocalProfileMutation(
                     p.copy(
                         equippedMascotId = freya.id,
                         equippedColorId = "color_default",
@@ -2105,7 +2132,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 GameCatalog.rewards
                     .filter { it.exclusiveMascotId == aurelia.id }
                     .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
-                dao.upsertProfile(
+                dao.upsertLocalProfileMutation(
                     p.copy(
                         equippedMascotId = aurelia.id,
                         equippedColorId = "color_default"
@@ -2123,7 +2150,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 GameCatalog.rewards
                     .filter { it.exclusiveMascotId == ella.id }
                     .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
-                dao.upsertProfile(
+                dao.upsertLocalProfileMutation(
                     p.copy(
                         equippedMascotId = ella.id,
                         equippedColorId = "color_default"
@@ -2141,7 +2168,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 GameCatalog.rewards
                     .filter { it.exclusiveMascotId == wukong.id }
                     .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
-                dao.upsertProfile(
+                dao.upsertLocalProfileMutation(
                     p.copy(
                         equippedMascotId = wukong.id,
                         equippedColorId = "color_default"
@@ -2155,7 +2182,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
 
     suspend fun updateNumpadCalculatorLayout(calculatorLayout: Boolean) {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(p.copy(numpadCalculatorLayout = calculatorLayout))
+        dao.upsertLocalProfileMutation(p.copy(numpadCalculatorLayout = calculatorLayout))
     }
 
     suspend fun recordMemoryFactAttempt(
@@ -2207,8 +2234,8 @@ class NumSparkRepository(private val dao: NumSparkDao) {
     suspend fun recordMistakeRedemptionAttempt(
         expression: String,
         isCorrect: Boolean
-    ): Boolean {
-        val existing = dao.getMistakeOnce(expression) ?: return false
+    ): Boolean = walletMutation {
+        val existing = dao.getMistakeOnce(expression) ?: return@walletMutation false
         val nextStreak = if (isCorrect) existing.redemptionStreak + 1 else 0
         val newlyMastered = isCorrect && !existing.mastered && nextStreak >= 2
         dao.upsertMistake(
@@ -2223,10 +2250,11 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 coins = GameCatalog.MISTAKE_MASTERY_COINS,
                 xp = 20,
                 solvedCount = 1,
-                workoutStepBit = 2
+                workoutStepBit = 2,
+                masteredExpression = expression
             )
         }
-        return newlyMastered
+        return@walletMutation newlyMastered
     }
 
     suspend fun deleteMistakeRecord(expression: String) {
@@ -2237,8 +2265,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         coins: Int,
         xp: Int,
         solvedCount: Int = 0,
-        workoutStepBit: Int = 1
-    ) {
+        workoutStepBit: Int = 1,
+        masteredExpression: String? = null
+    ): Unit = walletMutation {
         ensureInitialized()
         val today = currentEpochDay()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
@@ -2255,7 +2284,14 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             }
             else -> 1
         }
-        dao.upsertProfile(
+        recordCurrencyEvent(
+            "EARN", if (masteredExpression == null) "TRAINING_BONUS" else "MISTAKE_MASTERY",
+            sourceId = masteredExpression.orEmpty(),
+            claimKey = masteredExpression?.let { "mastery:$it" },
+            coinsDelta = coins, epochDay = today,
+            metadataJson = buildMetadataJson("solvedCount" to solvedCount, "workoutStepBit" to workoutStepBit)
+        )
+        dao.upsertLocalProfileMutation(
             p.copy(
                 xp = newXp,
                 level = newLv,

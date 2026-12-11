@@ -5,6 +5,8 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import androidx.room.withTransaction
+import java.security.MessageDigest
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -22,7 +24,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CurrencyChangeEventEntity::class,
         ClaimedRewardKeyEntity::class
     ],
-    version = 20,
+    version = 21,
     exportSchema = false
 )
 abstract class NumSparkDatabase : RoomDatabase() {
@@ -226,6 +228,46 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Snapshot the portion of the old wallet that has no journal entries.
+                // Verified Play purchases are accounted for separately.
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO currency_events (
+                        eventId, direction, sourceType, sourceId, claimKey, coinsDelta, gemsDelta,
+                        epochDay, createdAtMillis, metadataJson, syncStatus
+                    )
+                    WITH unrecorded AS (
+                        SELECT
+                            sparkCoins - 100 - MAX(purchasedCoinsSynced, COALESCE((
+                                SELECT SUM(coinsCredited) FROM credited_purchases WHERE purchaseState = 'VERIFIED'
+                            ), 0)) - COALESCE((
+                                SELECT SUM(CASE direction WHEN 'EARN' THEN coinsDelta ELSE -coinsDelta END)
+                                FROM currency_events WHERE syncStatus IN ('PENDING', 'ACCEPTED')
+                            ), 0) AS coins,
+                            sparkGems - MAX(purchasedGemsSynced, COALESCE((
+                                SELECT SUM(gemsCredited) FROM credited_purchases WHERE purchaseState = 'VERIFIED'
+                            ), 0)) - COALESCE((
+                                SELECT SUM(CASE direction WHEN 'EARN' THEN gemsDelta ELSE -gemsDelta END)
+                                FROM currency_events WHERE syncStatus IN ('PENDING', 'ACCEPTED')
+                            ), 0) AS gems
+                        FROM user_profile WHERE id = 1
+                    )
+                    SELECT 'wallet_legacy_v21', 'EARN', 'LEGACY_BALANCE', 'v21', 'legacy_wallet_v21',
+                        MAX(0, coins), MAX(0, gems), CAST(strftime('%s', 'now') AS INTEGER) / 86400,
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000, '{}', 'PENDING'
+                    FROM unrecorded WHERE coins > 0 OR gems > 0
+                    UNION ALL
+                    SELECT 'legacy_spend_v21', 'SPEND', 'LEGACY_SPEND', 'v21', 'legacy_spend_v21',
+                        MAX(0, -coins), MAX(0, -gems), CAST(strftime('%s', 'now') AS INTEGER) / 86400,
+                        CAST(strftime('%s', 'now') AS INTEGER) * 1000, '{}', 'PENDING'
+                    FROM unrecorded WHERE coins < 0 OR gems < 0
+                    """.trimIndent()
+                )
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_7_8,
             MIGRATION_8_9,
@@ -239,8 +281,47 @@ abstract class NumSparkDatabase : RoomDatabase() {
             MIGRATION_16_17,
             MIGRATION_17_18,
             MIGRATION_18_19,
-            MIGRATION_19_20
+            MIGRATION_19_20,
+            MIGRATION_20_21
         )
+
+        private val accountDatabases = mutableMapOf<String, NumSparkDatabase>()
+
+        private fun accountDatabase(context: Context, key: String): NumSparkDatabase =
+            synchronized(this) {
+                accountDatabases.getOrPut(key) {
+                    Room.databaseBuilder(
+                        context.applicationContext,
+                        NumSparkDatabase::class.java,
+                        "numspark_${key}.db"
+                    ).addMigrations(*ALL_MIGRATIONS).build()
+                }
+            }
+
+        suspend fun forAccount(context: Context, uid: String?): NumSparkDatabase {
+            val legacy = getInstance(context)
+            val owner = legacy.withTransaction {
+                val dao = legacy.numSparkDao()
+                val profile = dao.getProfileOnce()
+                if (uid != null && profile?.ownerUid.isNullOrBlank()) {
+                    dao.upsertProfile((profile ?: UserProfileEntity()).copy(ownerUid = uid))
+                    uid
+                } else {
+                    profile?.ownerUid.orEmpty()
+                }
+            }
+            if (uid.orEmpty() == owner) return legacy
+            if (uid == null) return accountDatabase(context, "guest")
+
+            val uidHash = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val account = accountDatabase(context, uidHash)
+            account.withTransaction {
+                val dao = account.numSparkDao()
+                if (dao.getProfileOnce() == null) dao.upsertProfile(UserProfileEntity(ownerUid = uid))
+            }
+            return account
+        }
 
         fun getInstance(context: Context): NumSparkDatabase {
             return INSTANCE ?: synchronized(this) {

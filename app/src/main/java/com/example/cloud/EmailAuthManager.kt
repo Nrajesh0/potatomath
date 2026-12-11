@@ -115,11 +115,13 @@ fun sendEmailPasswordReset(
     scope.launch {
         try {
             Firebase.auth.sendPasswordResetEmail(cleanEmail).await()
-            onSuccess("Password reset link sent to $cleanEmail. Check your inbox or spam folder.")
+            onSuccess("If an account uses this email, check your inbox or spam folder for the reset link.")
         } catch (e: CancellationException) {
             throw e
+        } catch (_: FirebaseAuthInvalidUserException) {
+            onSuccess("If an account uses this email, check your inbox or spam folder for the reset link.")
         } catch (e: Exception) {
-            Log.w(EMAIL_AUTH_TAG, "Password reset failed: ${e.message}", e)
+            Log.w(EMAIL_AUTH_TAG, "Password reset failed", e)
             onError(mapEmailAuthError(e, isSignUp = false))
         }
     }
