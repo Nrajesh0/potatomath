@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Account &amp; Data Deletion — Potato Math</title>
+  <meta name="description" content="How to permanently delete your optional Potato Math cloud account and associated cloud data." />
+  <style>
+    :root {
+      --bg: #fafaf9;
+      --surface: #ffffff;
+      --text: #1c1917;
+      --muted: #57534e;
+      --accent: #0f9f6e;
+      --accent-soft: #ecfdf5;
+      --warn: #dc2626;
+      --border: #e7e5e4;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --surface: #1e293b;
+        --text: #f8fafc;
+        --muted: #cbd5e1;
+        --accent: #34d399;
+        --accent-soft: rgba(52, 211, 153, 0.12);
+        --warn: #f87171;
+        --border: #334155;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.65;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 40px 22px 72px;
+    }
+    .nav { font-size: 13px; margin: 0 0 18px; }
+    .badge {
+      display: inline-block;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 5px 11px;
+      border-radius: 999px;
+      margin-bottom: 14px;
+    }
+    h1 {
+      margin: 0 0 10px;
+      font-size: clamp(26px, 5vw, 36px);
+      line-height: 1.18;
+      letter-spacing: -0.02em;
+    }
+    .lead { color: var(--muted); margin: 0 0 28px; }
+    section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 22px 24px;
+      margin-bottom: 16px;
+    }
+    h2 { margin: 0 0 10px; font-size: 18px; }
+    p { margin: 0 0 10px; color: var(--muted); }
+    p:last-child { margin-bottom: 0; }
+    ol, ul { margin: 8px 0 0; padding-left: 20px; color: var(--muted); }
+    li { margin-bottom: 6px; }
+    strong { color: var(--text); }
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    .btn {
+      display: inline-block;
+      margin-top: 12px;
+      background: #0f9f6e;
+      color: #ffffff;
+      font-weight: 700;
+      font-size: 14px;
+      padding: 11px 18px;
+      border-radius: 12px;
+    }
+    .btn:hover { text-decoration: none; opacity: 0.92; }
+    footer {
+      margin-top: 28px;
+      padding-top: 18px;
+      border-top: 1px solid var(--border);
+      font-size: 13px;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <p class="nav"><a href="/">&larr; Home</a> &middot; <a href="/privacy-policy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Service</a></p>
+    <div class="badge">Account Deletion</div>
+    <h1>Delete Your Potato Math Account</h1>
+    <p class="lead">Applies to Potato Math (<strong>com.byrj.potato</strong>) by By Rj.</p>
+
+    <section>
+      <h2>Option 1: Instant deletion inside the app</h2>
+      <p>If Potato Math is installed on your Android device:</p>
+      <ol>
+        <li>Open <strong>Potato Math</strong> and go to <strong>Settings</strong> &rarr; <strong>Cloud Account &amp; Sync</strong>.</li>
+        <li>Scroll down and tap <strong>Delete Cloud Account &amp; Data</strong>.</li>
+        <li>Choose whether to keep or erase offline progress on your phone, then confirm <strong>Delete Forever</strong>.</li>
+      </ol>
+      <p style="margin-top: 10px;">Your Firebase login and cloud records are removed immediately.</p>
+    </section>
+
+    <section>
+      <h2>Option 2: Request deletion if you uninstalled the app</h2>
+      <p>If you no longer have Potato Math installed or cannot sign in, send a deletion request from your <strong>registered email address</strong> to <a href="mailto:support@potatomath.net">support@potatomath.net</a> with the subject line <code>Delete Potato Math Account</code>.</p>
+      <p>We verify ownership from your registered address and complete deletion within <strong>7 days</strong>.</p>
+      <a class="btn" href="mailto:support@potatomath.net?subject=Delete%20Potato%20Math%20Account&body=Please%20permanently%20delete%20my%20Potato%20Math%20cloud%20account%20and%20associated%20cloud%20data%20for%20this%20email%20address.">Email Deletion Request</a>
+    </section>
+
+    <section>
+      <h2>What data is deleted vs. retained</h2>
+      <ul>
+        <li><strong>Permanently deleted:</strong> Your Firebase Authentication user record (email and UID), cloud profile, quest progress, session history, daily/weekly missions, operation stats, memory mastery, saved mistakes, wallet event logs, pending purchases, receipts, and weekly leaderboard rows.</li>
+        <li><strong>Retained only as anonymized compliance records:</strong> Anonymized SHA-256 purchase token hashes have your user ID and order ID scrubbed (marked deleted) and are kept without personal identity solely for Google Play anti-replay and refund/chargeback compliance.</li>
+        <li><strong>Offline device data:</strong> If you only used offline mode without an account, uninstalling the app or clearing app storage in Android Settings deletes all local progress.</li>
+      </ul>
+    </section>
+
+    <footer>
+      Potato Math &middot; By Rj &middot; Support: <a href="mailto:support@potatomath.net">support@potatomath.net</a>
+    </footer>
+  </main>
+</body>
+</html>
