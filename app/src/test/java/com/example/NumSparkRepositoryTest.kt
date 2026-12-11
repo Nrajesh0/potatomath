@@ -24,6 +24,8 @@ import com.example.data.model.QuestCampaignCatalog
 import com.example.data.model.QuestNode
 import com.example.data.model.QuestRuleType
 import com.example.data.model.RewardCategory
+import com.example.cloud.UserCloudBackup
+import com.example.cloud.isSameProgressSnapshot
 import com.example.cloud.isValidEmailFormat
 import com.example.data.repository.NumSparkRepository
 import com.example.data.repository.RedeemCodeResult
@@ -1397,6 +1399,34 @@ class NumSparkRepositoryTest {
         // 100 starter + 200 e1 = 300 available; s1(250) fits, s2(100) exceeds remaining 50, r1 is REVERTED.
         assertEquals(listOf("e1", "s1"), result.map { it.eventId })
         assertTrue(result.all { it.syncStatus == "PENDING" })
+    }
+
+    @Test
+    fun isSameProgressSnapshot_matchesIdenticalProgressAndDetectsDivergence() {
+        val local = UserProfileEntity(
+            xp = 1200,
+            level = 9,
+            totalSolved = 85,
+            totalCorrect = 80,
+            bestStreak = 6,
+            bestScore = 450,
+            sparkCoins = 720,
+            sparkGems = 15
+        )
+        val matchingCloud = UserCloudBackup(
+            xp = 1200L,
+            level = 9L,
+            totalSolved = 85L,
+            totalCorrect = 80L,
+            bestStreak = 6L,
+            bestScore = 450L,
+            sparkCoins = 720L,
+            sparkGems = 15L
+        )
+        val divergedCloud = matchingCloud.copy(xp = 1500L, level = 10L)
+
+        assertTrue(isSameProgressSnapshot(local, matchingCloud))
+        assertFalse(isSameProgressSnapshot(local, divergedCloud))
     }
 }
 

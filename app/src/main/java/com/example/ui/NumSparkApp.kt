@@ -127,6 +127,7 @@ import com.example.data.model.MemoryCatalog
 import com.example.data.model.OperationType
 import com.example.data.model.RewardCategory
 import com.example.data.repository.NumSparkRepository
+import com.example.ui.components.CloudBackupConflictDialog
 import com.example.ui.components.FrostThemeTourOverlay
 import com.example.ui.components.GuidedAppTourOverlay
 import com.example.ui.components.LimitedAureliaPromoDialog
@@ -302,6 +303,10 @@ fun NumSparkApp(
     val pendingAccountSwitch by (cloudViewModel?.pendingAccountSwitch?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
     val pendingConflict by (cloudViewModel?.pendingConflict?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
+    val resolvingConflictStrategy by (cloudViewModel?.resolvingConflictStrategy?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
+    val conflictResolveError by (cloudViewModel?.conflictResolveError?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
     val heldCurrencyNotice by (cloudViewModel?.heldCurrencyNotice?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
@@ -1595,57 +1600,11 @@ fun NumSparkApp(
             // Cloud & Local Progress Merge Conflict Dialog
             val activeConflict = pendingConflict
             if (activeConflict != null) {
-                AlertDialog(
-                    onDismissRequest = {},
-                    title = {
-                        Text(
-                            text = "Choose Backup to Keep",
-                            fontFamily = BricolageFontFamily,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    },
-                    text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Both this phone and your Google cloud backup have saved progress:")
-                            Text(
-                                text = "This Device: Lv ${activeConflict.localProfile.level} · ${activeConflict.localProfile.xp} XP · ${activeConflict.localProfile.bestStreak}d best",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Text(
-                                text = "Cloud Backup: Lv ${activeConflict.cloudBackup.level} · ${activeConflict.cloudBackup.xp} XP · ${activeConflict.cloudBackup.bestStreak}d best",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                        }
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                cloudViewModel?.resolveConflict(CloudRestoreStrategy.MERGE_BOTH)
-                            }
-                        ) {
-                            Text("Merge Best (Recommended)", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        Row {
-                            TextButton(
-                                onClick = {
-                                    cloudViewModel?.resolveConflict(CloudRestoreStrategy.USE_CLOUD)
-                                },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("Use Cloud")
-                            }
-                            TextButton(
-                                onClick = {
-                                    cloudViewModel?.resolveConflict(CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL)
-                                },
-                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
-                            ) {
-                                Text("Keep Device")
-                            }
-                        }
-                    }
+                CloudBackupConflictDialog(
+                    conflict = activeConflict,
+                    resolvingStrategy = resolvingConflictStrategy,
+                    errorMessage = conflictResolveError,
+                    onResolve = { strategy -> cloudViewModel?.resolveConflict(strategy) }
                 )
             }
 

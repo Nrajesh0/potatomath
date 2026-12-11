@@ -23,8 +23,11 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
 import java.util.TimeZone
@@ -108,6 +111,27 @@ private sealed interface BatchWriteOp {
     data class Set(val ref: DocumentReference, val data: Map<String, Any>) : BatchWriteOp
     data class Update(val ref: DocumentReference, val data: Map<String, Any>) : BatchWriteOp
 }
+
+private data class CloudCollectionsFetch(
+    val quests: List<CloudQuestNode>,
+    val sessions: List<CloudSessionRecord>,
+    val missions: List<CloudMissionRecord>,
+    val opStats: List<CloudOperationStat>,
+    val memoryFacts: List<CloudMemoryFact>,
+    val mistakes: List<CloudMistakeRecord>,
+    val receiptsSnap: QuerySnapshot,
+    val eventsSnap: QuerySnapshot
+)
+
+internal fun isSameProgressSnapshot(local: UserProfileEntity, cloud: UserCloudBackup): Boolean =
+    local.xp == cloud.xp.toInt() &&
+        local.level == cloud.level.toInt() &&
+        local.totalSolved == cloud.totalSolved.toInt() &&
+        local.totalCorrect == cloud.totalCorrect.toInt() &&
+        local.bestStreak == cloud.bestStreak.toInt() &&
+        local.bestScore == cloud.bestScore.toInt() &&
+        local.sparkCoins == cloud.sparkCoins.toInt() &&
+        local.sparkGems == cloud.sparkGems.toInt()
 
 class CloudSyncRepository(
     private val db: FirebaseFirestore,
@@ -221,28 +245,40 @@ class CloudSyncRepository(
         uid: String,
         userDocRef: DocumentReference,
         cloudSyncVersion: Long
-    ): SubcollectionSyncSnapshot {
-        val cloudQuests = userDocRef.collection("quests").get(Source.SERVER).await()
-            .toObjects(CloudQuestNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        val cloudSessions = userDocRef.collection("sessions").get(Source.SERVER).await()
-            .toObjects(CloudSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        val cloudMissions = userDocRef.collection("missions").get(Source.SERVER).await()
-            .toObjects(CloudMissionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        val cloudOpStats = userDocRef.collection("op_stats").get(Source.SERVER).await()
-            .toObjects(CloudOperationStat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        val cloudMemory = userDocRef.collection("memory_facts").get(Source.SERVER).await()
-            .toObjects(CloudMemoryFact::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        val cloudMistakes = userDocRef.collection("mistakes").get(Source.SERVER).await()
-            .toObjects(CloudMistakeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-        return buildBaselineFromCloud(
+    ): SubcollectionSyncSnapshot = coroutineScope {
+        val questsDeferred = async {
+            userDocRef.collection("quests").get(Source.SERVER).await()
+                .toObjects(CloudQuestNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+        val sessionsDeferred = async {
+            userDocRef.collection("sessions").get(Source.SERVER).await()
+                .toObjects(CloudSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+        val missionsDeferred = async {
+            userDocRef.collection("missions").get(Source.SERVER).await()
+                .toObjects(CloudMissionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+        val opStatsDeferred = async {
+            userDocRef.collection("op_stats").get(Source.SERVER).await()
+                .toObjects(CloudOperationStat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+        val memoryDeferred = async {
+            userDocRef.collection("memory_facts").get(Source.SERVER).await()
+                .toObjects(CloudMemoryFact::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+        val mistakesDeferred = async {
+            userDocRef.collection("mistakes").get(Source.SERVER).await()
+                .toObjects(CloudMistakeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+        }
+        buildBaselineFromCloud(
             uid = uid,
             cloudSyncVersion = cloudSyncVersion,
-            cloudQuests = cloudQuests,
-            cloudSessions = cloudSessions,
-            cloudMissions = cloudMissions,
-            cloudOpStats = cloudOpStats,
-            cloudMemory = cloudMemory,
-            cloudMistakes = cloudMistakes
+            cloudQuests = questsDeferred.await(),
+            cloudSessions = sessionsDeferred.await(),
+            cloudMissions = missionsDeferred.await(),
+            cloudOpStats = opStatsDeferred.await(),
+            cloudMemory = memoryDeferred.await(),
+            cloudMistakes = mistakesDeferred.await()
         )
     }
 
@@ -297,7 +333,7 @@ class CloudSyncRepository(
             val local = localDao.getProfileOnce() ?: UserProfileEntity()
             val hasMeaningfulLocal = local.totalSolved > 0 || local.xp > 0 || local.bestStreak > 0
             val hasMeaningfulCloud = cloud.totalSolved > 0 || cloud.xp > 0 || cloud.bestStreak > 0
-            if (hasMeaningfulLocal && hasMeaningfulCloud) {
+            if (hasMeaningfulLocal && hasMeaningfulCloud && !isSameProgressSnapshot(local, cloud)) {
                 Result.success(CloudConflictSnapshot(cloudBackup = cloud, localProfile = local))
             } else {
                 Result.success(null)
@@ -630,20 +666,57 @@ class CloudSyncRepository(
                 return pushBackupToCloud(expectedCloudVersion = 0L)
             }
 
-            val cloudQuests = userDocRef.collection("quests").get(Source.SERVER).await()
-                .toObjects(CloudQuestNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudSessions = userDocRef.collection("sessions").get(Source.SERVER).await()
-                .toObjects(CloudSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudMissions = userDocRef.collection("missions").get(Source.SERVER).await()
-                .toObjects(CloudMissionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudOpStats = userDocRef.collection("op_stats").get(Source.SERVER).await()
-                .toObjects(CloudOperationStat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudMemory = userDocRef.collection("memory_facts").get(Source.SERVER).await()
-                .toObjects(CloudMemoryFact::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            val cloudMistakes = userDocRef.collection("mistakes").get(Source.SERVER).await()
-                .toObjects(CloudMistakeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-
-            val cloudReceiptsSnap = userDocRef.collection("receipts").get(Source.SERVER).await()
+            val (
+                cloudQuests,
+                cloudSessions,
+                cloudMissions,
+                cloudOpStats,
+                cloudMemory,
+                cloudMistakes,
+                cloudReceiptsSnap,
+                cloudEventsSnap
+            ) = coroutineScope {
+                val questsDeferred = async {
+                    userDocRef.collection("quests").get(Source.SERVER).await()
+                        .toObjects(CloudQuestNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                val sessionsDeferred = async {
+                    userDocRef.collection("sessions").get(Source.SERVER).await()
+                        .toObjects(CloudSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                val missionsDeferred = async {
+                    userDocRef.collection("missions").get(Source.SERVER).await()
+                        .toObjects(CloudMissionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                val opStatsDeferred = async {
+                    userDocRef.collection("op_stats").get(Source.SERVER).await()
+                        .toObjects(CloudOperationStat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                val memoryDeferred = async {
+                    userDocRef.collection("memory_facts").get(Source.SERVER).await()
+                        .toObjects(CloudMemoryFact::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                val mistakesDeferred = async {
+                    userDocRef.collection("mistakes").get(Source.SERVER).await()
+                        .toObjects(CloudMistakeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                }
+                val receiptsDeferred = async {
+                    userDocRef.collection("receipts").get(Source.SERVER).await()
+                }
+                val eventsDeferred = async {
+                    userDocRef.collection("currency_events").get(Source.SERVER).await()
+                }
+                CloudCollectionsFetch(
+                    questsDeferred.await(),
+                    sessionsDeferred.await(),
+                    missionsDeferred.await(),
+                    opStatsDeferred.await(),
+                    memoryDeferred.await(),
+                    mistakesDeferred.await(),
+                    receiptsDeferred.await(),
+                    eventsDeferred.await()
+                )
+            }
             val cloudReceipts = cloudReceiptsSnap.documents.map { doc ->
                 val isRefunded = doc.getBoolean("refunded") == true || doc.getString("status") == "REFUNDED"
                 CreditedPurchaseEntity(
@@ -654,8 +727,6 @@ class CloudSyncRepository(
                     purchaseState = if (isRefunded) "REFUNDED" else "VERIFIED"
                 )
             }
-
-            val cloudEventsSnap = userDocRef.collection("currency_events").get(Source.SERVER).await()
             val cloudEvents = cloudEventsSnap.documents.mapNotNull { doc ->
                 val eventId = doc.getString("eventId") ?: doc.id
                 if (eventId.isBlank()) null else {

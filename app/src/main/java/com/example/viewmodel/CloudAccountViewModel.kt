@@ -53,6 +53,12 @@ class CloudAccountViewModel(
     private val _pendingConflict = MutableStateFlow<CloudConflictSnapshot?>(null)
     val pendingConflict: StateFlow<CloudConflictSnapshot?> = _pendingConflict.asStateFlow()
 
+    private val _resolvingConflictStrategy = MutableStateFlow<CloudRestoreStrategy?>(null)
+    val resolvingConflictStrategy: StateFlow<CloudRestoreStrategy?> = _resolvingConflictStrategy.asStateFlow()
+
+    private val _conflictResolveError = MutableStateFlow<String?>(null)
+    val conflictResolveError: StateFlow<String?> = _conflictResolveError.asStateFlow()
+
     private val _heldCurrencyNotice = MutableStateFlow<HeldCurrencyNotice?>(null)
     val heldCurrencyNotice: StateFlow<HeldCurrencyNotice?> = _heldCurrencyNotice.asStateFlow()
 
@@ -169,15 +175,22 @@ class CloudAccountViewModel(
     }
 
     fun resolveConflict(strategy: CloudRestoreStrategy) {
-        if (_isDeletingAccount.value) return
+        if (_isDeletingAccount.value || _resolvingConflictStrategy.value != null) return
         activeSyncJob?.cancel()
         activeSyncJob = viewModelScope.launch {
+            _resolvingConflictStrategy.value = strategy
+            _conflictResolveError.value = null
             _isSyncing.value = true
             val res = syncRepository.syncWithStrategy(strategy)
             if (res.isSuccess) {
                 _pendingConflict.value = null
+                _conflictResolveError.value = null
                 initialCheckDone = true
+            } else {
+                _conflictResolveError.value = res.exceptionOrNull()?.localizedMessage
+                    ?: "Sync failed. Check your internet connection and tap an option to retry."
             }
+            _resolvingConflictStrategy.value = null
             _isSyncing.value = false
             handleSyncResult(res, silent = false, explicitPrefix = when (strategy) {
                 CloudRestoreStrategy.MERGE_BOTH -> "Merged device & cloud progress"
