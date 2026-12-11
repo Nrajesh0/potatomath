@@ -42,6 +42,8 @@ import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
@@ -50,11 +52,17 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,12 +70,16 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -76,6 +88,16 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.audio.SoundEffectEngine
+import com.example.billing.PlayBillingManager
+import com.example.cloud.CloudRestoreStrategy
+import com.example.cloud.CloudSyncRepository
+import com.example.cloud.CloudUiState
+import com.example.cloud.LeaderboardRepository
+import com.example.cloud.RemoteConfigManager
+import com.example.cloud.attemptAutoSignIn
+import com.example.cloud.authStateFlow
+import com.example.cloud.onGoogleSignInClicked
+import com.example.cloud.signOutGoogleAccount
 import com.example.data.model.Difficulty
 import com.example.data.model.ExamTricksCatalog
 import com.example.data.model.FactMasteryTier
@@ -117,11 +139,16 @@ import com.example.ui.screens.TrueFalseBlitzScreen
 import com.example.ui.screens.VaultProfileScreen
 import com.example.ui.screens.WorkingMemoryScreen
 import com.example.ui.theme.AppThemeAtmosphere
+import com.example.ui.theme.BricolageFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
 import com.example.ui.theme.NumSparkTheme
 import com.example.ui.theme.SurfaceThemePreset
 import com.example.viewmodel.AppViewModel
+import com.example.viewmodel.CloudAccountViewModel
 import com.example.viewmodel.GameSessionViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.delay
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_QUESTS = "quests"
@@ -193,6 +220,116 @@ fun NumSparkApp(
     val showAureliaPromoPopup by appViewModel.showAureliaPromoPopup.collectAsStateWithLifecycle()
     val showFrostThemeTour by appViewModel.showFrostThemeTour.collectAsStateWithLifecycle()
     val requestedVaultCategory by appViewModel.requestedVaultCategory.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val appScope = rememberCoroutineScope()
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val currentUser by remember { Firebase.auth.authStateFlow() }
+        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
+    var isSigningIn by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
+    val remoteConfigManager = remember { RemoteConfigManager() }
+    val remoteFlags by remoteConfigManager.flags.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        remoteConfigManager.refreshFlags()
+        attemptAutoSignIn(
+            context = context,
+            credentialManager = credentialManager,
+            scope = appScope,
+            onAuthSuccess = {},
+            onUnauthenticated = {}
+        )
+    }
+
+    val cloudViewModel: CloudAccountViewModel? = if (currentUser != null) {
+        val uid = currentUser!!.uid
+        key(uid) {
+            viewModel<CloudAccountViewModel>(
+                key = "cloud_$uid",
+                factory = viewModelFactory {
+                    initializer {
+                        CloudAccountViewModel(
+                            syncRepository = CloudSyncRepository(
+                                context = context.applicationContext,
+                                localDao = repository.localDao
+                            ),
+                            leaderboardRepository = LeaderboardRepository(
+                                context = context.applicationContext
+                            ),
+                            currentUserId = uid
+                        )
+                    }
+                }
+            )
+        }
+    } else null
+
+    val isCloudSyncing by (cloudViewModel?.isSyncing?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
+    val lastSyncSummary by (cloudViewModel?.lastSyncSummary?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
+    val cloudSyncMessage by (cloudViewModel?.syncMessage?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
+    val pendingConflict by (cloudViewModel?.pendingConflict?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
+    val weeklyLeaderboardState by (cloudViewModel?.weeklyLeaderboardState?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(CloudUiState.Loading) })
+
+    LaunchedEffect(cloudViewModel) {
+        cloudViewModel?.runInitialSignInSyncCheck()
+    }
+
+    LaunchedEffect(cloudSyncMessage) {
+        val msg = cloudSyncMessage
+        if (msg != null) {
+            appViewModel.showToast(msg)
+            cloudViewModel?.clearSyncMessage()
+        }
+    }
+
+    // Debounced auto-sync when profile progress advances while signed in
+    LaunchedEffect(
+        cloudViewModel,
+        profile.totalSolved,
+        profile.xp,
+        profile.sparkGems,
+        profile.equippedMascotId,
+        profile.equippedThemeId
+    ) {
+        if (cloudViewModel != null && loadedProfile != null && pendingConflict == null) {
+            delay(2500L)
+            cloudViewModel.syncNow(silent = true)
+        }
+    }
+
+    val billingManager = remember(context) {
+        PlayBillingManager(
+            context = context.applicationContext,
+            onPurchaseCredited = { _, coinsDelta, gemsDelta, label ->
+                appViewModel.creditInAppPurchase(
+                    coinsDelta = coinsDelta,
+                    gemsDelta = gemsDelta,
+                    label = label,
+                    onCredited = {
+                        cloudViewModel?.syncNow(silent = true)
+                    }
+                )
+            },
+            onBillingMessage = { msg ->
+                appViewModel.showToast(msg)
+            }
+        )
+    }
+
+    DisposableEffect(billingManager) {
+        billingManager.start()
+        onDispose { billingManager.release() }
+    }
+
+    val billingState by billingManager.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(
         loadedProfile?.onboardingCompleted,
@@ -824,6 +961,11 @@ fun NumSparkApp(
                                 onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) },
                                 onOpenStore = openStore,
                                 onOpenAuth = openAuth,
+                                currentUserUid = currentUser?.uid,
+                                leaderboardState = weeklyLeaderboardState,
+                                onPublishLeaderboardScore = {
+                                    cloudViewModel?.publishLeaderboardScore(profile)
+                                },
                                 onOpenSettings = openSettings
                             )
                         }
@@ -863,6 +1005,11 @@ fun NumSparkApp(
                                     navController.popBackStack()
                                     navigateTab(ROUTE_VAULT)
                                 },
+                                billingState = billingState,
+                                remoteFlags = remoteFlags,
+                                onPurchasePack = { activity, productId ->
+                                    billingManager.launchPurchase(activity, productId)
+                                },
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -890,6 +1037,11 @@ fun NumSparkApp(
                                     appViewModel.replayGuidedTour()
                                 },
                                 onRedeemCode = appViewModel::redeemCode,
+                                currentUser = currentUser,
+                                isSyncing = isCloudSyncing,
+                                onSyncNow = {
+                                    cloudViewModel?.syncNow(silent = false)
+                                },
                                 onOpenAuth = openAuth,
                                 onOpenSignUp = openSignUp,
                                 onBack = { navController.popBackStack() }
@@ -908,10 +1060,64 @@ fun NumSparkApp(
                             val initialMode = AuthMode.entries.firstOrNull {
                                 it.name == entry.arguments?.getString("mode")
                             } ?: AuthMode.LOGIN
+                            val lastSyncLabel = lastSyncSummary?.let { summary ->
+                                "Synced Lv ${summary.level} · ${summary.questCount} quests"
+                            }
                             AuthScreen(
                                 profile = profile,
-                                onUpdateDisplayName = appViewModel::updateDisplayName,
-                                onShowToast = {},
+                                currentUser = currentUser,
+                                isSyncing = isCloudSyncing,
+                                isSigningIn = isSigningIn,
+                                authError = authError,
+                                lastSyncLabel = lastSyncLabel,
+                                onGoogleSignIn = {
+                                    isSigningIn = true
+                                    authError = null
+                                    onGoogleSignInClicked(
+                                        context = context,
+                                        credentialManager = credentialManager,
+                                        scope = appScope,
+                                        onAuthSuccess = {
+                                            isSigningIn = false
+                                            authError = null
+                                            appViewModel.showToast("Signed in with Google")
+                                        },
+                                        onAuthError = { err ->
+                                            isSigningIn = false
+                                            authError = err
+                                        },
+                                        onAuthCancelled = {
+                                            isSigningIn = false
+                                        }
+                                    )
+                                },
+                                onSyncNow = { cloudViewModel?.syncNow(silent = false) },
+                                onSignOut = {
+                                    signOutGoogleAccount(
+                                        credentialManager = credentialManager,
+                                        scope = appScope,
+                                        onSignOutComplete = {
+                                            appViewModel.showToast("Signed out — offline profile kept on device")
+                                        }
+                                    )
+                                },
+                                onDeleteCloudAccount = {
+                                    cloudViewModel?.deleteAccountAndCloudData(
+                                        onDeleted = {
+                                            signOutGoogleAccount(
+                                                credentialManager = credentialManager,
+                                                scope = appScope,
+                                                onSignOutComplete = {
+                                                    appViewModel.showToast("Cloud account and backup deleted")
+                                                }
+                                            )
+                                        },
+                                        onError = { err ->
+                                            appViewModel.showToast(err)
+                                        }
+                                    )
+                                },
+                                onShowToast = appViewModel::showToast,
                                 initialMode = initialMode,
                                 onBack = { navController.popBackStack() }
                             )
@@ -1133,6 +1339,61 @@ fun NumSparkApp(
                 hapticsEnabled = profile.hapticsEnabled,
                 onDismiss = appViewModel::dismissUnlockEvent
             )
+
+            // Cloud & Local Progress Merge Conflict Dialog
+            val activeConflict = pendingConflict
+            if (activeConflict != null) {
+                AlertDialog(
+                    onDismissRequest = {},
+                    title = {
+                        Text(
+                            text = "Choose Backup to Keep",
+                            fontFamily = BricolageFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Both this phone and your Google cloud backup have saved progress:")
+                            Text(
+                                text = "This Device: Lv ${activeConflict.localProfile.level} · ${activeConflict.localProfile.xp} XP · ${activeConflict.localProfile.bestStreak}d best",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Text(
+                                text = "Cloud Backup: Lv ${activeConflict.cloudBackup.level} · ${activeConflict.cloudBackup.xp} XP · ${activeConflict.cloudBackup.bestStreak}d best",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                cloudViewModel?.resolveConflict(CloudRestoreStrategy.MERGE_BOTH)
+                            }
+                        ) {
+                            Text("Merge Best (Recommended)", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    cloudViewModel?.resolveConflict(CloudRestoreStrategy.USE_CLOUD)
+                                }
+                            ) {
+                                Text("Use Cloud")
+                            }
+                            TextButton(
+                                onClick = {
+                                    cloudViewModel?.resolveConflict(CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL)
+                                }
+                            ) {
+                                Text("Keep Device")
+                            }
+                        }
+                    }
+                )
+            }
         }
         }
     }

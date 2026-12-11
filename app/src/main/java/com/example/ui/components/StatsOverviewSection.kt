@@ -39,11 +39,13 @@ import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
 import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.TrackChanges
 import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -69,6 +71,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
+import com.example.cloud.CloudUiState
+import com.example.cloud.WeeklyLeaderboardEntry
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.GameCatalog
 import com.example.data.model.OperationType
@@ -1207,101 +1211,353 @@ fun StatsStreakRewardsAndMilestonesCard(
 
 /**
  * Dedicated top-level Leaderboard tab content in StatsScreen (`StatsSection.LEADERBOARD`).
- * Modern minimal Coming Soon card featuring the user's equipped mascot (no fake leaderboard data).
+ * Streams live weekly rankings from Firestore when signed in, or prompts Google Sign-In when offline.
  */
 @Composable
 fun StatsLeaderboardSection(
     profile: UserProfileEntity,
+    currentUserUid: String? = null,
+    leaderboardState: CloudUiState<List<WeeklyLeaderboardEntry>> = CloudUiState.Loading,
+    onPublishScore: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
 
-    CleanCard(
-        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("stats_online_leagues_card")
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+    if (currentUserUid == null) {
+        CleanCard(
+            contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
+            modifier = modifier
+                .fillMaxWidth()
+                .testTag("stats_online_leagues_card")
         ) {
-            Box(
-                modifier = Modifier
-                    .size(124.dp)
-                    .clip(CircleShape)
-                    .background(
-                        Brush.radialGradient(
-                            colors = listOf(
-                                palette.sky.copy(alpha = 0.18f),
-                                palette.emerald.copy(alpha = 0.06f),
-                                Color.Transparent
-                            )
-                        )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                MascotAvatar2D(
-                    mascotId = profile.equippedMascotId,
-                    mood = PipMood.CHEER,
-                    hatId = profile.equippedHatId,
-                    colorId = profile.equippedColorId,
-                    fxId = profile.equippedFxId,
-                    size = 96.dp,
-                    animated = true
-                )
-            }
-
             Column(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Text(
-                    text = "Global Leaderboard",
-                    style = MaterialTheme.typography.headlineSmall.copy(
-                        fontFamily = BricolageFontFamily,
-                        fontWeight = FontWeight.ExtraBold
-                    ),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Center
-                )
-                Text(
-                    text = "Coming Soon",
-                    style = MaterialTheme.typography.labelLarge.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.6.sp
-                    ),
-                    color = palette.emeraldDeep
-                )
-                Text(
-                    text = "Live weekly rankings and seasonal leagues are on the way.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 280.dp)
+                Box(
+                    modifier = Modifier
+                        .size(120.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    palette.sky.copy(alpha = 0.18f),
+                                    palette.emerald.copy(alpha = 0.06f),
+                                    Color.Transparent
+                                )
+                            )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MascotAvatar2D(
+                        mascotId = profile.equippedMascotId,
+                        mood = PipMood.CHEER,
+                        hatId = profile.equippedHatId,
+                        colorId = profile.equippedColorId,
+                        fxId = profile.equippedFxId,
+                        size = 92.dp,
+                        animated = true
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "Weekly Global League",
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontFamily = BricolageFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center
+                    )
+                    Text(
+                        text = "Sign in with Google to compete on live weekly XP & QPM rankings.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 280.dp)
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
+
+                ChunkyButton(
+                    text = "Sign In with Google",
+                    containerColor = palette.emerald,
+                    contentColor = palette.contentColorFor(palette.emerald),
+                    height = 44.dp,
+                    horizontalPadding = 22.dp,
+                    onClick = {
+                        SoundEffectEngine.playTap()
+                        onOpenAuth()
+                    },
+                    testTag = "leaderboard_connect_account_btn"
                 )
             }
+        }
+        return
+    }
 
-            Spacer(Modifier.height(2.dp))
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        ObsidianHeroCard(
+            glowColor = palette.heroAccent,
+            contentPadding = PaddingValues(18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("stats_online_leagues_card")
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    MascotAvatar2D(
+                        mascotId = profile.equippedMascotId,
+                        mood = PipMood.CHEER,
+                        hatId = profile.equippedHatId,
+                        colorId = profile.equippedColorId,
+                        fxId = profile.equippedFxId,
+                        size = 46.dp,
+                        animated = true
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "WEEKLY GLOBAL LEAGUE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.0.sp
+                            ),
+                            color = palette.heroAccent
+                        )
+                        Text(
+                            text = "${profile.displayName} · ${profile.xp} XP",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = BricolageFontFamily,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = palette.heroInk,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = String.format(Locale.US, "Peak %.1f QPM · ELO %d", profile.bestQpm, profile.botElo),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.heroMutedInk
+                        )
+                    }
+                }
 
-            ChunkyButton(
-                text = "Sign In for Launch",
-                containerColor = palette.emerald,
-                contentColor = palette.contentColorFor(palette.emerald),
-                height = 44.dp,
-                horizontalPadding = 22.dp,
-                onClick = {
-                    SoundEffectEngine.playTap()
-                    onOpenAuth()
-                },
-                testTag = "leaderboard_connect_account_btn"
-            )
+                Spacer(Modifier.width(10.dp))
+
+                ChunkyButton(
+                    text = "Sync",
+                    leadingIcon = Icons.Rounded.Refresh,
+                    containerColor = palette.heroAccent,
+                    contentColor = palette.onHeroAccent,
+                    height = 38.dp,
+                    horizontalPadding = 12.dp,
+                    onClick = {
+                        SoundEffectEngine.playTap()
+                        onPublishScore()
+                    },
+                    testTag = "leaderboard_publish_btn"
+                )
+            }
+        }
+
+        when (leaderboardState) {
+            is CloudUiState.Idle,
+            is CloudUiState.Loading -> {
+                CleanCard(contentPadding = PaddingValues(28.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(color = palette.emerald, modifier = Modifier.size(28.dp))
+                        Text(
+                            text = "Loading weekly standings...",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            is CloudUiState.Error -> {
+                CleanCard(contentPadding = PaddingValues(22.dp)) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = leaderboardState.message,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.coralDeep,
+                            textAlign = TextAlign.Center
+                        )
+                        ChunkyButton(
+                            text = "Retry",
+                            height = 40.dp,
+                            onClick = onPublishScore,
+                            testTag = "leaderboard_retry_btn"
+                        )
+                    }
+                }
+            }
+
+            is CloudUiState.Success -> {
+                val entries = leaderboardState.data
+                if (entries.isEmpty()) {
+                    CleanCard(contentPadding = PaddingValues(24.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Public,
+                                contentDescription = null,
+                                tint = palette.skyDeep,
+                                modifier = Modifier.size(34.dp)
+                            )
+                            Text(
+                                text = "Be first on this week's board!",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = BricolageFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            ChunkyButton(
+                                text = "Post My Score",
+                                height = 40.dp,
+                                onClick = onPublishScore,
+                                testTag = "leaderboard_post_first_btn"
+                            )
+                        }
+                    }
+                } else {
+                    CleanCard(contentPadding = PaddingValues(vertical = 8.dp, horizontal = 14.dp)) {
+                        entries.forEachIndexed { index, entry ->
+                            val rank = index + 1
+                            val isMe = entry.userId == currentUserUid
+                            val rankColor = when (rank) {
+                                1 -> palette.amberDeep
+                                2 -> palette.skyDeep
+                                3 -> palette.coralDeep
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (isMe) palette.emeraldSoft.copy(alpha = 0.55f) else Color.Transparent)
+                                    .padding(horizontal = 10.dp, vertical = 10.dp)
+                                    .testTag("leaderboard_row_$rank"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "#$rank",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = rankColor,
+                                    modifier = Modifier.width(34.dp)
+                                )
+                                MascotAvatar2D(
+                                    mascotId = entry.equippedMascotId,
+                                    mood = if (rank <= 3) PipMood.CHEER else PipMood.IDLE,
+                                    hatId = entry.equippedHatId,
+                                    colorId = entry.equippedColorId,
+                                    size = 36.dp,
+                                    animated = false
+                                )
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        Text(
+                                            text = entry.displayName.ifBlank { "Speedster" },
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = if (isMe) FontWeight.ExtraBold else FontWeight.Bold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        if (isMe) {
+                                            Text(
+                                                text = "YOU",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    fontSize = 9.sp
+                                                ),
+                                                color = palette.emeraldDeep
+                                            )
+                                        }
+                                        if (entry.prestigeStars > 0) {
+                                            Text(
+                                                text = "★${entry.prestigeStars}",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = palette.amberDeep
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = String.format(Locale.US, "%.1f QPM · %d ELO", entry.bestQpm, entry.botElo),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    text = "${entry.weeklyXp} XP",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = if (isMe) palette.emeraldDeep else MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (index < entries.lastIndex) {
+                                HorizontalDivider(
+                                    color = palette.border.copy(alpha = 0.3f),
+                                    thickness = 0.7.dp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
+
 
 
 

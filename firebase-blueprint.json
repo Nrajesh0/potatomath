@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "UserCloudBackup": {
+      "title": "UserCloudBackup",
+      "description": "Cloud backup snapshot of a Potato Math learner's profile, currencies, equipped companions, unlocks, and preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner."
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Learner display nickname (1-30 chars)."
+        },
+        "xp": {
+          "type": "integer",
+          "description": "Total experience points."
+        },
+        "level": {
+          "type": "integer",
+          "description": "Current learner level."
+        },
+        "sparkCoins": {
+          "type": "integer",
+          "description": "Soft coin balance."
+        },
+        "sparkGems": {
+          "type": "integer",
+          "description": "Premium gem balance."
+        },
+        "currentStreak": {
+          "type": "integer",
+          "description": "Active daily streak length."
+        },
+        "bestStreak": {
+          "type": "integer",
+          "description": "All-time best daily streak."
+        },
+        "lastPlayedEpochDay": {
+          "type": "integer",
+          "description": "Most recent active epoch day."
+        },
+        "botElo": {
+          "type": "integer",
+          "description": "Bot arena Elo rating."
+        },
+        "totalSolved": {
+          "type": "integer",
+          "description": "Total questions answered."
+        },
+        "totalCorrect": {
+          "type": "integer",
+          "description": "Total questions answered correctly."
+        },
+        "bestQpm": {
+          "type": "number",
+          "description": "Personal best questions per minute."
+        },
+        "bestScore": {
+          "type": "integer",
+          "description": "Personal best single-run score."
+        },
+        "streakFreezes": {
+          "type": "integer",
+          "description": "Held streak freeze shields."
+        },
+        "prestigeStars": {
+          "type": "integer",
+          "description": "Mastery prestige stars."
+        },
+        "equippedMascotId": {
+          "type": "string"
+        },
+        "equippedThemeId": {
+          "type": "string"
+        },
+        "equippedHatId": {
+          "type": "string"
+        },
+        "equippedColorId": {
+          "type": "string"
+        },
+        "equippedFxId": {
+          "type": "string"
+        },
+        "unlockedRewardIds": {
+          "type": "array",
+          "description": "Unlocked reward and mascot IDs."
+        },
+        "claimedChestIds": {
+          "type": "array",
+          "description": "Claimed chest IDs."
+        },
+        "completedLessonIds": {
+          "type": "string"
+        },
+        "mascotSavedCoats": {
+          "type": "string"
+        },
+        "claimedStreakMilestones": {
+          "type": "string"
+        },
+        "lastStreakRewardEpochDay": {
+          "type": "integer"
+        },
+        "dailyGoalMinutes": {
+          "type": "integer"
+        },
+        "autoSubmitEnabled": {
+          "type": "boolean"
+        },
+        "hapticsEnabled": {
+          "type": "boolean"
+        },
+        "soundEnabled": {
+          "type": "boolean"
+        },
+        "mascotVoicesEnabled": {
+          "type": "boolean"
+        },
+        "numpadCalculatorLayout": {
+          "type": "boolean"
+        },
+        "surfaceThemeId": {
+          "type": "string"
+        },
+        "accentColorId": {
+          "type": "string"
+        },
+        "soundPackId": {
+          "type": "string"
+        },
+        "syncVersion": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp() on every write."
+        }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "xp",
+        "level",
+        "sparkCoins",
+        "sparkGems",
+        "currentStreak",
+        "bestStreak",
+        "totalSolved",
+        "totalCorrect",
+        "bestQpm",
+        "bestScore",
+        "syncVersion",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudQuestNode": {
+      "title": "CloudQuestNode",
+      "description": "Per-node quest completion progress synced under users/{userId}/quests/{nodeId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "nodeId": { "type": "string" },
+        "starsEarned": { "type": "integer" },
+        "bestScore": { "type": "integer" },
+        "bestAccuracy": { "type": "integer" },
+        "consecutiveFailures": { "type": "integer" },
+        "completedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "nodeId", "starsEarned", "bestScore", "bestAccuracy", "createdAt", "updatedAt"]
+    },
+    "CloudSessionRecord": {
+      "title": "CloudSessionRecord",
+      "description": "Synced training session summary under users/{userId}/sessions/{sessionId}.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "timestampMillis": { "type": "integer" },
+        "epochDay": { "type": "integer" },
+        "mode": { "type": "string" },
+        "difficulty": { "type": "string" },
+        "durationSeconds": { "type": "integer" },
+        "totalAnswered": { "type": "integer" },
+        "correctCount": { "type": "integer" },
+        "wrongCount": { "type": "integer" },
+        "accuracyPercent": { "type": "integer" },
+        "score": { "type": "integer" },
+        "qpm": { "type": "number" },
+        "maxCombo": { "type": "integer" },
+        "peakTier": { "type": "integer" },
+        "xpEarned": { "type": "integer" },
+        "coinsEarned": { "type": "integer" },
+        "botName": { "type": "string" },
+        "botScore": { "type": "integer" },
+        "wonBotMatch": { "type": "boolean" },
+        "questNodeId": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "timestampMillis",
+        "epochDay",
+        "mode",
+        "difficulty",
+        "score",
+        "qpm",
+        "accuracyPercent",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WeeklyLeaderboardEntry": {
+      "title": "WeeklyLeaderboardEntry",
+      "description": "Public non-PII weekly ranking record for signed-in learners.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "weekKey": { "type": "string" },
+        "displayName": { "type": "string" },
+        "equippedMascotId": { "type": "string" },
+        "equippedHatId": { "type": "string" },
+        "equippedColorId": { "type": "string" },
+        "prestigeStars": { "type": "integer" },
+        "weeklyXp": { "type": "integer" },
+        "bestQpm": { "type": "number" },
+        "botElo": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "weekKey",
+        "displayName",
+        "equippedMascotId",
+        "weeklyXp",
+        "bestQpm",
+        "botElo",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserCloudBackup" },
+      "description": "Owner-private cloud backup snapshot for profile, currencies, and unlocks."
+    },
+    "/users/{userId}/quests/{nodeId}": {
+      "schema": { "$ref": "#/entities/CloudQuestNode" },
+      "description": "Owner-private quest progress records."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/CloudSessionRecord" },
+      "description": "Owner-private synced training runs."
+    },
+    "/weekly_leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/WeeklyLeaderboardEntry" },
+      "description": "Weekly global leaderboard rankings readable by signed-in users, writable only by entry owner."
+    }
+  }
+}

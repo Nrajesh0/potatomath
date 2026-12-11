@@ -6,7 +6,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,24 +25,23 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MailOutline
-import androidx.compose.material.icons.rounded.PersonOutline
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -55,34 +54,45 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.UserProfileEntity
 import com.example.ui.components.AtmosphericScreenCanvas
+import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
+import com.example.ui.components.MascotAvatar2D
+import com.example.ui.components.ObsidianHeroCard
+import com.example.ui.components.PipMood
 import com.example.ui.components.SegmentedControl
 import com.example.ui.theme.BricolageFontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
+import com.google.firebase.auth.FirebaseUser
 
 enum class AuthMode(val label: String) {
     LOGIN("Sign In"),
-    SIGN_UP("Sign Up"),
-    FORGOT_PASSWORD("Reset")
+    SIGN_UP("Create Account")
 }
 
 @Composable
 fun AuthScreen(
     profile: UserProfileEntity,
-    onUpdateDisplayName: (String) -> Unit,
-    onShowToast: (String) -> Unit,
+    currentUser: FirebaseUser? = null,
+    isSyncing: Boolean = false,
+    isSigningIn: Boolean = false,
+    authError: String? = null,
+    lastSyncLabel: String? = null,
+    onGoogleSignIn: () -> Unit = {},
+    onSyncNow: () -> Unit = {},
+    onSignOut: () -> Unit = {},
+    onDeleteCloudAccount: () -> Unit = {},
+    onShowToast: (String) -> Unit = {},
     onBack: () -> Unit,
     initialMode: AuthMode = AuthMode.LOGIN,
     modifier: Modifier = Modifier
@@ -91,13 +101,7 @@ fun AuthScreen(
     val palette = LocalNumSparkPalette.current
 
     var mode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
-    var displayName by rememberSaveable { mutableStateOf(profile.displayName) }
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var statusBanner by remember { mutableStateOf<String?>(null) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
+    var showDeleteConfirm by remember { mutableStateOf(false) }
     val primaryTabs = remember { listOf(AuthMode.LOGIN, AuthMode.SIGN_UP) }
 
     AtmosphericScreenCanvas(modifier = modifier, auraColor = palette.emerald) {
@@ -111,7 +115,6 @@ fun AuthScreen(
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 48.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Minimal Back Top Bar
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -135,39 +138,230 @@ fun AuthScreen(
                 }
             }
 
-            // Editorial Header Title & Subtitle
-            item {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = when (mode) {
-                            AuthMode.LOGIN -> "Welcome back"
-                            AuthMode.SIGN_UP -> "Create account"
-                            AuthMode.FORGOT_PASSWORD -> "Reset password"
-                        },
-                        style = MaterialTheme.typography.headlineMedium.copy(
-                            fontFamily = BricolageFontFamily,
-                            fontWeight = FontWeight.ExtraBold,
-                            letterSpacing = (-0.4).sp
-                        ),
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        text = when (mode) {
-                            AuthMode.LOGIN -> "Sign in to back up your streak, companions, and progress across devices."
-                            AuthMode.SIGN_UP -> "Set up your cloud account for cross-device backup and seasonal leaderboards."
-                            AuthMode.FORGOT_PASSWORD -> "Enter your account email and we'll send a password recovery link."
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+            if (currentUser != null) {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "Cloud Account",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = BricolageFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.4).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "Your progress, companions, and weekly league rank sync automatically.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
-            }
 
-            // Mode Segmented Switcher (Sign In | Sign Up)
-            if (mode != AuthMode.FORGOT_PASSWORD) {
+                item {
+                    ObsidianHeroCard(
+                        glowColor = palette.heroAccent,
+                        cornerRadius = 26.dp,
+                        contentPadding = PaddingValues(20.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("auth_signed_in_hero")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.radialGradient(
+                                                colors = listOf(
+                                                    palette.heroAccent.copy(alpha = 0.28f),
+                                                    palette.heroSurfaceElevated
+                                                )
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    MascotAvatar2D(
+                                        mascotId = profile.equippedMascotId,
+                                        mood = PipMood.CHEER,
+                                        hatId = profile.equippedHatId,
+                                        colorId = profile.equippedColorId,
+                                        fxId = profile.equippedFxId,
+                                        size = 48.dp,
+                                        animated = true
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = "CLOUD SYNC ACTIVE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.1.sp
+                                        ),
+                                        color = palette.heroAccent
+                                    )
+                                    Text(
+                                        text = currentUser.displayName?.takeIf { it.isNotBlank() }
+                                            ?: profile.displayName,
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontFamily = BricolageFontFamily,
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = palette.heroInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = currentUser.email ?: "Signed in with Google",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.heroMutedInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.1f))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Lv ${profile.level} · ${profile.xp} XP · ${profile.currentStreak}d streak",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                        color = palette.heroInk
+                                    )
+                                    Text(
+                                        text = lastSyncLabel ?: "Automatic cloud sync enabled",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.heroMutedInk
+                                    )
+                                }
+                                Icon(
+                                    imageVector = Icons.Rounded.CloudDone,
+                                    contentDescription = "Synced",
+                                    tint = palette.heroAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            ChunkyButton(
+                                text = if (isSyncing) "Syncing..." else "Sync Backup Now",
+                                leadingIcon = Icons.Rounded.Sync,
+                                enabled = !isSyncing,
+                                containerColor = palette.heroAccent,
+                                contentColor = palette.onHeroAccent,
+                                height = 46.dp,
+                                onClick = {
+                                    SoundEffectEngine.playTap()
+                                    onSyncNow()
+                                },
+                                testTag = "auth_sync_now_button",
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
+                item {
+                    CleanCard(contentPadding = PaddingValues(18.dp)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    SoundEffectEngine.playTap()
+                                    onSignOut()
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("auth_sign_out_button"),
+                                shape = RoundedCornerShape(16.dp),
+                                border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f))
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.Logout,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "Sign Out",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                )
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    SoundEffectEngine.playTap()
+                                    showDeleteConfirm = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("auth_delete_account_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteForever,
+                                    contentDescription = null,
+                                    tint = palette.coralDeep,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "Delete Cloud Account & Data",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                    color = palette.coralDeep
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                item {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = if (mode == AuthMode.LOGIN) "Welcome back" else "Create cloud profile",
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = BricolageFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = (-0.4).sp
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                        Text(
+                            text = "Sign in with Google to back up your streak, companions, and join the Weekly Global League.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
                 item {
                     SegmentedControl(
                         options = primaryTabs,
@@ -177,360 +371,232 @@ fun AuthScreen(
                         onSelect = { selected ->
                             SoundEffectEngine.playTap()
                             mode = selected
-                            errorMessage = null
-                            statusBanner = null
                         }
                     )
                 }
-            }
 
-            // Main 2026 Auth Card
-            item {
-                CleanCard(
-                    contentPadding = PaddingValues(20.dp)
-                ) {
-                    AnimatedContent(
-                        targetState = mode,
-                        transitionSpec = { fadeIn() togetherWith fadeOut() },
-                        label = "auth_mode_transition"
-                    ) { activeMode ->
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(14.dp)
-                        ) {
-                            if (activeMode != AuthMode.FORGOT_PASSWORD) {
-                                OutlinedButton(
-                                    onClick = {
-                                        SoundEffectEngine.playTap()
-                                        errorMessage = null
-                                        statusBanner = "Google Cloud Sync is rolling out in the next update. Your offline progress is safely stored on this device."
-                                        onShowToast("Google Cloud Sync launching soon")
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("auth_google_button"),
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.dp, palette.border.copy(alpha = 0.75f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = palette.subtleSurface,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    )
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = palette.emeraldSoft,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "G",
-                                                fontFamily = BricolageFontFamily,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 13.sp,
-                                                color = palette.emeraldDeep
-                                            )
-                                        }
-                                    }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        text = if (activeMode == AuthMode.LOGIN) "Continue with Google" else "Sign up with Google",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.weight(1f),
-                                        color = palette.border.copy(alpha = 0.5f)
-                                    )
-                                    Text(
-                                        text = "or email",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    HorizontalDivider(
-                                        modifier = Modifier.weight(1f),
-                                        color = palette.border.copy(alpha = 0.5f)
-                                    )
-                                }
-                            }
-
-                            if (activeMode == AuthMode.SIGN_UP) {
-                                OutlinedTextField(
-                                    value = displayName,
-                                    onValueChange = {
-                                        displayName = it
-                                        errorMessage = null
-                                    },
-                                    label = { Text("Player Nickname") },
-                                    placeholder = { Text("e.g. SpeedSolver") },
-                                    singleLine = true,
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PersonOutline,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(16.dp),
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Text,
-                                        imeAction = ImeAction.Next
-                                    ),
-                                    colors = authTextFieldColors(palette.emerald, palette.border),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("auth_name_input")
-                                )
-                            }
-
-                            OutlinedTextField(
-                                value = email,
-                                onValueChange = {
-                                    email = it.trim()
-                                    errorMessage = null
-                                },
-                                label = { Text("Email address") },
-                                placeholder = { Text("you@example.com") },
-                                singleLine = true,
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MailOutline,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                },
-                                shape = RoundedCornerShape(16.dp),
-                                keyboardOptions = KeyboardOptions(
-                                    keyboardType = KeyboardType.Email,
-                                    imeAction = if (activeMode == AuthMode.FORGOT_PASSWORD) ImeAction.Done else ImeAction.Next
-                                ),
-                                colors = authTextFieldColors(palette.emerald, palette.border),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_email_input")
-                            )
-
-                            if (activeMode != AuthMode.FORGOT_PASSWORD) {
-                                OutlinedTextField(
-                                    value = password,
-                                    onValueChange = {
-                                        password = it
-                                        errorMessage = null
-                                    },
-                                    label = { Text("Password") },
-                                    placeholder = { Text("Minimum 6 characters") },
-                                    singleLine = true,
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Lock,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(20.dp)
-                                        )
-                                    },
-                                    trailingIcon = {
-                                        IconButton(
-                                            onClick = { passwordVisible = !passwordVisible },
-                                            modifier = Modifier.testTag("auth_toggle_password")
-                                        ) {
-                                            Icon(
-                                                imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                                modifier = Modifier.size(20.dp)
-                                            )
-                                        }
-                                    },
-                                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                                    shape = RoundedCornerShape(16.dp),
-                                    keyboardOptions = KeyboardOptions(
-                                        keyboardType = KeyboardType.Password,
-                                        imeAction = ImeAction.Done
-                                    ),
-                                    colors = authTextFieldColors(palette.emerald, palette.border),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("auth_password_input")
-                                )
-                            }
-
-                            if (activeMode == AuthMode.LOGIN) {
+                item {
+                    CleanCard(contentPadding = PaddingValues(20.dp)) {
+                        AnimatedContent(
+                            targetState = mode,
+                            transitionSpec = { fadeIn() togetherWith fadeOut() },
+                            label = "auth_mode_transition"
+                        ) { activeMode ->
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(16.dp)
+                            ) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp)
                                 ) {
-                                    Text(
-                                        text = "Forgot password?",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = palette.emeraldDeep,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .clickable {
-                                                SoundEffectEngine.playTap()
-                                                mode = AuthMode.FORGOT_PASSWORD
-                                                errorMessage = null
-                                                statusBanner = null
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 4.dp)
-                                            .testTag("auth_forgot_password_link")
+                                    MascotAvatar2D(
+                                        mascotId = profile.equippedMascotId,
+                                        mood = PipMood.CHEER,
+                                        hatId = profile.equippedHatId,
+                                        colorId = profile.equippedColorId,
+                                        fxId = profile.equippedFxId,
+                                        size = 56.dp,
+                                        animated = true
                                     )
-                                }
-                            }
-
-                            if (errorMessage != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = palette.coralSoft,
-                                    border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.35f))
-                                ) {
-                                    Text(
-                                        text = errorMessage.orEmpty(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.coralDeep,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                                    )
-                                }
-                            }
-
-                            if (statusBanner != null) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = palette.emeraldSoft,
-                                    border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.35f))
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CheckCircle,
-                                            contentDescription = null,
-                                            tint = palette.emeraldDeep,
-                                            modifier = Modifier.size(18.dp)
-                                        )
                                         Text(
-                                            text = statusBanner.orEmpty(),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                            text = "${profile.displayName} · Lv ${profile.level}",
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = BricolageFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
+                                        Text(
+                                            text = "${profile.currentStreak}d streak · ${profile.xp} XP ready to sync",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
                                 }
-                            }
 
-                            Button(
-                                onClick = {
-                                    SoundEffectEngine.playTap()
-                                    val cleanEmail = email.trim()
-                                    if (cleanEmail.isBlank() || !cleanEmail.contains("@")) {
-                                        errorMessage = "Please enter a valid email address."
-                                        return@Button
+                                if (authError != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = palette.coralSoft,
+                                        border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.35f))
+                                    ) {
+                                        Text(
+                                            text = authError,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.coralDeep,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                        )
                                     }
-                                    if (activeMode != AuthMode.FORGOT_PASSWORD && password.length < 6) {
-                                        errorMessage = "Password must be at least 6 characters."
-                                        return@Button
-                                    }
-                                    errorMessage = null
-                                    when (activeMode) {
-                                        AuthMode.LOGIN -> {
-                                            statusBanner = "Cloud sync is launching soon. Your local profile (${profile.displayName}) remains active."
-                                            onShowToast("Firebase Cloud Sync launching soon")
-                                        }
-                                        AuthMode.SIGN_UP -> {
-                                            val cleanName = displayName.trim()
-                                            if (cleanName.isNotEmpty() && cleanName != profile.displayName) {
-                                                onUpdateDisplayName(cleanName)
-                                            }
-                                            statusBanner = "Profile name saved! Firebase Cloud Sync is launching in the next update."
-                                            onShowToast("Profile saved · Cloud sync launching soon")
-                                        }
-                                        AuthMode.FORGOT_PASSWORD -> {
-                                            statusBanner = "If an account matches $cleanEmail, a reset link will be sent once Cloud Auth goes live."
-                                            onShowToast("Password reset queued")
-                                        }
-                                    }
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(50.dp)
-                                    .testTag("auth_submit_button"),
-                                shape = RoundedCornerShape(16.dp),
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = palette.emerald,
-                                    contentColor = palette.contentColorFor(palette.emerald)
-                                )
-                            ) {
-                                Text(
-                                    text = when (activeMode) {
-                                        AuthMode.LOGIN -> "Sign In"
-                                        AuthMode.SIGN_UP -> "Create Account"
-                                        AuthMode.FORGOT_PASSWORD -> "Send Reset Link"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
-                                )
-                            }
+                                }
 
-                            if (activeMode == AuthMode.FORGOT_PASSWORD) {
-                                TextButton(
+                                Button(
                                     onClick = {
                                         SoundEffectEngine.playTap()
-                                        mode = AuthMode.LOGIN
-                                        errorMessage = null
-                                        statusBanner = null
+                                        onGoogleSignIn()
                                     },
+                                    enabled = !isSigningIn,
                                     modifier = Modifier
-                                        .align(Alignment.CenterHorizontally)
-                                        .testTag("auth_back_to_login_button")
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .testTag("auth_google_button"),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.emerald,
+                                        contentColor = palette.contentColorFor(palette.emerald)
+                                    )
                                 ) {
-                                    Text(
-                                        text = "Back to Sign In",
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = palette.emeraldDeep
+                                    if (isSigningIn) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.4.dp,
+                                            color = palette.contentColorFor(palette.emerald)
+                                        )
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            text = "Connecting...",
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
+                                        )
+                                    } else {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = Color.White,
+                                            modifier = Modifier.size(24.dp)
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Text(
+                                                    text = "G",
+                                                    fontFamily = BricolageFontFamily,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 13.sp,
+                                                    color = palette.emeraldDeep
+                                                )
+                                            }
+                                        }
+                                        Spacer(Modifier.width(10.dp))
+                                        Text(
+                                            text = if (activeMode == AuthMode.LOGIN) {
+                                                "Continue with Google"
+                                            } else {
+                                                "Create Account with Google"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold)
+                                        )
+                                    }
+                                }
+
+                                HorizontalDivider(color = palette.border.copy(alpha = 0.4f))
+
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    AuthBenefitLine(
+                                        icon = Icons.Rounded.CloudDone,
+                                        text = "Encrypted Firebase backup & cross-device restore",
+                                        tint = palette.emeraldDeep
+                                    )
+                                    AuthBenefitLine(
+                                        icon = Icons.Rounded.Leaderboard,
+                                        text = "Compete in live Weekly Global Leagues",
+                                        tint = palette.skyDeep
+                                    )
+                                    AuthBenefitLine(
+                                        icon = Icons.Rounded.CheckCircle,
+                                        text = "Offline drills & quests always stay unlocked without sign-in",
+                                        tint = palette.amberDeep
                                     )
                                 }
                             }
                         }
                     }
                 }
-            }
 
-            // Subtle plain text action instead of pill/offline banner boxes
-            item {
-                Box(
-                    modifier = Modifier.fillMaxWidth(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    TextButton(
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            onBack()
-                        },
-                        modifier = Modifier.testTag("auth_continue_offline_button")
+                item {
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Continue without an account",
-                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        TextButton(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onShowToast("Continuing offline")
+                                onBack()
+                            },
+                            modifier = Modifier.testTag("auth_continue_offline_button")
+                        ) {
+                            Text(
+                                text = "Continue without an account",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                 }
             }
         }
     }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = {
+                Text(
+                    text = "Delete Cloud Account?",
+                    fontFamily = BricolageFontFamily,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            },
+            text = {
+                Text(
+                    text = "This permanently deletes your cloud backup, session records, and leaderboard rank from Firebase. Local progress on this phone stays untouched."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteCloudAccount()
+                    }
+                ) {
+                    Text(
+                        text = "Delete Forever",
+                        color = palette.coralDeep,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 }
 
 @Composable
-private fun authTextFieldColors(focusColor: Color, borderColor: Color) = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = focusColor,
-    unfocusedBorderColor = borderColor.copy(alpha = 0.75f),
-    focusedContainerColor = MaterialTheme.colorScheme.surface,
-    unfocusedContainerColor = MaterialTheme.colorScheme.surface
-)
+private fun AuthBenefitLine(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    text: String,
+    tint: Color
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(18.dp)
+        )
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}

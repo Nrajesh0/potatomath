@@ -1,0 +1,261 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserCloudBackup(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+        data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
+        data.level is int && data.level >= 1 && data.level <= 10000 &&
+        data.sparkCoins is int && data.sparkCoins >= 0 && data.sparkCoins <= 100000000 &&
+        data.sparkGems is int && data.sparkGems >= 0 && data.sparkGems <= 10000000 &&
+        data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 50000 &&
+        data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 50000 &&
+        (!('lastPlayedEpochDay' in data) || (data.lastPlayedEpochDay is int && data.lastPlayedEpochDay >= 0)) &&
+        (!('botElo' in data) || (data.botElo is int && data.botElo >= 0 && data.botElo <= 10000)) &&
+        data.totalSolved is int && data.totalSolved >= 0 &&
+        data.totalCorrect is int && data.totalCorrect >= 0 &&
+        (data.bestQpm is number) && data.bestQpm >= 0 && data.bestQpm <= 500 &&
+        data.bestScore is int && data.bestScore >= 0 &&
+        (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 20)) &&
+        (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
+        (!('equippedMascotId' in data) || (data.equippedMascotId is string && data.equippedMascotId.size() <= 64)) &&
+        (!('equippedThemeId' in data) || (data.equippedThemeId is string && data.equippedThemeId.size() <= 64)) &&
+        (!('equippedHatId' in data) || (data.equippedHatId is string && data.equippedHatId.size() <= 64)) &&
+        (!('equippedColorId' in data) || (data.equippedColorId is string && data.equippedColorId.size() <= 64)) &&
+        (!('equippedFxId' in data) || (data.equippedFxId is string && data.equippedFxId.size() <= 64)) &&
+        (!('unlockedRewardIds' in data) || (data.unlockedRewardIds is list && data.unlockedRewardIds.size() <= 300 && (data.unlockedRewardIds.size() == 0 || data.unlockedRewardIds[0] is string))) &&
+        (!('claimedChestIds' in data) || (data.claimedChestIds is list && data.claimedChestIds.size() <= 100 && (data.claimedChestIds.size() == 0 || data.claimedChestIds[0] is string))) &&
+        (!('completedLessonIds' in data) || (data.completedLessonIds is string && data.completedLessonIds.size() <= 1500)) &&
+        (!('mascotSavedCoats' in data) || (data.mascotSavedCoats is string && data.mascotSavedCoats.size() <= 1500)) &&
+        (!('claimedStreakMilestones' in data) || (data.claimedStreakMilestones is string && data.claimedStreakMilestones.size() <= 300)) &&
+        (!('lastStreakRewardEpochDay' in data) || (data.lastStreakRewardEpochDay is int && data.lastStreakRewardEpochDay >= 0)) &&
+        (!('dailyGoalMinutes' in data) || (data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 1 && data.dailyGoalMinutes <= 180)) &&
+        (!('autoSubmitEnabled' in data) || data.autoSubmitEnabled is bool) &&
+        (!('hapticsEnabled' in data) || data.hapticsEnabled is bool) &&
+        (!('soundEnabled' in data) || data.soundEnabled is bool) &&
+        (!('mascotVoicesEnabled' in data) || data.mascotVoicesEnabled is bool) &&
+        (!('numpadCalculatorLayout' in data) || data.numpadCalculatorLayout is bool) &&
+        (!('surfaceThemeId' in data) || (data.surfaceThemeId is string && data.surfaceThemeId.size() <= 64)) &&
+        (!('accentColorId' in data) || (data.accentColorId is string && data.accentColorId.size() <= 64)) &&
+        (!('soundPackId' in data) || (data.soundPackId is string && data.soundPackId.size() <= 64)) &&
+        data.syncVersion is int && data.syncVersion >= 1 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudQuestNode(data, userId, nodeId) {
+      return data.userId is string && data.userId == userId &&
+        data.nodeId is string && data.nodeId == nodeId &&
+        data.starsEarned is int && data.starsEarned >= 0 && data.starsEarned <= 3 &&
+        data.bestScore is int && data.bestScore >= 0 &&
+        data.bestAccuracy is int && data.bestAccuracy >= 0 && data.bestAccuracy <= 100 &&
+        (!('consecutiveFailures' in data) || (data.consecutiveFailures is int && data.consecutiveFailures >= 0)) &&
+        (!('completedAtMillis' in data) || (data.completedAtMillis is int && data.completedAtMillis >= 0)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudSession(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.timestampMillis is int && data.timestampMillis >= 0 &&
+        data.epochDay is int && data.epochDay >= 0 &&
+        data.mode is string && data.mode.size() >= 1 && data.mode.size() <= 48 &&
+        data.difficulty is string && data.difficulty.size() >= 1 && data.difficulty.size() <= 24 &&
+        (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 3600)) &&
+        (!('totalAnswered' in data) || (data.totalAnswered is int && data.totalAnswered >= 0)) &&
+        (!('correctCount' in data) || (data.correctCount is int && data.correctCount >= 0)) &&
+        (!('wrongCount' in data) || (data.wrongCount is int && data.wrongCount >= 0)) &&
+        data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
+        data.score is int && data.score >= 0 &&
+        (data.qpm is number) && data.qpm >= 0 && data.qpm <= 500 &&
+        (!('maxCombo' in data) || (data.maxCombo is int && data.maxCombo >= 0)) &&
+        (!('peakTier' in data) || (data.peakTier is int && data.peakTier >= 0)) &&
+        (!('xpEarned' in data) || (data.xpEarned is int && data.xpEarned >= 0)) &&
+        (!('coinsEarned' in data) || (data.coinsEarned is int && data.coinsEarned >= 0)) &&
+        (!('botName' in data) || (data.botName is string && data.botName.size() <= 48)) &&
+        (!('botScore' in data) || (data.botScore is int && data.botScore >= 0)) &&
+        (!('wonBotMatch' in data) || data.wonBotMatch is bool) &&
+        (!('questNodeId' in data) || (data.questNodeId is string && data.questNodeId.size() <= 64)) &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidLeaderboardEntry(data, entryId) {
+      return data.userId is string && data.userId == request.auth.uid &&
+        data.weekKey is string && data.weekKey.size() >= 4 && data.weekKey.size() <= 24 &&
+        data.weekKey.matches('^[a-zA-Z0-9_\\-]+$') &&
+        entryId == (data.weekKey + '_' + request.auth.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
+        data.equippedMascotId is string && data.equippedMascotId.size() >= 1 && data.equippedMascotId.size() <= 64 &&
+        (!('equippedHatId' in data) || (data.equippedHatId is string && data.equippedHatId.size() <= 64)) &&
+        (!('equippedColorId' in data) || (data.equippedColorId is string && data.equippedColorId.size() <= 64)) &&
+        (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
+        data.weeklyXp is int && data.weeklyXp >= 0 && data.weeklyXp <= 2000000 &&
+        (data.bestQpm is number) && data.bestQpm >= 0 && data.bestQpm <= 250 &&
+        data.botElo is int && data.botElo >= 0 && data.botElo <= 5000 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if isOwner(userId);
+
+      allow create: if isOwner(userId) && isValidId(userId) &&
+        incoming().keys().hasAll([
+          'userId', 'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
+          'currentStreak', 'bestStreak', 'totalSolved', 'totalCorrect',
+          'bestQpm', 'bestScore', 'syncVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
+          'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
+          'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
+          'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedThemeId',
+          'equippedHatId', 'equippedColorId', 'equippedFxId',
+          'unlockedRewardIds', 'claimedChestIds', 'completedLessonIds',
+          'mascotSavedCoats', 'claimedStreakMilestones', 'lastStreakRewardEpochDay',
+          'dailyGoalMinutes', 'autoSubmitEnabled', 'hapticsEnabled', 'soundEnabled',
+          'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
+          'accentColorId', 'soundPackId', 'syncVersion', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidUserCloudBackup(incoming(), userId);
+
+      allow update: if isOwner(userId) && isValidId(userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
+          'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
+          'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
+          'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedThemeId',
+          'equippedHatId', 'equippedColorId', 'equippedFxId',
+          'unlockedRewardIds', 'claimedChestIds', 'completedLessonIds',
+          'mascotSavedCoats', 'claimedStreakMilestones', 'lastStreakRewardEpochDay',
+          'dailyGoalMinutes', 'autoSubmitEnabled', 'hapticsEnabled', 'soundEnabled',
+          'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
+          'accentColorId', 'soundPackId', 'syncVersion', 'updatedAt'
+        ]) &&
+        isValidUserCloudBackup(incoming(), userId);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /quests/{nodeId} {
+        allow get: if isOwner(userId) && isValidId(nodeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(nodeId) &&
+          incoming().keys().hasAll([
+            'userId', 'nodeId', 'starsEarned', 'bestScore', 'bestAccuracy', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'nodeId', 'starsEarned', 'bestScore', 'bestAccuracy',
+            'consecutiveFailures', 'completedAtMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudQuestNode(incoming(), userId, nodeId);
+
+        allow update: if isOwner(userId) && isValidId(nodeId) &&
+          incoming().userId == existing().userId &&
+          incoming().nodeId == existing().nodeId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'starsEarned', 'bestScore', 'bestAccuracy',
+            'consecutiveFailures', 'completedAtMillis', 'updatedAt'
+          ]) &&
+          isValidCloudQuestNode(incoming(), userId, nodeId);
+
+        allow delete: if isOwner(userId) && isValidId(nodeId);
+      }
+
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(sessionId) &&
+          incoming().keys().hasAll([
+            'userId', 'timestampMillis', 'epochDay', 'mode', 'difficulty',
+            'score', 'qpm', 'accuracyPercent', 'createdAt', 'updatedAt'
+          ]) &&
+          incoming().keys().hasOnly([
+            'userId', 'timestampMillis', 'epochDay', 'mode', 'difficulty',
+            'durationSeconds', 'totalAnswered', 'correctCount', 'wrongCount',
+            'accuracyPercent', 'score', 'qpm', 'maxCombo', 'peakTier',
+            'xpEarned', 'coinsEarned', 'botName', 'botScore', 'wonBotMatch',
+            'questNodeId', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudSession(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(sessionId) &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'accuracyPercent', 'score', 'qpm', 'maxCombo', 'peakTier',
+            'xpEarned', 'coinsEarned', 'updatedAt'
+          ]) &&
+          isValidCloudSession(incoming(), userId);
+
+        allow delete: if isOwner(userId) && isValidId(sessionId);
+      }
+    }
+
+    match /weekly_leaderboard/{entryId} {
+      allow get: if isSignedIn() && isValidId(entryId);
+      allow list: if isSignedIn() && existing().weekKey is string && existing().weekKey.size() <= 24;
+
+      allow create: if isSignedIn() && isValidId(entryId) &&
+        incoming().keys().hasAll([
+          'userId', 'weekKey', 'displayName', 'equippedMascotId',
+          'weeklyXp', 'bestQpm', 'botElo', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'weekKey', 'displayName', 'equippedMascotId',
+          'equippedHatId', 'equippedColorId', 'prestigeStars',
+          'weeklyXp', 'bestQpm', 'botElo', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidLeaderboardEntry(incoming(), entryId);
+
+      allow update: if isSignedIn() && isValidId(entryId) &&
+        existing().userId == request.auth.uid &&
+        incoming().userId == existing().userId &&
+        incoming().weekKey == existing().weekKey &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'equippedMascotId', 'equippedHatId', 'equippedColorId',
+          'prestigeStars', 'weeklyXp', 'bestQpm', 'botElo', 'updatedAt'
+        ]) &&
+        isValidLeaderboardEntry(incoming(), entryId);
+
+      allow delete: if isSignedIn() && isValidId(entryId) && existing().userId == request.auth.uid;
+    }
+  }
+}

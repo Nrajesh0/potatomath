@@ -43,6 +43,20 @@ sealed class RedeemCodeResult {
 
 class NumSparkRepository(private val dao: NumSparkDao) {
 
+    val localDao: NumSparkDao get() = dao
+
+    suspend fun creditInAppPurchase(coinsDelta: Int, gemsDelta: Int) {
+        if (coinsDelta <= 0 && gemsDelta <= 0) return
+        ensureInitialized()
+        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        dao.upsertProfile(
+            p.copy(
+                sparkCoins = (p.sparkCoins + coinsDelta.coerceAtLeast(0)).coerceAtLeast(0),
+                sparkGems = (p.sparkGems + gemsDelta.coerceAtLeast(0)).coerceAtLeast(0)
+            )
+        )
+    }
+
     fun currentEpochDay(): Long {
         val now = System.currentTimeMillis()
         val tzOffset = TimeZone.getDefault().getOffset(now)

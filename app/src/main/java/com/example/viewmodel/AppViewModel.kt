@@ -850,6 +850,20 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
+    fun creditInAppPurchase(
+        coinsDelta: Int,
+        gemsDelta: Int,
+        label: String,
+        onCredited: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.creditInAppPurchase(coinsDelta = coinsDelta, gemsDelta = gemsDelta)
+            SoundEffectEngine.playUnlockFanfare()
+            _toastMessage.value = "Unlocked $label!"
+            onCredited()
+        }
+    }
+
     fun showToast(message: String) {
         _toastMessage.value = message
     }

@@ -13,6 +13,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.audio.SoundEffectEngine
+import com.example.cloud.CloudUiState
+import com.example.cloud.WeeklyLeaderboardEntry
 import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.ModeRecordSummary
@@ -72,6 +74,9 @@ fun StatsScreen(
     onOpenExamDojo: () -> Unit = {},
     onOpenStore: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
+    currentUserUid: String? = null,
+    leaderboardState: CloudUiState<List<WeeklyLeaderboardEntry>> = CloudUiState.Loading,
+    onPublishLeaderboardScore: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -400,6 +405,9 @@ fun StatsScreen(
                     item {
                         StatsLeaderboardSection(
                             profile = profile,
+                            currentUserUid = currentUserUid,
+                            leaderboardState = leaderboardState,
+                            onPublishScore = onPublishLeaderboardScore,
                             onOpenAuth = onOpenAuth
                         )
                     }

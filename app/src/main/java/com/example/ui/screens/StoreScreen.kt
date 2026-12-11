@@ -46,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +54,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
+import com.example.billing.BillingUiState
+import com.example.billing.StorePackCatalog
+import com.example.cloud.RemoteFeatureFlags
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.GameCatalog
 import com.example.data.model.MascotDefinition
@@ -83,14 +87,6 @@ private enum class CoatFilter(val label: String) {
     CHAMPION("Champion")
 }
 
-private data class ComingSoonCurrencyPack(
-    val id: String,
-    val title: String,
-    val amountLabel: String,
-    val isGemPack: Boolean,
-    val accentColor: Color
-)
-
 @Composable
 fun StoreScreen(
     profile: UserProfileEntity,
@@ -101,10 +97,14 @@ fun StoreScreen(
     onBuyStreakFreeze: () -> Unit,
     onBuyPrestigeStar: () -> Unit,
     onOpenStudio: () -> Unit,
+    billingState: BillingUiState = BillingUiState(),
+    remoteFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
+    onPurchasePack: (android.app.Activity?, String) -> Unit = { _, _ -> },
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
+    val activity = LocalContext.current as? android.app.Activity
     var selectedTab by remember { mutableStateOf(StoreTab.FEATURED) }
     var selectedCoatFilter by remember { mutableStateOf(CoatFilter.ALL) }
 
@@ -154,38 +154,7 @@ fun StoreScreen(
         }
     }
 
-    val comingSoonPacks = remember {
-        listOf(
-            ComingSoonCurrencyPack(
-                id = "pack_gems_starter",
-                title = "Spark Pouch",
-                amountLabel = "80 Gems",
-                isGemPack = true,
-                accentColor = Color(0xFF38BDF8)
-            ),
-            ComingSoonCurrencyPack(
-                id = "pack_gems_scholar",
-                title = "Prism Satchel",
-                amountLabel = "220 Gems",
-                isGemPack = true,
-                accentColor = Color(0xFF0284C7)
-            ),
-            ComingSoonCurrencyPack(
-                id = "pack_gems_sovereign",
-                title = "Sovereign Vault",
-                amountLabel = "550 Gems",
-                isGemPack = true,
-                accentColor = Color(0xFF818CF8)
-            ),
-            ComingSoonCurrencyPack(
-                id = "pack_coins_treasury",
-                title = "Coin Treasury",
-                amountLabel = "5,000 Coins",
-                isGemPack = false,
-                accentColor = Color(0xFFF59E0B)
-            )
-        )
-    }
+    val storeCurrencyPacks = remember { StorePackCatalog.packs }
 
     AtmosphericScreenCanvas(modifier = modifier, auraColor = Color(0xFF38BDF8)) {
         LazyColumn(
@@ -293,7 +262,7 @@ fun StoreScreen(
                     item {
                         SectionHeader(
                             title = "Full-App UI Themes",
-                            subtitle = "Transforms every screen with custom atmospheres"
+                            subtitle = remoteFlags.storeBannerTagline
                         )
                     }
 
@@ -489,25 +458,39 @@ fun StoreScreen(
                 }
             }
 
-            // Currency Packs moved to the bottom of Store instead of a separate tab
+            // Live Google Play Billing Gem & Coin Packs
             item {
                 SectionHeader(
                     title = "Gem & Coin Packs",
-                    subtitle = "Store bundles launching soon"
+                    subtitle = billingState.statusNotice ?: "Verified via Google Play Billing"
                 )
             }
 
-            items(comingSoonPacks.chunked(2)) { pair ->
+            items(storeCurrencyPacks.chunked(2)) { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     pair.forEach { pack ->
+                        val isGemPack = pack.gemsGranted > 0
+                        val accentColor = when (pack.productId) {
+                            "pack_gems_starter" -> Color(0xFF38BDF8)
+                            "pack_gems_scholar" -> Color(0xFF0284C7)
+                            "pack_gems_sovereign" -> Color(0xFF818CF8)
+                            else -> Color(0xFFF59E0B)
+                        }
+                        val liveOffer = billingState.offers[pack.productId]
+                        val isPurchasingThis = billingState.isPurchasingProductId == pack.productId
+                        val buttonText = when {
+                            isPurchasingThis -> "Opening..."
+                            liveOffer != null -> liveOffer.formattedPrice
+                            else -> "Get Pack"
+                        }
                         CleanCard(
                             contentPadding = PaddingValues(16.dp),
                             modifier = Modifier
                                 .weight(1f)
-                                .testTag("store_pack_${pack.id}")
+                                .testTag("store_pack_${pack.productId}")
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
@@ -518,13 +501,13 @@ fun StoreScreen(
                                     modifier = Modifier
                                         .size(48.dp)
                                         .clip(RoundedCornerShape(16.dp))
-                                        .background(pack.accentColor.copy(alpha = 0.14f)),
+                                        .background(accentColor.copy(alpha = 0.14f)),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (pack.isGemPack) Icons.Rounded.Diamond else Icons.Rounded.MonetizationOn,
+                                        imageVector = if (isGemPack) Icons.Rounded.Diamond else Icons.Rounded.MonetizationOn,
                                         contentDescription = null,
-                                        tint = pack.accentColor,
+                                        tint = accentColor,
                                         modifier = Modifier.size(24.dp)
                                     )
                                 }
@@ -546,23 +529,19 @@ fun StoreScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                Surface(
-                                    shape = RoundedCornerShape(50),
-                                    color = palette.subtleSurface,
+                                ChunkyButton(
+                                    text = buttonText,
+                                    enabled = !isPurchasingThis,
+                                    containerColor = accentColor,
+                                    contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
+                                    height = 38.dp,
+                                    onClick = {
+                                        SoundEffectEngine.playTap()
+                                        onPurchasePack(activity, pack.productId)
+                                    },
+                                    testTag = "store_buy_pack_${pack.productId}",
                                     modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text(
-                                        text = "SOON",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.6.sp
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                        modifier = Modifier.padding(vertical = 7.dp)
-                                    )
-                                }
+                                )
                             }
                         }
                     }

@@ -1,0 +1,51 @@
+package com.example.cloud
+
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.remoteconfig.remoteConfig
+import com.google.firebase.remoteconfig.remoteConfigSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.tasks.await
+
+data class RemoteFeatureFlags(
+    val storeBannerTagline: String = "Signature themes & boosts",
+    val bonusCoinsMultiplier: Double = 1.0,
+    val seasonTwoPreviewEnabled: Boolean = false
+)
+
+class RemoteConfigManager {
+    private val _flags = MutableStateFlow(RemoteFeatureFlags())
+    val flags: StateFlow<RemoteFeatureFlags> = _flags.asStateFlow()
+
+    suspend fun refreshFlags() {
+        try {
+            val remoteConfig = Firebase.remoteConfig
+            val settings = remoteConfigSettings {
+                minimumFetchIntervalInSeconds = 3600L
+            }
+            remoteConfig.setConfigSettingsAsync(settings).await()
+            remoteConfig.setDefaultsAsync(
+                mapOf(
+                    "store_banner_tagline" to "Signature themes & boosts",
+                    "bonus_coins_multiplier" to 1.0,
+                    "season_two_preview_enabled" to false
+                )
+            ).await()
+            remoteConfig.fetchAndActivate().await()
+            _flags.value = RemoteFeatureFlags(
+                storeBannerTagline = remoteConfig.getString("store_banner_tagline")
+                    .ifBlank { "Signature themes & boosts" },
+                bonusCoinsMultiplier = remoteConfig.getDouble("bonus_coins_multiplier")
+                    .coerceIn(1.0, 5.0),
+                seasonTwoPreviewEnabled = remoteConfig.getBoolean("season_two_preview_enabled")
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w("RemoteConfig", "Using default remote flags: ${e.message}")
+        }
+    }
+}

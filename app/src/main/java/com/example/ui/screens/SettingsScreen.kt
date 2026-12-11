@@ -108,6 +108,7 @@ import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.SurfaceThemePreset
+import com.google.firebase.auth.FirebaseUser
 import kotlin.math.roundToInt
 
 private enum class SettingsSheet {
@@ -136,6 +137,9 @@ fun SettingsScreen(
     onStartAppTour: () -> Unit,
     onReplayGuidedTour: () -> Unit,
     onRedeemCode: (String) -> Unit,
+    currentUser: FirebaseUser? = null,
+    isSyncing: Boolean = false,
+    onSyncNow: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     onOpenSignUp: () -> Unit = onOpenAuth,
     onBack: () -> Unit,
@@ -300,7 +304,7 @@ fun SettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "CLOUD PROFILE",
+                                        text = if (currentUser != null) "CLOUD SYNCED" else "CLOUD PROFILE",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 10.sp,
@@ -310,7 +314,7 @@ fun SettingsScreen(
                                         color = palette.heroAccent
                                     )
                                     Text(
-                                        text = profile.displayName,
+                                        text = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: profile.displayName,
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontFamily = BricolageFontFamily,
                                             fontWeight = FontWeight.ExtraBold,
@@ -321,7 +325,11 @@ fun SettingsScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Lv ${profile.level} · ${profile.currentStreak}d streak · Sync across devices",
+                                        text = if (currentUser != null) {
+                                            "${currentUser.email ?: "Google"} · Lv ${profile.level} · ${profile.currentStreak}d"
+                                        } else {
+                                            "Lv ${profile.level} · ${profile.currentStreak}d streak · Sync across devices"
+                                        },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.heroMutedInk,
                                         maxLines = 1,
@@ -336,14 +344,19 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 ChunkyButton(
-                                    text = "Sign In",
+                                    text = when {
+                                        currentUser == null -> "Sign In"
+                                        isSyncing -> "Syncing..."
+                                        else -> "Sync Now"
+                                    },
+                                    enabled = !isSyncing,
                                     containerColor = palette.heroAccent,
                                     contentColor = palette.onHeroAccent,
                                     height = 42.dp,
                                     horizontalPadding = 12.dp,
                                     onClick = {
                                         SoundEffectEngine.playTap()
-                                        onOpenAuth()
+                                        if (currentUser != null) onSyncNow() else onOpenAuth()
                                     },
                                     modifier = Modifier.weight(1f),
                                     testTag = "settings_sign_in_btn"
@@ -363,7 +376,7 @@ fun SettingsScreen(
                                             indication = ripple(color = Color.White),
                                             onClick = {
                                                 SoundEffectEngine.playTap()
-                                                onOpenSignUp()
+                                                if (currentUser != null) onOpenAuth() else onOpenSignUp()
                                             }
                                         )
                                         .testTag("settings_sign_up_btn")
@@ -373,7 +386,7 @@ fun SettingsScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "Create Account",
+                                            text = if (currentUser != null) "Account" else "Create Account",
                                             style = MaterialTheme.typography.titleSmall.copy(
                                                 fontFamily = BricolageFontFamily,
                                                 fontWeight = FontWeight.Bold,
@@ -557,50 +570,22 @@ fun SettingsScreen(
                 }
 
                 item {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 13.dp)
-                            .testTag("setting_cloud_backup_coming_soon"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Backup,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Text(
-                                text = "Cloud Backup",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = MaterialTheme.colorScheme.onBackground,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = palette.subtleSurface,
-                            border = BorderStroke(0.8.dp, palette.border.copy(alpha = 0.7f))
-                        ) {
-                            Text(
-                                text = "COMING SOON",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = JetBrainsMonoFontFamily,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.6.sp
-                                ),
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
+                    val cloudValue = when {
+                        currentUser == null -> "Sign in to sync"
+                        isSyncing -> "Syncing..."
+                        else -> currentUser.email ?: "Synced"
                     }
+                    SettingsValueRow(
+                        icon = Icons.Rounded.Backup,
+                        title = "Cloud Backup",
+                        value = cloudValue,
+                        leadingValueDotColor = if (currentUser != null) palette.emerald else null,
+                        onClick = {
+                            SoundEffectEngine.playTap()
+                            onOpenAuth()
+                        },
+                        testTag = "setting_cloud_backup_row"
+                    )
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
