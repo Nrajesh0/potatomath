@@ -34,7 +34,7 @@ The **Quest Campaign** has 20 chapters and 170 stages. You earn stars, unlock ch
 
 ## Android, privacy, and source
 
-Potato Math runs on Android 7.0 and later. The application ID is `com.byrj.potato`. Core practice and games work offline, with no account or ads. Progress stays on your device, and Settings lets you save or restore a local JSON backup. [Privacy policy](PRIVACY_POLICY.md)
+Potato Math runs on Android 7.0 and later. The application ID is `com.byrj.potato`. Core practice and games work offline, with no account or ads. Progress stays on your device, and Settings lets you save or restore a local JSON backup. [Privacy policy](PRIVACY_POLICY.md) · [Terms of service](TERMS_OF_SERVICE.md)
 
 The app uses Kotlin, Jetpack Compose, and Room. With JDK 21 and Android SDK 36.1 installed, run this from the repository root.
 
@@ -55,4 +55,4 @@ For the Play bundle, add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD`
 
 For developer APK updates, set `DEV_KEYSTORE_BASE64` to a separate, persistent developer keystore with alias `androiddebugkey` and the standard Android debug passwords. Without it, each run generates a fresh key and Android will require uninstalling the previous developer build before installing the new one.
 
-Made by Rj. The current app code is proprietary. Bundled fonts and other third-party components retain their own terms. [License](LICENSE) · [Contact](mailto:byrj.dev@gmail.com)
+Made by Rj. The current app code is proprietary. Bundled fonts and other third-party components retain their own terms. [License](LICENSE) · [Privacy policy](PRIVACY_POLICY.md) · [Terms of service](TERMS_OF_SERVICE.md) · [Contact](mailto:byrj.dev@gmail.com)

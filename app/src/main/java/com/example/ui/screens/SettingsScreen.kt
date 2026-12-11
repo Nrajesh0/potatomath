@@ -42,6 +42,7 @@ import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ColorLens
 import androidx.compose.material.icons.rounded.Dialpad
+import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Palette
@@ -97,6 +98,8 @@ import com.example.data.model.GameCatalog
 import com.example.notifications.DailyReminderScheduler
 import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
+import com.example.ui.components.LegalDocumentFullScreenPage
+import com.example.ui.components.LegalDocumentKind
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
@@ -159,7 +162,7 @@ fun SettingsScreen(
     }
 
     var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
-    var showPrivacyPage by remember { mutableStateOf(false) }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
     var codeDraft by remember { mutableStateOf("") }
     var reminderNotice by remember { mutableStateOf<String?>(null) }
     var sfxVolDraft by remember(profile.sfxVolume) { mutableStateOf(profile.sfxVolume) }
@@ -667,9 +670,20 @@ fun SettingsScreen(
                         value = "",
                         onClick = {
                             SoundEffectEngine.playTap()
-                            showPrivacyPage = true
+                            activeLegalDoc = LegalDocumentKind.PRIVACY_POLICY
                         },
                         testTag = "setting_privacy_policy"
+                    )
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                    SettingsValueRow(
+                        icon = Icons.Rounded.Description,
+                        title = "Terms of Service",
+                        value = "",
+                        onClick = {
+                            SoundEffectEngine.playTap()
+                            activeLegalDoc = LegalDocumentKind.TERMS_OF_SERVICE
+                        },
+                        testTag = "setting_terms_of_service"
                     )
                 }
 
@@ -1177,9 +1191,11 @@ fun SettingsScreen(
             }
         }
 
-        if (showPrivacyPage) {
-            MascotPrivacyFullScreenPage(
-                onBack = { showPrivacyPage = false },
+        activeLegalDoc?.let { docKind ->
+            LegalDocumentFullScreenPage(
+                kind = docKind,
+                backContentDescription = "Back to Settings",
+                onBack = { activeLegalDoc = null },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -1334,248 +1350,7 @@ private fun SettingsToggleRow(
     }
 }
 
-private data class EditorialPrivacySection(
-    val number: String,
-    val mascotId: String,
-    val title: String,
-    val body: String
-)
 
-private val editorialPrivacySections = listOf(
-    EditorialPrivacySection(
-        number = "01",
-        mascotId = "mascot_pip",
-        title = "About this policy & offline-first promise",
-        body = "This privacy policy applies to Potato Math (Android package com.byrj.potato), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, leaderboards, and In-App Purchases are completely optional."
-    ),
-    EditorialPrivacySection(
-        number = "02",
-        mascotId = "mascot_kibo",
-        title = "Information stored on your device",
-        body = "When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed, mistakes saved for review, quest stars, streaks, coins, gems, unlocked companions/themes, and app preferences stay in Android’s app-private storage on your device. This data runs your training sessions and tracks your progress locally."
-    ),
-    EditorialPrivacySection(
-        number = "03",
-        mascotId = "mascot_astro",
-        title = "Optional account & Firebase cloud backup",
-        body = "If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore). When signed in, we collect and store your email address, display nickname, unique authentication ID (UID), and your game progress snapshot (streaks, quests, scores, currency balances, and unlocked items) so you can restore your progress across devices. If you stay offline, none of this information leaves your device."
-    ),
-    EditorialPrivacySection(
-        number = "04",
-        mascotId = "mascot_mochi",
-        title = "In-app purchases & billing",
-        body = "Optional in-app purchases (such as Gem or Coin packs) are processed securely by Google Play Billing. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. When you complete a purchase, Google Play sends us only a non-financial purchase token, product ID, and order ID so the app can verify your purchase and deliver your in-game items."
-    ),
-    EditorialPrivacySection(
-        number = "05",
-        mascotId = "mascot_bloop",
-        title = "Third-party services & zero ads",
-        body = "Potato Math has no third-party advertising networks, no data-broker tracking, and never sells your personal information. We rely only on essential platform services when you use the corresponding feature: Google Firebase (for optional sign-in and cloud backup), Google Play Services & Google Play Billing (for app distribution and optional purchases), and your device’s built-in Android Text-to-Speech engine (for Audio Drill). Each provider processes technical identifiers (such as IP address or installation ID) needed to deliver its service under Google’s Privacy Policy."
-    ),
-    EditorialPrivacySection(
-        number = "06",
-        mascotId = "mascot_pip",
-        title = "Optional permissions & audio",
-        body = "Notifications are used only for daily practice reminders that you enable, and you can turn them off at any time. Vibration provides optional haptic feedback. Audio Drill sends generated math problems to your device’s Android text-to-speech engine to read them aloud and never records your microphone. Potato Math does not request access to your camera, microphone, contacts, location, or photos/files."
-    ),
-    EditorialPrivacySection(
-        number = "07",
-        mascotId = "mascot_kibo",
-        title = "Data security & sharing results",
-        body = "Local progress is stored inside Android’s sandboxed app-private storage. When you use optional Cloud Backup or sign-in, all data sent between your device and Google Firebase is encrypted in transit using HTTPS/TLS and encrypted at rest on Google Cloud servers. If you tap Share on a score card, Android passes that text only to the app you select."
-    ),
-    EditorialPrivacySection(
-        number = "08",
-        mascotId = "mascot_astro",
-        title = "Data retention & account deletion",
-        body = "Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all associated Firebase backup data at any time using the Delete Account option inside the app or by emailing byrj.dev@gmail.com with your registered email address. Account deletion requests are completed within 7 days."
-    ),
-    EditorialPrivacySection(
-        number = "09",
-        mascotId = "mascot_bloop",
-        title = "Children & families",
-        body = "Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email byrj.dev@gmail.com and we will promptly delete the account and its data."
-    ),
-    EditorialPrivacySection(
-        number = "10",
-        mascotId = "mascot_mochi",
-        title = "Contact & policy updates",
-        body = "By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email byrj.dev@gmail.com. When we update this policy to reflect new features, we revise the 'Last updated' date above and publish the updated text in the app and on our official privacy policy page."
-    )
-)
-
-@Composable
-private fun MascotPrivacyFullScreenPage(
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalNumSparkPalette.current
-    androidx.activity.compose.BackHandler(onBack = onBack)
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .testTag("privacy_policy_page"),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 580.dp)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
-            // Minimalist Unboxed Top Navigation Row
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(
-                    onClick = {
-                        SoundEffectEngine.playTap()
-                        onBack()
-                    },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .testTag("privacy_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = "Back to Settings",
-                        tint = MaterialTheme.colorScheme.onBackground
-                    )
-                }
-            }
-
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 26.dp, end = 26.dp, top = 4.dp, bottom = 52.dp)
-            ) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 26.dp)
-                    ) {
-                        Text(
-                            text = "PRIVACY POLICY",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.6.sp
-                            ),
-                            color = palette.emeraldDeep
-                        )
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "Offline by default. Transparent when you sync.",
-                            style = MaterialTheme.typography.headlineMedium.copy(
-                                fontFamily = NunitoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                lineHeight = 34.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onBackground
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "Last updated December 10, 2026",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                lineHeight = 22.sp
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                items(editorialPrivacySections.size) { index ->
-                    val section = editorialPrivacySections[index]
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("privacy_pledge_${section.number}")
-                    ) {
-                        HorizontalDivider(
-                            color = palette.border.copy(alpha = 0.45f),
-                            thickness = 0.8.dp
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 22.dp),
-                            verticalAlignment = Alignment.Top,
-                            horizontalArrangement = Arrangement.spacedBy(18.dp)
-                        ) {
-                            MascotAvatar2D(
-                                mascotId = section.mascotId,
-                                mood = PipMood.IDLE,
-                                size = 50.dp,
-                                animated = false,
-                                modifier = Modifier.padding(top = 2.dp)
-                            )
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(5.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text(
-                                        text = section.number,
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.ExtraBold
-                                        ),
-                                        color = palette.emeraldDeep
-                                    )
-                                    Text(
-                                        text = section.title,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontFamily = NunitoFontFamily,
-                                            fontWeight = FontWeight.ExtraBold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground
-                                    )
-                                }
-                                Text(
-                                    text = section.body,
-                                    style = MaterialTheme.typography.bodyMedium.copy(
-                                        lineHeight = 21.sp
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
-                    }
-                }
-
-                item {
-                    Column(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        HorizontalDivider(
-                            color = palette.border.copy(alpha = 0.45f),
-                            thickness = 0.8.dp
-                        )
-                        Spacer(Modifier.height(22.dp))
-                        Text(
-                            text = "Potato Math v${BuildConfig.VERSION_NAME} · By Rj",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = NunitoFontFamily,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
 
 
 

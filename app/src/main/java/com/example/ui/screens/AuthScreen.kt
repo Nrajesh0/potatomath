@@ -7,6 +7,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -73,6 +74,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +85,8 @@ import com.example.data.local.UserProfileEntity
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
+import com.example.ui.components.LegalDocumentFullScreenPage
+import com.example.ui.components.LegalDocumentKind
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
@@ -135,6 +140,7 @@ fun AuthScreen(
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetEmail by remember { mutableStateOf("") }
+    var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
     val primaryTabs = remember { listOf(AuthMode.LOGIN, AuthMode.SIGN_UP) }
     val displayedError = localError ?: authError
 
@@ -167,8 +173,9 @@ fun AuthScreen(
         }
     }
 
-    AtmosphericScreenCanvas(modifier = modifier, auraColor = palette.emerald) {
-        LazyColumn(
+    Box(modifier = modifier.fillMaxSize()) {
+        AtmosphericScreenCanvas(modifier = Modifier.fillMaxSize(), auraColor = palette.emerald) {
+            LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 520.dp)
@@ -931,6 +938,61 @@ fun AuthScreen(
                                     )
                                 }
 
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_legal_notice"),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "By signing in or creating an account, you agree to our",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Terms of Service",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                textDecoration = TextDecoration.Underline
+                                            ),
+                                            color = palette.emeraldDeep,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    SoundEffectEngine.playTap()
+                                                    activeLegalDoc = LegalDocumentKind.TERMS_OF_SERVICE
+                                                }
+                                                .padding(vertical = 4.dp, horizontal = 2.dp)
+                                                .testTag("auth_terms_link")
+                                        )
+                                        Text(
+                                            text = "·",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = "Privacy Policy",
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                textDecoration = TextDecoration.Underline
+                                            ),
+                                            color = palette.emeraldDeep,
+                                            modifier = Modifier
+                                                .clickable {
+                                                    SoundEffectEngine.playTap()
+                                                    activeLegalDoc = LegalDocumentKind.PRIVACY_POLICY
+                                                }
+                                                .padding(vertical = 4.dp, horizontal = 2.dp)
+                                                .testTag("auth_privacy_link")
+                                        )
+                                    }
+                                }
+
                                 HorizontalDivider(color = palette.border.copy(alpha = 0.4f))
 
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -977,6 +1039,16 @@ fun AuthScreen(
                     }
                 }
             }
+        }
+        }
+
+        activeLegalDoc?.let { docKind ->
+            LegalDocumentFullScreenPage(
+                kind = docKind,
+                backContentDescription = "Back to Account",
+                onBack = { activeLegalDoc = null },
+                modifier = Modifier.fillMaxSize()
+            )
         }
     }
 

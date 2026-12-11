@@ -1,56 +1,64 @@
 # Potato Math Privacy Policy
 
-**Last updated December 10, 2026**
+**Last updated December 11, 2026**
 
 Offline by default. Transparent when you sync.
 
 ## 01. About this policy & offline-first promise
 
-This privacy policy applies to Potato Math (Android package `com.byrj.potato`), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, leaderboards, and In-App Purchases are completely optional.
+This privacy policy applies to Potato Math (Android package `com.byrj.potato`, including developer test package `com.byrj.potato.dev`), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, Weekly Global League leaderboards, and In-App Purchases are completely optional.
 
 ## 02. Information stored on your device
 
-When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed, mistakes saved for review, quest stars, streaks, coins, gems, unlocked companions/themes, and app preferences stay in Android’s app-private storage on your device. This data runs your training sessions and tracks your progress locally.
+When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed (QPM), saved mistake notebook entries, memory vault fact mastery, daily and weekly missions, quest stars, streaks, coins, gems, purchase receipt hashes, unlocked companions/themes, and app preferences stay in Android’s app-private storage (SQLite/Room) on your device. This data runs your training sessions and tracks your progress locally.
 
-## 03. Optional account & Firebase cloud backup
+## 03. Optional account, Firebase cloud backup & leaderboards
 
-If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore). When signed in, we collect and store:
+If you choose to create an account or sign in (via Email/Password or Google Sign-In) to back up your progress or join online leaderboards, we use **Google Firebase** (**Firebase Authentication**, **Cloud Firestore**, and **Firebase Remote Config**) together with our authenticated **Cloudflare Workers** API endpoint. When signed in, we process and store:
 
-- **Account identifiers:** Your email address, display nickname, and unique Firebase authentication ID (`UID`).
-- **Cloud backup snapshot:** Your streaks, quest progress, scores, arena rating, currency balances, and unlocked companions/themes so you can sync and restore your progress across devices.
+- **Account identifiers:** Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (`UID`).
+- **Cloud backup snapshot:** Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, mistakes, wallet ledger balances, claimed chests, and unlocked companions/themes so you can sync and restore your progress across devices.
+- **Public leaderboard profile (when participating):** If you play ranked Weekly Global League challenges, your display nickname, equipped companion/hat/coat, prestige stars, bot rating, weekly XP, and best QPM are visible to other signed-in Potato Math players on the weekly leaderboard.
+- **Remote configuration:** When online, the app may fetch non-personal feature flags (such as store banner text or seasonal preview availability) via Firebase Remote Config.
 
 If you stay offline, none of this information leaves your device.
 
-## 04. In-app purchases & billing
+## 04. In-app purchases & Google Play verification
 
-Optional in-app purchases (such as Gem or Coin packs) are processed securely by **Google Play Billing**. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. When you complete a purchase, Google Play sends us only a non-financial purchase token, product ID, and order ID so the app can verify your purchase and deliver your in-game items.
+Optional in-app purchases (such as Gem or Coin packs) are processed securely by **Google Play Billing**. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. When you purchase a pack (requires sign-in so purchased currency can be tied to your account and restored safely across devices), Google Play provides a non-financial purchase token, product ID, order ID, and your account’s obfuscated `UID`. Our server endpoint sends that token to the **Google Play Android Publisher API** to verify purchase state, prevent duplicate token replay using a SHA-256 hash of the token, credit your virtual balance, and reconcile refunds or voided purchases.
 
 ## 05. Third-party services & zero ads
 
-Potato Math has **no third-party advertising networks, no data-broker tracking, and never sells your personal information**. We rely only on essential platform services when you use the corresponding feature:
+Potato Math has **no third-party advertising networks, no ad SDKs, no data-broker tracking, and never sells your personal information**. We rely only on essential platform services when you use the corresponding feature:
 
-- **Google Firebase (Authentication & Cloud Firestore):** Used only if you choose to sign in or back up your progress to the cloud.
-- **Google Play Services & Google Play Billing:** Used for app updates and optional in-app purchases.
-- **Android Text-to-Speech (TTS):** Used on your device when you play Audio Drill.
+- **Google Firebase (Authentication, Cloud Firestore & Remote Config):** Used for optional sign-in, cloud backup storage, and non-personal remote flags under [Google’s Privacy Policy](https://policies.google.com/privacy).
+- **Cloudflare Workers (`potatomath-api.byrj-dev.workers.dev`):** Used as an encrypted HTTPS API gateway when signed in to verify Firebase ID tokens, validate wallet updates, grade leaderboard challenges, verify Google Play purchases, and execute account deletion under [Cloudflare’s Privacy Policy](https://www.cloudflare.com/privacypolicy/).
+- **Google Play Services & Google Play Billing:** Used for app distribution, updates, and optional in-app purchases under [Google’s Privacy Policy](https://policies.google.com/privacy).
+- **Android Text-to-Speech (TTS):** Used locally on your device when you play Audio Drill.
 
-Each provider processes technical identifiers (such as IP address or installation ID) required to deliver its service under [Google’s Privacy Policy](https://policies.google.com/privacy).
+Each network service processes technical identifiers (such as IP address or Firebase installation/auth tokens) strictly as needed to deliver and protect the requested service.
 
 ## 06. Optional permissions & audio
 
-Notifications are used only for daily practice reminders that you enable, and you can turn them off at any time in Settings or Android system settings. Vibration provides optional haptic feedback. Audio Drill sends generated math problems to your device’s Android text-to-speech engine to read them aloud and never records your microphone. Potato Math does not request access to your camera, microphone, contacts, location, or photos/files.
+- **Notifications (`POST_NOTIFICATIONS`):** Used only for daily practice reminders that you explicitly enable, and can be turned off at any time in Settings or Android system settings.
+- **Vibration (`VIBRATE`):** Used for optional haptic feedback.
+- **Network access (`INTERNET`, `ACCESS_NETWORK_STATE`):** Used only for optional sign-in, Cloud Backup, Weekly Global League, Remote Config, and Google Play Billing.
+- **Audio Drill:** Sends generated math problems to your device’s built-in Android text-to-speech engine to read them aloud and never records your microphone.
+
+Potato Math does not request access to your camera, microphone, contacts, precise/coarse location, or photos/media files.
 
 ## 07. Data security & sharing results
 
-Local progress is stored inside Android’s sandboxed app-private storage. When you use optional Cloud Backup or sign-in, all data sent between your device and Google Firebase is encrypted in transit using HTTPS/TLS and encrypted at rest on Google Cloud servers. If you tap Share on a score card, Android passes that text only to the app you select.
+Local progress is stored inside Android’s sandboxed app-private storage (`allowBackup` is disabled to avoid unencrypted OS cloud leaks). When you use optional Cloud Backup, sign-in, leaderboards, or purchase verification, all data sent between your device, Cloudflare Workers, and Google Cloud / Firebase is encrypted in transit using HTTPS/TLS and protected at rest with Google Cloud encryption and Firestore Security Rules. If you tap Share on a score card, Android passes only that text to the app you choose.
 
-## 08. Data retention & account deletion
+## 08. Data retention & complete account deletion
 
-Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all associated Firebase backup data at any time using the **Delete Account** option inside the app or by emailing [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com) from your registered email address. Account deletion requests are completed within 7 days.
+Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can permanently delete your cloud account and all personal cloud data at any time using **Delete Cloud Account & Data** inside the app (which requires a recent sign-in for your security and deletes your Firebase Auth user, `/users/{uid}` profile and all subcollections, and all `/weekly_leaderboard` rows, while scrubbing user identifiers from anonymized purchase token hashes retained solely for anti-replay/refund compliance), or by emailing [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com) from your registered email address. Email deletion requests are completed within 7 days.
 
 ## 09. Children & families
 
-Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com) and we will promptly delete the account and its data.
+Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store authentication controls. If a parent or guardian believes a child has created a cloud account without permission, email [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com) and we will promptly delete the account and its data.
 
 ## 10. Contact & policy updates
 
-By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com). When we update this policy to reflect new features, we revise the "Last updated" date above and publish the updated text in the app and on our official privacy policy page.
+By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com). When we update this policy to reflect new features, we revise the "Last updated" date above and publish the updated text in the app and in this repository.
