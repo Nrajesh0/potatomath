@@ -248,8 +248,8 @@ fun CloudBackupConflictDialog(
                         }
                     )
                     ConflictActionOption(
-                        title = "Keep Device Save",
-                        subtitle = "Overwrite your cloud backup with what's on this phone.",
+                        title = "Keep Device & Upload",
+                        subtitle = "Keep this phone's progress & stats and upload them to the cloud.",
                         icon = Icons.Rounded.Backup,
                         highlighted = false,
                         isLoading = resolvingStrategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL,

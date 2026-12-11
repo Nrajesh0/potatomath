@@ -426,6 +426,9 @@ async function handleVerifyPlayPurchase(
     }
 
     const uData = userSnap.exists ? userSnap.data() : undefined;
+    if (uData?.deletingAccount === true) {
+      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
     const prevPurchasedCoins = Math.max(0, Math.floor(Number(uData?.purchasedCoins ?? 0)));
     const prevPurchasedGems = Math.max(0, Math.floor(Number(uData?.purchasedGems ?? 0)));
     const prevEarnedCoins =
@@ -529,6 +532,10 @@ async function handleReconcilePlayPurchases(
   await enforceRateLimit(db, uid, "reconcilePlayPurchases", 10, 60_000);
 
   const userPath = `users/${uid}`;
+  const preUserSnap = await db.getDoc(userPath);
+  if (preUserSnap.data()?.deletingAccount === true) {
+    throw new ApiError("failed-precondition", "Account deletion is in progress.");
+  }
   const pendingSnap = await db.queryCollection(`${userPath}/pending_purchases`, [], 20);
   const candidateTokens = new Map<string, { productId: string; purchaseToken: string }>();
   pendingSnap.forEach((doc) => {
@@ -802,6 +809,9 @@ async function handleSyncCloudWallet(
       tx.get(userPath),
       evidenceRelPaths.length > 0 ? tx.getAll(...evidenceRelPaths) : Promise.resolve([]),
     ]);
+    if (profileSnapshot.data()?.deletingAccount === true) {
+      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
     const evidence = new Map<string, DocData>();
     for (const doc of savedEvidence) {
       const docData = doc.data();
@@ -862,16 +872,22 @@ async function handleSyncCloudWallet(
       revertPaths.push(rp);
     }
 
+    const needActiveSpends =
+      rawRevertIds.length > 0 ||
+      profileSnapshot.data()?.pendingSpendConflict === true ||
+      orderedEvents.length > 0;
     const staticPaths = [userPath, ...eventPaths, ...claimPaths];
     const [activeSpendsSnap, flatSnaps] = await Promise.all([
-      tx.query(
-        `${userPath}/currency_events`,
-        [
-          { field: "direction", op: "EQUAL", value: "SPEND" },
-          { field: "syncStatus", op: "EQUAL", value: "ACCEPTED" },
-        ],
-        100
-      ),
+      needActiveSpends
+        ? tx.query(
+            `${userPath}/currency_events`,
+            [
+              { field: "direction", op: "EQUAL", value: "SPEND" },
+              { field: "syncStatus", op: "EQUAL", value: "ACCEPTED" },
+            ],
+            100
+          )
+        : Promise.resolve([]),
       staticPaths.length > 0 ? tx.getAll(...staticPaths) : Promise.resolve([]),
     ]);
 
@@ -1229,6 +1245,7 @@ async function handleSyncCloudWallet(
         gemsDelta: finalServerGems,
         epochDay: ev.epochDay,
         createdAtMillis: ev.createdAtMillis,
+        metadataJson: JSON.stringify(ev.metadata ?? {}).slice(0, 1000),
         syncStatus: "ACCEPTED",
         recordedAt: SERVER_TIMESTAMP,
       });
@@ -1326,6 +1343,10 @@ async function handleStartLeaderboardChallenge(
   data: DocData
 ) {
   await enforceRateLimit(db, uid, "startLeaderboardChallenge", 10, 60_000);
+  const preUserSnap = await db.getDoc(`users/${uid}`);
+  if (preUserSnap.data()?.deletingAccount === true) {
+    throw new ApiError("failed-precondition", "Account deletion is in progress.");
+  }
 
   const mode = String(data.mode ?? "").trim();
   const difficulty = String(data.difficulty ?? "").trim();
@@ -1460,11 +1481,9 @@ async function handlePublishWeeklyLeaderboard(
         userPath,
         lbPath
       );
-      const weekSessionsSnap = await tx.query(
-        lbSessionsCol,
-        [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
-        300
-      );
+      if (userSnap.data()?.deletingAccount === true) {
+        throw new ApiError("failed-precondition", "Account deletion is in progress.");
+      }
 
       if (!challengeSnap.exists) {
         throw new ApiError("not-found", "Leaderboard challenge was not issued by the server.");
@@ -1576,15 +1595,51 @@ async function handlePublishWeeklyLeaderboard(
       const verifiedXp = Math.max(0, Math.min(2500, xpRaw));
       const cleanQpm = Number(computedQpm.toFixed(2));
 
+      const rawCache =
+        typeof userData?.weeklyLeaderboardCache === "object" &&
+        userData.weeklyLeaderboardCache !== null
+          ? (userData.weeklyLeaderboardCache as Record<string, { xp?: unknown; bestQpm?: unknown }>)
+          : {};
+      const cachedWeek = rawCache[rawWeekKey];
+      const hasCachedWeek =
+        cachedWeek != null &&
+        Number.isFinite(Number(cachedWeek.xp)) &&
+        Number.isFinite(Number(cachedWeek.bestQpm));
+
       let serverWeeklyXp = verifiedXp;
       let serverBestQpm = cleanQpm;
-      weekSessionsSnap.forEach((doc) => {
-        const d = doc.data() ?? {};
-        serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
-        serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
-      });
+      if (hasCachedWeek) {
+        serverWeeklyXp += Math.max(0, Number(cachedWeek.xp));
+        serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(cachedWeek.bestQpm)));
+      } else {
+        const weekSessionsSnap = await tx.query(
+          lbSessionsCol,
+          [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
+          300
+        );
+        weekSessionsSnap.forEach((doc) => {
+          const d = doc.data() ?? {};
+          serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
+          serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
+        });
+      }
       serverWeeklyXp = Math.min(2_000_000, Math.floor(serverWeeklyXp));
       serverBestQpm = Number(Math.min(180, serverBestQpm).toFixed(2));
+
+      if (userSnap.exists) {
+        const nextCache: Record<string, { xp: number; bestQpm: number }> = {};
+        const weekEntries = Object.entries(rawCache)
+          .filter(([wk]) => wk !== rawWeekKey)
+          .slice(-2);
+        for (const [wk, val] of weekEntries) {
+          nextCache[wk] = {
+            xp: Math.max(0, Math.floor(Number(val?.xp ?? 0))),
+            bestQpm: Number(Math.min(180, Math.max(0, Number(val?.bestQpm ?? 0))).toFixed(2)),
+          };
+        }
+        nextCache[rawWeekKey] = { xp: serverWeeklyXp, bestQpm: serverBestQpm };
+        tx.update(userPath, { weeklyLeaderboardCache: nextCache });
+      }
 
       const displayName = (String(userData?.displayName ?? "Speedster").trim() || "Speedster").slice(0, 30);
       const equippedHatId = String(userData?.equippedHatId ?? "hat_none").slice(0, 64) || "hat_none";
@@ -1672,6 +1727,9 @@ async function handlePublishWeeklyLeaderboard(
 
   const [userSnap, existingLb] = await Promise.all([db.getDoc(userPath), db.getDoc(lbPath)]);
   const userData = userSnap.exists ? userSnap.data() : undefined;
+  if (userData?.deletingAccount === true) {
+    throw new ApiError("failed-precondition", "Account deletion is in progress.");
+  }
 
   const displayName =
     (String(userData?.displayName ?? data.displayName ?? "Speedster").trim() || "Speedster").slice(0, 30);
@@ -1723,6 +1781,22 @@ async function handlePublishWeeklyLeaderboard(
   };
 }
 
+const KNOWN_USER_SUBCOLLECTIONS = [
+  "quests",
+  "sessions",
+  "missions",
+  "op_stats",
+  "memory_facts",
+  "mistakes",
+  "receipts",
+  "currency_events",
+  "pending_purchases",
+  "claimed_rewards",
+  "rate_limits",
+  "leaderboard_sessions",
+  "leaderboard_challenges",
+];
+
 async function handleDeleteUserAccountData(
   env: Env,
   db: FirestoreRestClient,
@@ -1738,26 +1812,64 @@ async function handleDeleteUserAccountData(
     );
   }
 
-  await enforceRateLimit(db, uid, "deleteUserAccountData", 5, 300_000);
+  const userPath = `users/${uid}`;
+  const userSnap = await db.getDoc(userPath);
+  if (userSnap.exists && userSnap.data()?.deletingAccount !== true) {
+    await db.updateDoc(userPath, {
+      deletingAccount: true,
+      deleteStartedAt: SERVER_TIMESTAMP,
+    });
+  }
 
-  await db.recursiveDelete(`users/${uid}`);
+  let subrequestBudget = 28;
+  const discoveredCollections = userSnap.exists
+    ? await db.listCollectionIds(userPath).catch(() => [] as string[])
+    : [];
+  if (userSnap.exists) subrequestBudget--;
 
-  while (true) {
+  const collectionsToClean = Array.from(
+    new Set([...KNOWN_USER_SUBCOLLECTIONS, ...discoveredCollections])
+  );
+
+  for (const colName of collectionsToClean) {
+    if (colName === "rate_limits") continue;
+    const colPath = `${userPath}/${colName}`;
+    while (subrequestBudget >= 2) {
+      const batchSnap = await db.queryCollection(colPath, [], 300);
+      subrequestBudget--;
+      if (batchSnap.length === 0) break;
+      await db.deleteDocs(batchSnap.map((d) => d.path));
+      subrequestBudget--;
+      if (batchSnap.length < 300) break;
+    }
+    if (subrequestBudget < 2) {
+      return { deleted: false, continuationRequired: true };
+    }
+  }
+
+  while (subrequestBudget >= 2) {
     const lbSnap = await db.queryCollection(
       "weekly_leaderboard",
       [{ field: "userId", op: "EQUAL", value: uid }],
-      400
+      300
     );
+    subrequestBudget--;
     if (lbSnap.length === 0) break;
     await db.deleteDocs(lbSnap.map((d) => d.path));
+    subrequestBudget--;
+    if (lbSnap.length < 300) break;
+  }
+  if (subrequestBudget < 2) {
+    return { deleted: false, continuationRequired: true };
   }
 
-  while (true) {
+  while (subrequestBudget >= 2) {
     const tokensSnap = await db.queryCollection(
       "play_purchase_tokens",
       [{ field: "userId", op: "EQUAL", value: uid }],
-      400
+      300
     );
+    subrequestBudget--;
     if (tokensSnap.length === 0) break;
     await db.updateDocs(
       tokensSnap.map((d) => ({
@@ -1769,11 +1881,24 @@ async function handleDeleteUserAccountData(
         },
       }))
     );
+    subrequestBudget--;
+    if (tokensSnap.length < 300) break;
+  }
+  if (subrequestBudget < 2) {
+    return { deleted: false, continuationRequired: true };
+  }
+
+  const rateSnap = await db.queryCollection(`${userPath}/rate_limits`, [], 100);
+  if (rateSnap.length > 0) {
+    await db.deleteDocs(rateSnap.map((d) => d.path));
+  }
+  if (userSnap.exists) {
+    await db.deleteDocs([userPath]);
   }
 
   const accessToken = await getToken();
   await deleteFirebaseAuthUser(accessToken, env.FIREBASE_PROJECT_ID, uid);
-  return { deleted: true };
+  return { deleted: true, continuationRequired: false };
 }
 
 async function runReconcileVoidedPlayPurchases(
@@ -1783,15 +1908,24 @@ async function runReconcileVoidedPlayPurchases(
 ): Promise<void> {
   const checkpointPath = "billing_jobs/voided_play_purchases";
   const previous = await db.getDoc(checkpointPath);
+  const prevData = previous.data() ?? {};
   const now = Date.now();
   const day = 86_400_000;
-  const through = now;
-  const last = Number(previous.data()?.throughMillis ?? now - 29 * day);
-  const start = Math.max(now - 29 * day, Math.min(last, through) - 6 * 60 * 60 * 1000);
+  const savedPendingToken = String(prevData.pendingPageToken ?? "").trim();
+  const through = savedPendingToken
+    ? Math.max(now - 29 * day, Number(prevData.pendingThroughMillis ?? now))
+    : now;
+  const last = Number(prevData.throughMillis ?? now - 29 * day);
+  const start = savedPendingToken
+    ? Math.max(now - 29 * day, Number(prevData.pendingStartMillis ?? now - 29 * day))
+    : Math.max(now - 29 * day, Math.min(last, through) - 6 * 60 * 60 * 1000);
   const accessToken = await getToken();
 
-  let page: string | undefined;
-  do {
+  let page: string | undefined = savedPendingToken || undefined;
+  let processedInRun = 0;
+  const maxVoidedPerRun = 10;
+
+  while (true) {
     const response = await listPlayVoidedPurchases(
       accessToken,
       env.PLAY_PACKAGE_NAME,
@@ -1799,15 +1933,39 @@ async function runReconcileVoidedPlayPurchases(
       through,
       page
     );
-    for (const purchase of response.voidedPurchases ?? []) {
-      if (!purchase.purchaseToken) continue;
-      const tokenHash = await sha256Hex(purchase.purchaseToken);
-      const tokenPath = `play_purchase_tokens/${tokenHash}`;
-      let totalRefundedQuantity: number | undefined;
+    const items = (response.voidedPurchases ?? []).filter(
+      (p): p is typeof p & { purchaseToken: string } => typeof p.purchaseToken === "string" && p.purchaseToken.length > 0
+    );
+    const tokenHashes = await Promise.all(items.map((p) => sha256Hex(p.purchaseToken)));
+    const tokenPaths = tokenHashes.map((h) => `play_purchase_tokens/${h}`);
+    const tokenSnaps = tokenPaths.length > 0 ? await db.batchGet(tokenPaths) : [];
+    const snapMap = new Map(tokenSnaps.map((s) => [s.path, s.data()]));
 
+    for (let i = 0; i < items.length; i++) {
+      if (processedInRun >= maxVoidedPerRun) {
+        await db.setDoc(
+          checkpointPath,
+          {
+            throughMillis: last,
+            pendingStartMillis: start,
+            pendingThroughMillis: through,
+            pendingPageToken: page ?? "",
+            updatedAt: SERVER_TIMESTAMP,
+          },
+          { merge: true }
+        );
+        return;
+      }
+
+      const purchase = items[i];
+      const tokenPath = tokenPaths[i];
+      const tokenHash = tokenHashes[i];
+      const saved = snapMap.get(tokenPath);
+      if (!saved || saved.refunded === true || saved.userId === "__deleted__") continue;
+
+      processedInRun++;
+      let totalRefundedQuantity: number | undefined;
       if (purchase.voidedQuantity != null) {
-        const saved = (await db.getDoc(tokenPath)).data();
-        if (!saved || saved.refunded || saved.userId === "__deleted__") continue;
         const verified = await getPlayProductPurchase(
           accessToken,
           env.PLAY_PACKAGE_NAME,
@@ -1856,13 +2014,36 @@ async function runReconcileVoidedPlayPurchases(
         });
       });
     }
-    page = response.tokenPagination?.nextPageToken || undefined;
-  } while (page);
+
+    const nextPage = response.tokenPagination?.nextPageToken || undefined;
+    if (!nextPage) break;
+    page = nextPage;
+    if (processedInRun >= maxVoidedPerRun) {
+      await db.setDoc(
+        checkpointPath,
+        {
+          throughMillis: last,
+          pendingStartMillis: start,
+          pendingThroughMillis: through,
+          pendingPageToken: page,
+          updatedAt: SERVER_TIMESTAMP,
+        },
+        { merge: true }
+      );
+      return;
+    }
+  }
 
   await db.runTransaction(async (tx) => {
     const current = await tx.get(checkpointPath);
-    if (Number(current.data()?.throughMillis ?? 0) < through) {
-      tx.set(checkpointPath, { throughMillis: through, updatedAt: SERVER_TIMESTAMP });
+    if (Number(current.data()?.throughMillis ?? 0) < through || current.data()?.pendingPageToken) {
+      tx.set(checkpointPath, {
+        throughMillis: through,
+        pendingStartMillis: 0,
+        pendingThroughMillis: 0,
+        pendingPageToken: "",
+        updatedAt: SERVER_TIMESTAMP,
+      });
     }
   });
 }

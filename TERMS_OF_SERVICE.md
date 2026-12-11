@@ -34,7 +34,7 @@ To keep cloud sync and Weekly Global League leaderboards fair for everyone, rank
 
 ## 07. Availability & account deletion
 
-You may stop using Potato Math at any time, or permanently delete your cloud account and associated cloud data using **Delete Cloud Account & Data** inside the app or by emailing [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com). While offline features continue to work without internet, optional online features (Cloud Backup, leaderboard, and purchase verification) rely on Google Firebase, Cloudflare Workers, and Google Play, and may experience maintenance, rate limits, or updates without prior notice.
+You may stop using Potato Math at any time, or permanently delete your cloud account and associated cloud data using **Delete Cloud Account & Data** inside the app or by emailing [support@potatomath.net](mailto:support@potatomath.net). While offline features continue to work without internet, optional online features (Cloud Backup, leaderboard, and purchase verification) rely on Google Firebase, Cloudflare Workers, and Google Play, and may experience maintenance, rate limits, or updates without prior notice.
 
 ## 08. Disclaimer & limitation of liability
 
@@ -42,4 +42,4 @@ Potato Math is provided **"as is"** and **"as available"** for educational pract
 
 ## 09. Updates to these terms & contact
 
-We may update these Terms as Potato Math evolves by updating the "Last updated" date above and publishing the revised Terms in the app and on GitHub. Questions about these Terms, purchases, or account support can be sent to [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com).
+We may update these Terms as Potato Math evolves by updating the "Last updated" date above and publishing the revised Terms in the app and on GitHub. Questions about these Terms, purchases, or account support can be sent to [support@potatomath.net](mailto:support@potatomath.net).

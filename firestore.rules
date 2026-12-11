@@ -15,6 +15,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAccountNotDeleting(userId) {
+      return !exists(/databases/$(database)/documents/users/$(userId)) ||
+        get(/databases/$(database)/documents/users/$(userId)).data.get('deletingAccount', false) != true;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -208,8 +213,9 @@ service cloud.firestore {
         isValidUserStats(request.resource.data, userId) &&
         isValidUserOptionals(request.resource.data);
 
-      // Cloud coin & gem balances, wallet ledger, held currency, and spend conflict flag are server-only.
+      // Cloud coin & gem balances, wallet ledger, held currency, deletion lock, and spend conflict flag are server-only.
       allow update: if isOwner(userId) && isValidId(userId) &&
+        resource.data.get('deletingAccount', false) != true &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'xp', 'level',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
@@ -241,7 +247,7 @@ service cloud.firestore {
         allow get: if isOwner(userId) && isValidId(nodeId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) && isValidId(nodeId) &&
+        allow create: if isOwner(userId) && isValidId(nodeId) && isAccountNotDeleting(userId) &&
           incoming().keys().hasAll([
             'userId', 'nodeId', 'starsEarned', 'bestScore', 'bestAccuracy', 'createdAt', 'updatedAt'
           ]) &&
@@ -251,7 +257,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudQuestNode(incoming(), userId, nodeId);
 
-        allow update: if isOwner(userId) && isValidId(nodeId) &&
+        allow update: if isOwner(userId) && isValidId(nodeId) && isAccountNotDeleting(userId) &&
           incoming().userId == existing().userId &&
           incoming().nodeId == existing().nodeId &&
           incoming().createdAt == existing().createdAt &&
@@ -261,14 +267,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudQuestNode(incoming(), userId, nodeId);
 
-        allow delete: if isOwner(userId) && isValidId(nodeId);
+        allow delete: if isOwner(userId) && isValidId(nodeId) && isAccountNotDeleting(userId);
       }
 
       match /sessions/{sessionId} {
         allow get: if isOwner(userId) && isValidId(sessionId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) && isValidId(sessionId) &&
+        allow create: if isOwner(userId) && isValidId(sessionId) && isAccountNotDeleting(userId) &&
           incoming().keys().hasAll([
             'userId', 'timestampMillis', 'epochDay', 'mode', 'difficulty',
             'score', 'qpm', 'accuracyPercent', 'createdAt', 'updatedAt'
@@ -282,7 +288,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudSession(incoming(), userId);
 
-        allow update: if isOwner(userId) && isValidId(sessionId) &&
+        allow update: if isOwner(userId) && isValidId(sessionId) && isAccountNotDeleting(userId) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -291,14 +297,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudSession(incoming(), userId);
 
-        allow delete: if isOwner(userId) && isValidId(sessionId);
+        allow delete: if isOwner(userId) && isValidId(sessionId) && isAccountNotDeleting(userId);
       }
 
       match /missions/{missionId} {
         allow get: if isOwner(userId) && isValidId(missionId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) && isValidId(missionId) &&
+        allow create: if isOwner(userId) && isValidId(missionId) && isAccountNotDeleting(userId) &&
           incoming().keys().hasOnly([
             'userId', 'missionKey', 'epochDay', 'periodType', 'missionType',
             'title', 'targetCount', 'currentCount', 'rewardCoins', 'rewardXp',
@@ -306,7 +312,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMission(incoming(), userId);
 
-        allow update: if isOwner(userId) && isValidId(missionId) &&
+        allow update: if isOwner(userId) && isValidId(missionId) && isAccountNotDeleting(userId) &&
           incoming().userId == existing().userId &&
           incoming().missionKey == existing().missionKey &&
           incoming().createdAt == existing().createdAt &&
@@ -315,21 +321,21 @@ service cloud.firestore {
           ]) &&
           isValidCloudMission(incoming(), userId);
 
-        allow delete: if isOwner(userId) && isValidId(missionId);
+        allow delete: if isOwner(userId) && isValidId(missionId) && isAccountNotDeleting(userId);
       }
 
       match /op_stats/{operationId} {
         allow get: if isOwner(userId) && isValidId(operationId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) && isValidId(operationId) &&
+        allow create: if isOwner(userId) && isValidId(operationId) && isAccountNotDeleting(userId) &&
           incoming().keys().hasOnly([
             'userId', 'operation', 'totalAttempts', 'correctAttempts', 'totalResponseMs',
             'createdAt', 'updatedAt'
           ]) &&
           isValidCloudOpStat(incoming(), userId, operationId);
 
-        allow update: if isOwner(userId) && isValidId(operationId) &&
+        allow update: if isOwner(userId) && isValidId(operationId) && isAccountNotDeleting(userId) &&
           incoming().userId == existing().userId &&
           incoming().operation == existing().operation &&
           incoming().createdAt == existing().createdAt &&
@@ -338,14 +344,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudOpStat(incoming(), userId, operationId);
 
-        allow delete: if isOwner(userId) && isValidId(operationId);
+        allow delete: if isOwner(userId) && isValidId(operationId) && isAccountNotDeleting(userId);
       }
 
       match /memory_facts/{factId} {
         allow get: if isOwner(userId) && isValidId(factId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) && isValidId(factId) &&
+        allow create: if isOwner(userId) && isValidId(factId) && isAccountNotDeleting(userId) &&
           incoming().keys().hasOnly([
             'userId', 'factKey', 'deckId', 'attempts', 'correct', 'streak',
             'avgResponseMs', 'bestResponseMs', 'nextReviewAtMillis', 'lastPracticedMillis',
@@ -353,7 +359,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMemoryFact(incoming(), userId);
 
-        allow update: if isOwner(userId) && isValidId(factId) &&
+        allow update: if isOwner(userId) && isValidId(factId) && isAccountNotDeleting(userId) &&
           incoming().userId == existing().userId &&
           incoming().factKey == existing().factKey &&
           incoming().createdAt == existing().createdAt &&
@@ -363,14 +369,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudMemoryFact(incoming(), userId);
 
-        allow delete: if isOwner(userId) && isValidId(factId);
+        allow delete: if isOwner(userId) && isValidId(factId) && isAccountNotDeleting(userId);
       }
 
       match /mistakes/{mistakeId} {
         allow get: if isOwner(userId) && isValidId(mistakeId);
         allow list: if isOwner(userId);
 
-        allow create: if isOwner(userId) && isValidId(mistakeId) &&
+        allow create: if isOwner(userId) && isValidId(mistakeId) && isAccountNotDeleting(userId) &&
           incoming().keys().hasOnly([
             'userId', 'mistakeId', 'expression', 'correctAnswer', 'lastWrongAnswer',
             'hint', 'operation', 'missCount', 'redemptionStreak', 'mastered',
@@ -378,7 +384,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMistake(incoming(), userId, mistakeId);
 
-        allow update: if isOwner(userId) && isValidId(mistakeId) &&
+        allow update: if isOwner(userId) && isValidId(mistakeId) && isAccountNotDeleting(userId) &&
           incoming().userId == existing().userId &&
           incoming().mistakeId == existing().mistakeId &&
           incoming().createdAt == existing().createdAt &&
@@ -388,7 +394,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMistake(incoming(), userId, mistakeId);
 
-        allow delete: if isOwner(userId) && isValidId(mistakeId);
+        allow delete: if isOwner(userId) && isValidId(mistakeId) && isAccountNotDeleting(userId);
       }
 
       // Server-only verified IAP receipts; owner can read for sync reconciliation

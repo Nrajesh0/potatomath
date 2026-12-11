@@ -98,6 +98,39 @@ test("verifiedPackCredit handles quantity and rejects invalid quantities", () =>
   assert.equal(credit.status, "VERIFIED");
 
   assert.throws(() => catalog.verifiedPackCredit("pack_gems_starter", 99, 99));
+
+  const starterBundle = catalog.verifiedPackCredit("pack_bundle_starter", 1, 1);
+  assert.equal(starterBundle.gems, 50);
+  assert.equal(starterBundle.coins, 2000);
+  assert.equal(starterBundle.status, "VERIFIED");
+});
+
+test("DAILY_MILESTONE_CHEST verifies from user workout day/steps even when claimedChestIds overflows", () => {
+  const todayEpochDay = Math.floor(Date.now() / 86_400_000);
+  const claimedOverflow = Array.from({ length: 100 }, (_, i) => `ch_${i}`);
+  const result = catalog.validateActivity(
+    {
+      eventId: "ev_daily_1",
+      direction: "EARN",
+      sourceType: "DAILY_MILESTONE_CHEST",
+      sourceId: "3",
+      claimKey: `daily_milestone_${todayEpochDay}_3`,
+      coinsDelta: 120,
+      gemsDelta: 0,
+      epochDay: todayEpochDay,
+      createdAtMillis: Date.now(),
+      metadata: {},
+    },
+    {
+      claimedChestIds: claimedOverflow,
+      dailyWorkoutEpochDay: todayEpochDay,
+      dailyWorkoutStepsMask: 7,
+    },
+    new Map(),
+    []
+  );
+  assert.equal(result.reason, undefined);
+  assert.equal(result.claimKey, `daily_milestone:${todayEpochDay}:3`);
 });
 
 test("generateServerQuestion produces valid arithmetic questions", () => {

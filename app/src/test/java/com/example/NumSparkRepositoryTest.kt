@@ -24,10 +24,12 @@ import com.example.data.model.QuestCampaignCatalog
 import com.example.data.model.QuestNode
 import com.example.data.model.QuestRuleType
 import com.example.data.model.RewardCategory
+import com.example.billing.StorePackCatalog
 import com.example.billing.buildOfferDiscountDisplay
 import com.example.cloud.UserCloudBackup
 import com.example.cloud.isSameProgressSnapshot
 import com.example.cloud.isValidEmailFormat
+import com.example.cloud.prioritizeClaimedChests
 import com.example.data.repository.NumSparkRepository
 import com.example.data.repository.RedeemCodeResult
 import com.example.domain.MathExpressionEvaluator
@@ -1461,6 +1463,26 @@ class NumSparkRepositoryTest {
         )
         assertEquals(null, noneFull)
         assertEquals(null, noneBadge)
+    }
+
+    @Test
+    fun storePackCatalog_includesStarterBundleWithGemsAndCoins() {
+        val bundle = StorePackCatalog.byProductId("pack_bundle_starter")
+        assertNotNull(bundle)
+        assertEquals(50, bundle!!.gemsGranted)
+        assertEquals(2000, bundle.coinsGranted)
+        assertEquals(5, StorePackCatalog.packs.size)
+    }
+
+    @Test
+    fun prioritizeClaimedChests_keepsChapterChestsAndNewestDailyMilestones() {
+        val chapterChests = listOf("ch1_bronze", "ch1_silver", "ch1_gold")
+        val dailyChests = (1L..120L).map { day -> "daily_milestone_${20000L + day}_1" }
+        val prioritized = prioritizeClaimedChests(dailyChests + chapterChests, maxCount = 100)
+        assertEquals(100, prioritized.size)
+        assertTrue(prioritized.containsAll(chapterChests))
+        assertTrue(prioritized.contains("daily_milestone_20120_1"))
+        assertFalse(prioritized.contains("daily_milestone_20001_1"))
     }
 }
 

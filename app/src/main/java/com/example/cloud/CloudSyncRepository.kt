@@ -99,6 +99,7 @@ private class CloudSyncVersionConflictException(
 private data class SubcollectionSyncSnapshot(
     val uid: String,
     val cloudSyncVersion: Long,
+    val localRevision: Long = -1L,
     val quests: Map<String, CloudQuestNode>,
     val sessionIds: Set<String>,
     val missions: Map<String, CloudMissionRecord>,
@@ -349,6 +350,31 @@ class CloudSyncRepository(
         val uid = auth.currentUser?.uid
         val baseline = cachedSyncSnapshot?.takeIf { !uid.isNullOrBlank() && it.uid == uid }
             ?: return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+        val profile = localDao.getProfileOnce()
+        val pendingEvents = localDao.getPendingCurrencyEventsOnce()
+        if (profile != null &&
+            profile.ownerUid == uid &&
+            baseline.localRevision >= 0L &&
+            profile.localRevision == baseline.localRevision &&
+            pendingEvents.isEmpty()
+        ) {
+            return Result.success(
+                CloudSyncSummary(
+                    syncedAtMillis = System.currentTimeMillis(),
+                    level = profile.level,
+                    xp = profile.xp,
+                    questCount = baseline.quests.size,
+                    sessionCount = baseline.sessionIds.size,
+                    restoredFromCloud = false,
+                    heldCoins = profile.heldCoins,
+                    heldGems = profile.heldGems,
+                    heldReason = profile.heldReason,
+                    overspendConflict = profile.pendingSpendConflict,
+                    missionsSynced = baseline.missions.size,
+                    mistakesSynced = baseline.mistakes.size
+                )
+            )
+        }
         val res = pushBackupToCloudInternal(
             expectedCloudVersion = baseline.cloudSyncVersion,
             preloadedBaseline = baseline
@@ -400,24 +426,18 @@ class CloudSyncRepository(
             path = userDocRef.path
             val payload = profile.toCloudBackup(uid = uid, unlockedIds = unlocked, chestIds = chests)
             requireUserId()
-            val committedVersion = db.runTransaction { transaction ->
-                val existing = transaction.get(userDocRef)
-                val version = if (existing.exists()) existing.getLong("syncVersion") ?: 1L else 0L
-                if (expectedCloudVersion != null && version != expectedCloudVersion) {
-                    throw CloudSyncVersionConflictException()
-                }
-                val nextVersion = version + 1L
-                val nextPayload = payload.copy(syncVersion = nextVersion)
-                if (existing.exists()) {
-                    transaction.update(userDocRef, nextPayload.toUpdateMap())
-                } else {
-                    transaction.set(userDocRef, nextPayload.toCreateMap())
-                }
-                nextVersion
-            }.await()
+            val existingBeforePush = userDocRef.get(Source.SERVER).await()
+            val observedVersion = if (existingBeforePush.exists()) {
+                existingBeforePush.getLong("syncVersion") ?: 1L
+            } else {
+                0L
+            }
+            if (expectedCloudVersion != null && observedVersion != expectedCloudVersion) {
+                throw CloudSyncVersionConflictException()
+            }
 
             val baseline = preloadedBaseline?.takeIf { it.uid == uid }
-                ?: if (expectedCloudVersion == 0L) {
+                ?: if (observedVersion == 0L) {
                     SubcollectionSyncSnapshot(
                         uid = uid,
                         cloudSyncVersion = 0L,
@@ -429,7 +449,7 @@ class CloudSyncRepository(
                         mistakes = emptyMap()
                     )
                 } else {
-                    fetchSubcollectionSyncSnapshot(uid, userDocRef, committedVersion)
+                    fetchSubcollectionSyncSnapshot(uid, userDocRef, observedVersion)
                 }
 
             val batchOps = mutableListOf<BatchWriteOp>()
@@ -588,6 +608,24 @@ class CloudSyncRepository(
             path = "${userDocRef.path}/batch_sync"
             commitBatchedWrites(batchOps)
 
+            path = userDocRef.path
+            requireUserId()
+            val committedVersion = db.runTransaction { transaction ->
+                val existing = transaction.get(userDocRef)
+                val version = if (existing.exists()) existing.getLong("syncVersion") ?: 1L else 0L
+                if (expectedCloudVersion != null && version != expectedCloudVersion) {
+                    throw CloudSyncVersionConflictException()
+                }
+                val nextVersion = version + 1L
+                val nextPayload = payload.copy(syncVersion = nextVersion)
+                if (existing.exists()) {
+                    transaction.update(userDocRef, nextPayload.toUpdateMap())
+                } else {
+                    transaction.set(userDocRef, nextPayload.toCreateMap())
+                }
+                nextVersion
+            }.await()
+
             requireUserId()
             val walletOutcome = uploadWalletEventsChunked(pendingEvents)
             requireUserId()
@@ -609,9 +647,11 @@ class CloudSyncRepository(
                 hasOverspendConflict = walletOutcome.overspendConflict
             )
 
+            val postSyncRevision = localDao.getProfileOnce()?.localRevision ?: revisionSnapshot
             cachedSyncSnapshot = SubcollectionSyncSnapshot(
                 uid = uid,
                 cloudSyncVersion = committedVersion,
+                localRevision = postSyncRevision,
                 quests = nextQuestsMap,
                 sessionIds = nextSessionIds,
                 missions = nextMissionsMap,
@@ -740,6 +780,7 @@ class CloudSyncRepository(
                         gemsDelta = (doc.getLong("gemsDelta") ?: 0L).toInt().coerceAtLeast(0),
                         epochDay = doc.getLong("epochDay") ?: 0L,
                         createdAtMillis = doc.getLong("createdAtMillis") ?: 0L,
+                        metadataJson = doc.getString("metadataJson") ?: "{}",
                         syncStatus = doc.getString("syncStatus") ?: "ACCEPTED"
                     )
                 }
@@ -940,6 +981,31 @@ class CloudSyncRepository(
                 }
             }
 
+            // Validate server wallet BEFORE replacing local device data when choosing USE_CLOUD
+            val preCheckedWallet = if (strategy == CloudRestoreStrategy.USE_CLOUD) {
+                uploadWalletEventsChunked(emptyList())
+            } else {
+                null
+            }
+            val effectiveMergedProfile = if (preCheckedWallet != null) {
+                mergedProfile.copy(
+                    sparkCoins = preCheckedWallet.serverSparkCoins,
+                    sparkGems = preCheckedWallet.serverSparkGems,
+                    purchasedCoinsSynced = preCheckedWallet.serverPurchasedCoins,
+                    purchasedGemsSynced = preCheckedWallet.serverPurchasedGems,
+                    earnedCoins = preCheckedWallet.serverEarnedCoins,
+                    spentCoins = preCheckedWallet.serverSpentCoins,
+                    earnedGems = preCheckedWallet.serverEarnedGems,
+                    spentGems = preCheckedWallet.serverSpentGems,
+                    heldCoins = preCheckedWallet.heldCoins,
+                    heldGems = preCheckedWallet.heldGems,
+                    heldReason = preCheckedWallet.heldReason,
+                    pendingSpendConflict = preCheckedWallet.overspendConflict
+                )
+            } else {
+                mergedProfile
+            }
+
             requireUserId()
             val latestCloud = userDocRef.get(Source.SERVER).await()
             check(latestCloud.exists() && latestCloud.getLong("syncVersion") == cloudSnap.getLong("syncVersion")) {
@@ -947,7 +1013,7 @@ class CloudSyncRepository(
             }
             val restored = localDao.replaceAllDataAtomically(
                 expectedProfile = if (strategy == CloudRestoreStrategy.USE_CLOUD) deviceAtStart else localProfile,
-                profile = mergedProfile.copy(id = 1, ownerUid = uid, onboardingCompleted = true),
+                profile = effectiveMergedProfile.copy(id = 1, ownerUid = uid, onboardingCompleted = true),
                 sessions = mergedSessions.sortedByDescending { it.timestampMillis },
                 questProgress = mergedQuestsMap.values.toList(),
                 unlockedRewards = mergedUnlockedIds.map { UnlockedRewardEntity(it) },
@@ -962,6 +1028,7 @@ class CloudSyncRepository(
             )
 
             check(restored) { "Device progress changed while loading the backup. Please sync again." }
+            val postRestoreRevision = localDao.getProfileOnce()?.localRevision ?: -1L
             val loadedCloudBaseline = buildBaselineFromCloud(
                 uid = uid,
                 cloudSyncVersion = cloud.syncVersion,
@@ -971,7 +1038,7 @@ class CloudSyncRepository(
                 cloudOpStats = cloudOpStats,
                 cloudMemory = cloudMemory,
                 cloudMistakes = cloudMistakes
-            )
+            ).copy(localRevision = postRestoreRevision)
             if (strategy == CloudRestoreStrategy.MERGE_BOTH) {
                 val pushRes = pushBackupToCloudInternal(
                     expectedCloudVersion = cloud.syncVersion,
@@ -980,13 +1047,12 @@ class CloudSyncRepository(
                 return pushRes.map { it.copy(restoredFromCloud = true) }
             }
 
-            // Reconcile server wallet (fetches any pending overspend conflict items cleanly)
-            val walletCheck = uploadWalletEventsChunked(emptyList())
+            val walletCheck = requireNotNull(preCheckedWallet)
             cachedSyncSnapshot = loadedCloudBaseline
             Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),
-                    level = mergedProfile.level,
+                    level = effectiveMergedProfile.level,
                     xp = mergedProfile.xp,
                     questCount = mergedQuestsMap.size,
                     sessionCount = mergedSessions.size,
@@ -1146,11 +1212,22 @@ class CloudSyncRepository(
     suspend fun deleteCloudAccountAndData(eraseLocalData: Boolean = false): Result<Unit> {
         return try {
             val uid = requireUserId()
-            WorkerApiClient.callFunction(
-                baseUrl = workerBaseUrl,
-                functionName = "deleteUserAccountData",
-                auth = auth
-            )
+            var deleted = false
+            for (attempt in 1..12) {
+                val res = WorkerApiClient.callFunction(
+                    baseUrl = workerBaseUrl,
+                    functionName = "deleteUserAccountData",
+                    auth = auth
+                )
+                deleted = res["deleted"] as? Boolean ?: false
+                val continuationRequired = res["continuationRequired"] as? Boolean ?: false
+                if (deleted || !continuationRequired) {
+                    break
+                }
+            }
+            check(deleted) {
+                "Account cleanup did not finish deleting all cloud records. Please tap Delete Account again."
+            }
             cachedSyncSnapshot = null
             if (appContext != null) {
                 NumSparkDatabase.handleDeletedCloudAccount(

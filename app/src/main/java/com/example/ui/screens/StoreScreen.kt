@@ -6,9 +6,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -536,9 +538,140 @@ fun StoreScreen(
                 }
             }
 
-            items(storeCurrencyPacks.chunked(2)) { pair ->
+            val bundlePacks = storeCurrencyPacks.filter { it.coinsGranted > 0 && it.gemsGranted > 0 }
+            val standardPacks = storeCurrencyPacks.filterNot { it.coinsGranted > 0 && it.gemsGranted > 0 }
+
+            items(bundlePacks, key = { it.productId }) { pack ->
+                val accentColor = Color(0xFF10B981)
+                val liveOffer = billingState.offers[pack.productId]
+                val isPurchasingThis = billingState.isPurchasingProductId == pack.productId
+                val isPendingThis = pack.productId in billingState.pendingProductIds
+                val buttonText = when {
+                    isPurchasingThis -> "Opening..."
+                    isPendingThis -> "Pending..."
+                    liveOffer != null -> liveOffer.formattedPrice
+                    else -> "Get Bundle"
+                }
+                val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
+                val isPlayDiscountActive = liveOffer?.discountBadge != null
+                CleanCard(
+                    contentPadding = PaddingValues(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("store_pack_${pack.productId}")
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(
+                                        Brush.linearGradient(
+                                            colors = listOf(
+                                                Color(0xFF38BDF8).copy(alpha = 0.2f),
+                                                Color(0xFFF59E0B).copy(alpha = 0.22f)
+                                            )
+                                        )
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Diamond,
+                                    contentDescription = null,
+                                    tint = Color(0xFF0284C7),
+                                    modifier = Modifier.size(26.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                if (!promoPillText.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (isPlayDiscountActive) palette.coralSoft
+                                                else accentColor.copy(alpha = 0.16f)
+                                            )
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = promoPillText,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.4.sp
+                                            ),
+                                            color = if (isPlayDiscountActive) palette.coralDeep else palette.emeraldDeep,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = pack.title,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = BricolageFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "${pack.gemsGranted} Gems + ${formatCompactCurrency(pack.coinsGranted)} Coins",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
+                                    Text(
+                                        text = liveOffer?.formattedFullPrice.orEmpty(),
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            textDecoration = TextDecoration.LineThrough
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                        maxLines = 1
+                                    )
+                                }
+                                ChunkyButton(
+                                    text = buttonText,
+                                    enabled = !isPurchasingThis && !isPendingThis,
+                                    containerColor = accentColor,
+                                    contentColor = Color.White,
+                                    height = 46.dp,
+                                    onClick = {
+                                        SoundEffectEngine.playTap()
+                                        onPurchasePack(activity, pack.productId)
+                                    },
+                                    testTag = "store_buy_pack_${pack.productId}",
+                                    modifier = Modifier.width(124.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            items(standardPacks.chunked(2)) { pair ->
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Max),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     pair.forEach { pack ->
@@ -564,33 +697,39 @@ fun StoreScreen(
                             contentPadding = PaddingValues(16.dp),
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
                                 .testTag("store_pack_${pack.productId}")
                         ) {
                             Column(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.fillMaxSize(),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                if (!promoPillText.isNullOrBlank()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(
-                                                if (isPlayDiscountActive) palette.coralSoft
-                                                else accentColor.copy(alpha = 0.16f)
+                                Box(
+                                    modifier = Modifier.height(22.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (!promoPillText.isNullOrBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    if (isPlayDiscountActive) palette.coralSoft
+                                                    else accentColor.copy(alpha = 0.16f)
+                                                )
+                                                .padding(horizontal = 9.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = promoPillText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    letterSpacing = 0.4.sp
+                                                ),
+                                                color = if (isPlayDiscountActive) palette.coralDeep else accentColor,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                            .padding(horizontal = 9.dp, vertical = 3.dp)
-                                    ) {
-                                        Text(
-                                            text = promoPillText,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.4.sp
-                                            ),
-                                            color = if (isPlayDiscountActive) palette.coralDeep else accentColor,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        }
                                     }
                                 }
                                 Box(
@@ -617,25 +756,35 @@ fun StoreScreen(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontWeight = FontWeight.ExtraBold
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = pack.title,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
-                                    if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
-                                        Text(
-                                            text = liveOffer?.formattedFullPrice.orEmpty(),
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                textDecoration = TextDecoration.LineThrough
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                            maxLines = 1
-                                        )
+                                    Box(
+                                        modifier = Modifier.height(16.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
+                                            Text(
+                                                text = liveOffer?.formattedFullPrice.orEmpty(),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    textDecoration = TextDecoration.LineThrough
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
+                                Spacer(Modifier.weight(1f))
                                 ChunkyButton(
                                     text = buttonText,
                                     enabled = !isPurchasingThis && !isPendingThis,

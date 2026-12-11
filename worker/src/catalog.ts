@@ -7,6 +7,7 @@ export const STREAK_FREEZE_COST = 650;
 export const PRESTIGE_STAR_COST = 2000;
 
 export const PACK_REWARDS: Record<string, { coins: number; gems: number }> = {
+  pack_bundle_starter: { coins: 2000, gems: 50 },
   pack_gems_starter: { coins: 0, gems: 80 },
   pack_gems_scholar: { coins: 0, gems: 220 },
   pack_gems_sovereign: { coins: 0, gems: 550 },
@@ -811,10 +812,14 @@ export function validateActivity(
     case "DAILY_MILESTONE_CHEST": {
       const mask = Number(profile?.dailyWorkoutStepsMask ?? 0);
       const steps = Number(Boolean(mask & 1)) + Number(Boolean(mask & 2)) + Number(Boolean(mask & 4));
-      const recorded =
-        Array.isArray(profile?.claimedChestIds) &&
-        profile.claimedChestIds.includes(`daily_milestone_${ev.epochDay}_${ev.sourceId}`);
-      return recorded && (profile?.dailyWorkoutEpochDay !== ev.epochDay || steps >= Number(ev.sourceId))
+      const chestKey = `daily_milestone_${ev.epochDay}_${ev.sourceId}`;
+      const recordedInChests =
+        Array.isArray(profile?.claimedChestIds) && profile.claimedChestIds.includes(chestKey);
+      const matchingWorkoutDay = Number(profile?.dailyWorkoutEpochDay ?? 0) === ev.epochDay;
+      const chestEligible =
+        (recordedInChests && (!matchingWorkoutDay || steps >= Number(ev.sourceId))) ||
+        (matchingWorkoutDay && steps >= Number(ev.sourceId));
+      return chestEligible
         ? claim(`daily_milestone:${ev.epochDay}:${ev.sourceId}`)
         : reject("The daily milestone is incomplete.");
     }

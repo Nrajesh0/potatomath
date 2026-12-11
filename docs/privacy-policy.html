@@ -115,7 +115,7 @@
     <div class="badge">Privacy Policy</div>
     <h1>Potato Math</h1>
     <p class="lead">Offline by default. Transparent when you sync.</p>
-    <p class="meta">Last updated December 10, 2026</p>
+    <p class="meta">Last updated December 11, 2026</p>
 
     <section>
       <h2><span>01</span> About this policy &amp; offline-first promise</h2>
@@ -147,10 +147,11 @@
       <p>Potato Math has <strong>no third-party advertising networks, no data-broker tracking, and never sells your personal information</strong>. We rely only on essential platform services when you use the corresponding feature:</p>
       <ul>
         <li><strong>Google Firebase (Authentication &amp; Cloud Firestore):</strong> Used only if you choose to sign in or back up your progress to the cloud.</li>
+        <li><strong>Cloudflare Workers (API &amp; Verification):</strong> Processes authenticated server requests such as wallet synchronization, ranked leaderboard grading, Play purchase/refund verification, and account deletion on your behalf.</li>
         <li><strong>Google Play Services &amp; Google Play Billing:</strong> Used for app updates and optional in-app purchases.</li>
         <li><strong>Android Text-to-Speech (TTS):</strong> Used on your device when you play Audio Drill.</li>
       </ul>
-      <p style="margin-top: 10px;">Each provider processes technical identifiers (such as IP address or installation ID) required to deliver its service under <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google’s Privacy Policy</a>.</p>
+      <p style="margin-top: 10px;">Each provider processes technical identifiers (such as IP address or installation ID) required to deliver its service under <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google’s Privacy Policy</a> and <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare’s Privacy Policy</a>.</p>
     </section>
 
     <section>
@@ -160,22 +161,22 @@
 
     <section>
       <h2><span>07</span> Data security &amp; sharing results</h2>
-      <p>Local progress is stored inside Android’s sandboxed app-private storage. When you use optional Cloud Backup or sign-in, all data sent between your device and Google Firebase is encrypted in transit using HTTPS/TLS and encrypted at rest on Google Cloud servers. If you tap Share on a score card, Android passes that text only to the app you select.</p>
+      <p>Local progress is stored inside Android’s sandboxed app-private storage. When you use optional Cloud Backup, sign-in, leaderboards, or purchase verification, all data sent between your device, Cloudflare Workers, and Google Firebase is encrypted in transit using HTTPS/TLS and encrypted at rest on Google Cloud servers. If you tap Share on a score card, Android passes that text only to the app you select.</p>
     </section>
 
     <section>
       <h2><span>08</span> Data retention &amp; account deletion</h2>
-      <p>Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all associated Firebase backup data at any time using the <strong>Delete Account</strong> option inside the app or by emailing <a href="mailto:byrj.dev@gmail.com">byrj.dev@gmail.com</a> from your registered email address. Account deletion requests are completed within 7 days.</p>
+      <p>Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all personal cloud data at any time using <strong>Delete Cloud Account &amp; Data</strong> inside the app (which removes your Firebase Auth user, profile/subcollections, and leaderboard entries while scrubbing user identifiers from anonymized purchase token hashes retained solely for anti-replay/refund compliance), or by emailing <a href="mailto:support@potatomath.net">support@potatomath.net</a> from your registered email address. Email deletion requests are completed within 7 days.</p>
     </section>
 
     <section>
       <h2><span>09</span> Children &amp; families</h2>
-      <p>Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email <a href="mailto:byrj.dev@gmail.com">byrj.dev@gmail.com</a> and we will promptly delete the account and its data.</p>
+      <p>Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email <a href="mailto:support@potatomath.net">support@potatomath.net</a> and we will promptly delete the account and its data.</p>
     </section>
 
     <section>
       <h2><span>10</span> Contact &amp; policy updates</h2>
-      <p>By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email <a href="mailto:byrj.dev@gmail.com">byrj.dev@gmail.com</a>. When we update this policy to reflect new features, we revise the &ldquo;Last updated&rdquo; date above and publish the updated text in the app and on our official privacy policy page.</p>
+      <p>By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email <a href="mailto:support@potatomath.net">support@potatomath.net</a>. When we update this policy to reflect new features, we revise the &ldquo;Last updated&rdquo; date above and publish the updated text in the app and on our official privacy policy page.</p>
     </section>
 
     <footer>

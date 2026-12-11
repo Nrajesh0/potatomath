@@ -34,6 +34,8 @@ import kotlin.random.Random
 
 enum class FeedbackFlash { NONE, CORRECT, RETRY, WRONG }
 
+enum class RankedRunStatus { OFFLINE_PRACTICE, CONNECTING, RANKED, SUBMITTED, SUBMISSION_FAILED }
+
 data class GameSessionUiState(
     val mode: GameMode = GameMode.SPEED_DRILL,
     val difficulty: Difficulty = Difficulty.EASY,
@@ -68,6 +70,7 @@ data class GameSessionUiState(
     val autoSubmitEnabled: Boolean = true,
     val isPaused: Boolean = false,
     val isFinished: Boolean = false,
+    val rankedStatus: RankedRunStatus = RankedRunStatus.OFFLINE_PRACTICE,
     val summary: SessionSummaryResult? = null
 ) {
     val totalAnswered: Int get() = correctCount + wrongCount
@@ -245,6 +248,7 @@ class GameSessionViewModel(
 
         val lbRepo = leaderboardRepository
         if (lbRepo != null && lbRepo.isSignedIn()) {
+            _uiState.update { it.copy(rankedStatus = RankedRunStatus.CONNECTING) }
             challengeFetchJob = viewModelScope.launch {
                 val challengeRes = withTimeoutOrNull(3500L) {
                     lbRepo.startLeaderboardChallenge(
@@ -258,7 +262,13 @@ class GameSessionViewModel(
                         drillFocus = questNode?.drillFocus
                     )
                 }
-                val challenge = challengeRes?.getOrNull() ?: return@launch
+                val challenge = challengeRes?.getOrNull()
+                if (challenge == null) {
+                    if (!_uiState.value.isFinished) {
+                        _uiState.update { it.copy(rankedStatus = RankedRunStatus.OFFLINE_PRACTICE) }
+                    }
+                    return@launch
+                }
                 if (_uiState.value.isFinished) return@launch
                 activeChallengeId = challenge.challengeId
                 activeChallengeWeekKey = challenge.weekKey
@@ -272,9 +282,18 @@ class GameSessionViewModel(
                 if (snap.correctCount == 0 && snap.wrongCount == 0 && snap.typedInput.isEmpty() && serverQuestionQueue.isNotEmpty()) {
                     val serverFirst = serverQuestionQueue.removeFirst()
                     questionShownAtMs = System.currentTimeMillis()
-                    _uiState.update { it.copy(currentQuestion = serverFirst) }
+                    _uiState.update {
+                        it.copy(
+                            currentQuestion = serverFirst,
+                            rankedStatus = RankedRunStatus.RANKED
+                        )
+                    }
+                } else {
+                    _uiState.update { it.copy(rankedStatus = RankedRunStatus.RANKED) }
                 }
             }
+        } else {
+            _uiState.update { it.copy(rankedStatus = RankedRunStatus.OFFLINE_PRACTICE) }
         }
     }
 
@@ -897,11 +916,20 @@ class GameSessionViewModel(
 
             val lbRepo = leaderboardRepository
             if (lbRepo != null && lbRepo.isSignedIn() && !challengeIdToSubmit.isNullOrBlank() && answersToSubmit.isNotEmpty()) {
-                lbRepo.submitChallengeAndPublishLeaderboard(
+                val publishResult = lbRepo.submitChallengeAndPublishLeaderboard(
                     challengeId = challengeIdToSubmit,
                     weekKey = weekKeyToSubmit,
                     answers = answersToSubmit
                 )
+                _uiState.update {
+                    it.copy(
+                        rankedStatus = if (publishResult.isSuccess) {
+                            RankedRunStatus.SUBMITTED
+                        } else {
+                            RankedRunStatus.SUBMISSION_FAILED
+                        }
+                    )
+                }
             }
         }
     }

@@ -130,6 +130,7 @@ import com.example.ui.theme.LocalNumSparkPalette
 import com.example.viewmodel.FeedbackFlash
 import com.example.viewmodel.GameSessionUiState
 import com.example.viewmodel.GameSessionViewModel
+import com.example.viewmodel.RankedRunStatus
 import kotlinx.coroutines.delay
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -181,6 +182,7 @@ fun GamePlayScreen(
     if (state.isFinished && summary != null) {
         SessionSummaryView(
             summary = summary,
+            rankedStatus = state.rankedStatus,
             equippedMascotId = equippedMascotId,
             equippedHatId = equippedHatId,
             equippedColorId = equippedColorId,
@@ -337,6 +339,19 @@ fun GamePlayScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
+                            }
+                            if (state.rankedStatus == RankedRunStatus.RANKED || state.rankedStatus == RankedRunStatus.CONNECTING) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (state.rankedStatus == RankedRunStatus.RANKED) palette.emeraldSoft else palette.subtleSurface
+                                ) {
+                                    Text(
+                                        text = if (state.rankedStatus == RankedRunStatus.RANKED) "Ranked" else "Sync...",
+                                        color = if (state.rankedStatus == RankedRunStatus.RANKED) palette.emeraldDeep else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                             if (state.currentQuestion.isReview) {
                                 Surface(
@@ -1018,6 +1033,7 @@ private fun MinimalModeStrip(
 @Composable
 private fun SessionSummaryView(
     summary: SessionSummaryResult,
+    rankedStatus: RankedRunStatus = RankedRunStatus.OFFLINE_PRACTICE,
     equippedMascotId: String,
     equippedHatId: String,
     equippedColorId: String,
@@ -1174,6 +1190,8 @@ private fun SessionSummaryView(
             }
         }
         summary.streakFreezeUsed -> "Streak Freeze saved your daily streak"
+        rankedStatus == RankedRunStatus.SUBMITTED -> "Leaderboard score verified & ranked"
+        rankedStatus == RankedRunStatus.SUBMISSION_FAILED -> "Offline or connection issue — saved locally only"
         else -> null
     }
 

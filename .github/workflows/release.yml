@@ -55,8 +55,29 @@ jobs:
           echo "Build requested: $build"
           printf 'code=%s\nbuild=%s\n' "$current" "$build" >> "$GITHUB_OUTPUT"
 
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
+
+      - name: Install, build, test & dry-run Worker
+        working-directory: worker
+        run: |
+          npm ci
+          npm run build
+          npm test
+          ./node_modules/.bin/wrangler deploy --config wrangler.toml --dry-run
+
   build:
-    needs: version
+    needs: [version, worker]
     if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     permissions:

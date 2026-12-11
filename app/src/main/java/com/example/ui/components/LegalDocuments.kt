@@ -96,19 +96,19 @@ private val privacyPolicySections = listOf(
         number = "08",
         mascotId = "mascot_astro",
         title = "Data retention & complete account deletion",
-        body = "Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active. You can permanently delete your cloud account and personal data at any time using Delete Cloud Account & Data inside the app (which requires a recent sign-in and removes your Firebase Auth user, profile/subcollections, and leaderboard entries while scrubbing personal identifiers from anonymized purchase token hashes kept for anti-replay/refund compliance), or by emailing byrj.dev@gmail.com from your registered email address (completed within 7 days)."
+        body = "Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active. You can permanently delete your cloud account and personal data at any time using Delete Cloud Account & Data inside the app (which requires a recent sign-in and removes your Firebase Auth user, profile/subcollections, and leaderboard entries while scrubbing personal identifiers from anonymized purchase token hashes kept for anti-replay/refund compliance), or by emailing support@potatomath.net from your registered email address (completed within 7 days)."
     ),
     LegalSection(
         number = "09",
         mascotId = "mascot_bloop",
         title = "Children & families",
-        body = "Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email byrj.dev@gmail.com and we will promptly delete the account and its data."
+        body = "Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email support@potatomath.net and we will promptly delete the account and its data."
     ),
     LegalSection(
         number = "10",
         mascotId = "mascot_mochi",
         title = "Contact & policy updates",
-        body = "By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email byrj.dev@gmail.com. When we update this policy to reflect new features, we revise the 'Last updated' date above and publish the updated text in the app and on our GitHub repository."
+        body = "By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email support@potatomath.net. When we update this policy to reflect new features, we revise the 'Last updated' date above and publish the updated text in the app and on our GitHub repository."
     )
 )
 
@@ -153,7 +153,7 @@ private val termsOfServiceSections = listOf(
         number = "07",
         mascotId = "mascot_kibo",
         title = "Availability & account deletion",
-        body = "You may stop using Potato Math at any time, or permanently delete your cloud account and associated cloud data using Delete Cloud Account & Data inside the app or by emailing byrj.dev@gmail.com. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates."
+        body = "You may stop using Potato Math at any time, or permanently delete your cloud account and associated cloud data using Delete Cloud Account & Data inside the app or by emailing support@potatomath.net. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates."
     ),
     LegalSection(
         number = "08",
@@ -165,7 +165,7 @@ private val termsOfServiceSections = listOf(
         number = "09",
         mascotId = "mascot_mochi",
         title = "Updates & contact",
-        body = "We may update these Terms as Potato Math evolves by revising the 'Last updated' date and publishing the updated text in the app and on GitHub. For questions about these Terms, purchases, or account support, email byrj.dev@gmail.com."
+        body = "We may update these Terms as Potato Math evolves by revising the 'Last updated' date and publishing the updated text in the app and on GitHub. For questions about these Terms, purchases, or account support, email support@potatomath.net."
     )
 )
 

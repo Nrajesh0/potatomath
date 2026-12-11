@@ -69,6 +69,15 @@ data class BillingUiState(
 object StorePackCatalog {
     val packs = listOf(
         StoreCurrencyPackCatalogItem(
+            productId = "pack_bundle_starter",
+            title = "Starter Pack",
+            amountLabel = "50 Gems + 2,000 Coins",
+            coinsGranted = 2000,
+            gemsGranted = 50,
+            fallbackPriceLabel = "Play SKU",
+            badgeText = "STARTER BUNDLE"
+        ),
+        StoreCurrencyPackCatalogItem(
             productId = "pack_gems_starter",
             title = "Spark Pouch",
             amountLabel = "80 Gems",

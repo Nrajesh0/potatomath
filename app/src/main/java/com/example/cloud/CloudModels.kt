@@ -7,6 +7,23 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.ServerTimestamp
 
+internal fun prioritizeClaimedChests(chestIds: List<String>, maxCount: Int = 100): List<String> {
+    val distinct = chestIds.distinct()
+    if (distinct.size <= maxCount) return distinct
+    val nonDaily = distinct.filterNot { it.startsWith("daily_milestone_") }
+    val remaining = (maxCount - nonDaily.size).coerceAtLeast(0)
+    val recentDaily = distinct
+        .filter { it.startsWith("daily_milestone_") }
+        .sortedByDescending { id ->
+            val parts = id.split("_")
+            val day = parts.getOrNull(2)?.toLongOrNull() ?: 0L
+            val tier = parts.getOrNull(3)?.toLongOrNull() ?: 0L
+            day * 100L + tier
+        }
+        .take(remaining)
+    return (nonDaily + recentDaily).take(maxCount)
+}
+
 @Keep
 @IgnoreExtraProperties
 data class UserCloudBackup(
@@ -141,7 +158,7 @@ data class UserCloudBackup(
         "dailySplitDuelBonusEpochDay" to dailySplitDuelBonusEpochDay.coerceAtLeast(0L),
         "weeklyGemBonusWeekKey" to weeklyGemBonusWeekKey.take(32),
         "unlockedRewardIds" to unlockedRewardIds.take(300),
-        "claimedChestIds" to claimedChestIds.take(100),
+        "claimedChestIds" to prioritizeClaimedChests(claimedChestIds, 100),
         "completedLessonIds" to completedLessonIds.take(1500),
         "mascotSavedCoats" to mascotSavedCoats.take(1500),
         "claimedStreakMilestones" to claimedStreakMilestones.take(300),
@@ -208,7 +225,7 @@ data class UserCloudBackup(
         "dailySplitDuelBonusEpochDay" to dailySplitDuelBonusEpochDay.coerceAtLeast(0L),
         "weeklyGemBonusWeekKey" to weeklyGemBonusWeekKey.take(32),
         "unlockedRewardIds" to unlockedRewardIds.take(300),
-        "claimedChestIds" to claimedChestIds.take(100),
+        "claimedChestIds" to prioritizeClaimedChests(claimedChestIds, 100),
         "completedLessonIds" to completedLessonIds.take(1500),
         "mascotSavedCoats" to mascotSavedCoats.take(1500),
         "claimedStreakMilestones" to claimedStreakMilestones.take(300),
