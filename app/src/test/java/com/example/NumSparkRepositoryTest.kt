@@ -1468,7 +1468,7 @@ class NumSparkRepositoryTest {
     @Test
     fun storePackCatalog_includesStarterBundleWithGemsAndCoins() {
         val bundle = StorePackCatalog.byProductId("pack_bundle_starter")
-        assertNotNull(bundle)
+        assertTrue(bundle != null)
         assertEquals(50, bundle!!.gemsGranted)
         assertEquals(2000, bundle.coinsGranted)
         assertEquals(5, StorePackCatalog.packs.size)
