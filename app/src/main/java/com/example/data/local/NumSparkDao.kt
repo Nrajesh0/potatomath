@@ -157,11 +157,85 @@ interface NumSparkDao {
     @Query("SELECT EXISTS(SELECT 1 FROM credited_purchases WHERE tokenHash = :tokenHash)")
     suspend fun isPurchaseTokenCredited(tokenHash: String): Boolean
 
+    @Query("SELECT * FROM credited_purchases WHERE tokenHash = :tokenHash")
+    suspend fun getCreditedPurchaseOnce(tokenHash: String): CreditedPurchaseEntity?
+
     @Query("SELECT * FROM credited_purchases")
     suspend fun getAllCreditedPurchasesOnce(): List<CreditedPurchaseEntity>
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCreditedPurchase(purchase: CreditedPurchaseEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCreditedPurchase(purchase: CreditedPurchaseEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCreditedPurchases(purchases: List<CreditedPurchaseEntity>)
+
+    @Query("SELECT * FROM currency_events ORDER BY createdAtMillis ASC")
+    fun observeCurrencyEvents(): Flow<List<CurrencyChangeEventEntity>>
+
+    @Query("SELECT * FROM currency_events ORDER BY createdAtMillis ASC")
+    suspend fun getAllCurrencyEventsOnce(): List<CurrencyChangeEventEntity>
+
+    @Query("SELECT * FROM currency_events WHERE syncStatus = 'PENDING' ORDER BY createdAtMillis ASC")
+    suspend fun getPendingCurrencyEventsOnce(): List<CurrencyChangeEventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCurrencyEvent(event: CurrencyChangeEventEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCurrencyEvents(events: List<CurrencyChangeEventEntity>)
+
+    @Query("DELETE FROM currency_events WHERE eventId = :eventId")
+    suspend fun deleteCurrencyEvent(eventId: String)
+
+    @Query("DELETE FROM currency_events")
+    suspend fun clearAllCurrencyEvents()
+
+    @Query("SELECT * FROM claimed_reward_keys")
+    suspend fun getAllClaimedRewardKeysOnce(): List<ClaimedRewardKeyEntity>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM claimed_reward_keys WHERE claimKey = :claimKey)")
+    suspend fun isRewardKeyClaimed(claimKey: String): Boolean
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertClaimedRewardKey(entry: ClaimedRewardKeyEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertClaimedRewardKeys(entries: List<ClaimedRewardKeyEntity>)
+
+    @Query("DELETE FROM claimed_reward_keys")
+    suspend fun clearAllClaimedRewardKeys()
+
+    @Query("DELETE FROM unlocked_rewards WHERE rewardId = :rewardId")
+    suspend fun deleteUnlockedReward(rewardId: String)
+
+    suspend fun upsertLocalProfileMutation(profile: UserProfileEntity) {
+        upsertProfile(profile.copy(localRevision = profile.localRevision + 1L))
+    }
+
+    @Transaction
+    suspend fun recordPendingPlayPurchaseAtomically(
+        tokenHash: String,
+        productId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ) {
+        if (tokenHash.isBlank()) return
+        val existing = getCreditedPurchaseOnce(tokenHash)
+        if (existing == null) {
+            insertCreditedPurchase(
+                CreditedPurchaseEntity(
+                    tokenHash = tokenHash,
+                    productId = productId,
+                    coinsCredited = 0,
+                    gemsCredited = 0,
+                    creditedAtMillis = nowMillis,
+                    purchaseState = "PENDING"
+                )
+            )
+        }
+    }
 
     @Transaction
     suspend fun applyVerifiedPlayPurchaseAtomically(
@@ -171,36 +245,275 @@ interface NumSparkDao {
         serverPurchasedCoins: Int = 0,
         serverPurchasedGems: Int = 0
     ): Boolean {
-        val insertedRowId = insertCreditedPurchase(purchase)
-        if (insertedRowId == -1L) {
+        val existing = getCreditedPurchaseOnce(purchase.tokenHash)
+        if (existing != null && existing.purchaseState == "VERIFIED") {
             return false
         }
+        val now = System.currentTimeMillis()
+        upsertCreditedPurchase(
+            purchase.copy(
+                purchaseState = "VERIFIED",
+                verifiedAtMillis = if (purchase.verifiedAtMillis > 0L) purchase.verifiedAtMillis else now
+            )
+        )
+        val allVerified = getAllCreditedPurchasesOnce().filter { it.purchaseState == "VERIFIED" }
+        val localVerifiedCoins = allVerified.sumOf { it.coinsCredited.coerceAtLeast(0) }
+        val localVerifiedGems = allVerified.sumOf { it.gemsCredited.coerceAtLeast(0) }
+        val effectivePurchasedCoins = maxOf(localVerifiedCoins, serverPurchasedCoins).coerceAtLeast(0)
+        val effectivePurchasedGems = maxOf(localVerifiedGems, serverPurchasedGems).coerceAtLeast(0)
+
         val p = getProfileOnce() ?: UserProfileEntity()
-        val effectivePurchasedCoins = maxOf(
-            p.purchasedCoinsSynced + purchase.coinsCredited,
-            serverPurchasedCoins
-        ).coerceAtLeast(0)
-        val effectivePurchasedGems = maxOf(
-            p.purchasedGemsSynced + purchase.gemsCredited,
-            serverPurchasedGems
-        ).coerceAtLeast(0)
-        val purchasedDeltaCoins = (effectivePurchasedCoins - p.purchasedCoinsSynced)
-            .coerceAtLeast(purchase.coinsCredited)
-        val purchasedDeltaGems = (effectivePurchasedGems - p.purchasedGemsSynced)
-            .coerceAtLeast(purchase.gemsCredited)
+        val impliedEarnedCoins = if (
+            p.earnedCoins == 0 && p.spentCoins == 0 && p.purchasedCoinsSynced == 0 && p.sparkCoins > 100
+        ) {
+            p.sparkCoins - 100
+        } else {
+            p.earnedCoins
+        }
+        val impliedEarnedGems = if (
+            p.earnedGems == 0 && p.spentGems == 0 && p.purchasedGemsSynced == 0 && p.sparkGems > 0
+        ) {
+            p.sparkGems
+        } else {
+            p.earnedGems
+        }
+
+        val walletCoins = (100 + effectivePurchasedCoins + impliedEarnedCoins - p.spentCoins).coerceAtLeast(0)
+        val walletGems = (effectivePurchasedGems + impliedEarnedGems - p.spentGems).coerceAtLeast(0)
+        val nextCoins = maxOf(walletCoins, serverSparkCoins.coerceAtLeast(0))
+        val nextGems = maxOf(walletGems, serverSparkGems.coerceAtLeast(0))
+
         upsertProfile(
             p.copy(
                 purchasedCoinsSynced = effectivePurchasedCoins,
                 purchasedGemsSynced = effectivePurchasedGems,
-                sparkCoins = maxOf(p.sparkCoins + purchasedDeltaCoins, serverSparkCoins).coerceAtLeast(0),
-                sparkGems = maxOf(p.sparkGems + purchasedDeltaGems, serverSparkGems).coerceAtLeast(0)
+                earnedCoins = impliedEarnedCoins,
+                earnedGems = impliedEarnedGems,
+                sparkCoins = nextCoins,
+                sparkGems = nextGems,
+                localRevision = p.localRevision + 1L
             )
         )
         return true
     }
 
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertCreditedPurchases(purchases: List<CreditedPurchaseEntity>)
+    @Transaction
+    suspend fun applyRefundedPlayPurchaseAtomically(
+        tokenHash: String,
+        productId: String,
+        nowMillis: Long = System.currentTimeMillis()
+    ): Boolean {
+        val existing = getCreditedPurchaseOnce(tokenHash)
+        if (existing != null && existing.purchaseState == "REFUNDED") {
+            return false
+        }
+        val refundedRow = (existing ?: CreditedPurchaseEntity(
+            tokenHash = tokenHash,
+            productId = productId,
+            coinsCredited = 0,
+            gemsCredited = 0,
+            creditedAtMillis = nowMillis
+        )).copy(
+            purchaseState = "REFUNDED",
+            refundedAtMillis = nowMillis
+        )
+        upsertCreditedPurchase(refundedRow)
+
+        val verified = getAllCreditedPurchasesOnce().filter { it.purchaseState == "VERIFIED" }
+        val verifiedCoins = verified.sumOf { it.coinsCredited.coerceAtLeast(0) }
+        val verifiedGems = verified.sumOf { it.gemsCredited.coerceAtLeast(0) }
+
+        val p = getProfileOnce() ?: return true
+        val rawCoins = 100 + verifiedCoins + p.earnedCoins - p.spentCoins
+        val rawGems = verifiedGems + p.earnedGems - p.spentGems
+        val deficitCoins = (-rawCoins).coerceAtLeast(0)
+        val deficitGems = (-rawGems).coerceAtLeast(0)
+        upsertProfile(
+            p.copy(
+                purchasedCoinsSynced = verifiedCoins,
+                purchasedGemsSynced = verifiedGems,
+                sparkCoins = rawCoins.coerceAtLeast(0),
+                sparkGems = rawGems.coerceAtLeast(0),
+                heldCoins = p.heldCoins + deficitCoins,
+                heldGems = p.heldGems + deficitGems,
+                heldReason = if (deficitCoins > 0 || deficitGems > 0) {
+                    "A refunded Google Play purchase exceeded your remaining balance."
+                } else {
+                    p.heldReason
+                },
+                localRevision = p.localRevision + 1L
+            )
+        )
+        return true
+    }
+
+    @Transaction
+    suspend fun reconcileServerWalletAtomically(
+        expectedRevision: Long,
+        acceptedEventIds: Set<String>,
+        heldEventIds: Set<String>,
+        serverSparkCoins: Int,
+        serverSparkGems: Int,
+        serverPurchasedCoins: Int,
+        serverPurchasedGems: Int,
+        serverEarnedCoins: Int,
+        serverSpentCoins: Int,
+        serverEarnedGems: Int,
+        serverSpentGems: Int,
+        serverHeldCoins: Int,
+        serverHeldGems: Int,
+        serverHeldReason: String,
+        hasOverspendConflict: Boolean
+    ): Boolean {
+        val allEvents = getAllCurrencyEventsOnce()
+        val updatedEvents = mutableListOf<CurrencyChangeEventEntity>()
+        allEvents.forEach { ev ->
+            when {
+                ev.eventId in acceptedEventIds && ev.syncStatus != "ACCEPTED" ->
+                    updatedEvents.add(ev.copy(syncStatus = "ACCEPTED"))
+                ev.eventId in heldEventIds && ev.syncStatus != "HELD" ->
+                    updatedEvents.add(ev.copy(syncStatus = "HELD"))
+            }
+        }
+        if (updatedEvents.isNotEmpty()) {
+            upsertCurrencyEvents(updatedEvents)
+        }
+
+        val p = getProfileOnce() ?: return false
+        val concurrentPending = getPendingCurrencyEventsOnce().filter {
+            it.eventId !in acceptedEventIds && it.eventId !in heldEventIds
+        }
+        val concurrentEarnCoins = concurrentPending.filter { it.direction == "EARN" }.sumOf { it.coinsDelta.coerceAtLeast(0) }
+        val concurrentSpendCoins = concurrentPending.filter { it.direction == "SPEND" }.sumOf { it.coinsDelta.coerceAtLeast(0) }
+        val concurrentEarnGems = concurrentPending.filter { it.direction == "EARN" }.sumOf { it.gemsDelta.coerceAtLeast(0) }
+        val concurrentSpendGems = concurrentPending.filter { it.direction == "SPEND" }.sumOf { it.gemsDelta.coerceAtLeast(0) }
+
+        val nextPurchasedCoins = serverPurchasedCoins.coerceAtLeast(0)
+        val nextPurchasedGems = serverPurchasedGems.coerceAtLeast(0)
+        val nextEarnedCoins = (serverEarnedCoins + concurrentEarnCoins).coerceAtLeast(0)
+        val nextSpentCoins = (serverSpentCoins + concurrentSpendCoins).coerceAtLeast(0)
+        val nextEarnedGems = (serverEarnedGems + concurrentEarnGems).coerceAtLeast(0)
+        val nextSpentGems = (serverSpentGems + concurrentSpendGems).coerceAtLeast(0)
+
+        val nextCoins = if (p.localRevision == expectedRevision && concurrentPending.isEmpty()) {
+            serverSparkCoins.coerceAtLeast(0)
+        } else {
+            (100 + nextPurchasedCoins + nextEarnedCoins - nextSpentCoins).coerceAtLeast(0)
+        }
+        val nextGems = if (p.localRevision == expectedRevision && concurrentPending.isEmpty()) {
+            serverSparkGems.coerceAtLeast(0)
+        } else {
+            (nextPurchasedGems + nextEarnedGems - nextSpentGems).coerceAtLeast(0)
+        }
+
+        val updated = p.copy(
+            purchasedCoinsSynced = nextPurchasedCoins,
+            purchasedGemsSynced = nextPurchasedGems,
+            earnedCoins = nextEarnedCoins,
+            spentCoins = nextSpentCoins,
+            earnedGems = nextEarnedGems,
+            spentGems = nextSpentGems,
+            sparkCoins = nextCoins,
+            sparkGems = nextGems,
+            heldCoins = serverHeldCoins.coerceAtLeast(0),
+            heldGems = serverHeldGems.coerceAtLeast(0),
+            heldReason = serverHeldReason,
+            pendingSpendConflict = hasOverspendConflict
+        )
+        if (updated != p) {
+            upsertProfile(updated)
+        }
+        return p.localRevision == expectedRevision
+    }
+
+    @Transaction
+    suspend fun rollbackSpentEventsAtomically(
+        revertedEventIds: Set<String>,
+        revokedRewardIds: Set<String>,
+        streakFreezeRefundCount: Int,
+        prestigeStarRefundCount: Int,
+        serverSparkCoins: Int,
+        serverSparkGems: Int,
+        serverPurchasedCoins: Int,
+        serverPurchasedGems: Int,
+        serverEarnedCoins: Int,
+        serverSpentCoins: Int,
+        serverEarnedGems: Int,
+        serverSpentGems: Int
+    ) {
+        val events = getAllCurrencyEventsOnce()
+        val reverted = events.filter { it.eventId in revertedEventIds }.map { it.copy(syncStatus = "REVERTED") }
+        if (reverted.isNotEmpty()) {
+            upsertCurrencyEvents(reverted)
+        }
+        revokedRewardIds.forEach { rewardId ->
+            deleteUnlockedReward(rewardId)
+        }
+        val p = getProfileOnce() ?: UserProfileEntity()
+        val remainingPending = getPendingCurrencyEventsOnce()
+        val pendingEarnCoins = remainingPending.filter { it.direction == "EARN" }.sumOf { it.coinsDelta.coerceAtLeast(0) }
+        val pendingSpendCoins = remainingPending.filter { it.direction == "SPEND" }.sumOf { it.coinsDelta.coerceAtLeast(0) }
+        val pendingEarnGems = remainingPending.filter { it.direction == "EARN" }.sumOf { it.gemsDelta.coerceAtLeast(0) }
+        val pendingSpendGems = remainingPending.filter { it.direction == "SPEND" }.sumOf { it.gemsDelta.coerceAtLeast(0) }
+
+        val finalEarnedCoins = (serverEarnedCoins + pendingEarnCoins).coerceAtLeast(0)
+        val finalSpentCoins = (serverSpentCoins + pendingSpendCoins).coerceAtLeast(0)
+        val finalEarnedGems = (serverEarnedGems + pendingEarnGems).coerceAtLeast(0)
+        val finalSpentGems = (serverSpentGems + pendingSpendGems).coerceAtLeast(0)
+        val nextCoins = if (remainingPending.isEmpty()) serverSparkCoins.coerceAtLeast(0) else (100 + serverPurchasedCoins + finalEarnedCoins - finalSpentCoins).coerceAtLeast(0)
+        val nextGems = if (remainingPending.isEmpty()) serverSparkGems.coerceAtLeast(0) else (serverPurchasedGems + finalEarnedGems - finalSpentGems).coerceAtLeast(0)
+
+        upsertProfile(
+            p.copy(
+                purchasedCoinsSynced = serverPurchasedCoins.coerceAtLeast(0),
+                purchasedGemsSynced = serverPurchasedGems.coerceAtLeast(0),
+                earnedCoins = finalEarnedCoins,
+                spentCoins = finalSpentCoins,
+                earnedGems = finalEarnedGems,
+                spentGems = finalSpentGems,
+                sparkCoins = nextCoins,
+                sparkGems = nextGems,
+                streakFreezes = (p.streakFreezes - streakFreezeRefundCount).coerceAtLeast(0),
+                prestigeStars = (p.prestigeStars - prestigeStarRefundCount).coerceAtLeast(0),
+                equippedMascotId = if (p.equippedMascotId in revokedRewardIds) "mascot_pip" else p.equippedMascotId,
+                equippedHatId = if (p.equippedHatId in revokedRewardIds) "hat_none" else p.equippedHatId,
+                equippedColorId = if (p.equippedColorId in revokedRewardIds) "color_default" else p.equippedColorId,
+                equippedFxId = if (p.equippedFxId in revokedRewardIds) "fx_none" else p.equippedFxId,
+                equippedThemeId = if (p.equippedThemeId in revokedRewardIds) "theme_default" else p.equippedThemeId,
+                equippedTitleId = if (p.equippedTitleId in revokedRewardIds) "title_spark" else p.equippedTitleId,
+                pendingSpendConflict = false,
+                localRevision = p.localRevision + 1L
+            )
+        )
+    }
+
+    @Transaction
+    suspend fun resetForAccountSwitchAtomically(newOwnerUid: String) {
+        clearAllProfiles()
+        clearAllSessions()
+        clearAllQuestProgress()
+        clearAllUnlockedRewards()
+        clearAllClaimedChests()
+        clearAllDailyMissions()
+        clearAllOperationStats()
+        clearAllMemoryFacts()
+        clearAllMistakes()
+        clearAllCreditedPurchases()
+        clearAllCurrencyEvents()
+        clearAllClaimedRewardKeys()
+
+        upsertProfile(UserProfileEntity(ownerUid = newOwnerUid))
+        insertUnlockedRewards(
+            listOf(
+                UnlockedRewardEntity("mascot_pip"),
+                UnlockedRewardEntity("title_spark"),
+                UnlockedRewardEntity("hat_none"),
+                UnlockedRewardEntity("color_default"),
+                UnlockedRewardEntity("fx_none"),
+                UnlockedRewardEntity("theme_default")
+            )
+        )
+    }
 
     @Query("DELETE FROM credited_purchases")
     suspend fun clearAllCreditedPurchases()
@@ -243,7 +556,9 @@ interface NumSparkDao {
         operationStats: List<OperationStatEntity>,
         memoryFacts: List<MemoryFactEntity>,
         mistakes: List<MistakeRecordEntity>,
-        creditedPurchases: List<CreditedPurchaseEntity> = emptyList()
+        creditedPurchases: List<CreditedPurchaseEntity> = emptyList(),
+        currencyEvents: List<CurrencyChangeEventEntity> = emptyList(),
+        claimedRewardKeys: List<ClaimedRewardKeyEntity> = emptyList()
     ) {
         clearAllProfiles()
         clearAllSessions()
@@ -255,8 +570,10 @@ interface NumSparkDao {
         clearAllMemoryFacts()
         clearAllMistakes()
         clearAllCreditedPurchases()
+        clearAllCurrencyEvents()
+        clearAllClaimedRewardKeys()
 
-        upsertProfile(profile)
+        upsertProfile(profile.copy(localRevision = profile.localRevision + 1L))
         if (sessions.isNotEmpty()) insertSessions(sessions)
         if (questProgress.isNotEmpty()) upsertQuestProgressList(questProgress)
         if (unlockedRewards.isNotEmpty()) insertUnlockedRewards(unlockedRewards)
@@ -266,5 +583,7 @@ interface NumSparkDao {
         if (memoryFacts.isNotEmpty()) upsertMemoryFacts(memoryFacts)
         if (mistakes.isNotEmpty()) upsertMistakes(mistakes)
         if (creditedPurchases.isNotEmpty()) insertCreditedPurchases(creditedPurchases)
+        if (currencyEvents.isNotEmpty()) upsertCurrencyEvents(currencyEvents)
+        if (claimedRewardKeys.isNotEmpty()) insertClaimedRewardKeys(claimedRewardKeys)
     }
 }

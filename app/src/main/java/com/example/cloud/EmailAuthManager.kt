@@ -4,6 +4,7 @@ import android.util.Log
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.EmailAuthProvider
 import com.google.firebase.auth.FirebaseAuthException
 import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.FirebaseAuthInvalidUserException
@@ -83,6 +84,13 @@ fun createAccountWithEmail(
                     Log.w(EMAIL_AUTH_TAG, "Non-fatal displayName update failed: ${profileErr.message}")
                 }
             }
+            try {
+                result.user?.sendEmailVerification()?.await()
+            } catch (verifyErr: CancellationException) {
+                throw verifyErr
+            } catch (verifyErr: Exception) {
+                Log.w(EMAIL_AUTH_TAG, "Non-fatal initial verification email failed: ${verifyErr.message}")
+            }
             onAuthSuccess()
         } catch (e: CancellationException) {
             throw e
@@ -112,6 +120,88 @@ fun sendEmailPasswordReset(
             throw e
         } catch (e: Exception) {
             Log.w(EMAIL_AUTH_TAG, "Password reset failed: ${e.message}", e)
+            onError(mapEmailAuthError(e, isSignUp = false))
+        }
+    }
+}
+
+fun sendEmailVerificationLink(
+    scope: CoroutineScope,
+    onSuccess: (String) -> Unit,
+    onError: (String) -> Unit
+) {
+    val user = Firebase.auth.currentUser
+    if (user == null) {
+        onError("Sign in first to verify your email address.")
+        return
+    }
+    if (user.isEmailVerified) {
+        onSuccess("Your email address is already verified.")
+        return
+    }
+    scope.launch {
+        try {
+            user.sendEmailVerification().await()
+            val address = user.email ?: "your email"
+            onSuccess("Verification link sent to $address. Check your inbox or spam folder.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(EMAIL_AUTH_TAG, "Email verification send failed: ${e.message}", e)
+            onError(mapEmailAuthError(e, isSignUp = false))
+        }
+    }
+}
+
+fun refreshEmailVerificationStatus(
+    scope: CoroutineScope,
+    onResult: (Boolean) -> Unit,
+    onError: (String) -> Unit
+) {
+    val user = Firebase.auth.currentUser
+    if (user == null) {
+        onError("No signed-in user found.")
+        return
+    }
+    scope.launch {
+        try {
+            user.reload().await()
+            val verified = Firebase.auth.currentUser?.isEmailVerified == true
+            onResult(verified)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(EMAIL_AUTH_TAG, "Email verification refresh failed: ${e.message}", e)
+            onError(mapEmailAuthError(e, isSignUp = false))
+        }
+    }
+}
+
+fun reauthenticateWithEmailPassword(
+    password: String,
+    scope: CoroutineScope,
+    onSuccess: () -> Unit,
+    onError: (String) -> Unit
+) {
+    val user = Firebase.auth.currentUser
+    val email = user?.email
+    if (user == null || email.isNullOrBlank()) {
+        onError("No signed-in email account available to re-verify.")
+        return
+    }
+    if (password.isEmpty()) {
+        onError("Enter your password to confirm account deletion.")
+        return
+    }
+    scope.launch {
+        try {
+            val credential = EmailAuthProvider.getCredential(email, password)
+            user.reauthenticate(credential).await()
+            onSuccess()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(EMAIL_AUTH_TAG, "Email reauthentication failed: ${e.message}", e)
             onError(mapEmailAuthError(e, isSignUp = false))
         }
     }

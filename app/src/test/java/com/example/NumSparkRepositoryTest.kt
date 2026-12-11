@@ -1,7 +1,9 @@
 package com.example
 
 import com.example.data.local.ClaimedChestEntity
+import com.example.data.local.ClaimedRewardKeyEntity
 import com.example.data.local.CreditedPurchaseEntity
+import com.example.data.local.CurrencyChangeEventEntity
 import com.example.data.local.DailyActivityCount
 import com.example.data.local.DailyMissionEntity
 import com.example.data.local.MemoryFactEntity
@@ -1121,6 +1123,168 @@ class NumSparkRepositoryTest {
         assertFalse(isValidEmailFormat("player.potatomath.app"))
         assertFalse(isValidEmailFormat("player@domain"))
     }
+
+    @Test
+    fun currencyEventLedger_recordsEventsAndPreventsDoubleClaims() = runBlocking {
+        repo.ensureInitialized()
+        repo.grantTrainingBonus(coins = 700, xp = 50)
+        assertTrue(repo.buyStreakFreeze().first)
+
+        val chest = GameCatalog.activeChapterChests.first()
+        assertTrue(repo.claimChapterChest(chest))
+        assertFalse("Duplicate chest claim must be rejected", repo.claimChapterChest(chest))
+
+        val events = repo.pendingCurrencyEvents()
+        assertTrue(events.any { it.direction == "EARN" && it.coinsDelta == 700 })
+        assertTrue(events.any { it.direction == "SPEND" && it.sourceType == "STREAK_FREEZE" && it.coinsDelta == GameCatalog.STREAK_FREEZE_COST })
+        assertEquals(1, events.count { it.sourceType == "CHAPTER_CHEST" && it.sourceId == chest.id })
+        assertEquals(events.size, events.map { it.eventId }.toSet().size)
+    }
+
+    @Test
+    fun playPurchaseLifecycle_handlesPendingToVerifiedAndRefundDeficit() = runBlocking {
+        repo.ensureInitialized()
+        // 1. Record PENDING without crediting balance
+        repo.recordPendingPlayPurchase(tokenHash = "tok_pending_1", productId = "pack_gems_starter")
+        assertEquals(0, dao.currentProfile().sparkGems)
+        assertEquals("PENDING", dao.getCreditedPurchaseOnce("tok_pending_1")?.purchaseState)
+
+        // 2. Payment clears -> VERIFIED purchase credits 80 gems atomically
+        val credited = repo.applyVerifiedPlayPurchase(
+            tokenHash = "tok_pending_1",
+            productId = "pack_gems_starter",
+            coinsForToken = 0,
+            gemsForToken = 80,
+            serverSparkCoins = 100,
+            serverSparkGems = 80,
+            serverPurchasedCoins = 0,
+            serverPurchasedGems = 80
+        )
+        assertTrue(credited)
+        assertEquals(80, dao.currentProfile().sparkGems)
+        assertEquals("VERIFIED", dao.getCreditedPurchaseOnce("tok_pending_1")?.purchaseState)
+
+        // 3. Re-recovery does not double-credit
+        assertFalse(
+            repo.applyVerifiedPlayPurchase(
+                tokenHash = "tok_pending_1",
+                productId = "pack_gems_starter",
+                coinsForToken = 0,
+                gemsForToken = 80,
+                serverSparkCoins = 100,
+                serverSparkGems = 80,
+                serverPurchasedCoins = 0,
+                serverPurchasedGems = 80
+            )
+        )
+        assertEquals(80, dao.currentProfile().sparkGems)
+
+        // 4. Spend 50 gems, then refund purchase -> remaining gems go to 0 and 50 deficit becomes heldGems
+        dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.FROST_QUEEN_MASCOT_ID))
+        dao.upsertProfile(dao.currentProfile().copy(sparkGems = 80, earnedGems = 0, spentGems = 0))
+        val gemReward = GameCatalog.rewards.first { it.costGems > 0 && it.costGems <= 80 }
+        assertTrue(repo.purchaseOrEquipReward(gemReward, alreadyUnlocked = false))
+
+        assertTrue(repo.applyRefundedPlayPurchase(tokenHash = "tok_pending_1", productId = "pack_gems_starter"))
+        val afterRefund = dao.currentProfile()
+        assertEquals("REFUNDED", dao.getCreditedPurchaseOnce("tok_pending_1")?.purchaseState)
+        assertEquals(0, afterRefund.purchasedGemsSynced)
+        assertEquals(0, afterRefund.sparkGems)
+        assertEquals(gemReward.costGems, afterRefund.heldGems)
+    }
+
+    @Test
+    fun reconcileServerWallet_preservesConcurrentLocalPendingEvents() = runBlocking {
+        repo.ensureInitialized()
+        repo.grantTrainingBonus(coins = 100, xp = 10)
+        val initialEventIds = repo.pendingCurrencyEvents().map { it.eventId }.toSet()
+        val oldRevision = dao.currentProfile().localRevision
+
+        // Concurrent gameplay occurs while network sync request is in flight
+        repo.grantTrainingBonus(coins = 50, xp = 10)
+        val concurrentEvent = repo.pendingCurrencyEvents().first { it.eventId !in initialEventIds }
+
+        val revisionMatched = repo.reconcileServerWallet(
+            expectedRevision = oldRevision,
+            acceptedEventIds = initialEventIds,
+            heldEventIds = emptySet(),
+            serverSparkCoins = 200,
+            serverSparkGems = 0,
+            serverPurchasedCoins = 0,
+            serverPurchasedGems = 0,
+            serverEarnedCoins = 100,
+            serverSpentCoins = 0,
+            serverEarnedGems = 0,
+            serverSpentGems = 0,
+            serverHeldCoins = 0,
+            serverHeldGems = 0,
+            serverHeldReason = "",
+            hasOverspendConflict = false
+        )
+
+        assertFalse("Concurrent write must report revision advance", revisionMatched)
+        val updated = dao.currentProfile()
+        assertEquals(150, updated.earnedCoins)
+        assertEquals(250, updated.sparkCoins)
+        val remainingPending = repo.pendingCurrencyEvents()
+        assertEquals(listOf(concurrentEvent.eventId), remainingPending.map { it.eventId })
+    }
+
+    @Test
+    fun rollbackConflictingSpends_revokesUnlockAndRebalancesWallet() = runBlocking {
+        repo.ensureInitialized()
+        dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
+        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 1000, earnedCoins = 900))
+        val mochiBow = GameCatalog.rewards.first { it.id == "hat_mochi_bow" }
+        assertTrue(repo.purchaseOrEquipReward(mochiBow, alreadyUnlocked = false))
+        val spendEvent = repo.pendingCurrencyEvents().last { it.direction == "SPEND" && it.sourceId == mochiBow.id }
+
+        repo.rollbackConflictingSpends(
+            revertedEventIds = setOf(spendEvent.eventId),
+            revokedRewardIds = setOf(mochiBow.id),
+            streakFreezeRefundCount = 0,
+            prestigeStarRefundCount = 0,
+            serverSparkCoins = 1000,
+            serverSparkGems = 0,
+            serverPurchasedCoins = 0,
+            serverPurchasedGems = 0,
+            serverEarnedCoins = 900,
+            serverSpentCoins = 0,
+            serverEarnedGems = 0,
+            serverSpentGems = 0
+        )
+
+        assertFalse(dao.isRewardUnlocked(mochiBow.id))
+        assertEquals("hat_none", dao.currentProfile().equippedHatId)
+        assertEquals(1000, dao.currentProfile().sparkCoins)
+        assertFalse(dao.currentProfile().pendingSpendConflict)
+    }
+
+    @Test
+    fun resetLocalForAccountSwitch_clearsPreviousUsersRecords() = runBlocking {
+        repo.ensureInitialized()
+        repo.bindGuestOwnerUidIfBlank("uid_alice")
+        repo.grantTrainingBonus(coins = 500, xp = 120)
+        dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
+        dao.upsertMistake(
+            MistakeRecordEntity(
+                expression = "7 × 8",
+                correctAnswer = 56,
+                lastWrongAnswer = "54",
+                operation = OperationType.MUL.name
+            )
+        )
+
+        repo.resetLocalForAccountSwitch("uid_bob")
+
+        val profile = dao.currentProfile()
+        assertEquals("uid_bob", profile.ownerUid)
+        assertEquals(100, profile.sparkCoins)
+        assertEquals(0, profile.xp)
+        assertFalse(dao.isRewardUnlocked("mascot_mochi"))
+        assertTrue(dao.getAllMistakesOnce().isEmpty())
+        assertTrue(repo.pendingCurrencyEvents().isEmpty())
+    }
 }
 
 /**
@@ -1137,6 +1301,8 @@ private class FakeNumSparkDao : NumSparkDao {
     private val memoryFactsFlow = MutableStateFlow<Map<String, MemoryFactEntity>>(emptyMap())
     private val mistakesFlow = MutableStateFlow<Map<String, MistakeRecordEntity>>(emptyMap())
     private val creditedPurchasesFlow = MutableStateFlow<Map<String, CreditedPurchaseEntity>>(emptyMap())
+    private val currencyEventsFlow = MutableStateFlow<Map<String, CurrencyChangeEventEntity>>(emptyMap())
+    private val claimedRewardKeysFlow = MutableStateFlow<Map<String, ClaimedRewardKeyEntity>>(emptyMap())
     private var nextSessionId = 1L
 
     fun currentProfile(): UserProfileEntity = profileFlow.value ?: UserProfileEntity()
@@ -1350,6 +1516,9 @@ private class FakeNumSparkDao : NumSparkDao {
     override suspend fun isPurchaseTokenCredited(tokenHash: String): Boolean =
         creditedPurchasesFlow.value.containsKey(tokenHash)
 
+    override suspend fun getCreditedPurchaseOnce(tokenHash: String): CreditedPurchaseEntity? =
+        creditedPurchasesFlow.value[tokenHash]
+
     override suspend fun getAllCreditedPurchasesOnce(): List<CreditedPurchaseEntity> =
         creditedPurchasesFlow.value.values.toList()
 
@@ -1359,10 +1528,67 @@ private class FakeNumSparkDao : NumSparkDao {
         return creditedPurchasesFlow.value.size.toLong()
     }
 
+    override suspend fun upsertCreditedPurchase(purchase: CreditedPurchaseEntity) {
+        creditedPurchasesFlow.value = creditedPurchasesFlow.value + (purchase.tokenHash to purchase)
+    }
+
     override suspend fun insertCreditedPurchases(purchases: List<CreditedPurchaseEntity>) {
         val next = creditedPurchasesFlow.value.toMutableMap()
         purchases.forEach { if (!next.containsKey(it.tokenHash)) next[it.tokenHash] = it }
         creditedPurchasesFlow.value = next
+    }
+
+    override fun observeCurrencyEvents(): Flow<List<CurrencyChangeEventEntity>> =
+        currencyEventsFlow.map { map -> map.values.sortedBy { it.createdAtMillis } }
+
+    override suspend fun getAllCurrencyEventsOnce(): List<CurrencyChangeEventEntity> =
+        currencyEventsFlow.value.values.sortedBy { it.createdAtMillis }
+
+    override suspend fun getPendingCurrencyEventsOnce(): List<CurrencyChangeEventEntity> =
+        currencyEventsFlow.value.values.filter { it.syncStatus == "PENDING" }.sortedBy { it.createdAtMillis }
+
+    override suspend fun upsertCurrencyEvent(event: CurrencyChangeEventEntity) {
+        currencyEventsFlow.value = currencyEventsFlow.value + (event.eventId to event)
+    }
+
+    override suspend fun upsertCurrencyEvents(events: List<CurrencyChangeEventEntity>) {
+        val next = currencyEventsFlow.value.toMutableMap()
+        events.forEach { next[it.eventId] = it }
+        currencyEventsFlow.value = next
+    }
+
+    override suspend fun deleteCurrencyEvent(eventId: String) {
+        currencyEventsFlow.value = currencyEventsFlow.value - eventId
+    }
+
+    override suspend fun clearAllCurrencyEvents() {
+        currencyEventsFlow.value = emptyMap()
+    }
+
+    override suspend fun getAllClaimedRewardKeysOnce(): List<ClaimedRewardKeyEntity> =
+        claimedRewardKeysFlow.value.values.toList()
+
+    override suspend fun isRewardKeyClaimed(claimKey: String): Boolean =
+        claimedRewardKeysFlow.value.containsKey(claimKey)
+
+    override suspend fun insertClaimedRewardKey(entry: ClaimedRewardKeyEntity): Long {
+        if (claimedRewardKeysFlow.value.containsKey(entry.claimKey)) return -1L
+        claimedRewardKeysFlow.value = claimedRewardKeysFlow.value + (entry.claimKey to entry)
+        return claimedRewardKeysFlow.value.size.toLong()
+    }
+
+    override suspend fun insertClaimedRewardKeys(entries: List<ClaimedRewardKeyEntity>) {
+        val next = claimedRewardKeysFlow.value.toMutableMap()
+        entries.forEach { if (!next.containsKey(it.claimKey)) next[it.claimKey] = it }
+        claimedRewardKeysFlow.value = next
+    }
+
+    override suspend fun clearAllClaimedRewardKeys() {
+        claimedRewardKeysFlow.value = emptyMap()
+    }
+
+    override suspend fun deleteUnlockedReward(rewardId: String) {
+        rewardsFlow.value = rewardsFlow.value - rewardId
     }
 
     override suspend fun clearAllCreditedPurchases() {

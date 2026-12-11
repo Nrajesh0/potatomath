@@ -73,7 +73,13 @@ data class UserProfileEntity(
     val spentCoins: Int = 0,
     val purchasedGemsSynced: Int = 0,
     val earnedGems: Int = 0,
-    val spentGems: Int = 0
+    val spentGems: Int = 0,
+    val ownerUid: String = "",
+    val heldCoins: Int = 0,
+    val heldGems: Int = 0,
+    val heldReason: String = "",
+    val localRevision: Long = 0L,
+    val pendingSpendConflict: Boolean = false
 )
 
 @Entity(tableName = "session_history")
@@ -176,7 +182,31 @@ data class CreditedPurchaseEntity(
     val productId: String,
     val coinsCredited: Int,
     val gemsCredited: Int,
-    val creditedAtMillis: Long = System.currentTimeMillis()
+    val creditedAtMillis: Long = System.currentTimeMillis(),
+    val purchaseState: String = "VERIFIED", // "VERIFIED", "PENDING", "REFUNDED"
+    val verifiedAtMillis: Long = 0L,
+    val refundedAtMillis: Long = 0L
+)
+
+@Entity(tableName = "currency_events")
+data class CurrencyChangeEventEntity(
+    @PrimaryKey val eventId: String,
+    val direction: String, // "EARN" or "SPEND"
+    val sourceType: String,
+    val sourceId: String = "",
+    val claimKey: String? = null,
+    val coinsDelta: Int = 0,
+    val gemsDelta: Int = 0,
+    val epochDay: Long = 0L,
+    val createdAtMillis: Long = System.currentTimeMillis(),
+    val metadataJson: String = "{}",
+    val syncStatus: String = "PENDING" // "PENDING", "ACCEPTED", "HELD", "REVERTED"
+)
+
+@Entity(tableName = "claimed_reward_keys")
+data class ClaimedRewardKeyEntity(
+    @PrimaryKey val claimKey: String,
+    val claimedAtMillis: Long = System.currentTimeMillis()
 )
 
 data class DailyActivityCount(

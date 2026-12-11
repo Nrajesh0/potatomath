@@ -139,9 +139,11 @@ fun SettingsScreen(
     onRedeemCode: (String) -> Unit,
     currentUser: FirebaseUser? = null,
     isSyncing: Boolean = false,
+    emailVerified: Boolean? = true,
     onSyncNow: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     onOpenSignUp: () -> Unit = onOpenAuth,
+    onOpenEmailVerification: () -> Unit = onOpenAuth,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -335,6 +337,31 @@ fun SettingsScreen(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
+                                    if (currentUser != null && emailVerified == false) {
+                                        Surface(
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                onOpenEmailVerification()
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            color = Color(0xFFF59E0B).copy(alpha = 0.22f),
+                                            border = BorderStroke(0.9.dp, Color(0xFFFBBF24).copy(alpha = 0.6f)),
+                                            modifier = Modifier
+                                                .padding(top = 4.dp)
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("settings_unverified_email_badge")
+                                        ) {
+                                            Text(
+                                                text = "Unverified email — tap to verify",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = 11.sp
+                                                ),
+                                                color = Color(0xFFFDE68A),
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
 

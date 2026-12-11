@@ -36,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -101,6 +102,7 @@ fun StoreScreen(
     remoteFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
     isSignedIn: Boolean = false,
     onPurchasePack: (android.app.Activity?, String) -> Unit = { _, _ -> },
+    onDismissRefundNotice: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -464,11 +466,73 @@ fun StoreScreen(
                 SectionHeader(
                     title = "Gem & Coin Packs",
                     subtitle = if (!isSignedIn) {
-                        "Sign in with Google to buy, verify & sync packs"
+                        "Sign in to buy, verify & sync packs"
                     } else {
                         billingState.statusNotice ?: "Verified via Google Play Billing"
                     }
                 )
+            }
+
+            if (billingState.pendingProductIds.isNotEmpty()) {
+                item {
+                    val pendingNames = billingState.pendingProductIds.mapNotNull { pid ->
+                        StorePackCatalog.byProductId(pid)?.title ?: pid
+                    }.joinToString(", ")
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.skySoft,
+                        border = BorderStroke(1.dp, palette.sky.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("store_pending_purchase_banner")
+                    ) {
+                        Text(
+                            text = "Payment pending confirmation in Google Play ($pendingNames). Your pack will deliver automatically once payment settles.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.skyDeep,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        )
+                    }
+                }
+            }
+
+            val refundedNotice = billingState.refundedNotice
+            if (refundedNotice != null) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.coralSoft,
+                        border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("store_refunded_notice_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = refundedNotice,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.coralDeep,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onDismissRefundNotice,
+                                modifier = Modifier.testTag("store_dismiss_refund_notice")
+                            ) {
+                                Text(
+                                    text = "Dismiss",
+                                    color = palette.coralDeep,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             items(storeCurrencyPacks.chunked(2)) { pair ->
@@ -486,8 +550,10 @@ fun StoreScreen(
                         }
                         val liveOffer = billingState.offers[pack.productId]
                         val isPurchasingThis = billingState.isPurchasingProductId == pack.productId
+                        val isPendingThis = pack.productId in billingState.pendingProductIds
                         val buttonText = when {
                             isPurchasingThis -> "Opening..."
+                            isPendingThis -> "Pending..."
                             liveOffer != null -> liveOffer.formattedPrice
                             else -> "Get Pack"
                         }
@@ -536,10 +602,10 @@ fun StoreScreen(
                                 }
                                 ChunkyButton(
                                     text = buttonText,
-                                    enabled = !isPurchasingThis,
+                                    enabled = !isPurchasingThis && !isPendingThis,
                                     containerColor = accentColor,
                                     contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
-                                    height = 38.dp,
+                                    height = 48.dp,
                                     onClick = {
                                         SoundEffectEngine.playTap()
                                         onPurchasePack(activity, pack.productId)

@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
+import java.security.MessageDigest
 import java.util.Collections
 import kotlin.coroutines.resume
 
@@ -52,6 +53,8 @@ data class BillingUiState(
     val isConnecting: Boolean = false,
     val isPurchasingProductId: String? = null,
     val offers: Map<String, StoreProductOffer> = emptyMap(),
+    val pendingProductIds: Set<String> = emptySet(),
+    val refundedNotice: String? = null,
     val statusNotice: String? = null
 )
 
@@ -109,6 +112,14 @@ class PlayBillingManager(
         label: String,
         alreadyCreditedOnServer: Boolean
     ) -> Boolean,
+    private val onRecordPendingPurchase: suspend (
+        tokenHash: String,
+        productId: String
+    ) -> Unit = { _, _ -> },
+    private val onApplyRefundedPurchase: suspend (
+        tokenHash: String,
+        productId: String
+    ) -> Unit = { _, _ -> },
     private val onRequireSignIn: () -> Unit,
     private val onBillingMessage: (String) -> Unit
 ) : PurchasesUpdatedListener {
@@ -177,9 +188,51 @@ class PlayBillingManager(
             .build()
         billingClient.queryPurchasesAsync(params) { result, purchases ->
             if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                val livePendingIds = purchases
+                    .filter { it.purchaseState == Purchase.PurchaseState.PENDING }
+                    .mapNotNull { it.products.firstOrNull() }
+                    .toSet()
+                _uiState.value = _uiState.value.copy(pendingProductIds = livePendingIds)
                 purchases.forEach { handlePurchase(it) }
             }
         }
+    }
+
+    suspend fun getOwnedInAppPurchases(): List<Pair<String, String>> {
+        if (!billingClient.isReady) return emptyList()
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.INAPP)
+            .build()
+        return suspendCancellableCoroutine { cont ->
+            billingClient.queryPurchasesAsync(params) { result, purchases ->
+                if (!cont.isActive) return@queryPurchasesAsync
+                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                    val mapped = purchases.mapNotNull { p ->
+                        val pid = p.products.firstOrNull() ?: return@mapNotNull null
+                        pid to p.purchaseToken
+                    }
+                    cont.resume(mapped)
+                } else {
+                    cont.resume(emptyList())
+                }
+            }
+        }
+    }
+
+    fun updatePendingFromReconcile(pendingIds: Set<String>, refundedCount: Int) {
+        val currentNotice = if (refundedCount > 0) {
+            "A canceled/refunded Google Play purchase was reconciled and balances were adjusted."
+        } else {
+            _uiState.value.refundedNotice
+        }
+        _uiState.value = _uiState.value.copy(
+            pendingProductIds = (_uiState.value.pendingProductIds + pendingIds),
+            refundedNotice = currentNotice
+        )
+    }
+
+    fun dismissRefundedNotice() {
+        _uiState.value = _uiState.value.copy(refundedNotice = null)
     }
 
     private fun queryCatalogAndPendingPurchases() {
@@ -300,28 +353,53 @@ class PlayBillingManager(
             }
         }
 
+    private fun sha256Hex(raw: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
     private fun handlePurchase(purchase: Purchase) {
+        val productId = purchase.products.firstOrNull() ?: return
+        val catalogPack = StorePackCatalog.byProductId(productId) ?: return
+        val localTokenHash = sha256Hex(purchase.purchaseToken)
+
         if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
-            onBillingMessage("Payment is pending confirmation in Google Play.")
+            _uiState.value = _uiState.value.copy(
+                pendingProductIds = _uiState.value.pendingProductIds + productId
+            )
+            if (processingTokens.add("pending_${purchase.purchaseToken}")) {
+                scope.launch {
+                    try {
+                        onRecordPendingPurchase(localTokenHash, productId)
+                        if (!Firebase.auth.currentUser?.uid.isNullOrBlank()) {
+                            runCatching {
+                                Firebase.functions
+                                    .getHttpsCallable("verifyPlayPurchase")
+                                    .call(
+                                        hashMapOf(
+                                            "productId" to productId,
+                                            "purchaseToken" to purchase.purchaseToken
+                                        )
+                                    )
+                                    .await()
+                            }
+                        }
+                    } finally {
+                        processingTokens.remove("pending_${purchase.purchaseToken}")
+                    }
+                }
+            }
+            onBillingMessage("Payment for ${catalogPack.title} is pending confirmation in Google Play.")
             return
         }
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
 
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
-            onBillingMessage("Sign in with Google to verify and claim your Google Play purchase.")
+            onBillingMessage("Sign in to verify and claim your Google Play purchase.")
             return
         }
         if (!processingTokens.add(purchase.purchaseToken)) return
-
-        val productId = purchase.products.firstOrNull() ?: run {
-            processingTokens.remove(purchase.purchaseToken)
-            return
-        }
-        val catalogPack = StorePackCatalog.byProductId(productId) ?: run {
-            processingTokens.remove(purchase.purchaseToken)
-            return
-        }
 
         scope.launch {
             try {
@@ -336,23 +414,49 @@ class PlayBillingManager(
                     .call(verifyPayload)
                     .await()
                 val data = verifyResult.data as? Map<*, *>
+                val isPending = data?.get("pending") as? Boolean ?: false
+                val isRefunded = data?.get("refunded") as? Boolean ?: false
                 val verified = data?.get("verified") as? Boolean ?: false
+                val tokenHash = (data?.get("tokenHash") as? String).orEmpty().ifBlank { localTokenHash }
+
+                if (isPending) {
+                    _uiState.value = _uiState.value.copy(
+                        pendingProductIds = _uiState.value.pendingProductIds + productId
+                    )
+                    onRecordPendingPurchase(tokenHash, productId)
+                    onBillingMessage("Payment is pending confirmation in Google Play.")
+                    return@launch
+                }
+
+                if (isRefunded) {
+                    _uiState.value = _uiState.value.copy(
+                        pendingProductIds = _uiState.value.pendingProductIds - productId,
+                        refundedNotice = "A canceled/refunded purchase (${catalogPack.title}) was adjusted on your account."
+                    )
+                    onApplyRefundedPurchase(tokenHash, productId)
+                    onBillingMessage("Purchase for ${catalogPack.title} was canceled or refunded by Google Play.")
+                    return@launch
+                }
+
                 if (!verified) {
                     onBillingMessage("Purchase verification failed. Contact support if charged.")
                     return@launch
                 }
 
-                val alreadyCreditedOnServer = data["alreadyCredited"] as? Boolean ?: false
-                val tokenHash = (data["tokenHash"] as? String).orEmpty()
-                val verifiedQuantity = (data["verifiedQuantity"] as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
-                val totalCoinsForToken = (data["totalCoinsForToken"] as? Number)?.toInt()
+                _uiState.value = _uiState.value.copy(
+                    pendingProductIds = _uiState.value.pendingProductIds - productId
+                )
+
+                val alreadyCreditedOnServer = data?.get("alreadyCredited") as? Boolean ?: false
+                val verifiedQuantity = (data?.get("verifiedQuantity") as? Number)?.toInt()?.coerceAtLeast(1) ?: 1
+                val totalCoinsForToken = (data?.get("totalCoinsForToken") as? Number)?.toInt()
                     ?: (catalogPack.coinsGranted * verifiedQuantity)
-                val totalGemsForToken = (data["totalGemsForToken"] as? Number)?.toInt()
+                val totalGemsForToken = (data?.get("totalGemsForToken") as? Number)?.toInt()
                     ?: (catalogPack.gemsGranted * verifiedQuantity)
-                val serverSparkCoins = (data["serverSparkCoins"] as? Number)?.toInt() ?: 0
-                val serverSparkGems = (data["serverSparkGems"] as? Number)?.toInt() ?: 0
-                val serverPurchasedCoins = (data["serverPurchasedCoins"] as? Number)?.toInt() ?: 0
-                val serverPurchasedGems = (data["serverPurchasedGems"] as? Number)?.toInt() ?: 0
+                val serverSparkCoins = (data?.get("serverSparkCoins") as? Number)?.toInt() ?: 0
+                val serverSparkGems = (data?.get("serverSparkGems") as? Number)?.toInt() ?: 0
+                val serverPurchasedCoins = (data?.get("serverPurchasedCoins") as? Number)?.toInt() ?: 0
+                val serverPurchasedGems = (data?.get("serverPurchasedGems") as? Number)?.toInt() ?: 0
                 val label = if (verifiedQuantity > 1) {
                     "${verifiedQuantity}× ${catalogPack.amountLabel}"
                 } else {
@@ -385,9 +489,9 @@ class PlayBillingManager(
                 Log.w(TAG, "Server verification error for $productId (${e.code}): ${e.message}")
                 val message = when (e.code) {
                     FirebaseFunctionsException.Code.PERMISSION_DENIED ->
-                        "This purchase belongs to a different Google account."
+                        "This purchase belongs to a different account."
                     FirebaseFunctionsException.Code.UNAUTHENTICATED ->
-                        "Sign in with Google to verify your purchase."
+                        "Sign in to verify your purchase."
                     else -> "Purchase verification pending — please retry in a moment."
                 }
                 onBillingMessage(message)

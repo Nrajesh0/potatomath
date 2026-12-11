@@ -2,194 +2,96 @@
   "entities": {
     "UserCloudBackup": {
       "title": "UserCloudBackup",
-      "description": "Cloud backup snapshot of a Potato Math learner's profile, server-controlled currencies, equipped companions, unlocks, and preferences.",
+      "description": "Cloud backup snapshot of a Potato Math learner's full profile, server-controlled wallet/held balances, equipped companions, unlocks, and preferences.",
       "type": "object",
       "properties": {
-        "userId": {
-          "type": "string",
-          "description": "Firebase Auth UID of the owner."
-        },
-        "displayName": {
-          "type": "string",
-          "description": "Learner display nickname (1-30 chars)."
-        },
-        "xp": {
-          "type": "integer",
-          "description": "Total experience points."
-        },
-        "level": {
-          "type": "integer",
-          "description": "Current learner level."
-        },
-        "sparkCoins": {
-          "type": "integer",
-          "description": "Server-controlled coin balance (starter 100 on creation; IAP credits via verifyPlayPurchase)."
-        },
-        "sparkGems": {
-          "type": "integer",
-          "description": "Server-controlled premium gem balance (0 on creation; IAP credits via verifyPlayPurchase)."
-        },
-        "purchasedCoins": {
-          "type": "integer",
-          "description": "Cumulative Play Billing coins credited by server."
-        },
-        "purchasedGems": {
-          "type": "integer",
-          "description": "Cumulative Play Billing gems credited by server."
-        },
-        "earnedCoins": {
-          "type": "integer",
-          "description": "Monotonic cumulative coins earned from gameplay, quests, streaks, and milestones."
-        },
-        "spentCoins": {
-          "type": "integer",
-          "description": "Monotonic cumulative coins spent on companions, items, freezes, and stars."
-        },
-        "earnedGems": {
-          "type": "integer",
-          "description": "Monotonic cumulative gems earned from milestones, streaks, and chests."
-        },
-        "spentGems": {
-          "type": "integer",
-          "description": "Monotonic cumulative gems spent on premium items."
-        },
-        "currentStreak": {
-          "type": "integer",
-          "description": "Active daily streak length."
-        },
-        "bestStreak": {
-          "type": "integer",
-          "description": "All-time best daily streak."
-        },
-        "lastPlayedEpochDay": {
-          "type": "integer",
-          "description": "Most recent active epoch day."
-        },
-        "botElo": {
-          "type": "integer",
-          "description": "Bot arena Elo rating."
-        },
-        "totalSolved": {
-          "type": "integer",
-          "description": "Total questions answered."
-        },
-        "totalCorrect": {
-          "type": "integer",
-          "description": "Total questions answered correctly."
-        },
-        "bestQpm": {
-          "type": "number",
-          "description": "Personal best questions per minute."
-        },
-        "bestScore": {
-          "type": "integer",
-          "description": "Personal best single-run score."
-        },
-        "streakFreezes": {
-          "type": "integer",
-          "description": "Held streak freeze shields."
-        },
-        "prestigeStars": {
-          "type": "integer",
-          "description": "Mastery prestige stars."
-        },
-        "equippedMascotId": {
-          "type": "string"
-        },
-        "equippedThemeId": {
-          "type": "string"
-        },
-        "equippedHatId": {
-          "type": "string"
-        },
-        "equippedColorId": {
-          "type": "string"
-        },
-        "equippedFxId": {
-          "type": "string"
-        },
-        "unlockedRewardIds": {
-          "type": "array",
-          "description": "Unlocked reward and mascot IDs."
-        },
-        "claimedChestIds": {
-          "type": "array",
-          "description": "Claimed chest IDs."
-        },
-        "completedLessonIds": {
-          "type": "string"
-        },
-        "mascotSavedCoats": {
-          "type": "string"
-        },
-        "claimedStreakMilestones": {
-          "type": "string"
-        },
-        "lastStreakRewardEpochDay": {
-          "type": "integer"
-        },
-        "dailyGoalMinutes": {
-          "type": "integer"
-        },
-        "autoSubmitEnabled": {
-          "type": "boolean"
-        },
-        "hapticsEnabled": {
-          "type": "boolean"
-        },
-        "soundEnabled": {
-          "type": "boolean"
-        },
-        "mascotVoicesEnabled": {
-          "type": "boolean"
-        },
-        "numpadCalculatorLayout": {
-          "type": "boolean"
-        },
-        "surfaceThemeId": {
-          "type": "string"
-        },
-        "accentColorId": {
-          "type": "string"
-        },
-        "soundPackId": {
-          "type": "string"
-        },
-        "syncVersion": {
-          "type": "integer"
-        },
-        "createdAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp() on creation."
-        },
-        "updatedAt": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Server timestamp set via FieldValue.serverTimestamp() on every write."
-        }
+        "userId": { "type": "string" },
+        "displayName": { "type": "string" },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "sparkCoins": { "type": "integer" },
+        "sparkGems": { "type": "integer" },
+        "purchasedCoins": { "type": "integer" },
+        "purchasedGems": { "type": "integer" },
+        "earnedCoins": { "type": "integer" },
+        "spentCoins": { "type": "integer" },
+        "earnedGems": { "type": "integer" },
+        "spentGems": { "type": "integer" },
+        "heldCoins": { "type": "integer" },
+        "heldGems": { "type": "integer" },
+        "heldReason": { "type": "string" },
+        "pendingSpendConflict": { "type": "boolean" },
+        "currentStreak": { "type": "integer" },
+        "bestStreak": { "type": "integer" },
+        "lastPlayedEpochDay": { "type": "integer" },
+        "botElo": { "type": "integer" },
+        "totalSolved": { "type": "integer" },
+        "totalCorrect": { "type": "integer" },
+        "bestQpm": { "type": "number" },
+        "bestScore": { "type": "integer" },
+        "streakFreezes": { "type": "integer" },
+        "prestigeStars": { "type": "integer" },
+        "equippedMascotId": { "type": "string" },
+        "equippedTitleId": { "type": "string" },
+        "equippedThemeId": { "type": "string" },
+        "equippedHatId": { "type": "string" },
+        "equippedColorId": { "type": "string" },
+        "equippedFxId": { "type": "string" },
+        "mascotBondXp": { "type": "integer" },
+        "lastMascotGiftDay": { "type": "integer" },
+        "dailyBotWinsEpochDay": { "type": "integer" },
+        "dailyBotWinsIds": { "type": "string" },
+        "dailyChallengeDay": { "type": "integer" },
+        "dailyChallengeBestScore": { "type": "integer" },
+        "dailyChallengeMedal": { "type": "string" },
+        "onboardingCompleted": { "type": "boolean" },
+        "reminderEnabled": { "type": "boolean" },
+        "reminderHour": { "type": "integer" },
+        "reminderMinute": { "type": "integer" },
+        "dailyWorkoutEpochDay": { "type": "integer" },
+        "dailyWorkoutStepsMask": { "type": "integer" },
+        "frostEventFirstSeenEpochDay": { "type": "integer" },
+        "frostPromoPopupShownCount": { "type": "integer" },
+        "frostThemeUpgradeChecked": { "type": "boolean" },
+        "frostThemeTourEligible": { "type": "boolean" },
+        "frostThemeTourCompleted": { "type": "boolean" },
+        "aureliaPromoPopupShownCount": { "type": "integer" },
+        "dailyArcadeBonusEpochDay": { "type": "integer" },
+        "dailySplitDuelBonusEpochDay": { "type": "integer" },
+        "weeklyGemBonusWeekKey": { "type": "string" },
+        "unlockedRewardIds": { "type": "array" },
+        "claimedChestIds": { "type": "array" },
+        "completedLessonIds": { "type": "string" },
+        "mascotSavedCoats": { "type": "string" },
+        "claimedStreakMilestones": { "type": "string" },
+        "lastStreakRewardEpochDay": { "type": "integer" },
+        "dailyGoalMinutes": { "type": "integer" },
+        "autoSubmitEnabled": { "type": "boolean" },
+        "hapticsEnabled": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "musicEnabled": { "type": "boolean" },
+        "musicVolume": { "type": "number" },
+        "sfxVolume": { "type": "number" },
+        "musicStyleId": { "type": "string" },
+        "darkThemeEnabled": { "type": "boolean" },
+        "mascotVoicesEnabled": { "type": "boolean" },
+        "numpadCalculatorLayout": { "type": "boolean" },
+        "surfaceThemeId": { "type": "string" },
+        "accentColorId": { "type": "string" },
+        "soundPackId": { "type": "string" },
+        "syncVersion": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
-        "displayName",
-        "xp",
-        "level",
-        "sparkCoins",
-        "sparkGems",
-        "currentStreak",
-        "bestStreak",
-        "totalSolved",
-        "totalCorrect",
-        "bestQpm",
-        "bestScore",
-        "syncVersion",
-        "createdAt",
-        "updatedAt"
+        "userId", "displayName", "xp", "level", "sparkCoins", "sparkGems",
+        "currentStreak", "bestStreak", "totalSolved", "totalCorrect",
+        "bestQpm", "bestScore", "syncVersion", "createdAt", "updatedAt"
       ]
     },
     "CloudQuestNode": {
       "title": "CloudQuestNode",
-      "description": "Per-node quest completion progress synced under users/{userId}/quests/{nodeId}.",
+      "description": "Per-node quest completion progress.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -206,7 +108,7 @@
     },
     "CloudSessionRecord": {
       "title": "CloudSessionRecord",
-      "description": "Synced training session summary under users/{userId}/sessions/{sessionId}.",
+      "description": "Synced training session summary.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -233,21 +135,105 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
-        "timestampMillis",
-        "epochDay",
-        "mode",
-        "difficulty",
-        "score",
-        "qpm",
-        "accuracyPercent",
-        "createdAt",
-        "updatedAt"
+        "userId", "timestampMillis", "epochDay", "mode", "difficulty",
+        "score", "qpm", "accuracyPercent", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudMissionRecord": {
+      "title": "CloudMissionRecord",
+      "description": "Daily or weekly mission progress record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "missionKey": { "type": "string" },
+        "epochDay": { "type": "integer" },
+        "periodType": { "type": "string" },
+        "missionType": { "type": "string" },
+        "title": { "type": "string" },
+        "targetCount": { "type": "integer" },
+        "currentCount": { "type": "integer" },
+        "rewardCoins": { "type": "integer" },
+        "rewardXp": { "type": "integer" },
+        "claimed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "missionKey", "epochDay", "periodType", "missionType",
+        "title", "targetCount", "currentCount", "rewardCoins", "rewardXp",
+        "claimed", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudOperationStat": {
+      "title": "CloudOperationStat",
+      "description": "Per-operation lifetime accuracy & speed statistics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "operation": { "type": "string" },
+        "totalAttempts": { "type": "integer" },
+        "correctAttempts": { "type": "integer" },
+        "totalResponseMs": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "operation", "totalAttempts", "correctAttempts",
+        "totalResponseMs", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudMemoryFact": {
+      "title": "CloudMemoryFact",
+      "description": "Spaced-repetition memory fact mastery record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "factKey": { "type": "string" },
+        "deckId": { "type": "string" },
+        "attempts": { "type": "integer" },
+        "correct": { "type": "integer" },
+        "streak": { "type": "integer" },
+        "avgResponseMs": { "type": "integer" },
+        "bestResponseMs": { "type": "integer" },
+        "nextReviewAtMillis": { "type": "integer" },
+        "lastPracticedMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "factKey", "deckId", "attempts", "correct", "streak",
+        "avgResponseMs", "bestResponseMs", "nextReviewAtMillis",
+        "lastPracticedMillis", "createdAt", "updatedAt"
+      ]
+    },
+    "CloudMistakeRecord": {
+      "title": "CloudMistakeRecord",
+      "description": "Mistake notebook spaced redemption record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "mistakeId": { "type": "string" },
+        "expression": { "type": "string" },
+        "correctAnswer": { "type": "integer" },
+        "lastWrongAnswer": { "type": "string" },
+        "hint": { "type": "string" },
+        "operation": { "type": "string" },
+        "missCount": { "type": "integer" },
+        "redemptionStreak": { "type": "integer" },
+        "mastered": { "type": "boolean" },
+        "lastMissedMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "mistakeId", "expression", "correctAnswer", "lastWrongAnswer",
+        "hint", "operation", "missCount", "redemptionStreak", "mastered",
+        "lastMissedMillis", "createdAt", "updatedAt"
       ]
     },
     "CloudPurchaseReceipt": {
       "title": "CloudPurchaseReceipt",
-      "description": "Server-written Play Billing verification receipt under users/{userId}/receipts/{tokenHash}.",
+      "description": "Server-written Play Billing verification receipt.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -257,28 +243,32 @@
         "quantity": { "type": "integer" },
         "coinsAdded": { "type": "integer" },
         "gemsAdded": { "type": "integer" },
+        "status": { "type": "string" },
+        "refunded": { "type": "boolean" },
         "verifiedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["userId", "tokenHash", "productId", "quantity", "coinsAdded", "gemsAdded", "verifiedAt"]
     },
-    "PlayPurchaseTokenRecord": {
-      "title": "PlayPurchaseTokenRecord",
-      "description": "Server-only global anti-replay registry keyed by SHA-256 hash of Play purchase token.",
+    "CurrencyChangeEventCloud": {
+      "title": "CurrencyChangeEventCloud",
+      "description": "Server-verified currency ledger event under users/{userId}/currency_events/{eventId}.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
-        "productId": { "type": "string" },
-        "orderId": { "type": "string" },
-        "quantity": { "type": "integer" },
-        "coinsAdded": { "type": "integer" },
-        "gemsAdded": { "type": "integer" },
-        "verifiedAt": { "type": "string", "format": "date-time" }
+        "eventId": { "type": "string" },
+        "direction": { "type": "string" },
+        "sourceType": { "type": "string" },
+        "sourceId": { "type": "string" },
+        "claimKey": { "type": "string" },
+        "coinsDelta": { "type": "integer" },
+        "gemsDelta": { "type": "integer" },
+        "syncStatus": { "type": "string" }
       },
-      "required": ["userId", "productId", "quantity", "coinsAdded", "gemsAdded", "verifiedAt"]
+      "required": ["userId", "eventId", "direction", "sourceType", "coinsDelta", "gemsDelta", "syncStatus"]
     },
     "WeeklyLeaderboardEntry": {
       "title": "WeeklyLeaderboardEntry",
-      "description": "Server-published weekly ranking record computed from verified sessions.",
+      "description": "Server-published weekly ranking record.",
       "type": "object",
       "properties": {
         "userId": { "type": "string" },
@@ -295,22 +285,15 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "userId",
-        "weekKey",
-        "displayName",
-        "equippedMascotId",
-        "weeklyXp",
-        "bestQpm",
-        "botElo",
-        "createdAt",
-        "updatedAt"
+        "userId", "weekKey", "displayName", "equippedMascotId",
+        "weeklyXp", "bestQpm", "botElo", "createdAt", "updatedAt"
       ]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserCloudBackup" },
-      "description": "Owner-private cloud backup snapshot; purchased/cloud currencies are server-controlled."
+      "description": "Owner-private cloud backup snapshot; purchased/cloud/held currencies are server-controlled."
     },
     "/users/{userId}/quests/{nodeId}": {
       "schema": { "$ref": "#/entities/CloudQuestNode" },
@@ -320,13 +303,29 @@
       "schema": { "$ref": "#/entities/CloudSessionRecord" },
       "description": "Owner-private synced training runs."
     },
+    "/users/{userId}/missions/{missionId}": {
+      "schema": { "$ref": "#/entities/CloudMissionRecord" },
+      "description": "Owner-private daily and weekly mission progress."
+    },
+    "/users/{userId}/op_stats/{operationId}": {
+      "schema": { "$ref": "#/entities/CloudOperationStat" },
+      "description": "Owner-private lifetime operation statistics."
+    },
+    "/users/{userId}/memory_facts/{factId}": {
+      "schema": { "$ref": "#/entities/CloudMemoryFact" },
+      "description": "Owner-private spaced-repetition memory fact mastery."
+    },
+    "/users/{userId}/mistakes/{mistakeId}": {
+      "schema": { "$ref": "#/entities/CloudMistakeRecord" },
+      "description": "Owner-private mistake notebook redemption progress."
+    },
     "/users/{userId}/receipts/{tokenHash}": {
       "schema": { "$ref": "#/entities/CloudPurchaseReceipt" },
-      "description": "Read-only owner purchase receipts written exclusively by verifyPlayPurchase."
+      "description": "Read-only owner purchase receipts written exclusively by Cloud Functions."
     },
-    "/play_purchase_tokens/{tokenHash}": {
-      "schema": { "$ref": "#/entities/PlayPurchaseTokenRecord" },
-      "description": "Server-only anti-replay purchase token registry (no client access)."
+    "/users/{userId}/currency_events/{eventId}": {
+      "schema": { "$ref": "#/entities/CurrencyChangeEventCloud" },
+      "description": "Read-only owner currency ledger events written exclusively by syncCloudWallet."
     },
     "/weekly_leaderboard/{entryId}": {
       "schema": { "$ref": "#/entities/WeeklyLeaderboardEntry" },

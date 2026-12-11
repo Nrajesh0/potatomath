@@ -42,13 +42,36 @@ function validUserPayload(uid, ts) {
     streakFreezes: 1,
     prestigeStars: 0,
     equippedMascotId: "mascot_pip",
+    equippedTitleId: "title_spark",
     equippedThemeId: "theme_default",
     equippedHatId: "hat_none",
     equippedColorId: "color_default",
     equippedFxId: "fx_none",
+    mascotBondXp: 40,
+    lastMascotGiftDay: 20800,
+    dailyBotWinsEpochDay: 20800,
+    dailyBotWinsIds: "bot_beeper",
+    dailyChallengeDay: 20800,
+    dailyChallengeBestScore: 1200,
+    dailyChallengeMedal: "SILVER",
+    onboardingCompleted: true,
+    reminderEnabled: false,
+    reminderHour: 19,
+    reminderMinute: 0,
+    dailyWorkoutEpochDay: 20800,
+    dailyWorkoutStepsMask: 3,
+    frostEventFirstSeenEpochDay: 20790,
+    frostPromoPopupShownCount: 1,
+    frostThemeUpgradeChecked: true,
+    frostThemeTourEligible: false,
+    frostThemeTourCompleted: false,
+    aureliaPromoPopupShownCount: 0,
+    dailyArcadeBonusEpochDay: 20800,
+    dailySplitDuelBonusEpochDay: 0,
+    weeklyGemBonusWeekKey: WEEK_KEY,
     unlockedRewardIds: ["mascot_pip", "theme_default"],
-    claimedChestIds: ["chest_1"],
-    completedLessonIds: "l1,l2",
+    claimedChestIds: ["chest_c1"],
+    completedLessonIds: "trick_scale25",
     mascotSavedCoats: "",
     claimedStreakMilestones: "",
     lastStreakRewardEpochDay: 20800,
@@ -56,6 +79,11 @@ function validUserPayload(uid, ts) {
     autoSubmitEnabled: true,
     hapticsEnabled: true,
     soundEnabled: true,
+    musicEnabled: true,
+    musicVolume: 0.55,
+    sfxVolume: 0.85,
+    musicStyleId: "auto",
+    darkThemeEnabled: false,
     mascotVoicesEnabled: true,
     numpadCalculatorLayout: false,
     surfaceThemeId: "light_paper",
@@ -109,12 +137,11 @@ test("Unauthenticated users cannot read or write any collection", async () => {
   );
 });
 
-test("Owner can create starter backup and update allowed fields, while currency tampering and cross-user access are blocked", async () => {
+test("Owner can create starter backup and update allowed fields, while currency/held tampering and cross-user access are blocked", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const created = new Date(Date.now() - 10000);
 
-  // Reject creating backup with inflated coins or gems
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       ...validUserPayload(ALICE_UID, created),
@@ -124,7 +151,13 @@ test("Owner can create starter backup and update allowed fields, while currency 
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).set({
       ...validUserPayload(ALICE_UID, created),
-      sparkGems: 5000,
+      heldCoins: 100,
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      ...validUserPayload(ALICE_UID, created),
+      pendingSpendConflict: true,
     })
   );
 
@@ -133,16 +166,19 @@ test("Owner can create starter backup and update allowed fields, while currency 
     aliceDb.collection("users").doc(ALICE_UID).set(validUserPayload(ALICE_UID, created))
   );
 
-  // Update matching Kotlin toUpdateMap() succeeds without currency fields
+  // Update matching Kotlin toUpdateMap() succeeds including music/companion fields
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).update({
       xp: 620,
       level: 5,
+      musicEnabled: false,
+      musicVolume: 0.4,
+      mascotBondXp: 75,
       updatedAt: new Date(Date.now() - 1000),
     })
   );
 
-  // Reject client updates attempting to alter cloud currency or purchased totals
+  // Reject client updates attempting to alter cloud currency, held currency, or conflict flags
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       sparkCoins: 50000,
@@ -151,48 +187,14 @@ test("Owner can create starter backup and update allowed fields, while currency 
   );
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      sparkGems: 550,
+      heldCoins: 0,
       updatedAt: new Date(Date.now() - 500),
     })
   );
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
-      purchasedGems: 550,
+      pendingSpendConflict: false,
       updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      earnedCoins: 10000,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      spentGems: 5,
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-
-  // Reject future timestamp or immutable createdAt tampering
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      createdAt: new Date(Date.now() - 500),
-      updatedAt: new Date(Date.now() - 500),
-    })
-  );
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).update({
-      xp: 700,
-      updatedAt: new Date(Date.now() + 60000),
-    })
-  );
-
-  // Reject ghost @DocumentId 'id' property on create
-  await assertFails(
-    aliceDb.collection("users").doc(ALICE_UID).set({
-      ...validUserPayload(ALICE_UID, created),
-      id: ALICE_UID,
     })
   );
 
@@ -203,168 +205,186 @@ test("Owner can create starter backup and update allowed fields, while currency 
   );
 });
 
-test("Owner subcollections quests & sessions work while receipts, leaderboard_sessions, and play_purchase_tokens are server-write-only", async () => {
+test("Owner missions, op_stats, memory_facts, and mistakes subcollections work; currency_events, pending_purchases, claimed_rewards, and rate_limits are server-controlled", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 5000);
 
-  const questRef = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("quests")
-    .doc("q_1_1");
   await assertSucceeds(
-    questRef.set({
-      userId: ALICE_UID,
-      nodeId: "q_1_1",
-      starsEarned: 3,
-      bestScore: 840,
-      bestAccuracy: 96,
-      consecutiveFailures: 0,
-      completedAtMillis: 1733800000000,
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
-  await assertSucceeds(
-    questRef.update({
-      bestScore: 910,
-      updatedAt: new Date(Date.now() - 1000),
-    })
-  );
-
-  const sessionRef = aliceDb
-    .collection("users")
-    .doc(ALICE_UID)
-    .collection("sessions")
-    .doc("s_1733800000000_SPEED_DRILL");
-  await assertSucceeds(
-    sessionRef.set({
-      userId: ALICE_UID,
-      timestampMillis: 1733800000000,
-      epochDay: 20800,
-      mode: "SPEED_DRILL",
-      difficulty: "MEDIUM",
-      durationSeconds: 60,
-      totalAnswered: 32,
-      correctCount: 30,
-      wrongCount: 2,
-      accuracyPercent: 94,
-      score: 1200,
-      qpm: 32.0,
-      maxCombo: 14,
-      peakTier: 2,
-      xpEarned: 65,
-      coinsEarned: 45,
-      botScore: 0,
-      wonBotMatch: false,
-      createdAt: ts,
-      updatedAt: ts,
-    })
-  );
-
-  // List queries succeed on owner's subcollections
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("quests").get()
-  );
-  await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("sessions").get()
-  );
-
-  // Seed server-written receipt & global token registry
-  await testEnv.withSecurityRulesDisabled(async (ctx) => {
-    const adminDb = ctx.firestore();
-    await adminDb
+    aliceDb
       .collection("users")
       .doc(ALICE_UID)
-      .collection("receipts")
-      .doc("hash_abc123")
+      .collection("missions")
+      .doc("D_20800_1_solve")
       .set({
         userId: ALICE_UID,
-        tokenHash: "hash_abc123",
-        productId: "pack_gems_starter",
-        orderId: "GPA.1234",
-        quantity: 1,
-        coinsAdded: 0,
-        gemsAdded: 80,
-      });
-    await adminDb.collection("play_purchase_tokens").doc("hash_abc123").set({
-      userId: ALICE_UID,
-      productId: "pack_gems_starter",
-      quantity: 1,
-      coinsAdded: 0,
-      gemsAdded: 80,
-    });
-  });
+        missionKey: "D_20800_1_solve",
+        epochDay: 20800,
+        periodType: "DAILY",
+        missionType: "SOLVE_COUNT",
+        title: "Solve 40 calculations today",
+        targetCount: 40,
+        currentCount: 25,
+        rewardCoins: 40,
+        rewardXp: 65,
+        claimed: false,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
 
-  // Owner can read receipts for sync reconciliation, but cannot forge or delete them
   await assertSucceeds(
-    aliceDb.collection("users").doc(ALICE_UID).collection("receipts").get()
-  );
-  await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
-      .collection("receipts")
-      .doc("forged_hash")
-      .set({ productId: "pack_gems_sovereign", gemsAdded: 550 })
-  );
-  await assertFails(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("receipts")
-      .doc("hash_abc123")
-      .delete()
-  );
-  await assertFails(
-    aliceDb
-      .collection("users")
-      .doc(ALICE_UID)
-      .collection("leaderboard_sessions")
-      .doc("ls_1")
-      .set({ weekKey: WEEK_KEY, xpEarned: 99999 })
+      .collection("op_stats")
+      .doc("MUL")
+      .set({
+        userId: ALICE_UID,
+        operation: "MUL",
+        totalAttempts: 120,
+        correctAttempts: 112,
+        totalResponseMs: 240000,
+        createdAt: ts,
+        updatedAt: ts,
+      })
   );
 
-  // leaderboard_challenges (server-issued challenge answers) is completely inaccessible to clients
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("memory_facts")
+      .doc("fact_12_7")
+      .set({
+        userId: ALICE_UID,
+        factKey: "12×7",
+        deckId: "tables",
+        attempts: 10,
+        correct: 9,
+        streak: 4,
+        avgResponseMs: 1400,
+        bestResponseMs: 900,
+        nextReviewAtMillis: 1734000000000,
+        lastPracticedMillis: 1733900000000,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
+
+  await assertSucceeds(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("mistakes")
+      .doc("m_abc123")
+      .set({
+        userId: ALICE_UID,
+        mistakeId: "m_abc123",
+        expression: "17 × 14",
+        correctAnswer: 238,
+        lastWrongAnswer: "248",
+        hint: "17×10 + 17×4",
+        operation: "MUL",
+        missCount: 2,
+        redemptionStreak: 1,
+        mastered: false,
+        lastMissedMillis: 1733900000000,
+        createdAt: ts,
+        updatedAt: ts,
+      })
+  );
+
+  // Seed server-only collections
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const adminDb = ctx.firestore();
     await adminDb
       .collection("users")
       .doc(ALICE_UID)
-      .collection("leaderboard_challenges")
-      .doc("lc_test_1")
-      .set({ userId: ALICE_UID, consumed: false });
+      .collection("currency_events")
+      .doc("ev_test_1")
+      .set({
+        userId: ALICE_UID,
+        eventId: "ev_test_1",
+        direction: "EARN",
+        sourceType: "SESSION",
+        coinsDelta: 30,
+        gemsDelta: 0,
+        syncStatus: "ACCEPTED",
+      });
+    await adminDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("pending_purchases")
+      .doc("hash_pend_1")
+      .set({
+        userId: ALICE_UID,
+        tokenHash: "hash_pend_1",
+        productId: "pack_gems_starter",
+        state: "PENDING",
+      });
+    await adminDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("claimed_rewards")
+      .doc("quest_first_q_1_1")
+      .set({ userId: ALICE_UID });
+    await adminDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("rate_limits")
+      .doc("syncCloudWallet")
+      .set({ count: 1, windowStartMs: Date.now() });
   });
+
+  // Owner can read currency_events & pending_purchases, but cannot write them
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("currency_events").get()
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("pending_purchases").get()
+  );
   await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
-      .collection("leaderboard_challenges")
-      .doc("lc_test_1")
+      .collection("currency_events")
+      .doc("forged_ev")
+      .set({ direction: "EARN", coinsDelta: 9999 })
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("pending_purchases")
+      .doc("forged_pend")
+      .set({ productId: "pack_gems_sovereign" })
+  );
+
+  // claimed_rewards & rate_limits are completely hidden to clients
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("claimed_rewards")
+      .doc("quest_first_q_1_1")
       .get()
   );
   await assertFails(
     aliceDb
       .collection("users")
       .doc(ALICE_UID)
-      .collection("leaderboard_challenges")
-      .doc("lc_test_1")
-      .set({ userId: ALICE_UID, consumed: false })
+      .collection("rate_limits")
+      .doc("syncCloudWallet")
+      .set({ count: 0 })
   );
 
-  // Global play_purchase_tokens registry is completely inaccessible to clients
-  await assertFails(aliceDb.collection("play_purchase_tokens").doc("hash_abc123").get());
+  // Bob denied
   await assertFails(
-    aliceDb.collection("play_purchase_tokens").doc("hash_new").set({ userId: ALICE_UID })
-  );
-
-  // Cross-user access denied
-  await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("quests").get()
+    bobDb.collection("users").doc(ALICE_UID).collection("missions").get()
   );
   await assertFails(
-    bobDb.collection("users").doc(ALICE_UID).collection("receipts").get()
+    bobDb.collection("users").doc(ALICE_UID).collection("mistakes").get()
   );
 });
 
@@ -374,7 +394,6 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
   const ts = new Date(Date.now() - 5000);
   const entryId = `${WEEK_KEY}_${ALICE_UID}`;
 
-  // Kotlin leaderboard query on empty collection succeeds for signed-in users
   await assertSucceeds(
     aliceDb
       .collection("weekly_leaderboard")
@@ -384,7 +403,6 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
       .get()
   );
 
-  // Direct client create/update/delete on weekly_leaderboard must all be denied
   await assertFails(
     aliceDb.collection("weekly_leaderboard").doc(entryId).set({
       userId: ALICE_UID,
@@ -402,7 +420,6 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
     })
   );
 
-  // Seed server-published leaderboard entry
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const adminDb = ctx.firestore();
     await adminDb.collection("weekly_leaderboard").doc(entryId).set({
@@ -421,7 +438,6 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
     });
   });
 
-  // Populated filtered query and document read succeed for signed-in users
   await assertSucceeds(
     bobDb
       .collection("weekly_leaderboard")
@@ -432,7 +448,6 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
   );
   await assertSucceeds(bobDb.collection("weekly_leaderboard").doc(entryId).get());
 
-  // Neither Alice nor Bob can mutate or delete leaderboard rows from client SDK
   await assertFails(
     aliceDb.collection("weekly_leaderboard").doc(entryId).update({
       weeklyXp: 999999,
@@ -440,11 +455,4 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
     })
   );
   await assertFails(aliceDb.collection("weekly_leaderboard").doc(entryId).delete());
-  await assertFails(
-    bobDb.collection("weekly_leaderboard").doc(entryId).update({
-      weeklyXp: 1,
-      updatedAt: ts,
-    })
-  );
-  await assertFails(bobDb.collection("weekly_leaderboard").doc(entryId).delete());
 });

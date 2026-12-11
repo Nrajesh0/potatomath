@@ -49,31 +49,18 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
-    function isValidUserPrefsAndEquip(data) {
+    function isValidUserOptionals(data) {
       return (!('lastPlayedEpochDay' in data) || (data.lastPlayedEpochDay is int && data.lastPlayedEpochDay >= 0)) &&
         (!('botElo' in data) || (data.botElo is int && data.botElo >= 0 && data.botElo <= 10000)) &&
         (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 20)) &&
         (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
-        (!('equippedMascotId' in data) || (data.equippedMascotId is string && data.equippedMascotId.size() <= 64)) &&
-        (!('equippedThemeId' in data) || (data.equippedThemeId is string && data.equippedThemeId.size() <= 64)) &&
-        (!('equippedHatId' in data) || (data.equippedHatId is string && data.equippedHatId.size() <= 64)) &&
-        (!('equippedColorId' in data) || (data.equippedColorId is string && data.equippedColorId.size() <= 64)) &&
-        (!('equippedFxId' in data) || (data.equippedFxId is string && data.equippedFxId.size() <= 64)) &&
-        (!('unlockedRewardIds' in data) || (data.unlockedRewardIds is list && data.unlockedRewardIds.size() <= 300 && (data.unlockedRewardIds.size() == 0 || data.unlockedRewardIds[0] is string))) &&
-        (!('claimedChestIds' in data) || (data.claimedChestIds is list && data.claimedChestIds.size() <= 100 && (data.claimedChestIds.size() == 0 || data.claimedChestIds[0] is string))) &&
+        (!('mascotBondXp' in data) || (data.mascotBondXp is int && data.mascotBondXp >= 0 && data.mascotBondXp <= 10000)) &&
+        (!('dailyGoalMinutes' in data) || (data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 1 && data.dailyGoalMinutes <= 180)) &&
+        (!('unlockedRewardIds' in data) || (data.unlockedRewardIds is list && data.unlockedRewardIds.size() <= 300)) &&
+        (!('claimedChestIds' in data) || (data.claimedChestIds is list && data.claimedChestIds.size() <= 100)) &&
         (!('completedLessonIds' in data) || (data.completedLessonIds is string && data.completedLessonIds.size() <= 1500)) &&
         (!('mascotSavedCoats' in data) || (data.mascotSavedCoats is string && data.mascotSavedCoats.size() <= 1500)) &&
-        (!('claimedStreakMilestones' in data) || (data.claimedStreakMilestones is string && data.claimedStreakMilestones.size() <= 300)) &&
-        (!('lastStreakRewardEpochDay' in data) || (data.lastStreakRewardEpochDay is int && data.lastStreakRewardEpochDay >= 0)) &&
-        (!('dailyGoalMinutes' in data) || (data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 1 && data.dailyGoalMinutes <= 180)) &&
-        (!('autoSubmitEnabled' in data) || data.autoSubmitEnabled is bool) &&
-        (!('hapticsEnabled' in data) || data.hapticsEnabled is bool) &&
-        (!('soundEnabled' in data) || data.soundEnabled is bool) &&
-        (!('mascotVoicesEnabled' in data) || data.mascotVoicesEnabled is bool) &&
-        (!('numpadCalculatorLayout' in data) || data.numpadCalculatorLayout is bool) &&
-        (!('surfaceThemeId' in data) || (data.surfaceThemeId is string && data.surfaceThemeId.size() <= 64)) &&
-        (!('accentColorId' in data) || (data.accentColorId is string && data.accentColorId.size() <= 64)) &&
-        (!('soundPackId' in data) || (data.soundPackId is string && data.soundPackId.size() <= 64));
+        (!('claimedStreakMilestones' in data) || (data.claimedStreakMilestones is string && data.claimedStreakMilestones.size() <= 300));
     }
 
     function isValidCloudQuestNode(data, userId, nodeId) {
@@ -114,11 +101,68 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function isValidCloudMission(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.missionKey is string && data.missionKey.size() >= 1 && data.missionKey.size() <= 96 &&
+        data.epochDay is int && data.epochDay >= 0 &&
+        data.periodType is string && (data.periodType == 'DAILY' || data.periodType == 'WEEKLY') &&
+        data.missionType is string && data.missionType.size() >= 1 && data.missionType.size() <= 48 &&
+        data.title is string && data.title.size() <= 120 &&
+        data.targetCount is int && data.targetCount >= 1 && data.targetCount <= 10000 &&
+        data.currentCount is int && data.currentCount >= 0 && data.currentCount <= 10000 &&
+        data.rewardCoins is int && data.rewardCoins >= 0 && data.rewardCoins <= 5000 &&
+        data.rewardXp is int && data.rewardXp >= 0 && data.rewardXp <= 10000 &&
+        data.claimed is bool &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudOpStat(data, userId, opKey) {
+      return data.userId is string && data.userId == userId &&
+        data.operation is string && data.operation == opKey &&
+        data.totalAttempts is int && data.totalAttempts >= 0 &&
+        data.correctAttempts is int && data.correctAttempts >= 0 &&
+        data.totalResponseMs is int && data.totalResponseMs >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudMemoryFact(data, userId) {
+      return data.userId is string && data.userId == userId &&
+        data.factKey is string && data.factKey.size() >= 1 && data.factKey.size() <= 128 &&
+        data.deckId is string && data.deckId.size() <= 64 &&
+        data.attempts is int && data.attempts >= 0 &&
+        data.correct is int && data.correct >= 0 &&
+        data.streak is int && data.streak >= 0 &&
+        data.avgResponseMs is int && data.avgResponseMs >= 0 &&
+        data.bestResponseMs is int && data.bestResponseMs >= 0 &&
+        data.nextReviewAtMillis is int && data.nextReviewAtMillis >= 0 &&
+        data.lastPracticedMillis is int && data.lastPracticedMillis >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidCloudMistake(data, userId, mistakeId) {
+      return data.userId is string && data.userId == userId &&
+        data.mistakeId is string && data.mistakeId == mistakeId &&
+        data.expression is string && data.expression.size() >= 1 && data.expression.size() <= 128 &&
+        data.correctAnswer is int &&
+        data.lastWrongAnswer is string && data.lastWrongAnswer.size() <= 64 &&
+        data.hint is string && data.hint.size() <= 240 &&
+        data.operation is string && data.operation.size() <= 32 &&
+        data.missCount is int && data.missCount >= 1 &&
+        data.redemptionStreak is int && data.redemptionStreak >= 0 && data.redemptionStreak <= 10 &&
+        data.mastered is bool &&
+        data.lastMissedMillis is int && data.lastMissedMillis >= 0 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if isOwner(userId);
 
-      // Client may only initialize starter currency (100 coins, 0 gems, 0 purchased/earned/spent);
+      // Client may only initialize starter currency (100 coins, 0 gems, 0 ledger/held/conflict);
       // all purchased and ledger currency accounting happens server-side via Cloud Functions.
       allow create: if isOwner(userId) && isValidId(userId) &&
         request.resource.data.keys().hasAll([
@@ -129,13 +173,23 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly([
           'userId', 'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
           'purchasedCoins', 'purchasedGems', 'earnedCoins', 'spentCoins', 'earnedGems', 'spentGems',
+          'heldCoins', 'heldGems', 'heldReason', 'pendingSpendConflict',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
-          'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedThemeId',
+          'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedTitleId', 'equippedThemeId',
           'equippedHatId', 'equippedColorId', 'equippedFxId',
+          'mascotBondXp', 'lastMascotGiftDay', 'dailyBotWinsEpochDay', 'dailyBotWinsIds',
+          'dailyChallengeDay', 'dailyChallengeBestScore', 'dailyChallengeMedal',
+          'onboardingCompleted', 'reminderEnabled', 'reminderHour', 'reminderMinute',
+          'dailyWorkoutEpochDay', 'dailyWorkoutStepsMask',
+          'frostEventFirstSeenEpochDay', 'frostPromoPopupShownCount',
+          'frostThemeUpgradeChecked', 'frostThemeTourEligible', 'frostThemeTourCompleted',
+          'aureliaPromoPopupShownCount', 'dailyArcadeBonusEpochDay',
+          'dailySplitDuelBonusEpochDay', 'weeklyGemBonusWeekKey',
           'unlockedRewardIds', 'claimedChestIds', 'completedLessonIds',
           'mascotSavedCoats', 'claimedStreakMilestones', 'lastStreakRewardEpochDay',
           'dailyGoalMinutes', 'autoSubmitEnabled', 'hapticsEnabled', 'soundEnabled',
+          'musicEnabled', 'musicVolume', 'sfxVolume', 'musicStyleId', 'darkThemeEnabled',
           'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
           'accentColorId', 'soundPackId', 'syncVersion', 'createdAt', 'updatedAt'
         ]) &&
@@ -147,25 +201,38 @@ service cloud.firestore {
         (!('spentCoins' in request.resource.data) || request.resource.data.spentCoins == 0) &&
         (!('earnedGems' in request.resource.data) || request.resource.data.earnedGems == 0) &&
         (!('spentGems' in request.resource.data) || request.resource.data.spentGems == 0) &&
+        (!('heldCoins' in request.resource.data) || request.resource.data.heldCoins == 0) &&
+        (!('heldGems' in request.resource.data) || request.resource.data.heldGems == 0) &&
+        (!('heldReason' in request.resource.data) || request.resource.data.heldReason == '') &&
+        (!('pendingSpendConflict' in request.resource.data) || request.resource.data.pendingSpendConflict == false) &&
         isValidUserStats(request.resource.data, userId) &&
-        isValidUserPrefsAndEquip(request.resource.data);
+        isValidUserOptionals(request.resource.data);
 
-      // Cloud coin & gem balances and wallet ledger are excluded from affectedKeys so only Cloud Functions can change them.
+      // Cloud coin & gem balances, wallet ledger, held currency, and spend conflict flag are server-only.
       allow update: if isOwner(userId) && isValidId(userId) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'xp', 'level',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
-          'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedThemeId',
+          'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedTitleId', 'equippedThemeId',
           'equippedHatId', 'equippedColorId', 'equippedFxId',
+          'mascotBondXp', 'lastMascotGiftDay', 'dailyBotWinsEpochDay', 'dailyBotWinsIds',
+          'dailyChallengeDay', 'dailyChallengeBestScore', 'dailyChallengeMedal',
+          'onboardingCompleted', 'reminderEnabled', 'reminderHour', 'reminderMinute',
+          'dailyWorkoutEpochDay', 'dailyWorkoutStepsMask',
+          'frostEventFirstSeenEpochDay', 'frostPromoPopupShownCount',
+          'frostThemeUpgradeChecked', 'frostThemeTourEligible', 'frostThemeTourCompleted',
+          'aureliaPromoPopupShownCount', 'dailyArcadeBonusEpochDay',
+          'dailySplitDuelBonusEpochDay', 'weeklyGemBonusWeekKey',
           'unlockedRewardIds', 'claimedChestIds', 'completedLessonIds',
           'mascotSavedCoats', 'claimedStreakMilestones', 'lastStreakRewardEpochDay',
           'dailyGoalMinutes', 'autoSubmitEnabled', 'hapticsEnabled', 'soundEnabled',
+          'musicEnabled', 'musicVolume', 'sfxVolume', 'musicStyleId', 'darkThemeEnabled',
           'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
           'accentColorId', 'soundPackId', 'syncVersion', 'updatedAt'
         ]) &&
         isValidUserStats(request.resource.data, userId) &&
-        isValidUserPrefsAndEquip(request.resource.data);
+        isValidUserOptionals(request.resource.data);
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -226,11 +293,130 @@ service cloud.firestore {
         allow delete: if isOwner(userId) && isValidId(sessionId);
       }
 
+      match /missions/{missionId} {
+        allow get: if isOwner(userId) && isValidId(missionId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(missionId) &&
+          incoming().keys().hasOnly([
+            'userId', 'missionKey', 'epochDay', 'periodType', 'missionType',
+            'title', 'targetCount', 'currentCount', 'rewardCoins', 'rewardXp',
+            'claimed', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudMission(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(missionId) &&
+          incoming().userId == existing().userId &&
+          incoming().missionKey == existing().missionKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'currentCount', 'claimed', 'updatedAt'
+          ]) &&
+          isValidCloudMission(incoming(), userId);
+
+        allow delete: if isOwner(userId) && isValidId(missionId);
+      }
+
+      match /op_stats/{operationId} {
+        allow get: if isOwner(userId) && isValidId(operationId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(operationId) &&
+          incoming().keys().hasOnly([
+            'userId', 'operation', 'totalAttempts', 'correctAttempts', 'totalResponseMs',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudOpStat(incoming(), userId, operationId);
+
+        allow update: if isOwner(userId) && isValidId(operationId) &&
+          incoming().userId == existing().userId &&
+          incoming().operation == existing().operation &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalAttempts', 'correctAttempts', 'totalResponseMs', 'updatedAt'
+          ]) &&
+          isValidCloudOpStat(incoming(), userId, operationId);
+
+        allow delete: if isOwner(userId) && isValidId(operationId);
+      }
+
+      match /memory_facts/{factId} {
+        allow get: if isOwner(userId) && isValidId(factId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(factId) &&
+          incoming().keys().hasOnly([
+            'userId', 'factKey', 'deckId', 'attempts', 'correct', 'streak',
+            'avgResponseMs', 'bestResponseMs', 'nextReviewAtMillis', 'lastPracticedMillis',
+            'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudMemoryFact(incoming(), userId);
+
+        allow update: if isOwner(userId) && isValidId(factId) &&
+          incoming().userId == existing().userId &&
+          incoming().factKey == existing().factKey &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'attempts', 'correct', 'streak', 'avgResponseMs', 'bestResponseMs',
+            'nextReviewAtMillis', 'lastPracticedMillis', 'updatedAt'
+          ]) &&
+          isValidCloudMemoryFact(incoming(), userId);
+
+        allow delete: if isOwner(userId) && isValidId(factId);
+      }
+
+      match /mistakes/{mistakeId} {
+        allow get: if isOwner(userId) && isValidId(mistakeId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) && isValidId(mistakeId) &&
+          incoming().keys().hasOnly([
+            'userId', 'mistakeId', 'expression', 'correctAnswer', 'lastWrongAnswer',
+            'hint', 'operation', 'missCount', 'redemptionStreak', 'mastered',
+            'lastMissedMillis', 'createdAt', 'updatedAt'
+          ]) &&
+          isValidCloudMistake(incoming(), userId, mistakeId);
+
+        allow update: if isOwner(userId) && isValidId(mistakeId) &&
+          incoming().userId == existing().userId &&
+          incoming().mistakeId == existing().mistakeId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lastWrongAnswer', 'missCount', 'redemptionStreak', 'mastered',
+            'lastMissedMillis', 'updatedAt'
+          ]) &&
+          isValidCloudMistake(incoming(), userId, mistakeId);
+
+        allow delete: if isOwner(userId) && isValidId(mistakeId);
+      }
+
       // Server-only verified IAP receipts; owner can read for sync reconciliation
       match /receipts/{tokenHash} {
         allow get: if isOwner(userId) && isValidId(tokenHash);
         allow list: if isOwner(userId);
         allow create, update, delete: if false;
+      }
+
+      // Server-only verified currency change event ledger; owner read-only
+      match /currency_events/{eventId} {
+        allow get: if isOwner(userId) && isValidId(eventId);
+        allow list: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
+
+      // Server-only pending Google Play purchase tracker; owner read-only
+      match /pending_purchases/{tokenHash} {
+        allow get: if isOwner(userId) && isValidId(tokenHash);
+        allow list: if isOwner(userId);
+        allow create, update, delete: if false;
+      }
+
+      // Server-only single-claim registry and per-user rate limit buckets
+      match /claimed_rewards/{claimKey} {
+        allow read, write: if false;
+      }
+      match /rate_limits/{fnName} {
+        allow read, write: if false;
       }
 
       // Server-only verified leaderboard session deduplication records

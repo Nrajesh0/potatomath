@@ -18,9 +18,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         OperationStatEntity::class,
         MemoryFactEntity::class,
         MistakeRecordEntity::class,
-        CreditedPurchaseEntity::class
+        CreditedPurchaseEntity::class,
+        CurrencyChangeEventEntity::class,
+        ClaimedRewardKeyEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = false
 )
 abstract class NumSparkDatabase : RoomDatabase() {
@@ -183,6 +185,47 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN ownerUid TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN heldCoins INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN heldGems INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN heldReason TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN localRevision INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN pendingSpendConflict INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE credited_purchases ADD COLUMN purchaseState TEXT NOT NULL DEFAULT 'VERIFIED'")
+                db.execSQL("ALTER TABLE credited_purchases ADD COLUMN verifiedAtMillis INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE credited_purchases ADD COLUMN refundedAtMillis INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `currency_events` (
+                        `eventId` TEXT NOT NULL,
+                        `direction` TEXT NOT NULL,
+                        `sourceType` TEXT NOT NULL,
+                        `sourceId` TEXT NOT NULL,
+                        `claimKey` TEXT,
+                        `coinsDelta` INTEGER NOT NULL,
+                        `gemsDelta` INTEGER NOT NULL,
+                        `epochDay` INTEGER NOT NULL,
+                        `createdAtMillis` INTEGER NOT NULL,
+                        `metadataJson` TEXT NOT NULL,
+                        `syncStatus` TEXT NOT NULL,
+                        PRIMARY KEY(`eventId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `claimed_reward_keys` (
+                        `claimKey` TEXT NOT NULL,
+                        `claimedAtMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`claimKey`)
+                    )
+                    """.trimIndent()
+                )
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_7_8,
             MIGRATION_8_9,
@@ -195,7 +238,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             MIGRATION_15_16,
             MIGRATION_16_17,
             MIGRATION_17_18,
-            MIGRATION_18_19
+            MIGRATION_18_19,
+            MIGRATION_19_20
         )
 
         fun getInstance(context: Context): NumSparkDatabase {

@@ -23,6 +23,10 @@ data class UserCloudBackup(
     val spentCoins: Long = 0L,
     val earnedGems: Long = 0L,
     val spentGems: Long = 0L,
+    val heldCoins: Long = 0L,
+    val heldGems: Long = 0L,
+    val heldReason: String = "",
+    val pendingSpendConflict: Boolean = false,
     val currentStreak: Long = 0L,
     val bestStreak: Long = 0L,
     val lastPlayedEpochDay: Long = 0L,
@@ -34,10 +38,33 @@ data class UserCloudBackup(
     val streakFreezes: Long = 1L,
     val prestigeStars: Long = 0L,
     val equippedMascotId: String = "mascot_pip",
+    val equippedTitleId: String = "title_spark",
     val equippedThemeId: String = "theme_default",
     val equippedHatId: String = "hat_none",
     val equippedColorId: String = "color_default",
     val equippedFxId: String = "fx_none",
+    val mascotBondXp: Long = 0L,
+    val lastMascotGiftDay: Long = 0L,
+    val dailyBotWinsEpochDay: Long = 0L,
+    val dailyBotWinsIds: String = "",
+    val dailyChallengeDay: Long = 0L,
+    val dailyChallengeBestScore: Long = 0L,
+    val dailyChallengeMedal: String = "",
+    val onboardingCompleted: Boolean = false,
+    val reminderEnabled: Boolean = false,
+    val reminderHour: Long = 19L,
+    val reminderMinute: Long = 0L,
+    val dailyWorkoutEpochDay: Long = 0L,
+    val dailyWorkoutStepsMask: Long = 0L,
+    val frostEventFirstSeenEpochDay: Long = 0L,
+    val frostPromoPopupShownCount: Long = 0L,
+    val frostThemeUpgradeChecked: Boolean = false,
+    val frostThemeTourEligible: Boolean = false,
+    val frostThemeTourCompleted: Boolean = false,
+    val aureliaPromoPopupShownCount: Long = 0L,
+    val dailyArcadeBonusEpochDay: Long = 0L,
+    val dailySplitDuelBonusEpochDay: Long = 0L,
+    val weeklyGemBonusWeekKey: String = "",
     val unlockedRewardIds: List<String> = emptyList(),
     val claimedChestIds: List<String> = emptyList(),
     val completedLessonIds: String = "",
@@ -48,6 +75,11 @@ data class UserCloudBackup(
     val autoSubmitEnabled: Boolean = true,
     val hapticsEnabled: Boolean = true,
     val soundEnabled: Boolean = true,
+    val musicEnabled: Boolean = true,
+    val musicVolume: Double = 0.55,
+    val sfxVolume: Double = 0.85,
+    val musicStyleId: String = "auto",
+    val darkThemeEnabled: Boolean = false,
     val mascotVoicesEnabled: Boolean = true,
     val numpadCalculatorLayout: Boolean = false,
     val surfaceThemeId: String = "light_paper",
@@ -81,10 +113,33 @@ data class UserCloudBackup(
         "streakFreezes" to streakFreezes.coerceIn(0L, 20L),
         "prestigeStars" to prestigeStars.coerceIn(0L, 5_000L),
         "equippedMascotId" to equippedMascotId.take(64),
+        "equippedTitleId" to equippedTitleId.take(64),
         "equippedThemeId" to equippedThemeId.take(64),
         "equippedHatId" to equippedHatId.take(64),
         "equippedColorId" to equippedColorId.take(64),
         "equippedFxId" to equippedFxId.take(64),
+        "mascotBondXp" to mascotBondXp.coerceIn(0L, 9999L),
+        "lastMascotGiftDay" to lastMascotGiftDay.coerceAtLeast(0L),
+        "dailyBotWinsEpochDay" to dailyBotWinsEpochDay.coerceAtLeast(0L),
+        "dailyBotWinsIds" to dailyBotWinsIds.take(300),
+        "dailyChallengeDay" to dailyChallengeDay.coerceAtLeast(0L),
+        "dailyChallengeBestScore" to dailyChallengeBestScore.coerceAtLeast(0L),
+        "dailyChallengeMedal" to dailyChallengeMedal.take(32),
+        "onboardingCompleted" to onboardingCompleted,
+        "reminderEnabled" to reminderEnabled,
+        "reminderHour" to reminderHour.coerceIn(0L, 23L),
+        "reminderMinute" to reminderMinute.coerceIn(0L, 59L),
+        "dailyWorkoutEpochDay" to dailyWorkoutEpochDay.coerceAtLeast(0L),
+        "dailyWorkoutStepsMask" to dailyWorkoutStepsMask.coerceIn(0L, 1024L),
+        "frostEventFirstSeenEpochDay" to frostEventFirstSeenEpochDay.coerceAtLeast(0L),
+        "frostPromoPopupShownCount" to frostPromoPopupShownCount.coerceIn(0L, 100L),
+        "frostThemeUpgradeChecked" to frostThemeUpgradeChecked,
+        "frostThemeTourEligible" to frostThemeTourEligible,
+        "frostThemeTourCompleted" to frostThemeTourCompleted,
+        "aureliaPromoPopupShownCount" to aureliaPromoPopupShownCount.coerceIn(0L, 100L),
+        "dailyArcadeBonusEpochDay" to dailyArcadeBonusEpochDay.coerceAtLeast(0L),
+        "dailySplitDuelBonusEpochDay" to dailySplitDuelBonusEpochDay.coerceAtLeast(0L),
+        "weeklyGemBonusWeekKey" to weeklyGemBonusWeekKey.take(32),
         "unlockedRewardIds" to unlockedRewardIds.take(300),
         "claimedChestIds" to claimedChestIds.take(100),
         "completedLessonIds" to completedLessonIds.take(1500),
@@ -95,6 +150,11 @@ data class UserCloudBackup(
         "autoSubmitEnabled" to autoSubmitEnabled,
         "hapticsEnabled" to hapticsEnabled,
         "soundEnabled" to soundEnabled,
+        "musicEnabled" to musicEnabled,
+        "musicVolume" to musicVolume.coerceIn(0.0, 1.0),
+        "sfxVolume" to sfxVolume.coerceIn(0.0, 1.0),
+        "musicStyleId" to musicStyleId.take(64),
+        "darkThemeEnabled" to darkThemeEnabled,
         "mascotVoicesEnabled" to mascotVoicesEnabled,
         "numpadCalculatorLayout" to numpadCalculatorLayout,
         "surfaceThemeId" to surfaceThemeId.take(64),
@@ -120,10 +180,33 @@ data class UserCloudBackup(
         "streakFreezes" to streakFreezes.coerceIn(0L, 20L),
         "prestigeStars" to prestigeStars.coerceIn(0L, 5_000L),
         "equippedMascotId" to equippedMascotId.take(64),
+        "equippedTitleId" to equippedTitleId.take(64),
         "equippedThemeId" to equippedThemeId.take(64),
         "equippedHatId" to equippedHatId.take(64),
         "equippedColorId" to equippedColorId.take(64),
         "equippedFxId" to equippedFxId.take(64),
+        "mascotBondXp" to mascotBondXp.coerceIn(0L, 9999L),
+        "lastMascotGiftDay" to lastMascotGiftDay.coerceAtLeast(0L),
+        "dailyBotWinsEpochDay" to dailyBotWinsEpochDay.coerceAtLeast(0L),
+        "dailyBotWinsIds" to dailyBotWinsIds.take(300),
+        "dailyChallengeDay" to dailyChallengeDay.coerceAtLeast(0L),
+        "dailyChallengeBestScore" to dailyChallengeBestScore.coerceAtLeast(0L),
+        "dailyChallengeMedal" to dailyChallengeMedal.take(32),
+        "onboardingCompleted" to onboardingCompleted,
+        "reminderEnabled" to reminderEnabled,
+        "reminderHour" to reminderHour.coerceIn(0L, 23L),
+        "reminderMinute" to reminderMinute.coerceIn(0L, 59L),
+        "dailyWorkoutEpochDay" to dailyWorkoutEpochDay.coerceAtLeast(0L),
+        "dailyWorkoutStepsMask" to dailyWorkoutStepsMask.coerceIn(0L, 1024L),
+        "frostEventFirstSeenEpochDay" to frostEventFirstSeenEpochDay.coerceAtLeast(0L),
+        "frostPromoPopupShownCount" to frostPromoPopupShownCount.coerceIn(0L, 100L),
+        "frostThemeUpgradeChecked" to frostThemeUpgradeChecked,
+        "frostThemeTourEligible" to frostThemeTourEligible,
+        "frostThemeTourCompleted" to frostThemeTourCompleted,
+        "aureliaPromoPopupShownCount" to aureliaPromoPopupShownCount.coerceIn(0L, 100L),
+        "dailyArcadeBonusEpochDay" to dailyArcadeBonusEpochDay.coerceAtLeast(0L),
+        "dailySplitDuelBonusEpochDay" to dailySplitDuelBonusEpochDay.coerceAtLeast(0L),
+        "weeklyGemBonusWeekKey" to weeklyGemBonusWeekKey.take(32),
         "unlockedRewardIds" to unlockedRewardIds.take(300),
         "claimedChestIds" to claimedChestIds.take(100),
         "completedLessonIds" to completedLessonIds.take(1500),
@@ -134,6 +217,11 @@ data class UserCloudBackup(
         "autoSubmitEnabled" to autoSubmitEnabled,
         "hapticsEnabled" to hapticsEnabled,
         "soundEnabled" to soundEnabled,
+        "musicEnabled" to musicEnabled,
+        "musicVolume" to musicVolume.coerceIn(0.0, 1.0),
+        "sfxVolume" to sfxVolume.coerceIn(0.0, 1.0),
+        "musicStyleId" to musicStyleId.take(64),
+        "darkThemeEnabled" to darkThemeEnabled,
         "mascotVoicesEnabled" to mascotVoicesEnabled,
         "numpadCalculatorLayout" to numpadCalculatorLayout,
         "surfaceThemeId" to surfaceThemeId.take(64),
@@ -232,6 +320,165 @@ data class CloudSessionRecord(
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
     ).filterValues { it != null } as Map<String, Any>
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudMissionRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val missionKey: String = "",
+    val epochDay: Long = 0L,
+    val periodType: String = "DAILY",
+    val missionType: String = "",
+    val title: String = "",
+    val targetCount: Long = 1L,
+    val currentCount: Long = 0L,
+    val rewardCoins: Long = 0L,
+    val rewardXp: Long = 0L,
+    val claimed: Boolean = false,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = linkedMapOf(
+        "userId" to userId,
+        "missionKey" to missionKey.take(96),
+        "epochDay" to epochDay.coerceAtLeast(0L),
+        "periodType" to periodType.take(16),
+        "missionType" to missionType.take(48),
+        "title" to title.take(120),
+        "targetCount" to targetCount.coerceIn(1L, 10_000L),
+        "currentCount" to currentCount.coerceIn(0L, 10_000L),
+        "rewardCoins" to rewardCoins.coerceIn(0L, 5_000L),
+        "rewardXp" to rewardXp.coerceIn(0L, 10_000L),
+        "claimed" to claimed,
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
+    fun toUpdateMap(): Map<String, Any> = linkedMapOf(
+        "currentCount" to currentCount.coerceIn(0L, 10_000L),
+        "claimed" to claimed,
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudOperationStat(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val operation: String = "",
+    val totalAttempts: Long = 0L,
+    val correctAttempts: Long = 0L,
+    val totalResponseMs: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = linkedMapOf(
+        "userId" to userId,
+        "operation" to operation.take(32),
+        "totalAttempts" to totalAttempts.coerceAtLeast(0L),
+        "correctAttempts" to correctAttempts.coerceAtLeast(0L),
+        "totalResponseMs" to totalResponseMs.coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
+    fun toUpdateMap(): Map<String, Any> = linkedMapOf(
+        "totalAttempts" to totalAttempts.coerceAtLeast(0L),
+        "correctAttempts" to correctAttempts.coerceAtLeast(0L),
+        "totalResponseMs" to totalResponseMs.coerceAtLeast(0L),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudMemoryFact(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val factKey: String = "",
+    val deckId: String = "",
+    val attempts: Long = 0L,
+    val correct: Long = 0L,
+    val streak: Long = 0L,
+    val avgResponseMs: Long = 0L,
+    val bestResponseMs: Long = 0L,
+    val nextReviewAtMillis: Long = 0L,
+    val lastPracticedMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = linkedMapOf(
+        "userId" to userId,
+        "factKey" to factKey.take(128),
+        "deckId" to deckId.take(64),
+        "attempts" to attempts.coerceAtLeast(0L),
+        "correct" to correct.coerceAtLeast(0L),
+        "streak" to streak.coerceAtLeast(0L),
+        "avgResponseMs" to avgResponseMs.coerceAtLeast(0L),
+        "bestResponseMs" to bestResponseMs.coerceAtLeast(0L),
+        "nextReviewAtMillis" to nextReviewAtMillis.coerceAtLeast(0L),
+        "lastPracticedMillis" to lastPracticedMillis.coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
+    fun toUpdateMap(): Map<String, Any> = linkedMapOf(
+        "attempts" to attempts.coerceAtLeast(0L),
+        "correct" to correct.coerceAtLeast(0L),
+        "streak" to streak.coerceAtLeast(0L),
+        "avgResponseMs" to avgResponseMs.coerceAtLeast(0L),
+        "bestResponseMs" to bestResponseMs.coerceAtLeast(0L),
+        "nextReviewAtMillis" to nextReviewAtMillis.coerceAtLeast(0L),
+        "lastPracticedMillis" to lastPracticedMillis.coerceAtLeast(0L),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CloudMistakeRecord(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val mistakeId: String = "",
+    val expression: String = "",
+    val correctAnswer: Long = 0L,
+    val lastWrongAnswer: String = "",
+    val hint: String = "",
+    val operation: String = "MIXED",
+    val missCount: Long = 1L,
+    val redemptionStreak: Long = 0L,
+    val mastered: Boolean = false,
+    val lastMissedMillis: Long = 0L,
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+) {
+    fun toCreateMap(): Map<String, Any> = linkedMapOf(
+        "userId" to userId,
+        "mistakeId" to mistakeId.take(128),
+        "expression" to expression.take(128),
+        "correctAnswer" to correctAnswer,
+        "lastWrongAnswer" to lastWrongAnswer.take(64),
+        "hint" to hint.take(240),
+        "operation" to operation.take(32),
+        "missCount" to missCount.coerceAtLeast(1L),
+        "redemptionStreak" to redemptionStreak.coerceIn(0L, 10L),
+        "mastered" to mastered,
+        "lastMissedMillis" to lastMissedMillis.coerceAtLeast(0L),
+        "createdAt" to FieldValue.serverTimestamp(),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
+
+    fun toUpdateMap(): Map<String, Any> = linkedMapOf(
+        "lastWrongAnswer" to lastWrongAnswer.take(64),
+        "missCount" to missCount.coerceAtLeast(1L),
+        "redemptionStreak" to redemptionStreak.coerceIn(0L, 10L),
+        "mastered" to mastered,
+        "lastMissedMillis" to lastMissedMillis.coerceAtLeast(0L),
+        "updatedAt" to FieldValue.serverTimestamp()
+    )
 }
 
 @Keep

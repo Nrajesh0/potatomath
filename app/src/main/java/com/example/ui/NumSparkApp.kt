@@ -43,11 +43,16 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.SportsEsports
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
@@ -74,9 +79,14 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -99,7 +109,11 @@ import com.example.cloud.attemptAutoSignIn
 import com.example.cloud.authStateFlow
 import com.example.cloud.createAccountWithEmail
 import com.example.cloud.onGoogleSignInClicked
+import com.example.cloud.reauthenticateWithEmailPassword
+import com.example.cloud.reauthenticateWithGoogle
+import com.example.cloud.refreshEmailVerificationStatus
 import com.example.cloud.sendEmailPasswordReset
+import com.example.cloud.sendEmailVerificationLink
 import com.example.cloud.signInWithEmailAccount
 import com.example.cloud.signOutGoogleAccount
 import com.example.data.model.Difficulty
@@ -153,6 +167,7 @@ import com.example.viewmodel.GameSessionViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_QUESTS = "quests"
@@ -276,17 +291,30 @@ fun NumSparkApp(
 
     val isCloudSyncing by (cloudViewModel?.isSyncing?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(false) })
+    val isDeletingAccount by (cloudViewModel?.isDeletingAccount?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
     val lastSyncSummary by (cloudViewModel?.lastSyncSummary?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
     val cloudSyncMessage by (cloudViewModel?.syncMessage?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
+    val pendingAccountSwitch by (cloudViewModel?.pendingAccountSwitch?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
     val pendingConflict by (cloudViewModel?.pendingConflict?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
+    val heldCurrencyNotice by (cloudViewModel?.heldCurrencyNotice?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(null) })
+    val overspendConflict by (cloudViewModel?.overspendConflict?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(emptyList()) })
+    val requiresReauthForDelete by (cloudViewModel?.requiresReauthForDelete?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
+    val emailVerified by (cloudViewModel?.emailVerified?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(true) })
     val weeklyLeaderboardState by (cloudViewModel?.weeklyLeaderboardState?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(CloudUiState.Loading) })
 
     LaunchedEffect(cloudViewModel) {
         cloudViewModel?.runInitialSignInSyncCheck()
+        cloudViewModel?.refreshEmailVerification()
     }
 
     LaunchedEffect(cloudSyncMessage) {
@@ -297,9 +325,14 @@ fun NumSparkApp(
         }
     }
 
-    // Debounced auto-sync when profile progress or wallet ledger advances while signed in
+    // Debounced auto-sync when profile progress or wallet ledger advances while signed in;
+    // paused whenever an account switch, conflict resolution, overspend selection, or delete is active.
     LaunchedEffect(
         cloudViewModel,
+        pendingAccountSwitch,
+        pendingConflict,
+        overspendConflict,
+        isDeletingAccount,
         profile.totalSolved,
         profile.xp,
         profile.sparkCoins,
@@ -311,7 +344,14 @@ fun NumSparkApp(
         profile.equippedMascotId,
         profile.equippedThemeId
     ) {
-        if (cloudViewModel != null && loadedProfile != null && pendingConflict == null) {
+        if (
+            cloudViewModel != null &&
+            loadedProfile != null &&
+            pendingAccountSwitch == null &&
+            pendingConflict == null &&
+            overspendConflict.isEmpty() &&
+            !isDeletingAccount
+        ) {
             delay(2500L)
             cloudViewModel.syncNow(silent = true)
         }
@@ -336,6 +376,8 @@ fun NumSparkApp(
                     alreadyCreditedOnServer = alreadyCreditedOnServer
                 )
             },
+            onRecordPendingPurchase = appViewModel::recordPendingPlayPurchase,
+            onApplyRefundedPurchase = appViewModel::applyRefundedPlayPurchase,
             onRequireSignIn = {
                 requireSignInHandler.value.invoke()
             },
@@ -345,18 +387,46 @@ fun NumSparkApp(
         )
     }
 
-    LaunchedEffect(currentUser?.uid) {
-        if (currentUser != null) {
-            billingManager.refreshPurchases()
-        }
-    }
-
     DisposableEffect(billingManager) {
         billingManager.start()
         onDispose { billingManager.release() }
     }
 
     val billingState by billingManager.uiState.collectAsStateWithLifecycle()
+
+    LaunchedEffect(billingState.isBillingReady, currentUser?.uid, cloudViewModel) {
+        if (billingState.isBillingReady && currentUser != null && cloudViewModel != null) {
+            billingManager.refreshPurchases()
+            val owned = billingManager.getOwnedInAppPurchases()
+            cloudViewModel.reconcilePurchasesAndRefresh(owned) { summary ->
+                billingManager.updatePendingFromReconcile(
+                    summary.pendingProductIds.toSet(),
+                    summary.refundedTokenHashes.size
+                )
+            }
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, currentUser?.uid, cloudViewModel, billingManager) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && currentUser != null) {
+                cloudViewModel?.refreshEmailVerification()
+                billingManager.refreshPurchases()
+                appScope.launch {
+                    val owned = billingManager.getOwnedInAppPurchases()
+                    cloudViewModel?.reconcilePurchasesAndRefresh(owned) { summary ->
+                        billingManager.updatePendingFromReconcile(
+                            summary.pendingProductIds.toSet(),
+                            summary.refundedTokenHashes.size
+                        )
+                    }
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(
         loadedProfile?.onboardingCompleted,
@@ -1046,6 +1116,7 @@ fun NumSparkApp(
                                 onPurchasePack = { activity, productId ->
                                     billingManager.launchPurchase(activity, productId)
                                 },
+                                onDismissRefundNotice = billingManager::dismissRefundedNotice,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -1075,11 +1146,13 @@ fun NumSparkApp(
                                 onRedeemCode = appViewModel::redeemCode,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
+                                emailVerified = emailVerified,
                                 onSyncNow = {
                                     cloudViewModel?.syncNow(silent = false)
                                 },
                                 onOpenAuth = openAuth,
                                 onOpenSignUp = openSignUp,
+                                onOpenEmailVerification = openAuth,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -1104,6 +1177,8 @@ fun NumSparkApp(
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 isSigningIn = isSigningIn,
+                                isDeletingAccount = isDeletingAccount,
+                                emailVerified = emailVerified,
                                 authError = authError,
                                 authNotice = authNotice,
                                 lastSyncLabel = lastSyncLabel,
@@ -1162,8 +1237,8 @@ fun NumSparkApp(
                                         onAuthSuccess = {
                                             isSigningIn = false
                                             authError = null
-                                            authNotice = null
-                                            appViewModel.showToast("Account created & signed in")
+                                            authNotice = "Verification link sent to your email. Confirm it to secure your account."
+                                            appViewModel.showToast("Account created — verification email sent")
                                         },
                                         onAuthError = { err ->
                                             isSigningIn = false
@@ -1180,6 +1255,39 @@ fun NumSparkApp(
                                         onSuccess = { msg ->
                                             authNotice = msg
                                             appViewModel.showToast("Password reset link sent")
+                                        },
+                                        onError = { err ->
+                                            authError = err
+                                        }
+                                    )
+                                },
+                                onResendVerificationEmail = {
+                                    authError = null
+                                    authNotice = null
+                                    sendEmailVerificationLink(
+                                        scope = appScope,
+                                        onSuccess = { msg ->
+                                            authNotice = msg
+                                            appViewModel.showToast("Verification email sent")
+                                        },
+                                        onError = { err ->
+                                            authError = err
+                                        }
+                                    )
+                                },
+                                onRefreshEmailVerification = {
+                                    authError = null
+                                    authNotice = null
+                                    refreshEmailVerificationStatus(
+                                        scope = appScope,
+                                        onResult = { verified ->
+                                            cloudViewModel?.refreshEmailVerification()
+                                            if (verified) {
+                                                authNotice = "Your email address is verified."
+                                                appViewModel.showToast("Email verified!")
+                                            } else {
+                                                authNotice = "Email is not verified yet. Open the link in your inbox, then tap again."
+                                            }
                                         },
                                         onError = { err ->
                                             authError = err
@@ -1212,6 +1320,7 @@ fun NumSparkApp(
                                             )
                                         },
                                         onError = { err ->
+                                            authError = err
                                             appViewModel.showToast(err)
                                         }
                                     )
@@ -1487,17 +1596,352 @@ fun NumSparkApp(
                             TextButton(
                                 onClick = {
                                     cloudViewModel?.resolveConflict(CloudRestoreStrategy.USE_CLOUD)
-                                }
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Text("Use Cloud")
                             }
                             TextButton(
                                 onClick = {
                                     cloudViewModel?.resolveConflict(CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL)
-                                }
+                                },
+                                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
                             ) {
                                 Text("Keep Device")
                             }
+                        }
+                    }
+                )
+            }
+
+            // Account Isolation Switch Confirmation Dialog
+            if (pendingAccountSwitch != null) {
+                AlertDialog(
+                    onDismissRequest = {},
+                    modifier = Modifier.testTag("dialog_account_switch"),
+                    title = {
+                        Text(
+                            text = "Switch Cloud Account?",
+                            fontFamily = BricolageFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    },
+                    text = {
+                        Text(
+                            text = "This device currently holds local progress and coins belonging to another signed-in account. To prevent mixing accounts, confirm clearing the previous account's local cache before syncing the new account."
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { cloudViewModel?.confirmAccountSwitch() },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dialog_confirm_account_switch")
+                        ) {
+                            Text("Clear Cache & Switch", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                signOutGoogleAccount(
+                                    credentialManager = credentialManager,
+                                    scope = appScope,
+                                    onSignOutComplete = {
+                                        appViewModel.showToast("Signed out — previous account kept on device")
+                                    }
+                                )
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dialog_cancel_account_switch")
+                        ) {
+                            Text("Cancel & Sign Out")
+                        }
+                    }
+                )
+            }
+
+            // Held / Quarantined Currency Notice Dialog
+            val activeHeldNotice = heldCurrencyNotice
+            if (activeHeldNotice != null) {
+                AlertDialog(
+                    onDismissRequest = { cloudViewModel?.dismissHeldCurrencyNotice() },
+                    modifier = Modifier.testTag("dialog_held_currency"),
+                    title = {
+                        Text(
+                            text = "Currency Held for Review",
+                            fontFamily = BricolageFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(activeHeldNotice.reason)
+                            Text(
+                                text = "Held: ${activeHeldNotice.heldCoins} Coins · ${activeHeldNotice.heldGems} Gems",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "All of your XP, completed quests, streaks, and learning stats remain safely saved.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { cloudViewModel?.dismissHeldCurrencyNotice() },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dialog_dismiss_held_currency")
+                        ) {
+                            Text("Got It", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                )
+            }
+
+            // Two-Device Overspend Conflict Resolution Dialog
+            if (overspendConflict.isNotEmpty()) {
+                var selectedRevertIds by remember(overspendConflict) {
+                    mutableStateOf(emptySet<String>())
+                }
+                AlertDialog(
+                    onDismissRequest = {},
+                    modifier = Modifier.testTag("dialog_overspend_conflict"),
+                    title = {
+                        Text(
+                            text = "Resolve Multi-Device Spending",
+                            fontFamily = BricolageFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    },
+                    text = {
+                        Column(
+                            modifier = Modifier.verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Purchases made across your devices exceeded your available coins or gems. Select one or more unlocks below to return and rebalance your wallet:"
+                            )
+                            overspendConflict.forEach { spendItem ->
+                                val isChecked = spendItem.eventId in selectedRevertIds
+                                val costParts = buildList {
+                                    if (spendItem.coinsDelta < 0) add("${-spendItem.coinsDelta} Coins")
+                                    if (spendItem.gemsDelta < 0) add("${-spendItem.gemsDelta} Gems")
+                                }.joinToString(" · ")
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .defaultMinSize(minHeight = 48.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            selectedRevertIds = if (isChecked) {
+                                                selectedRevertIds - spendItem.eventId
+                                            } else {
+                                                selectedRevertIds + spendItem.eventId
+                                            }
+                                        }
+                                        .padding(vertical = 4.dp, horizontal = 4.dp)
+                                        .testTag("overspend_item_${spendItem.eventId}"),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Checkbox(
+                                        checked = isChecked,
+                                        onCheckedChange = { checked ->
+                                            selectedRevertIds = if (checked) {
+                                                selectedRevertIds + spendItem.eventId
+                                            } else {
+                                                selectedRevertIds - spendItem.eventId
+                                            }
+                                        }
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = spendItem.label,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        if (costParts.isNotEmpty()) {
+                                            Text(
+                                                text = "Refunds $costParts",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = { cloudViewModel?.resolveOverspend(selectedRevertIds.toList()) },
+                            enabled = selectedRevertIds.isNotEmpty() && !isCloudSyncing,
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dialog_confirm_overspend_revert")
+                        ) {
+                            Text("Return Selected", fontWeight = FontWeight.Bold)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = {
+                                signOutGoogleAccount(
+                                    credentialManager = credentialManager,
+                                    scope = appScope,
+                                    onSignOutComplete = {
+                                        appViewModel.showToast("Signed out")
+                                    }
+                                )
+                            },
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dialog_overspend_sign_out")
+                        ) {
+                            Text("Sign Out")
+                        }
+                    }
+                )
+            }
+
+            // Recent Authentication Required Before Account Deletion Dialog
+            val activeUserForReauth = currentUser
+            if (requiresReauthForDelete && activeUserForReauth != null) {
+                val usesPasswordAuth = activeUserForReauth.providerData.any { it.providerId == "password" }
+                var reauthPassword by remember { mutableStateOf("") }
+                var reauthError by remember { mutableStateOf<String?>(null) }
+                var isReauthenticating by remember { mutableStateOf(false) }
+
+                val retryCloudDeletion = {
+                    cloudViewModel?.deleteAccountAndCloudData(
+                        onDeleted = {
+                            isReauthenticating = false
+                            signOutGoogleAccount(
+                                credentialManager = credentialManager,
+                                scope = appScope,
+                                onSignOutComplete = {
+                                    appViewModel.showToast("Cloud account and backup deleted")
+                                }
+                            )
+                        },
+                        onError = { err ->
+                            isReauthenticating = false
+                            reauthError = err
+                        }
+                    )
+                }
+
+                AlertDialog(
+                    onDismissRequest = {
+                        if (!isReauthenticating) {
+                            cloudViewModel?.dismissReauthForDelete()
+                        }
+                    },
+                    modifier = Modifier.testTag("dialog_reauth_delete"),
+                    title = {
+                        Text(
+                            text = "Confirm Identity to Delete",
+                            fontFamily = BricolageFontFamily,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = if (usesPasswordAuth) {
+                                    "For your security, re-enter your password for ${activeUserForReauth.email ?: "your account"} before permanently deleting your cloud data."
+                                } else {
+                                    "For your security, verify your Google sign-in once more before permanently deleting your cloud data."
+                                }
+                            )
+                            if (usesPasswordAuth) {
+                                OutlinedTextField(
+                                    value = reauthPassword,
+                                    onValueChange = {
+                                        reauthPassword = it
+                                        reauthError = null
+                                    },
+                                    enabled = !isReauthenticating,
+                                    singleLine = true,
+                                    label = { Text("Password") },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    keyboardOptions = KeyboardOptions(
+                                        keyboardType = KeyboardType.Password,
+                                        autoCorrectEnabled = false
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("dialog_reauth_password_input")
+                                )
+                            }
+                            if (reauthError != null) {
+                                Text(
+                                    text = reauthError.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                isReauthenticating = true
+                                reauthError = null
+                                if (usesPasswordAuth) {
+                                    reauthenticateWithEmailPassword(
+                                        password = reauthPassword,
+                                        scope = appScope,
+                                        onSuccess = { retryCloudDeletion() },
+                                        onError = { err ->
+                                            isReauthenticating = false
+                                            reauthError = err
+                                        }
+                                    )
+                                } else {
+                                    reauthenticateWithGoogle(
+                                        context = context,
+                                        credentialManager = credentialManager,
+                                        scope = appScope,
+                                        onSuccess = { retryCloudDeletion() },
+                                        onError = { err ->
+                                            isReauthenticating = false
+                                            reauthError = err
+                                        },
+                                        onCancelled = {
+                                            isReauthenticating = false
+                                        }
+                                    )
+                                }
+                            },
+                            enabled = !isReauthenticating && (!usesPasswordAuth || reauthPassword.isNotEmpty()),
+                            modifier = Modifier
+                                .defaultMinSize(minHeight = 48.dp)
+                                .testTag("dialog_confirm_reauth_delete")
+                        ) {
+                            Text(
+                                text = when {
+                                    isReauthenticating -> "Deleting..."
+                                    usesPasswordAuth -> "Verify & Delete"
+                                    else -> "Verify with Google & Delete"
+                                },
+                                color = MaterialTheme.colorScheme.error,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(
+                            onClick = { cloudViewModel?.dismissReauthForDelete() },
+                            enabled = !isReauthenticating,
+                            modifier = Modifier.defaultMinSize(minHeight = 48.dp)
+                        ) {
+                            Text("Cancel")
                         }
                     }
                 )

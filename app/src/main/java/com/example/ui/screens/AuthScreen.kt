@@ -102,6 +102,8 @@ fun AuthScreen(
     currentUser: FirebaseUser? = null,
     isSyncing: Boolean = false,
     isSigningIn: Boolean = false,
+    isDeletingAccount: Boolean = false,
+    emailVerified: Boolean? = true,
     authError: String? = null,
     authNotice: String? = null,
     lastSyncLabel: String? = null,
@@ -109,6 +111,8 @@ fun AuthScreen(
     onEmailSignIn: (String, String) -> Unit = { _, _ -> },
     onEmailSignUp: (String, String) -> Unit = { _, _ -> },
     onPasswordReset: (String) -> Unit = {},
+    onResendVerificationEmail: () -> Unit = {},
+    onRefreshEmailVerification: () -> Unit = {},
     onClearAuthError: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
@@ -328,10 +332,10 @@ fun AuthScreen(
                             ChunkyButton(
                                 text = if (isSyncing) "Syncing..." else "Sync Backup Now",
                                 leadingIcon = Icons.Rounded.Sync,
-                                enabled = !isSyncing,
+                                enabled = !isSyncing && !isDeletingAccount,
                                 containerColor = palette.heroAccent,
                                 contentColor = palette.onHeroAccent,
-                                height = 46.dp,
+                                height = 48.dp,
                                 onClick = {
                                     SoundEffectEngine.playTap()
                                     onSyncNow()
@@ -339,6 +343,143 @@ fun AuthScreen(
                                 testTag = "auth_sync_now_button",
                                 modifier = Modifier.fillMaxWidth()
                             )
+                        }
+                    }
+                }
+
+                val usesPasswordAuth = currentUser.providerData.any { it.providerId == "password" }
+                if (usesPasswordAuth) {
+                    item {
+                        val isVerified = emailVerified == true
+                        CleanCard(
+                            borderColor = if (isVerified) palette.emerald.copy(alpha = 0.5f) else palette.amber.copy(alpha = 0.7f),
+                            contentPadding = PaddingValues(18.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("auth_email_verification_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isVerified) Icons.Rounded.CheckCircle else Icons.Rounded.Email,
+                                        contentDescription = if (isVerified) "Email verified" else "Email verification pending",
+                                        tint = if (isVerified) palette.emeraldDeep else palette.amberDeep,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isVerified) "Email Verified" else "Verify Your Email",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = BricolageFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = if (isVerified) {
+                                                "${currentUser.email ?: "Email"} is verified for account recovery and cloud backup."
+                                            } else {
+                                                "Check ${currentUser.email ?: "your inbox"} for a verification link so password reset and billing stay protected."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                if (!isVerified) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                onResendVerificationEmail()
+                                            },
+                                            enabled = !isDeletingAccount,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("auth_resend_verification_button"),
+                                            shape = RoundedCornerShape(14.dp),
+                                            border = BorderStroke(1.dp, palette.border.copy(alpha = 0.7f))
+                                        ) {
+                                            Text(
+                                                text = "Resend Email",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Button(
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                onRefreshEmailVerification()
+                                            },
+                                            enabled = !isDeletingAccount,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(48.dp)
+                                                .testTag("auth_refresh_verification_button"),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = palette.emerald,
+                                                contentColor = palette.contentColorFor(palette.emerald)
+                                            )
+                                        ) {
+                                            Text(
+                                                text = "I've Verified",
+                                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (displayedError != null || authNotice != null) {
+                    item {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (displayedError != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = palette.coralSoft,
+                                    border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = displayedError,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.coralDeep,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
+                            if (authNotice != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = palette.emeraldSoft,
+                                    border = BorderStroke(1.dp, palette.emerald.copy(alpha = 0.35f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = authNotice,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.emeraldDeep,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -354,6 +495,7 @@ fun AuthScreen(
                                     SoundEffectEngine.playTap()
                                     onSignOut()
                                 },
+                                enabled = !isDeletingAccount,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -378,6 +520,7 @@ fun AuthScreen(
                                     SoundEffectEngine.playTap()
                                     showDeleteConfirm = true
                                 },
+                                enabled = !isDeletingAccount,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -391,7 +534,7 @@ fun AuthScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = "Delete Cloud Account & Data",
+                                    text = if (isDeletingAccount) "Deleting Account..." else "Delete Cloud Account & Data",
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = palette.coralDeep
                                 )
