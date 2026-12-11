@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 17
-**Issues Resolved**: 6
+**Reviewed Files**: 28
+**Issues Resolved**: 9
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -12,13 +12,16 @@
 | Client-Supplied Leaderboard Scores & Lifetime XP | `app/src/main/java/com/example/cloud/LeaderboardRepository.kt` | 79 | Clients wrote scores directly to `/weekly_leaderboard` within broad bounds and submitted lifetime `profile.xp` instead of current-week XP. | High | Fixed | Denied all client writes on `/weekly_leaderboard`, added `publishWeeklyLeaderboard` to validate/deduplicate weekly sessions server-side, and updated UI/DAO queries to compute active-week XP (`epochDay` range). |
 | Incomplete Account & Data Deletion | `app/src/main/java/com/example/cloud/CloudSyncRepository.kt` | 377 | `deleteCloudAccountAndData` only deleted quests, sessions, the current week's leaderboard doc, and the user doc, omitting `receipts`, prior leaderboard weeks, and token linkage. | Medium | Fixed | Delegated deletion to `deleteUserAccountData` Cloud Function, using `db.recursiveDelete(userRef)`, batched cleanup of all `weekly_leaderboard` rows across weeks, token identity scrubbing, and Auth account removal. |
 | Incomplete Functions Deployment Config | `firebase.json` | 1 | Root `firebase.json` had no `functions` source entry, causing root `firebase deploy --only functions` commands to fail. | Low | Fixed | Added `"functions"` codebase configuration (`"source": "functions"`, TypeScript predeploy build) in `firebase.json` and corrected root-level deployment instructions in `functions/README.md`. |
+| Fabricated Leaderboard Gameplay & Session Overwrite | `functions/src/index.ts` | 405 | `publishWeeklyLeaderboard` accepted client-submitted session totals without proof questions were solved, and `.set()` could overwrite previously submitted session docs. | High | Fixed | Added `startLeaderboardChallenge` issuing private server-generated problems, rejected raw client `sessions`, graded timed answers server-side in a read-before-write transaction, and enforced write-once `tx.create` on `leaderboard_sessions`. |
+| Non-Atomic Local Purchase Crediting | `app/src/main/java/com/example/data/local/NumSparkDao.kt` | 212 | Recording `CreditedPurchaseEntity` and updating `UserProfileEntity` ran as two separate DAO calls, leaving retries without currency if interrupted between them. | High | Fixed | Combined `insertCreditedPurchase` (`IGNORE` returning `-1L`) and wallet ledger update inside `@Transaction applyVerifiedPlayPurchaseAtomically` in `NumSparkDao`. |
+| Unsynced Cloud Earn/Spend Wallet Ledger | `app/src/main/java/com/example/cloud/CloudSyncRepository.kt` | 187 | Cloud updates excluded currency while restore used `maxOf(local, cloud)`, allowing spent gems to reappear on restore and hiding locally earned currency across devices. | High | Fixed | Added monotonic `earnedCoins`/`spentCoins`/`earnedGems`/`spentGems` plus `purchased*Synced` ledger columns (Room `MIGRATION_18_19`), server-side `syncCloudWallet` transaction, and ledger-based merging (`100 + purchased + earned - spent`). |
 
 ### Safeguards Verified
 | Area | File | How It's Protected |
 |---|---|---|
-| Global Token Registry & Receipts | `firestore.rules` | Client reads/writes on `/play_purchase_tokens/{tokenHash}` and client writes/deletes on `/users/{userId}/receipts/{tokenHash}` and `leaderboard_sessions` are explicitly denied (`if false`). |
-| Database Schema & Atomic Migrations | `app/src/main/java/com/example/data/local/NumSparkDatabase.kt` | Added `credited_purchases` table via non-destructive `MIGRATION_17_18` (`version = 18`) and unique `tokenHash` conflict handling (`OnConflictStrategy.IGNORE`). |
-| Single-DB Cloud Configuration | `app/src/main/java/com/example/cloud/CloudSyncRepository.kt` | Uses the project's named Firestore database (`R.string.firestore_database_id`) and Google Sign-In authentication exclusively. |
+| Global Token Registry, Receipts & Challenges | `firestore.rules` | Client reads/writes on `/play_purchase_tokens/{tokenHash}` and `/users/{userId}/leaderboard_challenges/{challengeId}`, plus client writes on `receipts` and `leaderboard_sessions`, are explicitly denied (`if false`). |
+| Database Schema & Atomic Migrations | `app/src/main/java/com/example/data/local/NumSparkDatabase.kt` | Added `credited_purchases` (`MIGRATION_17_18`) and monotonic wallet ledger columns (`MIGRATION_18_19`, `version = 19`) with single-transaction Room crediting. |
+| Single-DB Cloud Configuration | `app/src/main/java/com/example/cloud/CloudSyncRepository.kt` | Uses the project's named Firestore database (`R.string.firestore_database_id`) alongside Google Sign-In and Email/Password authentication. |
 
 ---
 
@@ -170,3 +173,79 @@ Added the `"functions"` array pointing `"source": "functions"` with TypeScript p
 
 #### Conclusion
 **Fix Verified** - Root `firebase.json` and `functions/README.md` align with Firebase CLI Functions deployment requirements.
+
+---
+
+### 7. Fabricated Leaderboard Gameplay & Session Overwrite
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Missing Challenge Verification & Mutable Session Write |
+| Impact | High |
+| Affected File | `functions/src/index.ts:405` |
+| Test Scenario | Malicious client calls `publishWeeklyLeaderboard({ sessions: [{ sessionId: "fake", correctCount: 40, ... }] })` or attempts to resubmit/overwrite a completed challenge. |
+
+#### How It Was Fixed
+`startLeaderboardChallenge` issues 150–220 server-generated arithmetic questions stored privately under `/users/{uid}/leaderboard_challenges/{challengeId}` (`allow read, write: if false;` in `firestore.rules`). `publishWeeklyLeaderboard` rejects raw client `sessions` arrays with `invalid-argument` and validates timed answer submissions inside a read-before-write transaction: checking `!consumed`, `!sessionSnap.exists`, server wall-clock elapsed duration (`>= 5000ms`), monotonic timestamps, QPM cap (`<= 180`), server-side answer grading, and write-once `tx.create` on `leaderboard_sessions`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Client sends fabricated `sessions` array directly to `publishWeeklyLeaderboard`. | Rejected immediately (`HttpsError("invalid-argument")`) because raw client session stats are no longer accepted. |
+| 2 | Client submits a valid `challengeId` + `answers` once, then replays the same `challengeId`. | First run writes `consumed: true` and `tx.create(sessionDocRef)`; replay fails `!challengeData.consumed` / `sessionSnap.exists` (`already-exists`). |
+| 3 | Firestore rules block client reads/writes to `/users/{uid}/leaderboard_challenges/{challengeId}` (`firestore.test.js` Test 3). | **Fabricated XP & Session Overwrites Blocked** |
+
+#### Conclusion
+**Fix Verified** - Weekly leaderboard XP can only be earned by solving server-issued challenge questions within real elapsed time, and each session is strictly write-once.
+
+---
+
+### 8. Non-Atomic Local Purchase Crediting
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Split-Operation Purchase Delivery Race |
+| Impact | High |
+| Affected File | `app/src/main/java/com/example/data/local/NumSparkDao.kt:212` |
+| Test Scenario | App terminates between `insertCreditedPurchase` and `upsertProfile`, followed by purchase retry on next launch. |
+
+#### How It Was Fixed
+`NumSparkRepository.applyVerifiedPlayPurchase` now delegates to a single Room `@Transaction` method (`dao.applyVerifiedPlayPurchaseAtomically`), which executes `insertCreditedPurchase` (`OnConflictStrategy.IGNORE`, exiting early if `-1L`) and `upsertProfile` atomically inside one SQLite transaction.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | `PlayBillingManager` verifies purchase and calls `repository.applyVerifiedPlayPurchase(...)`. | Calls `dao.applyVerifiedPlayPurchaseAtomically(...)` (`NumSparkRepository.kt:69`). |
+| 2 | SQLite transaction inserts `CreditedPurchaseEntity` and updates `purchased*Synced` + `sparkCoins`/`sparkGems` together. | Either both commit or both roll back together; partial state is impossible. |
+| 3 | Duplicate retry with same `tokenHash` sees `-1L` and returns `false` cleanly (`NumSparkRepositoryTest.walletLedger_tracksEarnSpendAndAtomicPurchaseReconciliation`). | **Handled Atomically & Idempotently** |
+
+#### Conclusion
+**Fix Verified** - Interrupted purchases can no longer record a token without delivering the corresponding currency.
+
+---
+
+### 9. Unsynced Cloud Earn/Spend Wallet Ledger
+
+#### Summary
+| Field | Value |
+|---|---|
+| Issue Type | Non-Reconciled Local/Cloud Currency Drift |
+| Impact | High |
+| Affected File | `app/src/main/java/com/example/cloud/CloudSyncRepository.kt:187` |
+| Test Scenario | Player spends gems locally and restores/syncs from cloud, or earns coins on Device A and signs into Device B. |
+
+#### How It Was Fixed
+Added monotonic wallet ledger columns (`purchasedCoinsSynced`, `earnedCoins`, `spentCoins`, `purchasedGemsSynced`, `earnedGems`, `spentGems`) to `UserProfileEntity` (non-destructive Room `MIGRATION_18_19`), updated every earn/spend repository method to increment `earned*`/`spent*`, added server-side `syncCloudWallet` Cloud Function to compute progression-bounded `earned*`, monotonic `spent*`, and authoritative `sparkCoins`/`sparkGems`, and updated `CloudSyncRepository.mergeProfiles` to derive balances from `100 + purchased + earned - spent` rather than `maxOf(local, cloud)`.
+
+#### Step-by-Step Trace
+| Step | What Happens in the Code | Outcome |
+|---|---|---|
+| 1 | Player earns coins and spends coins/gems locally; `earned*` and `spent*` increase monotonically. | All 15 repository earn/spend paths update ledger counters (`NumSparkRepositoryTest`). |
+| 2 | `CloudSyncRepository.pushBackupToCloud` uploads profile and calls `syncCloudWallet` callable (`CloudSyncRepository.kt:193`). | Server merges `max(server, client)` `spent*` and progression-bounded `earned*`, preserves server `purchased*`, and reconciles Room. |
+| 3 | Device B syncs/merges via `mergeProfiles` (`CloudSyncRepository.kt:428`). | Final balance equals `100 + purchased + max(earned) - max(spent)`, so spent gems do not return and earned currency syncs. |
+
+#### Conclusion
+**Fix Verified** - Spent currency cannot be restored via cloud merge, and locally earned currency synchronizes cleanly across devices.
+

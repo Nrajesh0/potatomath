@@ -20,7 +20,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         MistakeRecordEntity::class,
         CreditedPurchaseEntity::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 abstract class NumSparkDatabase : RoomDatabase() {
@@ -161,6 +161,28 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN purchasedCoinsSynced INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN earnedCoins INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN spentCoins INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN purchasedGemsSynced INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN earnedGems INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN spentGems INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    """
+                    UPDATE user_profile
+                    SET purchasedCoinsSynced = COALESCE((SELECT SUM(coinsCredited) FROM credited_purchases), 0),
+                        purchasedGemsSynced = COALESCE((SELECT SUM(gemsCredited) FROM credited_purchases), 0),
+                        earnedCoins = MAX(0, sparkCoins - 100 - COALESCE((SELECT SUM(coinsCredited) FROM credited_purchases), 0)),
+                        spentCoins = MAX(0, 100 + COALESCE((SELECT SUM(coinsCredited) FROM credited_purchases), 0) - sparkCoins),
+                        earnedGems = MAX(0, sparkGems - COALESCE((SELECT SUM(gemsCredited) FROM credited_purchases), 0)),
+                        spentGems = MAX(0, COALESCE((SELECT SUM(gemsCredited) FROM credited_purchases), 0) - sparkGems)
+                    """.trimIndent()
+                )
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_7_8,
             MIGRATION_8_9,
@@ -172,7 +194,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             MIGRATION_14_15,
             MIGRATION_15_16,
             MIGRATION_16_17,
-            MIGRATION_17_18
+            MIGRATION_17_18,
+            MIGRATION_18_19
         )
 
         fun getInstance(context: Context): NumSparkDatabase {

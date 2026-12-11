@@ -104,6 +104,8 @@ class PlayBillingManager(
         gemsForToken: Int,
         serverSparkCoins: Int,
         serverSparkGems: Int,
+        serverPurchasedCoins: Int,
+        serverPurchasedGems: Int,
         label: String,
         alreadyCreditedOnServer: Boolean
     ) -> Boolean,
@@ -349,6 +351,8 @@ class PlayBillingManager(
                     ?: (catalogPack.gemsGranted * verifiedQuantity)
                 val serverSparkCoins = (data["serverSparkCoins"] as? Number)?.toInt() ?: 0
                 val serverSparkGems = (data["serverSparkGems"] as? Number)?.toInt() ?: 0
+                val serverPurchasedCoins = (data["serverPurchasedCoins"] as? Number)?.toInt() ?: 0
+                val serverPurchasedGems = (data["serverPurchasedGems"] as? Number)?.toInt() ?: 0
                 val label = if (verifiedQuantity > 1) {
                     "${verifiedQuantity}× ${catalogPack.amountLabel}"
                 } else {
@@ -363,6 +367,8 @@ class PlayBillingManager(
                     totalGemsForToken,
                     serverSparkCoins,
                     serverSparkGems,
+                    serverPurchasedCoins,
+                    serverPurchasedGems,
                     label,
                     alreadyCreditedOnServer
                 )

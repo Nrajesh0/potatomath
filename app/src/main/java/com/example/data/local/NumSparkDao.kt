@@ -163,6 +163,42 @@ interface NumSparkDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCreditedPurchase(purchase: CreditedPurchaseEntity): Long
 
+    @Transaction
+    suspend fun applyVerifiedPlayPurchaseAtomically(
+        purchase: CreditedPurchaseEntity,
+        serverSparkCoins: Int,
+        serverSparkGems: Int,
+        serverPurchasedCoins: Int = 0,
+        serverPurchasedGems: Int = 0
+    ): Boolean {
+        val insertedRowId = insertCreditedPurchase(purchase)
+        if (insertedRowId == -1L) {
+            return false
+        }
+        val p = getProfileOnce() ?: UserProfileEntity()
+        val effectivePurchasedCoins = maxOf(
+            p.purchasedCoinsSynced + purchase.coinsCredited,
+            serverPurchasedCoins
+        ).coerceAtLeast(0)
+        val effectivePurchasedGems = maxOf(
+            p.purchasedGemsSynced + purchase.gemsCredited,
+            serverPurchasedGems
+        ).coerceAtLeast(0)
+        val purchasedDeltaCoins = (effectivePurchasedCoins - p.purchasedCoinsSynced)
+            .coerceAtLeast(purchase.coinsCredited)
+        val purchasedDeltaGems = (effectivePurchasedGems - p.purchasedGemsSynced)
+            .coerceAtLeast(purchase.gemsCredited)
+        upsertProfile(
+            p.copy(
+                purchasedCoinsSynced = effectivePurchasedCoins,
+                purchasedGemsSynced = effectivePurchasedGems,
+                sparkCoins = maxOf(p.sparkCoins + purchasedDeltaCoins, serverSparkCoins).coerceAtLeast(0),
+                sparkGems = maxOf(p.sparkGems + purchasedDeltaGems, serverSparkGems).coerceAtLeast(0)
+            )
+        )
+        return true
+    }
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCreditedPurchases(purchases: List<CreditedPurchaseEntity>)
 

@@ -86,7 +86,8 @@ class MathQuestionGenerator(initialRandom: Random = Random.Default) {
                 dueAtIndex = questionsServed + dueIn,
                 question = question.copy(
                     id = nextId++,
-                    isReview = true
+                    isReview = true,
+                    serverQid = null
                 )
             )
         )

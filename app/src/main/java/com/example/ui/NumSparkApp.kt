@@ -97,7 +97,10 @@ import com.example.cloud.LeaderboardRepository
 import com.example.cloud.RemoteConfigManager
 import com.example.cloud.attemptAutoSignIn
 import com.example.cloud.authStateFlow
+import com.example.cloud.createAccountWithEmail
 import com.example.cloud.onGoogleSignInClicked
+import com.example.cloud.sendEmailPasswordReset
+import com.example.cloud.signInWithEmailAccount
 import com.example.cloud.signOutGoogleAccount
 import com.example.data.model.Difficulty
 import com.example.data.model.ExamTricksCatalog
@@ -231,6 +234,7 @@ fun NumSparkApp(
 
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var authNotice by remember { mutableStateOf<String?>(null) }
 
     val remoteConfigManager = remember { RemoteConfigManager() }
     val remoteFlags by remoteConfigManager.flags.collectAsStateWithLifecycle()
@@ -293,12 +297,17 @@ fun NumSparkApp(
         }
     }
 
-    // Debounced auto-sync when profile progress advances while signed in
+    // Debounced auto-sync when profile progress or wallet ledger advances while signed in
     LaunchedEffect(
         cloudViewModel,
         profile.totalSolved,
         profile.xp,
+        profile.sparkCoins,
         profile.sparkGems,
+        profile.earnedCoins,
+        profile.spentCoins,
+        profile.earnedGems,
+        profile.spentGems,
         profile.equippedMascotId,
         profile.equippedThemeId
     ) {
@@ -313,7 +322,7 @@ fun NumSparkApp(
     val billingManager = remember(context) {
         PlayBillingManager(
             context = context.applicationContext,
-            onPersistVerifiedPurchase = { tokenHash, productId, coinsForToken, gemsForToken, serverSparkCoins, serverSparkGems, label, alreadyCreditedOnServer ->
+            onPersistVerifiedPurchase = { tokenHash, productId, coinsForToken, gemsForToken, serverSparkCoins, serverSparkGems, serverPurchasedCoins, serverPurchasedGems, label, alreadyCreditedOnServer ->
                 appViewModel.applyVerifiedPlayPurchase(
                     tokenHash = tokenHash,
                     productId = productId,
@@ -321,6 +330,8 @@ fun NumSparkApp(
                     gemsForToken = gemsForToken,
                     serverSparkCoins = serverSparkCoins,
                     serverSparkGems = serverSparkGems,
+                    serverPurchasedCoins = serverPurchasedCoins,
+                    serverPurchasedGems = serverPurchasedGems,
                     label = label,
                     alreadyCreditedOnServer = alreadyCreditedOnServer
                 )
@@ -1094,10 +1105,12 @@ fun NumSparkApp(
                                 isSyncing = isCloudSyncing,
                                 isSigningIn = isSigningIn,
                                 authError = authError,
+                                authNotice = authNotice,
                                 lastSyncLabel = lastSyncLabel,
                                 onGoogleSignIn = {
                                     isSigningIn = true
                                     authError = null
+                                    authNotice = null
                                     onGoogleSignInClicked(
                                         context = context,
                                         credentialManager = credentialManager,
@@ -1105,6 +1118,7 @@ fun NumSparkApp(
                                         onAuthSuccess = {
                                             isSigningIn = false
                                             authError = null
+                                            authNotice = null
                                             appViewModel.showToast("Signed in with Google")
                                         },
                                         onAuthError = { err ->
@@ -1115,6 +1129,66 @@ fun NumSparkApp(
                                             isSigningIn = false
                                         }
                                     )
+                                },
+                                onEmailSignIn = { emailInput, passwordInput ->
+                                    isSigningIn = true
+                                    authError = null
+                                    authNotice = null
+                                    signInWithEmailAccount(
+                                        email = emailInput,
+                                        password = passwordInput,
+                                        scope = appScope,
+                                        onAuthSuccess = {
+                                            isSigningIn = false
+                                            authError = null
+                                            authNotice = null
+                                            appViewModel.showToast("Signed in with Email")
+                                        },
+                                        onAuthError = { err ->
+                                            isSigningIn = false
+                                            authError = err
+                                        }
+                                    )
+                                },
+                                onEmailSignUp = { emailInput, passwordInput ->
+                                    isSigningIn = true
+                                    authError = null
+                                    authNotice = null
+                                    createAccountWithEmail(
+                                        email = emailInput,
+                                        password = passwordInput,
+                                        displayName = profile.displayName,
+                                        scope = appScope,
+                                        onAuthSuccess = {
+                                            isSigningIn = false
+                                            authError = null
+                                            authNotice = null
+                                            appViewModel.showToast("Account created & signed in")
+                                        },
+                                        onAuthError = { err ->
+                                            isSigningIn = false
+                                            authError = err
+                                        }
+                                    )
+                                },
+                                onPasswordReset = { emailInput ->
+                                    authError = null
+                                    authNotice = null
+                                    sendEmailPasswordReset(
+                                        email = emailInput,
+                                        scope = appScope,
+                                        onSuccess = { msg ->
+                                            authNotice = msg
+                                            appViewModel.showToast("Password reset link sent")
+                                        },
+                                        onError = { err ->
+                                            authError = err
+                                        }
+                                    )
+                                },
+                                onClearAuthError = {
+                                    authError = null
+                                    authNotice = null
                                 },
                                 onSyncNow = { cloudViewModel?.syncNow(silent = false) },
                                 onSignOut = {
@@ -1169,9 +1243,18 @@ fun NumSparkApp(
                             val op = OperationType.entries.firstOrNull { it.name == opArg } ?: OperationType.MIXED
                             val resolvedParam = paramArg.takeIf { it != "none" }
 
+                            val leaderboardRepo = remember(context, repository.localDao) {
+                                LeaderboardRepository(
+                                    context = context.applicationContext,
+                                    localDao = repository.localDao
+                                )
+                            }
                             val sessionVm: GameSessionViewModel = viewModel(
                                 viewModelStoreOwner = entry,
-                                factory = GameSessionViewModel.Factory(repository)
+                                factory = GameSessionViewModel.Factory(
+                                    repository = repository,
+                                    leaderboardRepository = leaderboardRepo
+                                )
                             )
 
                             LaunchedEffect(entry.id) {

@@ -27,6 +27,10 @@ function validUserPayload(uid, ts) {
     sparkGems: 0,
     purchasedCoins: 0,
     purchasedGems: 0,
+    earnedCoins: 0,
+    spentCoins: 0,
+    earnedGems: 0,
+    spentGems: 0,
     currentStreak: 3,
     bestStreak: 7,
     lastPlayedEpochDay: 20800,
@@ -154,6 +158,18 @@ test("Owner can create starter backup and update allowed fields, while currency 
   await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).update({
       purchasedGems: 550,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      earnedCoins: 10000,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      spentGems: 5,
       updatedAt: new Date(Date.now() - 500),
     })
   );
@@ -308,6 +324,33 @@ test("Owner subcollections quests & sessions work while receipts, leaderboard_se
       .collection("leaderboard_sessions")
       .doc("ls_1")
       .set({ weekKey: WEEK_KEY, xpEarned: 99999 })
+  );
+
+  // leaderboard_challenges (server-issued challenge answers) is completely inaccessible to clients
+  await testEnv.withSecurityRulesDisabled(async (ctx) => {
+    const adminDb = ctx.firestore();
+    await adminDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("leaderboard_challenges")
+      .doc("lc_test_1")
+      .set({ userId: ALICE_UID, consumed: false });
+  });
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("leaderboard_challenges")
+      .doc("lc_test_1")
+      .get()
+  );
+  await assertFails(
+    aliceDb
+      .collection("users")
+      .doc(ALICE_UID)
+      .collection("leaderboard_challenges")
+      .doc("lc_test_1")
+      .set({ userId: ALICE_UID, consumed: false })
   );
 
   // Global play_purchase_tokens registry is completely inaccessible to clients

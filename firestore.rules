@@ -31,23 +31,27 @@ service cloud.firestore {
       return ts is timestamp && ts <= request.time;
     }
 
-    function isValidUserCloudBackup(data, userId) {
+    function isValidUserStats(data, userId) {
       return data.userId is string && data.userId == userId &&
         data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 30 &&
         data.xp is int && data.xp >= 0 && data.xp <= 100000000 &&
         data.level is int && data.level >= 1 && data.level <= 10000 &&
         data.sparkCoins is int && data.sparkCoins >= 0 && data.sparkCoins <= 100000000 &&
         data.sparkGems is int && data.sparkGems >= 0 && data.sparkGems <= 10000000 &&
-        (!('purchasedCoins' in data) || (data.purchasedCoins is int && data.purchasedCoins >= 0 && data.purchasedCoins <= 100000000)) &&
-        (!('purchasedGems' in data) || (data.purchasedGems is int && data.purchasedGems >= 0 && data.purchasedGems <= 10000000)) &&
         data.currentStreak is int && data.currentStreak >= 0 && data.currentStreak <= 50000 &&
         data.bestStreak is int && data.bestStreak >= 0 && data.bestStreak <= 50000 &&
-        (!('lastPlayedEpochDay' in data) || (data.lastPlayedEpochDay is int && data.lastPlayedEpochDay >= 0)) &&
-        (!('botElo' in data) || (data.botElo is int && data.botElo >= 0 && data.botElo <= 10000)) &&
         data.totalSolved is int && data.totalSolved >= 0 &&
         data.totalCorrect is int && data.totalCorrect >= 0 &&
-        (data.bestQpm is number) && data.bestQpm >= 0 && data.bestQpm <= 250 &&
+        data.bestQpm is number && data.bestQpm >= 0 && data.bestQpm <= 250 &&
         data.bestScore is int && data.bestScore >= 0 &&
+        data.syncVersion is int && data.syncVersion >= 1 &&
+        isValidTimestamp(data.createdAt) &&
+        isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidUserPrefsAndEquip(data) {
+      return (!('lastPlayedEpochDay' in data) || (data.lastPlayedEpochDay is int && data.lastPlayedEpochDay >= 0)) &&
+        (!('botElo' in data) || (data.botElo is int && data.botElo >= 0 && data.botElo <= 10000)) &&
         (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 20)) &&
         (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
         (!('equippedMascotId' in data) || (data.equippedMascotId is string && data.equippedMascotId.size() <= 64)) &&
@@ -69,10 +73,7 @@ service cloud.firestore {
         (!('numpadCalculatorLayout' in data) || data.numpadCalculatorLayout is bool) &&
         (!('surfaceThemeId' in data) || (data.surfaceThemeId is string && data.surfaceThemeId.size() <= 64)) &&
         (!('accentColorId' in data) || (data.accentColorId is string && data.accentColorId.size() <= 64)) &&
-        (!('soundPackId' in data) || (data.soundPackId is string && data.soundPackId.size() <= 64)) &&
-        data.syncVersion is int && data.syncVersion >= 1 &&
-        isValidTimestamp(data.createdAt) &&
-        isValidTimestamp(data.updatedAt);
+        (!('soundPackId' in data) || (data.soundPackId is string && data.soundPackId.size() <= 64));
     }
 
     function isValidCloudQuestNode(data, userId, nodeId) {
@@ -117,17 +118,17 @@ service cloud.firestore {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if isOwner(userId);
 
-      // Client may only initialize starter currency (100 coins, 0 gems, 0 purchased);
-      // all purchased currency credits happen server-side via verifyPlayPurchase.
+      // Client may only initialize starter currency (100 coins, 0 gems, 0 purchased/earned/spent);
+      // all purchased and ledger currency accounting happens server-side via Cloud Functions.
       allow create: if isOwner(userId) && isValidId(userId) &&
-        incoming().keys().hasAll([
+        request.resource.data.keys().hasAll([
           'userId', 'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
           'currentStreak', 'bestStreak', 'totalSolved', 'totalCorrect',
           'bestQpm', 'bestScore', 'syncVersion', 'createdAt', 'updatedAt'
         ]) &&
-        incoming().keys().hasOnly([
+        request.resource.data.keys().hasOnly([
           'userId', 'displayName', 'xp', 'level', 'sparkCoins', 'sparkGems',
-          'purchasedCoins', 'purchasedGems',
+          'purchasedCoins', 'purchasedGems', 'earnedCoins', 'spentCoins', 'earnedGems', 'spentGems',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
           'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedThemeId',
@@ -138,21 +139,20 @@ service cloud.firestore {
           'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
           'accentColorId', 'soundPackId', 'syncVersion', 'createdAt', 'updatedAt'
         ]) &&
-        incoming().sparkCoins == 100 &&
-        incoming().sparkGems == 0 &&
-        (!('purchasedCoins' in incoming()) || incoming().purchasedCoins == 0) &&
-        (!('purchasedGems' in incoming()) || incoming().purchasedGems == 0) &&
-        isValidUserCloudBackup(incoming(), userId);
+        request.resource.data.sparkCoins == 100 &&
+        request.resource.data.sparkGems == 0 &&
+        (!('purchasedCoins' in request.resource.data) || request.resource.data.purchasedCoins == 0) &&
+        (!('purchasedGems' in request.resource.data) || request.resource.data.purchasedGems == 0) &&
+        (!('earnedCoins' in request.resource.data) || request.resource.data.earnedCoins == 0) &&
+        (!('spentCoins' in request.resource.data) || request.resource.data.spentCoins == 0) &&
+        (!('earnedGems' in request.resource.data) || request.resource.data.earnedGems == 0) &&
+        (!('spentGems' in request.resource.data) || request.resource.data.spentGems == 0) &&
+        isValidUserStats(request.resource.data, userId) &&
+        isValidUserPrefsAndEquip(request.resource.data);
 
-      // Cloud coin & gem balances are immutable to clients and controlled exclusively by Cloud Functions.
+      // Cloud coin & gem balances and wallet ledger are excluded from affectedKeys so only Cloud Functions can change them.
       allow update: if isOwner(userId) && isValidId(userId) &&
-        incoming().userId == existing().userId &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().sparkCoins == existing().sparkCoins &&
-        incoming().sparkGems == existing().sparkGems &&
-        (!('purchasedCoins' in incoming()) || ('purchasedCoins' in existing() && incoming().purchasedCoins == existing().purchasedCoins)) &&
-        (!('purchasedGems' in incoming()) || ('purchasedGems' in existing() && incoming().purchasedGems == existing().purchasedGems)) &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'xp', 'level',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
@@ -164,7 +164,8 @@ service cloud.firestore {
           'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
           'accentColorId', 'soundPackId', 'syncVersion', 'updatedAt'
         ]) &&
-        isValidUserCloudBackup(incoming(), userId);
+        isValidUserStats(request.resource.data, userId) &&
+        isValidUserPrefsAndEquip(request.resource.data);
 
       allow delete: if isOwner(userId) && isValidId(userId);
 
@@ -237,6 +238,11 @@ service cloud.firestore {
         allow get: if isOwner(userId) && isValidId(sessionId);
         allow list: if isOwner(userId);
         allow create, update, delete: if false;
+      }
+
+      // Server-only issued gameplay challenges (prompts + answers); inaccessible to clients
+      match /leaderboard_challenges/{challengeId} {
+        allow read, write: if false;
       }
     }
 

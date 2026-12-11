@@ -4,6 +4,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.audio.SoundEffectEngine
+import com.example.cloud.LeaderboardRepository
+import com.example.cloud.SubmittedChallengeAnswer
 import com.example.data.model.BotOpponent
 import com.example.data.model.BotPlayStyle
 import com.example.data.model.Difficulty
@@ -26,6 +28,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -83,7 +86,8 @@ data class GameSessionUiState(
 }
 
 class GameSessionViewModel(
-    private val repository: NumSparkRepository
+    private val repository: NumSparkRepository,
+    private val leaderboardRepository: LeaderboardRepository? = null
 ) : ViewModel() {
 
     private val generator = MathQuestionGenerator()
@@ -96,9 +100,16 @@ class GameSessionViewModel(
     private var survivalJob: Job? = null
     private var tierBannerJob: Job? = null
     private var feedbackResetJob: Job? = null
+    private var challengeFetchJob: Job? = null
     private var questionShownAtMs: Long = System.currentTimeMillis()
     private val attemptRecords = mutableListOf<OperationAttemptRecord>()
     private val missedReviews = mutableListOf<MissedQuestionReview>()
+    private val serverQuestionQueue = ArrayDeque<MathQuestion>()
+    private val submittedChallengeAnswers = mutableListOf<SubmittedChallengeAnswer>()
+    private var activeChallengeId: String? = null
+    private var activeChallengeWeekKey: String = ""
+    private var challengeIssuedLocalMs: Long = System.currentTimeMillis()
+    private var lastRecordedAnswerOffsetMs: Long = 0L
     private var lastWrongTyped: String? = null
     private var hasRecordedSession = false
 
@@ -113,8 +124,14 @@ class GameSessionViewModel(
         botId: String? = null
     ) {
         cancelJobs()
+        challengeFetchJob?.cancel()
         attemptRecords.clear()
         missedReviews.clear()
+        serverQuestionQueue.clear()
+        submittedChallengeAnswers.clear()
+        activeChallengeId = null
+        activeChallengeWeekKey = ""
+        lastRecordedAnswerOffsetMs = 0L
         lastWrongTyped = null
         hasRecordedSession = false
 
@@ -225,6 +242,83 @@ class GameSessionViewModel(
         if (mode == GameMode.BOT_DUEL && botOpponent != null) {
             startBotSimulation(botOpponent)
         }
+
+        val lbRepo = leaderboardRepository
+        if (lbRepo != null && lbRepo.isSignedIn()) {
+            challengeFetchJob = viewModelScope.launch {
+                val challengeRes = withTimeoutOrNull(3500L) {
+                    lbRepo.startLeaderboardChallenge(
+                        mode = mode,
+                        difficulty = resolvedDiff,
+                        durationSeconds = resolvedDur,
+                        operationFilter = resolvedOp,
+                        tableRange = questNode?.tableRange,
+                        cubeRange = questNode?.cubeRange,
+                        squareRange = questNode?.squareRange,
+                        drillFocus = questNode?.drillFocus
+                    )
+                }
+                val challenge = challengeRes?.getOrNull() ?: return@launch
+                if (_uiState.value.isFinished) return@launch
+                activeChallengeId = challenge.challengeId
+                activeChallengeWeekKey = challenge.weekKey
+                challengeIssuedLocalMs = System.currentTimeMillis()
+                lastRecordedAnswerOffsetMs = 0L
+                serverQuestionQueue.clear()
+                serverQuestionQueue.addAll(challenge.questions)
+
+                // Seamlessly switch question #1 to a server-issued prompt if user hasn't typed yet
+                val snap = _uiState.value
+                if (snap.correctCount == 0 && snap.wrongCount == 0 && snap.typedInput.isEmpty() && serverQuestionQueue.isNotEmpty()) {
+                    val serverFirst = serverQuestionQueue.removeFirst()
+                    questionShownAtMs = System.currentTimeMillis()
+                    _uiState.update { it.copy(currentQuestion = serverFirst) }
+                }
+            }
+        }
+    }
+
+    private fun drawNextQuestion(
+        difficulty: Difficulty,
+        operationFilter: OperationType,
+        tier: Int,
+        allowReview: Boolean,
+        questNode: QuestNode?
+    ): MathQuestion {
+        if (serverQuestionQueue.isNotEmpty()) {
+            return serverQuestionQueue.removeFirst().copy(tier = tier)
+        }
+        return generator.nextQuestion(
+            difficulty = difficulty,
+            operationFilter = operationFilter,
+            tier = tier,
+            allowReview = allowReview,
+            tableRange = questNode?.tableRange,
+            cubeRange = questNode?.cubeRange,
+            squareRange = questNode?.squareRange,
+            drillFocus = questNode?.drillFocus
+        )
+    }
+
+    private fun recordServerAnswerIfNeeded(
+        question: MathQuestion,
+        submittedAnswer: Int,
+        nowMs: Long
+    ) {
+        val qid = question.serverQid ?: return
+        if (activeChallengeId.isNullOrBlank()) return
+        val offsetMs = maxOf(
+            (nowMs - challengeIssuedLocalMs).coerceAtLeast(150L),
+            lastRecordedAnswerOffsetMs + 160L
+        )
+        lastRecordedAnswerOffsetMs = offsetMs
+        submittedChallengeAnswers.add(
+            SubmittedChallengeAnswer(
+                qid = qid,
+                answer = submittedAnswer,
+                answeredAtOffsetMs = offsetMs
+            )
+        )
     }
 
     fun setPaused(paused: Boolean) {
@@ -306,6 +400,11 @@ class GameSessionViewModel(
 
         if (isCorrect) {
             val wasReview = state.currentQuestion.isReview
+            recordServerAnswerIfNeeded(
+                question = state.currentQuestion,
+                submittedAnswer = state.currentQuestion.correctAnswer,
+                nowMs = now
+            )
             attemptRecords.add(
                 OperationAttemptRecord(
                     operation = state.currentQuestion.operation,
@@ -353,15 +452,12 @@ class GameSessionViewModel(
             val leveledUpTier = newTier > state.currentTier
             val newPeakTier = maxOf(state.peakTier, newTier)
 
-            val nextQ = generator.nextQuestion(
+            val nextQ = drawNextQuestion(
                 difficulty = state.difficulty,
                 operationFilter = state.operationFilter,
                 tier = newTier,
                 allowReview = allowReview,
-                tableRange = state.questNode?.tableRange,
-                cubeRange = state.questNode?.cubeRange,
-                squareRange = state.questNode?.squareRange,
-                drillFocus = state.questNode?.drillFocus
+                questNode = state.questNode
             )
             questionShownAtMs = System.currentTimeMillis()
 
@@ -466,6 +562,13 @@ class GameSessionViewModel(
             // All 3 tries exhausted (or survival timer ran out) -> count as ONLY 1 wrong,
             // record for Mistake Review, and schedule Spaced Repetition!
             val missedQ = state.currentQuestion
+            val submittedWrongInt = lastWrongTyped?.toIntOrNull()?.takeIf { it != missedQ.correctAnswer }
+                ?: (missedQ.correctAnswer + 1)
+            recordServerAnswerIfNeeded(
+                question = missedQ,
+                submittedAnswer = submittedWrongInt,
+                nowMs = now
+            )
             attemptRecords.add(
                 OperationAttemptRecord(
                     operation = missedQ.operation,
@@ -513,15 +616,12 @@ class GameSessionViewModel(
                 return
             }
 
-            val nextQ = generator.nextQuestion(
+            val nextQ = drawNextQuestion(
                 difficulty = state.difficulty,
                 operationFilter = state.operationFilter,
                 tier = state.currentTier,
                 allowReview = allowReview,
-                tableRange = state.questNode?.tableRange,
-                cubeRange = state.questNode?.cubeRange,
-                squareRange = state.questNode?.squareRange,
-                drillFocus = state.questNode?.drillFocus
+                questNode = state.questNode
             )
             questionShownAtMs = System.currentTimeMillis()
 
@@ -761,7 +861,11 @@ class GameSessionViewModel(
         if (hasRecordedSession) return
         hasRecordedSession = true
         cancelJobs()
+        challengeFetchJob?.cancel()
         val s = _uiState.value
+        val challengeIdToSubmit = activeChallengeId
+        val weekKeyToSubmit = activeChallengeWeekKey
+        val answersToSubmit = submittedChallengeAnswers.toList()
         _uiState.update { it.copy(isPaused = false, isFinished = true) }
 
         viewModelScope.launch {
@@ -790,6 +894,15 @@ class GameSessionViewModel(
                 SoundEffectEngine.playVictory()
             }
             _uiState.update { it.copy(summary = result) }
+
+            val lbRepo = leaderboardRepository
+            if (lbRepo != null && lbRepo.isSignedIn() && !challengeIdToSubmit.isNullOrBlank() && answersToSubmit.isNotEmpty()) {
+                lbRepo.submitChallengeAndPublishLeaderboard(
+                    challengeId = challengeIdToSubmit,
+                    weekKey = weekKeyToSubmit,
+                    answers = answersToSubmit
+                )
+            }
         }
     }
 
@@ -799,6 +912,7 @@ class GameSessionViewModel(
         survivalJob?.cancel()
         tierBannerJob?.cancel()
         feedbackResetJob?.cancel()
+        challengeFetchJob?.cancel()
     }
 
     override fun onCleared() {
@@ -806,10 +920,13 @@ class GameSessionViewModel(
         cancelJobs()
     }
 
-    class Factory(private val repository: NumSparkRepository) : ViewModelProvider.Factory {
+    class Factory(
+        private val repository: NumSparkRepository,
+        private val leaderboardRepository: LeaderboardRepository? = null
+    ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return GameSessionViewModel(repository) as T
+            return GameSessionViewModel(repository, leaderboardRepository) as T
         }
     }
 }

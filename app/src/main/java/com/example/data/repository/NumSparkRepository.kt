@@ -57,32 +57,53 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         coinsForToken: Int,
         gemsForToken: Int,
         serverSparkCoins: Int,
-        serverSparkGems: Int
+        serverSparkGems: Int,
+        serverPurchasedCoins: Int = 0,
+        serverPurchasedGems: Int = 0
     ): Boolean {
         if (tokenHash.isBlank()) return false
         val safeCoins = coinsForToken.coerceAtLeast(0)
         val safeGems = gemsForToken.coerceAtLeast(0)
         if (safeCoins <= 0 && safeGems <= 0) return false
         ensureInitialized()
-        val insertedRowId = dao.insertCreditedPurchase(
-            CreditedPurchaseEntity(
+        return dao.applyVerifiedPlayPurchaseAtomically(
+            purchase = CreditedPurchaseEntity(
                 tokenHash = tokenHash,
                 productId = productId,
                 coinsCredited = safeCoins,
                 gemsCredited = safeGems
-            )
+            ),
+            serverSparkCoins = serverSparkCoins,
+            serverSparkGems = serverSparkGems,
+            serverPurchasedCoins = serverPurchasedCoins,
+            serverPurchasedGems = serverPurchasedGems
         )
-        if (insertedRowId == -1L) {
-            return false
+    }
+
+    suspend fun reconcileCloudWallet(
+        serverSparkCoins: Int,
+        serverSparkGems: Int,
+        serverPurchasedCoins: Int,
+        serverPurchasedGems: Int,
+        serverEarnedCoins: Int,
+        serverSpentCoins: Int,
+        serverEarnedGems: Int,
+        serverSpentGems: Int
+    ) {
+        val p = dao.getProfileOnce() ?: return
+        val updated = p.copy(
+            purchasedCoinsSynced = maxOf(p.purchasedCoinsSynced, serverPurchasedCoins),
+            purchasedGemsSynced = maxOf(p.purchasedGemsSynced, serverPurchasedGems),
+            earnedCoins = maxOf(p.earnedCoins, serverEarnedCoins),
+            spentCoins = maxOf(p.spentCoins, serverSpentCoins),
+            earnedGems = maxOf(p.earnedGems, serverEarnedGems),
+            spentGems = maxOf(p.spentGems, serverSpentGems),
+            sparkCoins = serverSparkCoins.coerceAtLeast(0),
+            sparkGems = serverSparkGems.coerceAtLeast(0)
+        )
+        if (updated != p) {
+            dao.upsertProfile(updated)
         }
-        val p = dao.getProfileOnce() ?: UserProfileEntity()
-        dao.upsertProfile(
-            p.copy(
-                sparkCoins = maxOf(p.sparkCoins + safeCoins, serverSparkCoins).coerceAtLeast(0),
-                sparkGems = maxOf(p.sparkGems + safeGems, serverSparkGems).coerceAtLeast(0)
-            )
-        )
-        return true
     }
 
     fun currentEpochDay(): Long {
@@ -825,7 +846,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 xp = newXp,
                 level = newLevel,
                 sparkCoins = profile.sparkCoins + coinsEarned,
+                earnedCoins = profile.earnedCoins + coinsEarned.coerceAtLeast(0),
                 sparkGems = profile.sparkGems + gemsEarned,
+                earnedGems = profile.earnedGems + gemsEarned.coerceAtLeast(0),
                 currentStreak = newStreak,
                 bestStreak = newBestStreak,
                 lastPlayedEpochDay = today,
@@ -1030,7 +1053,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 lastStreakRewardEpochDay = today,
                 claimedStreakMilestones = claimedMilestonesSet.sorted().joinToString(","),
                 sparkCoins = profile.sparkCoins + coinsEarned,
+                earnedCoins = profile.earnedCoins + coinsEarned.coerceAtLeast(0),
                 sparkGems = profile.sparkGems + gemsEarned,
+                earnedGems = profile.earnedGems + gemsEarned.coerceAtLeast(0),
                 streakFreezes = nextStreakFreezes
             )
         )
@@ -1077,7 +1102,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 xp = newXp,
                 level = newLevel,
                 sparkCoins = profile.sparkCoins + latest.rewardCoins,
+                earnedCoins = profile.earnedCoins + latest.rewardCoins.coerceAtLeast(0),
                 sparkGems = profile.sparkGems + bonusGems,
+                earnedGems = profile.earnedGems + bonusGems.coerceAtLeast(0),
                 weeklyGemBonusWeekKey = nextWeeklyGemKey
             )
         )
@@ -1098,7 +1125,9 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 xp = newXp,
                 level = newLevel,
                 sparkCoins = profile.sparkCoins + chest.rewardCoins,
-                sparkGems = profile.sparkGems + chest.rewardGems + bonusLevelGems
+                earnedCoins = profile.earnedCoins + chest.rewardCoins.coerceAtLeast(0),
+                sparkGems = profile.sparkGems + chest.rewardGems + bonusLevelGems,
+                earnedGems = profile.earnedGems + (chest.rewardGems + bonusLevelGems).coerceAtLeast(0)
             )
         )
         return true
@@ -1161,9 +1190,11 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 )
                 return true
             }
+            val mascotSpend = mascot.costCoins.coerceAtLeast(0).coerceAtMost(profile.sparkCoins.coerceAtLeast(0))
             dao.upsertProfile(
                 profile.copy(
-                    sparkCoins = (profile.sparkCoins - mascot.costCoins).coerceAtLeast(0),
+                    sparkCoins = (profile.sparkCoins - mascotSpend).coerceAtLeast(0),
+                    spentCoins = profile.spentCoins + mascotSpend,
                     equippedMascotId = mascot.id,
                     equippedColorId = restoredColorId,
                     mascotSavedCoats = encodedSavedCoats,
@@ -1220,11 +1251,17 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             if (item.costCoins > 0 && profile.sparkCoins < item.costCoins) return false
             if (item.costGems > 0 && profile.sparkGems < item.costGems) return false
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(item.id))
-            val coinsToDeduct = if (inserted == -1L) 0 else item.costCoins
-            val gemsToDeduct = if (inserted == -1L) 0 else item.costGems
+            val coinsToDeduct = (if (inserted == -1L) 0 else item.costCoins)
+                .coerceAtLeast(0)
+                .coerceAtMost(profile.sparkCoins.coerceAtLeast(0))
+            val gemsToDeduct = (if (inserted == -1L) 0 else item.costGems)
+                .coerceAtLeast(0)
+                .coerceAtMost(profile.sparkGems.coerceAtLeast(0))
             val paidProfile = profile.copy(
                 sparkCoins = (profile.sparkCoins - coinsToDeduct).coerceAtLeast(0),
-                sparkGems = (profile.sparkGems - gemsToDeduct).coerceAtLeast(0)
+                spentCoins = profile.spentCoins + coinsToDeduct,
+                sparkGems = (profile.sparkGems - gemsToDeduct).coerceAtLeast(0),
+                spentGems = profile.spentGems + gemsToDeduct
             )
             val updated = when (item.category) {
                 RewardCategory.TITLE -> paidProfile.copy(equippedTitleId = item.id)
@@ -1261,6 +1298,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         dao.upsertProfile(
             p.copy(
                 sparkCoins = p.sparkCoins - GameCatalog.STREAK_FREEZE_COST,
+                spentCoins = p.spentCoins + GameCatalog.STREAK_FREEZE_COST,
                 streakFreezes = p.streakFreezes + 1
             )
         )
@@ -1276,6 +1314,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         dao.upsertProfile(
             p.copy(
                 sparkCoins = p.sparkCoins - GameCatalog.PRESTIGE_STAR_COST,
+                spentCoins = p.spentCoins + GameCatalog.PRESTIGE_STAR_COST,
                 prestigeStars = nextStars,
                 mascotBondXp = (p.mascotBondXp + 60).coerceAtMost(9999)
             )
@@ -1371,6 +1410,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         dao.upsertProfile(
             p.copy(
                 sparkCoins = p.sparkCoins + bonusCoins,
+                earnedCoins = p.earnedCoins + bonusCoins.coerceAtLeast(0),
                 mascotBondXp = (p.mascotBondXp + bondAdd).coerceAtMost(9999),
                 lastMascotGiftDay = today
             )
@@ -1404,6 +1444,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 reminderMinute = reminderMinute.coerceIn(0, 59),
                 onboardingCompleted = true,
                 sparkCoins = p.sparkCoins + bonusCoins,
+                earnedCoins = p.earnedCoins + bonusCoins.coerceAtLeast(0),
                 xp = newXp,
                 level = newLv
             )
@@ -1445,6 +1486,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 xp = newXp,
                 level = newLevel,
                 sparkCoins = p.sparkCoins + rewardCoins,
+                earnedCoins = p.earnedCoins + rewardCoins.coerceAtLeast(0),
                 mascotBondXp = (p.mascotBondXp + 12).coerceAtMost(9999)
             )
         )
@@ -1478,6 +1520,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         dao.upsertProfile(
             p.copy(
                 sparkCoins = p.sparkCoins + bonus,
+                earnedCoins = p.earnedCoins + bonus.coerceAtLeast(0),
                 dailyWorkoutEpochDay = today,
                 dailyWorkoutStepsMask = curMask or 4,
                 dailySplitDuelBonusEpochDay = if (bonus > 0) today else p.dailySplitDuelBonusEpochDay
@@ -1505,6 +1548,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
             p.copy(
                 completedLessonIds = completed.joinToString(","),
                 sparkCoins = p.sparkCoins + grantedCoins,
+                earnedCoins = p.earnedCoins + grantedCoins.coerceAtLeast(0),
                 xp = newXp,
                 level = newLevel,
                 mascotBondXp = (p.mascotBondXp + if (firstTime) 25 else 8).coerceAtMost(9999),
@@ -1532,8 +1576,12 @@ class NumSparkRepository(private val dao: NumSparkDao) {
         return when (normalized) {
             "FRENCHFRIES" -> {
                 val grantedCoins = if (p.sparkCoins < 99_999) 99_999 else p.sparkCoins + 10_000
+                val deltaCoins = (grantedCoins - p.sparkCoins).coerceAtLeast(0)
                 dao.upsertProfile(
-                    p.copy(sparkCoins = grantedCoins)
+                    p.copy(
+                        sparkCoins = grantedCoins,
+                        earnedCoins = p.earnedCoins + deltaCoins
+                    )
                 )
                 RedeemCodeResult.CoinsGranted(
                     code = normalized,
@@ -1736,6 +1784,7 @@ class NumSparkRepository(private val dao: NumSparkDao) {
                 xp = newXp,
                 level = newLv,
                 sparkCoins = p.sparkCoins + coins.coerceAtLeast(0),
+                earnedCoins = p.earnedCoins + coins.coerceAtLeast(0),
                 totalSolved = p.totalSolved + solvedCount.coerceAtLeast(0),
                 totalCorrect = p.totalCorrect + solvedCount.coerceAtLeast(0),
                 currentStreak = newStreak,

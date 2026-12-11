@@ -1,0 +1,148 @@
+package com.example.cloud
+
+import android.util.Log
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.auth
+import com.google.firebase.auth.userProfileChangeRequest
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+
+private const val EMAIL_AUTH_TAG = "EmailAuth"
+
+private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
+
+fun isValidEmailFormat(raw: String): Boolean = EMAIL_REGEX.matches(raw.trim())
+
+fun signInWithEmailAccount(
+    email: String,
+    password: String,
+    scope: CoroutineScope,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit
+) {
+    val cleanEmail = email.trim()
+    if (!isValidEmailFormat(cleanEmail)) {
+        onAuthError("Please enter a valid email address.")
+        return
+    }
+    if (password.isEmpty()) {
+        onAuthError("Please enter your password.")
+        return
+    }
+    scope.launch {
+        try {
+            Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
+            onAuthSuccess()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(EMAIL_AUTH_TAG, "Email sign-in failed: ${e.message}", e)
+            onAuthError(mapEmailAuthError(e, isSignUp = false))
+        }
+    }
+}
+
+fun createAccountWithEmail(
+    email: String,
+    password: String,
+    displayName: String?,
+    scope: CoroutineScope,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit
+) {
+    val cleanEmail = email.trim()
+    if (!isValidEmailFormat(cleanEmail)) {
+        onAuthError("Please enter a valid email address.")
+        return
+    }
+    if (password.length < 6) {
+        onAuthError("Password must be at least 6 characters.")
+        return
+    }
+    scope.launch {
+        try {
+            val result = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
+            val cleanName = displayName?.trim()?.take(30).orEmpty()
+            if (cleanName.isNotBlank()) {
+                try {
+                    result.user?.updateProfile(
+                        userProfileChangeRequest { this.displayName = cleanName }
+                    )?.await()
+                } catch (profileErr: CancellationException) {
+                    throw profileErr
+                } catch (profileErr: Exception) {
+                    Log.w(EMAIL_AUTH_TAG, "Non-fatal displayName update failed: ${profileErr.message}")
+                }
+            }
+            onAuthSuccess()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(EMAIL_AUTH_TAG, "Email sign-up failed: ${e.message}", e)
+            onAuthError(mapEmailAuthError(e, isSignUp = true))
+        }
+    }
+}
+
+fun sendEmailPasswordReset(
+    email: String,
+    scope: CoroutineScope,
+    onSuccess: (String) -> Unit,
+    onError: (String) -> Unit
+) {
+    val cleanEmail = email.trim()
+    if (!isValidEmailFormat(cleanEmail)) {
+        onError("Enter a valid email address first to reset your password.")
+        return
+    }
+    scope.launch {
+        try {
+            Firebase.auth.sendPasswordResetEmail(cleanEmail).await()
+            onSuccess("Password reset link sent to $cleanEmail. Check your inbox or spam folder.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.w(EMAIL_AUTH_TAG, "Password reset failed: ${e.message}", e)
+            onError(mapEmailAuthError(e, isSignUp = false))
+        }
+    }
+}
+
+internal fun mapEmailAuthError(error: Exception, isSignUp: Boolean): String {
+    return when (error) {
+        is FirebaseAuthWeakPasswordException ->
+            "Password is too weak. Use at least 6 characters."
+        is FirebaseAuthUserCollisionException ->
+            "An account with this email already exists. Try signing in instead."
+        is FirebaseAuthInvalidUserException ->
+            "No account found with this email address."
+        is FirebaseAuthInvalidCredentialsException -> {
+            if (isSignUp) "Please check your email address format and try again."
+            else "Incorrect email or password. Please double-check and try again."
+        }
+        is FirebaseTooManyRequestsException ->
+            "Too many attempts right now. Please wait a moment and try again."
+        is FirebaseNetworkException ->
+            "Network error. Check your internet connection and try again."
+        is FirebaseAuthException -> when (error.errorCode) {
+            "ERROR_OPERATION_NOT_ALLOWED" ->
+                "Email/Password sign-in is not enabled in Firebase Authentication yet."
+            "ERROR_INVALID_EMAIL" ->
+                "Please enter a valid email address."
+            "ERROR_USER_DISABLED" ->
+                "This account has been disabled."
+            else ->
+                error.localizedMessage ?: "Authentication failed. Please try again."
+        }
+        else -> error.localizedMessage ?: "Authentication failed. Please try again."
+    }
+}

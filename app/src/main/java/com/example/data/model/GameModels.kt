@@ -47,7 +47,8 @@ data class MathQuestion(
     val tier: Int,
     val tag: String = operation.label,
     val shortcutHint: String = "",
-    val isReview: Boolean = false
+    val isReview: Boolean = false,
+    val serverQid: String? = null
 )
 
 data class MissedQuestionReview(

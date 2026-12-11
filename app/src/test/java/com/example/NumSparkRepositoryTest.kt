@@ -21,8 +21,10 @@ import com.example.data.model.QuestCampaignCatalog
 import com.example.data.model.QuestNode
 import com.example.data.model.QuestRuleType
 import com.example.data.model.RewardCategory
+import com.example.cloud.isValidEmailFormat
 import com.example.data.repository.NumSparkRepository
 import com.example.data.repository.RedeemCodeResult
+import com.example.domain.MathExpressionEvaluator
 import com.example.util.formatCompactCurrency
 import com.example.util.formatExactCurrency
 import kotlinx.coroutines.flow.Flow
@@ -1017,6 +1019,107 @@ class NumSparkRepositoryTest {
 
         assertEquals(250, repo.observeCurrentWeekXp().first())
         assertEquals(2, dao.getSessionsForWeekOnce(weekStart, weekEnd).size)
+    }
+
+    @Test
+    fun mathExpressionEvaluator_evaluatesAllSupportedFormats() {
+        assertEquals(57, MathExpressionEvaluator.evaluate("23 + 34"))
+        assertEquals(29, MathExpressionEvaluator.evaluate("71 − 42"))
+        assertEquals(144, MathExpressionEvaluator.evaluate("12 × 12"))
+        assertEquals(16, MathExpressionEvaluator.evaluate("144 ÷ 9"))
+        assertEquals(576, MathExpressionEvaluator.evaluate("24²"))
+        assertEquals(1728, MathExpressionEvaluator.evaluate("12³"))
+        assertEquals(10, MathExpressionEvaluator.evaluate("12.5% of 80"))
+        assertEquals(25, MathExpressionEvaluator.evaluate("√625"))
+        assertEquals(12, MathExpressionEvaluator.evaluate("³√1728"))
+        assertEquals(27, MathExpressionEvaluator.evaluate("? + 15 = 42"))
+        assertEquals(31, MathExpressionEvaluator.evaluate("50 − ? = 19"))
+        assertEquals(12, MathExpressionEvaluator.evaluate("? × 8 = 96"))
+        assertEquals(12, MathExpressionEvaluator.evaluate("144 ÷ ? = 12"))
+        assertEquals(100, MathExpressionEvaluator.evaluate("(12 + 8) × 5"))
+        assertEquals(40, MathExpressionEvaluator.evaluate("9 × 6 − 14"))
+        assertEquals(20, MathExpressionEvaluator.evaluate("72 ÷ 8 + 11"))
+    }
+
+    @Test
+    fun walletLedger_tracksEarnSpendAndAtomicPurchaseReconciliation() = runBlocking {
+        repo.ensureInitialized()
+        val initial = dao.currentProfile()
+        assertEquals(100, initial.sparkCoins)
+        assertEquals(0, initial.earnedCoins)
+        assertEquals(0, initial.spentCoins)
+
+        // Earn coins via session
+        repo.recordCompletedSession(
+            mode = GameMode.SPEED_DRILL,
+            difficulty = Difficulty.MEDIUM,
+            durationSeconds = 60,
+            elapsedSeconds = 60,
+            correctCount = 20,
+            wrongCount = 0,
+            score = 800,
+            maxCombo = 20,
+            peakTier = 2,
+            attempts = emptyList()
+        )
+        val afterSession = dao.currentProfile()
+        assertTrue(afterSession.earnedCoins > 0)
+        assertEquals(
+            100 + afterSession.purchasedCoinsSynced + afterSession.earnedCoins - afterSession.spentCoins,
+            afterSession.sparkCoins
+        )
+
+        // Earn training bonus and spend coins on Streak Freeze
+        repo.grantTrainingBonus(coins = 700, xp = 50)
+        assertTrue(repo.buyStreakFreeze().first)
+        val afterSpend = dao.currentProfile()
+        assertEquals(GameCatalog.STREAK_FREEZE_COST, afterSpend.spentCoins)
+        assertEquals(
+            100 + afterSpend.purchasedCoinsSynced + afterSpend.earnedCoins - afterSpend.spentCoins,
+            afterSpend.sparkCoins
+        )
+
+        // Atomic verified Play purchase updates purchasedCoinsSynced / purchasedGemsSynced cleanly
+        val credited = repo.applyVerifiedPlayPurchase(
+            tokenHash = "sha256_ledger_test_1",
+            productId = "pack_gems_starter",
+            coinsForToken = 0,
+            gemsForToken = 80,
+            serverSparkCoins = afterSpend.sparkCoins,
+            serverSparkGems = 80,
+            serverPurchasedCoins = 0,
+            serverPurchasedGems = 80
+        )
+        assertTrue(credited)
+        val afterPurchase = dao.currentProfile()
+        assertEquals(80, afterPurchase.purchasedGemsSynced)
+        assertEquals(80, afterPurchase.sparkGems)
+        assertEquals(afterSpend.sparkCoins, afterPurchase.sparkCoins)
+
+        // Spend 20 gems via reconcileCloudWallet simulation / prestige or reward
+        repo.reconcileCloudWallet(
+            serverSparkCoins = afterPurchase.sparkCoins,
+            serverSparkGems = 60,
+            serverPurchasedCoins = 0,
+            serverPurchasedGems = 80,
+            serverEarnedCoins = afterPurchase.earnedCoins,
+            serverSpentCoins = afterPurchase.spentCoins,
+            serverEarnedGems = 0,
+            serverSpentGems = 20
+        )
+        val afterSync = dao.currentProfile()
+        assertEquals(20, afterSync.spentGems)
+        assertEquals(60, afterSync.sparkGems)
+    }
+
+    @Test
+    fun emailValidation_acceptsValidAndRejectsInvalidAddresses() {
+        assertTrue(isValidEmailFormat("player@potatomath.app"))
+        assertTrue(isValidEmailFormat("  alex.dev+test@gmail.com  "))
+        assertFalse(isValidEmailFormat(""))
+        assertFalse(isValidEmailFormat("player@"))
+        assertFalse(isValidEmailFormat("player.potatomath.app"))
+        assertFalse(isValidEmailFormat("player@domain"))
     }
 }
 

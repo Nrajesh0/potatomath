@@ -184,6 +184,41 @@ class CloudSyncRepository(
                 }
             }
 
+            val walletPayload = hashMapOf(
+                "earnedCoins" to profile.earnedCoins.coerceAtLeast(0),
+                "spentCoins" to profile.spentCoins.coerceAtLeast(0),
+                "earnedGems" to profile.earnedGems.coerceAtLeast(0),
+                "spentGems" to profile.spentGems.coerceAtLeast(0)
+            )
+            val walletRes = Firebase.functions
+                .getHttpsCallable("syncCloudWallet")
+                .call(walletPayload)
+                .await()
+            val walletMap = walletRes.data as? Map<*, *>
+            if (walletMap != null) {
+                val sCoins = (walletMap["sparkCoins"] as? Number)?.toInt() ?: profile.sparkCoins
+                val sGems = (walletMap["sparkGems"] as? Number)?.toInt() ?: profile.sparkGems
+                val sPurchasedCoins = (walletMap["purchasedCoins"] as? Number)?.toInt() ?: profile.purchasedCoinsSynced
+                val sPurchasedGems = (walletMap["purchasedGems"] as? Number)?.toInt() ?: profile.purchasedGemsSynced
+                val sEarnedCoins = (walletMap["earnedCoins"] as? Number)?.toInt() ?: profile.earnedCoins
+                val sSpentCoins = (walletMap["spentCoins"] as? Number)?.toInt() ?: profile.spentCoins
+                val sEarnedGems = (walletMap["earnedGems"] as? Number)?.toInt() ?: profile.earnedGems
+                val sSpentGems = (walletMap["spentGems"] as? Number)?.toInt() ?: profile.spentGems
+                val refreshed = profile.copy(
+                    purchasedCoinsSynced = maxOf(profile.purchasedCoinsSynced, sPurchasedCoins),
+                    purchasedGemsSynced = maxOf(profile.purchasedGemsSynced, sPurchasedGems),
+                    earnedCoins = maxOf(profile.earnedCoins, sEarnedCoins),
+                    spentCoins = maxOf(profile.spentCoins, sSpentCoins),
+                    earnedGems = maxOf(profile.earnedGems, sEarnedGems),
+                    spentGems = maxOf(profile.spentGems, sSpentGems),
+                    sparkCoins = sCoins.coerceAtLeast(0),
+                    sparkGems = sGems.coerceAtLeast(0)
+                )
+                if (refreshed != profile) {
+                    localDao.upsertProfile(refreshed)
+                }
+            }
+
             Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),
@@ -399,12 +434,41 @@ class CloudSyncRepository(
         val localMilestones = local.claimedStreakMilestones.split(",").filter { it.isNotBlank() }.toSet()
         val cloudMilestones = cloud.claimedStreakMilestones.split(",").filter { it.isNotBlank() }.toSet()
 
+        val cloudPurchasedCoins = cloud.purchasedCoins.toInt().coerceAtLeast(0)
+        val cloudPurchasedGems = cloud.purchasedGems.toInt().coerceAtLeast(0)
+        val effectiveCloudEarnedCoins = maxOf(
+            cloud.earnedCoins.toInt().coerceAtLeast(0),
+            (cloud.sparkCoins.toInt() - 100 - cloudPurchasedCoins).coerceAtLeast(0)
+        )
+        val effectiveCloudEarnedGems = maxOf(
+            cloud.earnedGems.toInt().coerceAtLeast(0),
+            (cloud.sparkGems.toInt() - cloudPurchasedGems).coerceAtLeast(0)
+        )
+        val cloudSpentCoins = cloud.spentCoins.toInt().coerceAtLeast(0)
+        val cloudSpentGems = cloud.spentGems.toInt().coerceAtLeast(0)
+
+        val mergedPurchasedCoins = maxOf(local.purchasedCoinsSynced, cloudPurchasedCoins)
+        val mergedPurchasedGems = maxOf(local.purchasedGemsSynced, cloudPurchasedGems)
+        val mergedEarnedCoins = maxOf(local.earnedCoins, effectiveCloudEarnedCoins)
+        val mergedEarnedGems = maxOf(local.earnedGems, effectiveCloudEarnedGems)
+        val mergedSpentCoins = maxOf(local.spentCoins, cloudSpentCoins)
+        val mergedSpentGems = maxOf(local.spentGems, cloudSpentGems)
+
+        val mergedCoins = (100 + mergedPurchasedCoins + mergedEarnedCoins - mergedSpentCoins).coerceAtLeast(0)
+        val mergedGems = (mergedPurchasedGems + mergedEarnedGems - mergedSpentGems).coerceAtLeast(0)
+
         return local.copy(
             displayName = if (cloud.xp > local.xp) cloud.displayName else local.displayName,
             xp = maxOf(local.xp, cloud.xp.toInt()),
             level = maxOf(local.level, cloud.level.toInt()),
-            sparkCoins = maxOf(local.sparkCoins, cloud.sparkCoins.toInt()),
-            sparkGems = maxOf(local.sparkGems, cloud.sparkGems.toInt()),
+            sparkCoins = mergedCoins,
+            sparkGems = mergedGems,
+            purchasedCoinsSynced = mergedPurchasedCoins,
+            purchasedGemsSynced = mergedPurchasedGems,
+            earnedCoins = mergedEarnedCoins,
+            spentCoins = mergedSpentCoins,
+            earnedGems = mergedEarnedGems,
+            spentGems = mergedSpentGems,
             currentStreak = if (cloud.lastPlayedEpochDay > local.lastPlayedEpochDay) cloud.currentStreak.toInt() else maxOf(local.currentStreak, cloud.currentStreak.toInt()),
             bestStreak = maxOf(local.bestStreak, cloud.bestStreak.toInt()),
             lastPlayedEpochDay = maxOf(local.lastPlayedEpochDay, cloud.lastPlayedEpochDay),
@@ -433,6 +497,12 @@ class CloudSyncRepository(
         level = level.toLong(),
         sparkCoins = sparkCoins.toLong(),
         sparkGems = sparkGems.toLong(),
+        purchasedCoins = purchasedCoinsSynced.toLong(),
+        purchasedGems = purchasedGemsSynced.toLong(),
+        earnedCoins = earnedCoins.toLong(),
+        spentCoins = spentCoins.toLong(),
+        earnedGems = earnedGems.toLong(),
+        spentGems = spentGems.toLong(),
         currentStreak = currentStreak.toLong(),
         bestStreak = bestStreak.toLong(),
         lastPlayedEpochDay = lastPlayedEpochDay,
@@ -466,40 +536,58 @@ class CloudSyncRepository(
         syncVersion = 1L
     )
 
-    private fun UserCloudBackup.toLocalProfile(fallback: UserProfileEntity): UserProfileEntity = fallback.copy(
-        displayName = displayName,
-        xp = xp.toInt(),
-        level = level.toInt().coerceAtLeast(1),
-        sparkCoins = sparkCoins.toInt(),
-        sparkGems = sparkGems.toInt(),
-        currentStreak = currentStreak.toInt(),
-        bestStreak = bestStreak.toInt(),
-        lastPlayedEpochDay = lastPlayedEpochDay,
-        botElo = botElo.toInt(),
-        totalSolved = totalSolved.toInt(),
-        totalCorrect = totalCorrect.toInt(),
-        bestQpm = bestQpm,
-        bestScore = bestScore.toInt(),
-        streakFreezes = streakFreezes.toInt(),
-        prestigeStars = prestigeStars.toInt(),
-        equippedMascotId = equippedMascotId,
-        equippedThemeId = equippedThemeId,
-        equippedHatId = equippedHatId,
-        equippedColorId = equippedColorId,
-        equippedFxId = equippedFxId,
-        completedLessonIds = completedLessonIds,
-        mascotSavedCoats = mascotSavedCoats,
-        claimedStreakMilestones = claimedStreakMilestones,
-        lastStreakRewardEpochDay = lastStreakRewardEpochDay,
-        dailyGoalMinutes = dailyGoalMinutes.toInt().coerceIn(5, 120),
-        autoSubmitEnabled = autoSubmitEnabled,
-        hapticsEnabled = hapticsEnabled,
-        soundEnabled = soundEnabled,
-        mascotVoicesEnabled = mascotVoicesEnabled,
-        numpadCalculatorLayout = numpadCalculatorLayout,
-        surfaceThemeId = surfaceThemeId,
-        accentColorId = accentColorId,
-        soundPackId = soundPackId,
-        onboardingCompleted = true
-    )
+    private fun UserCloudBackup.toLocalProfile(fallback: UserProfileEntity): UserProfileEntity {
+        val cloudPurchasedCoins = purchasedCoins.toInt().coerceAtLeast(0)
+        val cloudPurchasedGems = purchasedGems.toInt().coerceAtLeast(0)
+        val effectiveEarnedCoins = maxOf(
+            earnedCoins.toInt().coerceAtLeast(0),
+            (sparkCoins.toInt() - 100 - cloudPurchasedCoins).coerceAtLeast(0)
+        )
+        val effectiveEarnedGems = maxOf(
+            earnedGems.toInt().coerceAtLeast(0),
+            (sparkGems.toInt() - cloudPurchasedGems).coerceAtLeast(0)
+        )
+        return fallback.copy(
+            displayName = displayName,
+            xp = xp.toInt(),
+            level = level.toInt().coerceAtLeast(1),
+            sparkCoins = sparkCoins.toInt().coerceAtLeast(0),
+            sparkGems = sparkGems.toInt().coerceAtLeast(0),
+            purchasedCoinsSynced = cloudPurchasedCoins,
+            purchasedGemsSynced = cloudPurchasedGems,
+            earnedCoins = effectiveEarnedCoins,
+            spentCoins = spentCoins.toInt().coerceAtLeast(0),
+            earnedGems = effectiveEarnedGems,
+            spentGems = spentGems.toInt().coerceAtLeast(0),
+            currentStreak = currentStreak.toInt(),
+            bestStreak = bestStreak.toInt(),
+            lastPlayedEpochDay = lastPlayedEpochDay,
+            botElo = botElo.toInt(),
+            totalSolved = totalSolved.toInt(),
+            totalCorrect = totalCorrect.toInt(),
+            bestQpm = bestQpm,
+            bestScore = bestScore.toInt(),
+            streakFreezes = streakFreezes.toInt(),
+            prestigeStars = prestigeStars.toInt(),
+            equippedMascotId = equippedMascotId,
+            equippedThemeId = equippedThemeId,
+            equippedHatId = equippedHatId,
+            equippedColorId = equippedColorId,
+            equippedFxId = equippedFxId,
+            completedLessonIds = completedLessonIds,
+            mascotSavedCoats = mascotSavedCoats,
+            claimedStreakMilestones = claimedStreakMilestones,
+            lastStreakRewardEpochDay = lastStreakRewardEpochDay,
+            dailyGoalMinutes = dailyGoalMinutes.toInt().coerceIn(5, 120),
+            autoSubmitEnabled = autoSubmitEnabled,
+            hapticsEnabled = hapticsEnabled,
+            soundEnabled = soundEnabled,
+            mascotVoicesEnabled = mascotVoicesEnabled,
+            numpadCalculatorLayout = numpadCalculatorLayout,
+            surfaceThemeId = surfaceThemeId,
+            accentColorId = accentColorId,
+            soundPackId = soundPackId,
+            onboardingCompleted = true
+        )
+    }
 }

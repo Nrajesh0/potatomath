@@ -67,7 +67,13 @@ data class UserProfileEntity(
     val dailySplitDuelBonusEpochDay: Long = 0L,
     val weeklyGemBonusWeekKey: String = "",
     val restoredFromLocalFile: Boolean = false,
-    val mascotSavedCoats: String = ""
+    val mascotSavedCoats: String = "",
+    val purchasedCoinsSynced: Int = 0,
+    val earnedCoins: Int = 0,
+    val spentCoins: Int = 0,
+    val purchasedGemsSynced: Int = 0,
+    val earnedGems: Int = 0,
+    val spentGems: Int = 0
 )
 
 @Entity(tableName = "session_history")

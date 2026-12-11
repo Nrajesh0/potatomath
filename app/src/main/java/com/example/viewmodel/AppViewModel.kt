@@ -863,6 +863,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         gemsForToken: Int,
         serverSparkCoins: Int,
         serverSparkGems: Int,
+        serverPurchasedCoins: Int = 0,
+        serverPurchasedGems: Int = 0,
         label: String,
         alreadyCreditedOnServer: Boolean
     ): Boolean {
@@ -872,7 +874,9 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             coinsForToken = coinsForToken,
             gemsForToken = gemsForToken,
             serverSparkCoins = serverSparkCoins,
-            serverSparkGems = serverSparkGems
+            serverSparkGems = serverSparkGems,
+            serverPurchasedCoins = serverPurchasedCoins,
+            serverPurchasedGems = serverPurchasedGems
         )
         if (newlyCreditedLocally && !alreadyCreditedOnServer) {
             SoundEffectEngine.playUnlockFanfare()

@@ -37,6 +37,22 @@
           "type": "integer",
           "description": "Cumulative Play Billing gems credited by server."
         },
+        "earnedCoins": {
+          "type": "integer",
+          "description": "Monotonic cumulative coins earned from gameplay, quests, streaks, and milestones."
+        },
+        "spentCoins": {
+          "type": "integer",
+          "description": "Monotonic cumulative coins spent on companions, items, freezes, and stars."
+        },
+        "earnedGems": {
+          "type": "integer",
+          "description": "Monotonic cumulative gems earned from milestones, streaks, and chests."
+        },
+        "spentGems": {
+          "type": "integer",
+          "description": "Monotonic cumulative gems spent on premium items."
+        },
         "currentStreak": {
           "type": "integer",
           "description": "Active daily streak length."
