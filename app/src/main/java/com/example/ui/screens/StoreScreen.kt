@@ -51,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -557,6 +558,8 @@ fun StoreScreen(
                             liveOffer != null -> liveOffer.formattedPrice
                             else -> "Get Pack"
                         }
+                        val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
+                        val isPlayDiscountActive = liveOffer?.discountBadge != null
                         CleanCard(
                             contentPadding = PaddingValues(16.dp),
                             modifier = Modifier
@@ -568,6 +571,28 @@ fun StoreScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
+                                if (!promoPillText.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(
+                                                if (isPlayDiscountActive) palette.coralSoft
+                                                else accentColor.copy(alpha = 0.16f)
+                                            )
+                                            .padding(horizontal = 9.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = promoPillText,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.ExtraBold,
+                                                letterSpacing = 0.4.sp
+                                            ),
+                                            color = if (isPlayDiscountActive) palette.coralDeep else accentColor,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(48.dp)
@@ -599,6 +624,17 @@ fun StoreScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                    if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
+                                        Text(
+                                            text = liveOffer?.formattedFullPrice.orEmpty(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                textDecoration = TextDecoration.LineThrough
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                                 ChunkyButton(
                                     text = buttonText,

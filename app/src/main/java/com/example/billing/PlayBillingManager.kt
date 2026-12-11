@@ -31,8 +31,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
+import java.text.NumberFormat
 import java.util.Collections
+import java.util.Currency
+import java.util.Locale
 import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 
 data class StoreCurrencyPackCatalogItem(
     val productId: String,
@@ -40,13 +44,16 @@ data class StoreCurrencyPackCatalogItem(
     val amountLabel: String,
     val coinsGranted: Int,
     val gemsGranted: Int,
-    val fallbackPriceLabel: String
+    val fallbackPriceLabel: String,
+    val badgeText: String? = null
 )
 
 data class StoreProductOffer(
     val productId: String,
     val formattedPrice: String,
-    val isAvailableInPlay: Boolean
+    val isAvailableInPlay: Boolean,
+    val formattedFullPrice: String? = null,
+    val discountBadge: String? = null
 )
 
 data class BillingUiState(
@@ -75,7 +82,8 @@ object StorePackCatalog {
             amountLabel = "220 Gems",
             coinsGranted = 0,
             gemsGranted = 220,
-            fallbackPriceLabel = "Play SKU"
+            fallbackPriceLabel = "Play SKU",
+            badgeText = "10% BONUS"
         ),
         StoreCurrencyPackCatalogItem(
             productId = "pack_gems_sovereign",
@@ -83,7 +91,8 @@ object StorePackCatalog {
             amountLabel = "550 Gems",
             coinsGranted = 0,
             gemsGranted = 550,
-            fallbackPriceLabel = "Play SKU"
+            fallbackPriceLabel = "Play SKU",
+            badgeText = "BEST VALUE"
         ),
         StoreCurrencyPackCatalogItem(
             productId = "pack_coins_treasury",
@@ -91,7 +100,8 @@ object StorePackCatalog {
             amountLabel = "5,000 Coins",
             coinsGranted = 5000,
             gemsGranted = 0,
-            fallbackPriceLabel = "Play SKU"
+            fallbackPriceLabel = "Play SKU",
+            badgeText = "MASCOT PACK"
         )
     )
 
@@ -256,15 +266,22 @@ class PlayBillingManager(
                 val offersMap = mutableMapOf<String, StoreProductOffer>()
                 queryProductDetailsResult.productDetailsList.forEach { details ->
                     productDetailsCache[details.productId] = details
-                    val offerPrice = details.oneTimePurchaseOfferDetailsList
-                        ?.firstOrNull()
-                        ?.formattedPrice
-                        ?: details.oneTimePurchaseOfferDetails?.formattedPrice
+                    val selectedOffer = selectBestOneTimeOffer(details)
+                    val offerPrice = selectedOffer?.formattedPrice
                     if (!offerPrice.isNullOrBlank()) {
+                        val discountMetadata = buildOfferDiscountDisplay(
+                            priceAmountMicros = selectedOffer.priceAmountMicros,
+                            fullPriceMicros = selectedOffer.fullPriceMicros,
+                            currencyCode = selectedOffer.priceCurrencyCode,
+                            percentageDiscount = selectedOffer.discountDisplayInfo?.percentageDiscount,
+                            formattedDiscountAmount = selectedOffer.discountDisplayInfo?.discountAmount?.formattedDiscountAmount
+                        )
                         offersMap[details.productId] = StoreProductOffer(
                             productId = details.productId,
                             formattedPrice = offerPrice,
-                            isAvailableInPlay = true
+                            isAvailableInPlay = true,
+                            formattedFullPrice = discountMetadata.first,
+                            discountBadge = discountMetadata.second
                         )
                     }
                 }
@@ -279,6 +296,14 @@ class PlayBillingManager(
             }
             refreshPurchases()
         }
+    }
+
+    private fun selectBestOneTimeOffer(details: ProductDetails): ProductDetails.OneTimePurchaseOfferDetails? {
+        val list = details.oneTimePurchaseOfferDetailsList
+        if (!list.isNullOrEmpty()) {
+            return list.minByOrNull { it.priceAmountMicros } ?: list.first()
+        }
+        return details.oneTimePurchaseOfferDetails
     }
 
     fun launchPurchase(activity: Activity?, productId: String) {
@@ -302,7 +327,7 @@ class PlayBillingManager(
             onBillingMessage("This SKU ($productId) needs to be published in Play Console first.")
             return
         }
-        val offerToken = details.oneTimePurchaseOfferDetailsList?.firstOrNull()?.offerToken
+        val offerToken = selectBestOneTimeOffer(details)?.offerToken
         val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(details)
             .apply {
@@ -514,5 +539,43 @@ class PlayBillingManager(
         if (billingClient.isReady) {
             billingClient.endConnection()
         }
+    }
+}
+
+internal fun buildOfferDiscountDisplay(
+    priceAmountMicros: Long,
+    fullPriceMicros: Long?,
+    currencyCode: String,
+    percentageDiscount: Int?,
+    formattedDiscountAmount: String?
+): Pair<String?, String?> {
+    if (fullPriceMicros == null || fullPriceMicros <= priceAmountMicros || priceAmountMicros < 0L) {
+        return null to null
+    }
+    val formattedFull = formatMicrosPrice(fullPriceMicros, currencyCode)
+    val badge = when {
+        percentageDiscount != null && percentageDiscount > 0 -> "$percentageDiscount% OFF"
+        !formattedDiscountAmount.isNullOrBlank() -> "SAVE $formattedDiscountAmount"
+        else -> {
+            val computedPct = (((fullPriceMicros - priceAmountMicros) * 100.0) / fullPriceMicros).roundToInt()
+            if (computedPct > 0) "$computedPct% OFF" else null
+        }
+    }
+    return formattedFull to badge
+}
+
+internal fun formatMicrosPrice(micros: Long, currencyCode: String): String? {
+    if (micros <= 0L || currencyCode.isBlank()) return null
+    return try {
+        val currency = Currency.getInstance(currencyCode.uppercase(Locale.US))
+        val formatter = NumberFormat.getCurrencyInstance(Locale.getDefault()).apply {
+            this.currency = currency
+            val fractionDigits = currency.defaultFractionDigits.coerceAtLeast(0)
+            maximumFractionDigits = fractionDigits
+            minimumFractionDigits = if (micros % 1_000_000L == 0L) 0 else fractionDigits
+        }
+        formatter.format(micros / 1_000_000.0)
+    } catch (_: Exception) {
+        null
     }
 }

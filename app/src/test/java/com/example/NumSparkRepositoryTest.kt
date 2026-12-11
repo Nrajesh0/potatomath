@@ -24,6 +24,7 @@ import com.example.data.model.QuestCampaignCatalog
 import com.example.data.model.QuestNode
 import com.example.data.model.QuestRuleType
 import com.example.data.model.RewardCategory
+import com.example.billing.buildOfferDiscountDisplay
 import com.example.cloud.UserCloudBackup
 import com.example.cloud.isSameProgressSnapshot
 import com.example.cloud.isValidEmailFormat
@@ -1427,6 +1428,39 @@ class NumSparkRepositoryTest {
 
         assertTrue(isSameProgressSnapshot(local, matchingCloud))
         assertFalse(isSameProgressSnapshot(local, divergedCloud))
+    }
+
+    @Test
+    fun buildOfferDiscountDisplay_returnsFormattedFullPriceAndBadgeForPlayDiscount() {
+        val (fullPricePct, pctBadge) = buildOfferDiscountDisplay(
+            priceAmountMicros = 79_000_000L,
+            fullPriceMicros = 129_000_000L,
+            currencyCode = "INR",
+            percentageDiscount = 39,
+            formattedDiscountAmount = null
+        )
+        assertFalse(fullPricePct.isNullOrBlank())
+        assertTrue(fullPricePct!!.contains("129"))
+        assertEquals("39% OFF", pctBadge)
+
+        val (_, amtBadge) = buildOfferDiscountDisplay(
+            priceAmountMicros = 1_990_000L,
+            fullPriceMicros = 2_990_000L,
+            currencyCode = "USD",
+            percentageDiscount = null,
+            formattedDiscountAmount = "$1.00"
+        )
+        assertEquals("SAVE $1.00", amtBadge)
+
+        val (noneFull, noneBadge) = buildOfferDiscountDisplay(
+            priceAmountMicros = 990_000L,
+            fullPriceMicros = null,
+            currencyCode = "USD",
+            percentageDiscount = null,
+            formattedDiscountAmount = null
+        )
+        assertEquals(null, noneFull)
+        assertEquals(null, noneBadge)
     }
 }
 
