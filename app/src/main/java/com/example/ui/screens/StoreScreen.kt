@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,7 +34,6 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -108,12 +107,13 @@ fun StoreScreen(
     remoteFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
     isSignedIn: Boolean = false,
     onPurchasePack: (android.app.Activity?, String) -> Unit = { _, _ -> },
+    onRetryBilling: () -> Unit = {},
     onDismissRefundNotice: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
-    val activity = LocalContext.current as? android.app.Activity
+    val activity = LocalActivity.current
     var selectedTab by remember { mutableStateOf(StoreTab.FEATURED) }
     var selectedCoatFilter by remember { mutableStateOf(CoatFilter.ALL) }
 
@@ -164,6 +164,16 @@ fun StoreScreen(
     }
 
     val storeCurrencyPacks = remember { StorePackCatalog.packs }
+    val isLoadingPrices = billingState.isConnecting || billingState.isLoadingOffers
+
+    fun checkoutLabel(productId: String): String = when {
+        billingState.isPurchasingProductId == productId -> "Opening..."
+        productId in billingState.pendingProductIds -> "Pending..."
+        isLoadingPrices -> "Loading..."
+        !billingState.hasLiveOffer(productId) -> "Unavailable"
+        !isSignedIn -> "Sign in"
+        else -> billingState.offers.getValue(productId).formattedPrice
+    }
 
     AtmosphericScreenCanvas(modifier = modifier, auraColor = Color(0xFF38BDF8)) {
         LazyColumn(
@@ -472,170 +482,85 @@ fun StoreScreen(
                 SectionHeader(
                     title = "Gem & Coin Packs",
                     subtitle = when {
-                        !remoteFlags.storeCurrencyPacksEnabled -> "Starter bundles & currency packs launching soon"
-                        !isSignedIn -> "Sign in to buy, verify & sync packs"
-                        else -> billingState.statusNotice ?: "Verified via Google Play Billing"
+                        !remoteFlags.storeCurrencyPacksEnabled -> "Purchases are temporarily unavailable."
+                        isLoadingPrices -> "Loading prices from Google Play…"
+                        billingState.statusNotice != null -> billingState.statusNotice
+                        !isSignedIn -> "Sign in to buy packs with Google Play."
+                        else -> "Checkout through Google Play."
                     }
                 )
             }
 
-            if (!remoteFlags.storeCurrencyPacksEnabled) {
+            if (billingState.pendingProductIds.isNotEmpty()) {
                 item {
-                    ObsidianHeroCard(
-                        glowColor = Color(0xFF38BDF8),
-                        contentPadding = PaddingValues(18.dp),
+                    val pendingNames = billingState.pendingProductIds.mapNotNull { pid ->
+                        StorePackCatalog.byProductId(pid)?.title ?: pid
+                    }.joinToString(", ")
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.skySoft,
+                        border = BorderStroke(1.dp, palette.sky.copy(alpha = 0.4f)),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .testTag("store_packs_coming_soon_card")
+                            .testTag("store_pending_purchase_banner")
                     ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(
-                                                Brush.linearGradient(
-                                                    colors = listOf(
-                                                        Color(0xFF38BDF8).copy(alpha = 0.25f),
-                                                        Color(0xFFF59E0B).copy(alpha = 0.24f)
-                                                    )
-                                                )
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Diamond,
-                                            contentDescription = null,
-                                            tint = Color(0xFF38BDF8),
-                                            modifier = Modifier.size(22.dp)
-                                        )
-                                    }
-                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                        Text(
-                                            text = "Starter Pack & Currency Vaults",
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontFamily = BricolageFontFamily,
-                                                fontWeight = FontWeight.ExtraBold
-                                            ),
-                                            color = palette.heroInk
-                                        )
-                                        Text(
-                                            text = "50 Gems + 2,000 Coins bundle · Gem Pouches · Coin Treasury",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.heroMutedInk,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(999.dp),
-                                    color = palette.heroAccent.copy(alpha = 0.16f),
-                                    border = BorderStroke(1.dp, palette.heroAccent.copy(alpha = 0.35f))
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Schedule,
-                                            contentDescription = null,
-                                            tint = palette.heroAccent,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Text(
-                                            text = "COMING SOON",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                letterSpacing = 0.5.sp
-                                            ),
-                                            color = palette.heroAccent,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-                            Text(
-                                text = "Store purchases are launching soon. In the meantime, earn free Coins and Gems every day from Quests, Daily Workout chests, and Missions!",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.heroMutedInk
-                            )
-                        }
+                        Text(
+                            text = "Payment pending confirmation in Google Play ($pendingNames). Your pack will deliver automatically once payment settles.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.skyDeep,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        )
                     }
                 }
-            } else {
-                if (billingState.pendingProductIds.isNotEmpty()) {
-                    item {
-                        val pendingNames = billingState.pendingProductIds.mapNotNull { pid ->
-                            StorePackCatalog.byProductId(pid)?.title ?: pid
-                        }.joinToString(", ")
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = palette.skySoft,
-                            border = BorderStroke(1.dp, palette.sky.copy(alpha = 0.4f)),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("store_pending_purchase_banner")
-                        ) {
-                            Text(
-                                text = "Payment pending confirmation in Google Play ($pendingNames). Your pack will deliver automatically once payment settles.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.skyDeep,
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
-                            )
-                        }
-                    }
-                }
+            }
 
-                val refundedNotice = billingState.refundedNotice
-                if (refundedNotice != null) {
-                    item {
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = palette.coralSoft,
-                            border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.4f)),
+            val refundedNotice = billingState.refundedNotice
+            if (refundedNotice != null) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = palette.coralSoft,
+                        border = BorderStroke(1.dp, palette.coral.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("store_refunded_notice_banner")
+                    ) {
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("store_refunded_notice_banner")
+                                .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            Text(
+                                text = refundedNotice,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.coralDeep,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = onDismissRefundNotice,
+                                modifier = Modifier.testTag("store_dismiss_refund_notice")
                             ) {
                                 Text(
-                                    text = refundedNotice,
-                                    style = MaterialTheme.typography.bodySmall,
+                                    text = "Dismiss",
                                     color = palette.coralDeep,
-                                    modifier = Modifier.weight(1f)
+                                    fontWeight = FontWeight.Bold
                                 )
-                                TextButton(
-                                    onClick = onDismissRefundNotice,
-                                    modifier = Modifier.testTag("store_dismiss_refund_notice")
-                                ) {
-                                    Text(
-                                        text = "Dismiss",
-                                        color = palette.coralDeep,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
                             }
+                        }
+                    }
+                }
+            }
+
+            if (remoteFlags.storeCurrencyPacksEnabled) {
+                if (!isLoadingPrices && billingState.statusNotice != null && billingState.offers.isEmpty()) {
+                    item {
+                        TextButton(
+                            onClick = onRetryBilling,
+                            modifier = Modifier.testTag("store_retry_billing")
+                        ) {
+                            Text("Retry Google Play")
                         }
                     }
                 }
@@ -646,14 +571,7 @@ fun StoreScreen(
                 items(bundlePacks, key = { it.productId }) { pack ->
                     val accentColor = Color(0xFF10B981)
                     val liveOffer = billingState.offers[pack.productId]
-                    val isPurchasingThis = billingState.isPurchasingProductId == pack.productId
-                    val isPendingThis = pack.productId in billingState.pendingProductIds
-                    val buttonText = when {
-                        isPurchasingThis -> "Opening..."
-                        isPendingThis -> "Pending..."
-                        liveOffer != null -> liveOffer.formattedPrice
-                        else -> "Get Bundle"
-                    }
+                    val buttonText = checkoutLabel(pack.productId)
                     val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
                     val isPlayDiscountActive = liveOffer?.discountBadge != null
                     CleanCard(
@@ -752,7 +670,7 @@ fun StoreScreen(
                                     }
                                     ChunkyButton(
                                         text = buttonText,
-                                        enabled = !isPurchasingThis && !isPendingThis,
+                                        enabled = billingState.canStartCheckout(pack.productId),
                                         containerColor = accentColor,
                                         contentColor = Color.White,
                                         height = 46.dp,
@@ -785,14 +703,7 @@ fun StoreScreen(
                                 else -> Color(0xFFF59E0B)
                             }
                             val liveOffer = billingState.offers[pack.productId]
-                            val isPurchasingThis = billingState.isPurchasingProductId == pack.productId
-                            val isPendingThis = pack.productId in billingState.pendingProductIds
-                            val buttonText = when {
-                                isPurchasingThis -> "Opening..."
-                                isPendingThis -> "Pending..."
-                                liveOffer != null -> liveOffer.formattedPrice
-                                else -> "Get Pack"
-                            }
+                            val buttonText = checkoutLabel(pack.productId)
                             val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
                             val isPlayDiscountActive = liveOffer?.discountBadge != null
                             CleanCard(
@@ -889,7 +800,7 @@ fun StoreScreen(
                                     Spacer(Modifier.weight(1f))
                                     ChunkyButton(
                                         text = buttonText,
-                                        enabled = !isPurchasingThis && !isPendingThis,
+                                        enabled = billingState.canStartCheckout(pack.productId),
                                         containerColor = accentColor,
                                         contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
                                         height = 48.dp,

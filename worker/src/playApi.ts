@@ -57,10 +57,7 @@ export async function consumePlayProductPurchase(
     method: "POST",
     headers: { Authorization: `Bearer ${accessToken}` },
   });
-  if (res.ok || res.status === 400 || res.status === 404 || res.status === 410) {
-    return true;
-  }
-  return false;
+  return res.ok;
 }
 
 export async function listPlayVoidedPurchases(

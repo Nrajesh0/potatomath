@@ -59,12 +59,20 @@ data class StoreProductOffer(
 data class BillingUiState(
     val isBillingReady: Boolean = false,
     val isConnecting: Boolean = false,
+    val isLoadingOffers: Boolean = false,
     val isPurchasingProductId: String? = null,
     val offers: Map<String, StoreProductOffer> = emptyMap(),
     val pendingProductIds: Set<String> = emptySet(),
     val refundedNotice: String? = null,
     val statusNotice: String? = null
-)
+) {
+    fun hasLiveOffer(productId: String): Boolean = isBillingReady &&
+        offers[productId]?.let { it.isAvailableInPlay && it.formattedPrice.isNotBlank() } == true
+
+    fun canStartCheckout(productId: String): Boolean =
+        !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
+            productId !in pendingProductIds && hasLiveOffer(productId)
+}
 
 object StorePackCatalog {
     val packs = listOf(
@@ -157,7 +165,7 @@ class PlayBillingManager(
     private val productDetailsCache = mutableMapOf<String, ProductDetails>()
     private val processingTokens: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
-    private val _uiState = MutableStateFlow(BillingUiState(isConnecting = true))
+    private val _uiState = MutableStateFlow(BillingUiState())
     val uiState: StateFlow<BillingUiState> = _uiState.asStateFlow()
 
     private val billingClient: BillingClient = BillingClient.newBuilder(appContext)
@@ -171,11 +179,13 @@ class PlayBillingManager(
         .build()
 
     fun start() {
+        if (_uiState.value.isConnecting || _uiState.value.isLoadingOffers) return
         if (billingClient.isReady) {
+            _uiState.value = _uiState.value.copy(isBillingReady = true)
             queryCatalogAndPendingPurchases()
             return
         }
-        _uiState.value = _uiState.value.copy(isConnecting = true)
+        _uiState.value = _uiState.value.copy(isConnecting = true, statusNotice = null)
         billingClient.startConnection(object : BillingClientStateListener {
             override fun onBillingSetupFinished(billingResult: BillingResult) {
                 if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
@@ -187,22 +197,26 @@ class PlayBillingManager(
                     queryCatalogAndPendingPurchases()
                 } else {
                     Log.w(TAG, "Play Billing unavailable (${billingResult.responseCode}): ${billingResult.debugMessage}")
-                    _uiState.value = _uiState.value.copy(
-                        isBillingReady = false,
-                        isConnecting = false,
-                        statusNotice = "Google Play Billing activates after Play Console internal testing setup."
-                    )
+                    markBillingUnavailable()
                 }
             }
 
             override fun onBillingServiceDisconnected() {
                 Log.w(TAG, "Play Billing service disconnected")
-                _uiState.value = _uiState.value.copy(
-                    isBillingReady = false,
-                    isConnecting = false
-                )
+                markBillingUnavailable()
             }
         })
+    }
+
+    private fun markBillingUnavailable() {
+        productDetailsCache.clear()
+        _uiState.value = _uiState.value.copy(
+            isBillingReady = false,
+            isConnecting = false,
+            isLoadingOffers = false,
+            offers = emptyMap(),
+            statusNotice = "Couldn't connect to Google Play."
+        )
     }
 
     fun refreshPurchases() {
@@ -260,6 +274,8 @@ class PlayBillingManager(
     }
 
     private fun queryCatalogAndPendingPurchases() {
+        if (_uiState.value.isLoadingOffers) return
+        _uiState.value = _uiState.value.copy(isLoadingOffers = true, statusNotice = null)
         val productList = StorePackCatalog.packs.map { pack ->
             QueryProductDetailsParams.Product.newBuilder()
                 .setProductId(pack.productId)
@@ -271,6 +287,11 @@ class PlayBillingManager(
             .build()
 
         billingClient.queryProductDetailsAsync(queryParams) { result, queryProductDetailsResult ->
+            if (!billingClient.isReady) {
+                markBillingUnavailable()
+                return@queryProductDetailsAsync
+            }
+            productDetailsCache.clear()
             if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                 val offersMap = mutableMapOf<String, StoreProductOffer>()
                 queryProductDetailsResult.productDetailsList.forEach { details ->
@@ -295,13 +316,19 @@ class PlayBillingManager(
                     }
                 }
                 _uiState.value = _uiState.value.copy(
+                    isLoadingOffers = false,
                     offers = offersMap,
                     statusNotice = if (offersMap.isEmpty()) {
-                        "Products appear with live pricing once configured in Google Play Console."
+                        "Google Play has no packs available right now."
                     } else null
                 )
             } else {
                 Log.w(TAG, "queryProductDetailsAsync failed: ${result.responseCode} ${result.debugMessage}")
+                _uiState.value = _uiState.value.copy(
+                    isLoadingOffers = false,
+                    offers = emptyMap(),
+                    statusNotice = "Couldn't load prices from Google Play."
+                )
             }
             refreshPurchases()
         }
@@ -316,6 +343,7 @@ class PlayBillingManager(
     }
 
     fun launchPurchase(activity: Activity?, productId: String) {
+        if (_uiState.value.isPurchasingProductId != null || productId in _uiState.value.pendingProductIds) return
         val uid = Firebase.auth.currentUser?.uid
         if (uid.isNullOrBlank()) {
             onRequireSignIn()
@@ -327,16 +355,17 @@ class PlayBillingManager(
         }
         if (!billingClient.isReady) {
             start()
-            onBillingMessage("Play Store Billing isn't ready yet on this build.")
+            onBillingMessage("Couldn't connect to Google Play. Try again in a moment.")
             return
         }
         val details = productDetailsCache[productId]
-        if (details == null) {
+        val offer = details?.let(::selectBestOneTimeOffer)
+        if (details == null || offer == null || offer.formattedPrice.isBlank()) {
             queryCatalogAndPendingPurchases()
-            onBillingMessage("This SKU ($productId) needs to be published in Play Console first.")
+            onBillingMessage("This pack is currently unavailable in Google Play.")
             return
         }
-        val offerToken = selectBestOneTimeOffer(details)?.offerToken
+        val offerToken = offer.offerToken
         val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(details)
             .apply {
@@ -547,9 +576,7 @@ class PlayBillingManager(
 
     fun release() {
         scope.cancel()
-        if (billingClient.isReady) {
-            billingClient.endConnection()
-        }
+        billingClient.endConnection()
     }
 }
 

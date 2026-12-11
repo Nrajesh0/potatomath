@@ -24,7 +24,9 @@ import com.example.data.model.QuestCampaignCatalog
 import com.example.data.model.QuestNode
 import com.example.data.model.QuestRuleType
 import com.example.data.model.RewardCategory
+import com.example.billing.BillingUiState
 import com.example.billing.StorePackCatalog
+import com.example.billing.StoreProductOffer
 import com.example.billing.buildOfferDiscountDisplay
 import com.example.cloud.RemoteFeatureFlags
 import com.example.cloud.UserCloudBackup
@@ -1487,10 +1489,24 @@ class NumSparkRepositoryTest {
     }
 
     @Test
-    fun remoteFeatureFlags_defaultComingSoonForStorePacksAndLeaderboard() {
+    fun remoteFeatureFlags_enableStorePacksAndKeepLeaderboardOptIn() {
         val defaults = RemoteFeatureFlags()
-        assertFalse(defaults.storeCurrencyPacksEnabled)
+        assertTrue(defaults.storeCurrencyPacksEnabled)
         assertFalse(defaults.weeklyLeaderboardEnabled)
+    }
+
+    @Test
+    fun storeCheckout_requiresLivePriceAndBlocksWhileAnotherCheckoutIsOpen() {
+        val id = "pack_bundle_starter"
+        val offer = StoreProductOffer(id, "₹99.00", isAvailableInPlay = true)
+        val ready = BillingUiState(isBillingReady = true, offers = mapOf(id to offer))
+
+        assertTrue(ready.canStartCheckout(id))
+        assertFalse(ready.canStartCheckout("pack_coins_treasury"))
+        assertFalse(ready.copy(isBillingReady = false).canStartCheckout(id))
+        assertFalse(ready.copy(isLoadingOffers = true).canStartCheckout(id))
+        assertFalse(ready.copy(pendingProductIds = setOf(id)).canStartCheckout(id))
+        assertFalse(ready.copy(isPurchasingProductId = "pack_gems_starter").canStartCheckout(id))
     }
 }
 

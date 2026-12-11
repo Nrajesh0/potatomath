@@ -22,6 +22,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
+import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
@@ -30,7 +31,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
 import java.security.MessageDigest
+import java.util.Date
 import java.util.TimeZone
+import java.util.UUID
 
 enum class CloudRestoreStrategy {
     MERGE_BOTH,
@@ -101,7 +104,7 @@ private data class SubcollectionSyncSnapshot(
     val cloudSyncVersion: Long,
     val localRevision: Long = -1L,
     val quests: Map<String, CloudQuestNode>,
-    val sessionIds: Set<String>,
+    val sessions: Map<String, CloudSessionRecord>,
     val missions: Map<String, CloudMissionRecord>,
     val opStats: Map<String, CloudOperationStat>,
     val memoryFacts: Map<String, CloudMemoryFact>,
@@ -231,7 +234,7 @@ class CloudSyncRepository(
         uid = uid,
         cloudSyncVersion = cloudSyncVersion,
         quests = cloudQuests.associateBy { it.id.ifBlank { safeDocId(it.nodeId) } },
-        sessionIds = cloudSessions.mapTo(HashSet()) {
+        sessions = cloudSessions.associateBy {
             it.id.ifBlank { sessionDocIdFor(it.timestampMillis, it.mode) }
         },
         missions = cloudMissions.associateBy { it.id.ifBlank { safeDocId(it.missionKey) } },
@@ -241,6 +244,9 @@ class CloudSyncRepository(
             it.id.ifBlank { it.mistakeId.ifBlank { deterministicHashId("m", it.expression) } }
         }
     )
+
+    private fun backupRoot(user: DocumentReference, snapshotId: String?): DocumentReference =
+        if (snapshotId.isNullOrBlank()) user else user.collection("backup_snapshots").document(snapshotId)
 
     private suspend fun fetchSubcollectionSyncSnapshot(
         uid: String,
@@ -294,6 +300,29 @@ class CloudSyncRepository(
                 }
             }
             batch.commit().await()
+        }
+    }
+
+    private suspend fun pruneInactiveBackupSnapshot(user: DocumentReference, activeSnapshotId: String) {
+        try {
+            val cutoff = Date(System.currentTimeMillis() - 48 * 60 * 60 * 1000L)
+            val oldSnapshot = user.collection("backup_snapshots")
+                .whereLessThan("createdAt", cutoff).limit(2).get(Source.SERVER).await()
+                .documents.firstOrNull { it.id != activeSnapshotId } ?: return
+            val collections = listOf("quests", "sessions", "missions", "op_stats", "memory_facts", "mistakes")
+            for (collection in collections) {
+                val records = oldSnapshot.reference.collection(collection).get(Source.SERVER).await()
+                for (chunk in records.documents.chunked(350)) {
+                    val batch = db.batch()
+                    chunk.forEach { batch.delete(it.reference) }
+                    batch.commit().await()
+                }
+            }
+            oldSnapshot.reference.delete().await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Cleanup is opportunistic. Account deletion also removes staged backups.
         }
     }
 
@@ -364,7 +393,7 @@ class CloudSyncRepository(
                     level = profile.level,
                     xp = profile.xp,
                     questCount = baseline.quests.size,
-                    sessionCount = baseline.sessionIds.size,
+                    sessionCount = baseline.sessions.size,
                     restoredFromCloud = false,
                     heldCoins = profile.heldCoins,
                     heldGems = profile.heldGems,
@@ -436,20 +465,22 @@ class CloudSyncRepository(
                 throw CloudSyncVersionConflictException()
             }
 
-            val baseline = preloadedBaseline?.takeIf { it.uid == uid }
+            val cloudSnapshotId = existingBeforePush.getString("backupSnapshotId")
+            val recordsRoot = backupRoot(userDocRef, cloudSnapshotId)
+            val baseline = preloadedBaseline?.takeIf { it.uid == uid && it.cloudSyncVersion == observedVersion }
                 ?: if (observedVersion == 0L) {
                     SubcollectionSyncSnapshot(
                         uid = uid,
                         cloudSyncVersion = 0L,
                         quests = emptyMap(),
-                        sessionIds = emptySet(),
+                        sessions = emptyMap(),
                         missions = emptyMap(),
                         opStats = emptyMap(),
                         memoryFacts = emptyMap(),
                         mistakes = emptyMap()
                     )
                 } else {
-                    fetchSubcollectionSyncSnapshot(uid, userDocRef, observedVersion)
+                    fetchSubcollectionSyncSnapshot(uid, recordsRoot, observedVersion)
                 }
 
             val batchOps = mutableListOf<BatchWriteOp>()
@@ -467,18 +498,18 @@ class CloudSyncRepository(
                 )
                 val existingQuest = baseline.quests[safeNodeId]
                 if (existingQuest == null) {
-                    batchOps.add(BatchWriteOp.Set(userDocRef.collection("quests").document(safeNodeId), questModel.toCreateMap()))
+                    batchOps.add(BatchWriteOp.Set(recordsRoot.collection("quests").document(safeNodeId), questModel.toCreateMap()))
                     nextQuestsMap[safeNodeId] = questModel
                 } else if (!sameQuestState(existingQuest, questModel)) {
-                    batchOps.add(BatchWriteOp.Update(userDocRef.collection("quests").document(safeNodeId), questModel.toUpdateMap()))
+                    batchOps.add(BatchWriteOp.Update(recordsRoot.collection("quests").document(safeNodeId), questModel.toUpdateMap()))
                     nextQuestsMap[safeNodeId] = questModel
                 }
             }
 
-            val nextSessionIds = baseline.sessionIds.toMutableSet()
+            val nextSessions = baseline.sessions.toMutableMap()
             sessions.forEach { s ->
                 val sessionDocId = sessionDocIdFor(s.timestampMillis, s.mode)
-                if (sessionDocId !in baseline.sessionIds) {
+                if (sessionDocId !in nextSessions) {
                     val safeCorrect = s.correctCount.coerceAtLeast(0).toLong()
                     val safeWrong = s.wrongCount.coerceAtLeast(0).toLong()
                     val sessionModel = CloudSessionRecord(
@@ -503,8 +534,8 @@ class CloudSyncRepository(
                         wonBotMatch = s.wonBotMatch,
                         questNodeId = s.questNodeId
                     )
-                    batchOps.add(BatchWriteOp.Set(userDocRef.collection("sessions").document(sessionDocId), sessionModel.toCreateMap()))
-                    nextSessionIds.add(sessionDocId)
+                    batchOps.add(BatchWriteOp.Set(recordsRoot.collection("sessions").document(sessionDocId), sessionModel.toCreateMap()))
+                    nextSessions[sessionDocId] = sessionModel
                 }
             }
 
@@ -526,10 +557,10 @@ class CloudSyncRepository(
                 )
                 val existingMission = baseline.missions[safeMissionId]
                 if (existingMission == null) {
-                    batchOps.add(BatchWriteOp.Set(userDocRef.collection("missions").document(safeMissionId), missionModel.toCreateMap()))
+                    batchOps.add(BatchWriteOp.Set(recordsRoot.collection("missions").document(safeMissionId), missionModel.toCreateMap()))
                     nextMissionsMap[safeMissionId] = missionModel
                 } else if (!sameMissionState(existingMission, missionModel)) {
-                    batchOps.add(BatchWriteOp.Update(userDocRef.collection("missions").document(safeMissionId), missionModel.toUpdateMap()))
+                    batchOps.add(BatchWriteOp.Update(recordsRoot.collection("missions").document(safeMissionId), missionModel.toUpdateMap()))
                     nextMissionsMap[safeMissionId] = missionModel
                 }
             }
@@ -546,10 +577,10 @@ class CloudSyncRepository(
                 )
                 val existingStat = baseline.opStats[safeOpId]
                 if (existingStat == null) {
-                    batchOps.add(BatchWriteOp.Set(userDocRef.collection("op_stats").document(safeOpId), statModel.toCreateMap()))
+                    batchOps.add(BatchWriteOp.Set(recordsRoot.collection("op_stats").document(safeOpId), statModel.toCreateMap()))
                     nextOpStatsMap[safeOpId] = statModel
                 } else if (!sameOpStatState(existingStat, statModel)) {
-                    batchOps.add(BatchWriteOp.Update(userDocRef.collection("op_stats").document(safeOpId), statModel.toUpdateMap()))
+                    batchOps.add(BatchWriteOp.Update(recordsRoot.collection("op_stats").document(safeOpId), statModel.toUpdateMap()))
                     nextOpStatsMap[safeOpId] = statModel
                 }
             }
@@ -571,10 +602,10 @@ class CloudSyncRepository(
                 )
                 val existingFact = baseline.memoryFacts[safeFactId]
                 if (existingFact == null) {
-                    batchOps.add(BatchWriteOp.Set(userDocRef.collection("memory_facts").document(safeFactId), factModel.toCreateMap()))
+                    batchOps.add(BatchWriteOp.Set(recordsRoot.collection("memory_facts").document(safeFactId), factModel.toCreateMap()))
                     nextMemoryFactsMap[safeFactId] = factModel
                 } else if (!sameMemoryFactState(existingFact, factModel)) {
-                    batchOps.add(BatchWriteOp.Update(userDocRef.collection("memory_facts").document(safeFactId), factModel.toUpdateMap()))
+                    batchOps.add(BatchWriteOp.Update(recordsRoot.collection("memory_facts").document(safeFactId), factModel.toUpdateMap()))
                     nextMemoryFactsMap[safeFactId] = factModel
                 }
             }
@@ -597,31 +628,62 @@ class CloudSyncRepository(
                 )
                 val existingMistake = baseline.mistakes[safeMistakeId]
                 if (existingMistake == null) {
-                    batchOps.add(BatchWriteOp.Set(userDocRef.collection("mistakes").document(safeMistakeId), mistakeModel.toCreateMap()))
+                    batchOps.add(BatchWriteOp.Set(recordsRoot.collection("mistakes").document(safeMistakeId), mistakeModel.toCreateMap()))
                     nextMistakesMap[safeMistakeId] = mistakeModel
                 } else if (!sameMistakeState(existingMistake, mistakeModel)) {
-                    batchOps.add(BatchWriteOp.Update(userDocRef.collection("mistakes").document(safeMistakeId), mistakeModel.toUpdateMap()))
+                    batchOps.add(BatchWriteOp.Update(recordsRoot.collection("mistakes").document(safeMistakeId), mistakeModel.toUpdateMap()))
                     nextMistakesMap[safeMistakeId] = mistakeModel
                 }
             }
 
-            path = "${userDocRef.path}/batch_sync"
-            commitBatchedWrites(batchOps)
+            // Small backups commit records and the version together. Large saves stage
+            // a complete copy so that a failed or competing upload cannot change the live backup.
+            val stagedSnapshotId = if (batchOps.size > 200) UUID.randomUUID().toString() else null
+            val stagedRoot = stagedSnapshotId?.let { backupRoot(userDocRef, it) }
+            if (stagedRoot != null) {
+                path = stagedRoot.path
+                stagedRoot.set(mapOf("createdAt" to FieldValue.serverTimestamp())).await()
+                val stagedWrites = buildList {
+                    fun <T> addRecords(collection: String, records: Map<String, T>, createMap: (T) -> Map<String, Any>) {
+                        records.forEach { (id, record) ->
+                            add(BatchWriteOp.Set(stagedRoot.collection(collection).document(id), createMap(record)))
+                        }
+                    }
+                    addRecords("quests", nextQuestsMap, CloudQuestNode::toCreateMap)
+                    addRecords("sessions", nextSessions, CloudSessionRecord::toCreateMap)
+                    addRecords("missions", nextMissionsMap, CloudMissionRecord::toCreateMap)
+                    addRecords("op_stats", nextOpStatsMap, CloudOperationStat::toCreateMap)
+                    addRecords("memory_facts", nextMemoryFactsMap, CloudMemoryFact::toCreateMap)
+                    addRecords("mistakes", nextMistakesMap, CloudMistakeRecord::toCreateMap)
+                }
+                commitBatchedWrites(stagedWrites)
+            }
 
             path = userDocRef.path
             requireUserId()
             val committedVersion = db.runTransaction { transaction ->
                 val existing = transaction.get(userDocRef)
                 val version = if (existing.exists()) existing.getLong("syncVersion") ?: 1L else 0L
-                if (expectedCloudVersion != null && version != expectedCloudVersion) {
+                if (version != observedVersion || existing.getString("backupSnapshotId") != cloudSnapshotId) {
                     throw CloudSyncVersionConflictException()
                 }
                 val nextVersion = version + 1L
                 val nextPayload = payload.copy(syncVersion = nextVersion)
+                val snapshotUpdate = (stagedSnapshotId ?: cloudSnapshotId)?.let {
+                    mapOf("backupSnapshotId" to it, "backupSnapshotVersion" to nextVersion)
+                }.orEmpty()
+                if (stagedRoot == null) {
+                    batchOps.forEach { op ->
+                        when (op) {
+                            is BatchWriteOp.Set -> transaction.set(op.ref, op.data)
+                            is BatchWriteOp.Update -> transaction.update(op.ref, op.data)
+                        }
+                    }
+                }
                 if (existing.exists()) {
-                    transaction.update(userDocRef, nextPayload.toUpdateMap())
+                    transaction.update(userDocRef, nextPayload.toUpdateMap() + snapshotUpdate)
                 } else {
-                    transaction.set(userDocRef, nextPayload.toCreateMap())
+                    transaction.set(userDocRef, nextPayload.toCreateMap() + snapshotUpdate)
                 }
                 nextVersion
             }.await()
@@ -654,7 +716,7 @@ class CloudSyncRepository(
                     cloudSyncVersion = committedVersion,
                     localRevision = postSyncRevision,
                     quests = nextQuestsMap,
-                    sessionIds = nextSessionIds,
+                    sessions = nextSessions,
                     missions = nextMissionsMap,
                     opStats = nextOpStatsMap,
                     memoryFacts = nextMemoryFactsMap,
@@ -663,6 +725,8 @@ class CloudSyncRepository(
             } else {
                 null
             }
+
+            if (stagedSnapshotId != null) pruneInactiveBackupSnapshot(userDocRef, stagedSnapshotId)
 
             Result.success(
                 CloudSyncSummary(
@@ -710,6 +774,7 @@ class CloudSyncRepository(
                 return pushBackupToCloud(expectedCloudVersion = 0L)
             }
 
+            val recordsRoot = backupRoot(userDocRef, cloudSnap.getString("backupSnapshotId"))
             val (
                 cloudQuests,
                 cloudSessions,
@@ -721,27 +786,27 @@ class CloudSyncRepository(
                 cloudEventsSnap
             ) = coroutineScope {
                 val questsDeferred = async {
-                    userDocRef.collection("quests").get(Source.SERVER).await()
+                    recordsRoot.collection("quests").get(Source.SERVER).await()
                         .toObjects(CloudQuestNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val sessionsDeferred = async {
-                    userDocRef.collection("sessions").get(Source.SERVER).await()
+                    recordsRoot.collection("sessions").get(Source.SERVER).await()
                         .toObjects(CloudSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val missionsDeferred = async {
-                    userDocRef.collection("missions").get(Source.SERVER).await()
+                    recordsRoot.collection("missions").get(Source.SERVER).await()
                         .toObjects(CloudMissionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val opStatsDeferred = async {
-                    userDocRef.collection("op_stats").get(Source.SERVER).await()
+                    recordsRoot.collection("op_stats").get(Source.SERVER).await()
                         .toObjects(CloudOperationStat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val memoryDeferred = async {
-                    userDocRef.collection("memory_facts").get(Source.SERVER).await()
+                    recordsRoot.collection("memory_facts").get(Source.SERVER).await()
                         .toObjects(CloudMemoryFact::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val mistakesDeferred = async {
-                    userDocRef.collection("mistakes").get(Source.SERVER).await()
+                    recordsRoot.collection("mistakes").get(Source.SERVER).await()
                         .toObjects(CloudMistakeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val receiptsDeferred = async {
@@ -1166,20 +1231,24 @@ class CloudSyncRepository(
             }
             val pendingProducts = (map["pendingProductIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
             val newlyCredited = (map["newlyCreditedCount"] as? Number)?.toInt() ?: 0
+            val serverPurchasedCoins = (map["serverPurchasedCoins"] as? Number)?.toInt() ?: profileSnapshot.purchasedCoinsSynced
+            val serverPurchasedGems = (map["serverPurchasedGems"] as? Number)?.toInt() ?: profileSnapshot.purchasedGemsSynced
+            val purchaseBalanceChanged = serverPurchasedCoins != profileSnapshot.purchasedCoinsSynced ||
+                serverPurchasedGems != profileSnapshot.purchasedGemsSynced
 
             refundedHashes.forEach { tokenHash ->
                 localDao.applyRefundedPlayPurchaseAtomically(tokenHash = tokenHash, productId = "")
             }
             partialAdjustments.forEach { localDao.upsertCreditedPurchase(it) }
-            if (newlyCredited > 0 || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
+            if (newlyCredited > 0 || purchaseBalanceChanged || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
                 localDao.reconcileServerWalletAtomically(
                     expectedRevision = revisionSnapshot,
                     acceptedEventIds = emptySet(),
                     heldEventIds = emptySet(),
                     serverSparkCoins = (map["serverSparkCoins"] as? Number)?.toInt() ?: profileSnapshot.sparkCoins,
                     serverSparkGems = (map["serverSparkGems"] as? Number)?.toInt() ?: profileSnapshot.sparkGems,
-                    serverPurchasedCoins = (map["serverPurchasedCoins"] as? Number)?.toInt() ?: profileSnapshot.purchasedCoinsSynced,
-                    serverPurchasedGems = (map["serverPurchasedGems"] as? Number)?.toInt() ?: profileSnapshot.purchasedGemsSynced,
+                    serverPurchasedCoins = serverPurchasedCoins,
+                    serverPurchasedGems = serverPurchasedGems,
                     serverEarnedCoins = (map["earnedCoins"] as? Number)?.toInt() ?: profileSnapshot.earnedCoins,
                     serverSpentCoins = (map["spentCoins"] as? Number)?.toInt() ?: profileSnapshot.spentCoins,
                     serverEarnedGems = (map["earnedGems"] as? Number)?.toInt() ?: profileSnapshot.earnedGems,
@@ -1198,8 +1267,8 @@ class CloudSyncRepository(
                     refundedTokenHashes = refundedHashes,
                     serverSparkCoins = (map["serverSparkCoins"] as? Number)?.toInt() ?: profileSnapshot.sparkCoins,
                     serverSparkGems = (map["serverSparkGems"] as? Number)?.toInt() ?: profileSnapshot.sparkGems,
-                    serverPurchasedCoins = (map["serverPurchasedCoins"] as? Number)?.toInt() ?: profileSnapshot.purchasedCoinsSynced,
-                    serverPurchasedGems = (map["serverPurchasedGems"] as? Number)?.toInt() ?: profileSnapshot.purchasedGemsSynced,
+                    serverPurchasedCoins = serverPurchasedCoins,
+                    serverPurchasedGems = serverPurchasedGems,
                     heldCoins = (map["heldCoins"] as? Number)?.toInt() ?: 0,
                     heldGems = (map["heldGems"] as? Number)?.toInt() ?: 0,
                     heldReason = (map["heldReason"] as? String).orEmpty()
@@ -1228,12 +1297,13 @@ class CloudSyncRepository(
                 )
                 deleted = res["deleted"] as? Boolean ?: false
                 val continuationRequired = res["continuationRequired"] as? Boolean ?: false
-                if (deleted || !continuationRequired) {
+                val retryLater = res["retryLater"] as? Boolean ?: false
+                if (deleted || !continuationRequired || retryLater) {
                     break
                 }
             }
             check(deleted) {
-                "Account cleanup did not finish deleting all cloud records. Please tap Delete Account again."
+                "Your account deletion is queued. Cloud cleanup will continue automatically."
             }
             cachedSyncSnapshot = null
             if (appContext != null) {

@@ -163,6 +163,57 @@ service cloud.firestore {
         isValidTimestamp(data.updatedAt);
     }
 
+    function validBackupPointer(userId, data) {
+      return !('backupSnapshotId' in data) ||
+        (isValidId(data.backupSnapshotId) &&
+          data.backupSnapshotVersion == data.syncVersion &&
+          exists(/databases/$(database)/documents/users/$(userId)/backup_snapshots/$(data.backupSnapshotId)));
+    }
+
+    function canAccessLegacyBackup(userId) {
+      let user = /databases/$(database)/documents/users/$(userId);
+      return !exists(user) ||
+        (get(user).data.get('deletingAccount', false) != true && get(user).data.get('backupSnapshotId', '') == '');
+    }
+
+    function snapshotIsActive(userId, snapshotId) {
+      let user = /databases/$(database)/documents/users/$(userId);
+      return exists(user) && get(user).data.get('backupSnapshotId', '') == snapshotId;
+    }
+
+    function snapshotWriteInVersionUpdate(userId, snapshotId) {
+      let user = /databases/$(database)/documents/users/$(userId);
+      return getAfter(user).data.get('backupSnapshotId', '') == snapshotId &&
+        getAfter(user).data.syncVersion == get(user).data.get('syncVersion', 1) + 1;
+    }
+
+    function validSnapshotRecord(category, userId, id, data) {
+      return (category == 'quests' && data.keys().hasOnly([
+          'userId', 'nodeId', 'starsEarned', 'bestScore', 'bestAccuracy', 'consecutiveFailures',
+          'completedAtMillis', 'createdAt', 'updatedAt'
+        ]) && isValidCloudQuestNode(data, userId, id)) ||
+        (category == 'sessions' && data.keys().hasOnly([
+          'userId', 'timestampMillis', 'epochDay', 'mode', 'difficulty', 'durationSeconds', 'totalAnswered',
+          'correctCount', 'wrongCount', 'accuracyPercent', 'score', 'qpm', 'maxCombo', 'peakTier',
+          'xpEarned', 'coinsEarned', 'botName', 'botScore', 'wonBotMatch', 'questNodeId', 'createdAt', 'updatedAt'
+        ]) && isValidCloudSession(data, userId)) ||
+        (category == 'missions' && data.keys().hasOnly([
+          'userId', 'missionKey', 'epochDay', 'periodType', 'missionType', 'title', 'targetCount',
+          'currentCount', 'rewardCoins', 'rewardXp', 'claimed', 'createdAt', 'updatedAt'
+        ]) && isValidCloudMission(data, userId)) ||
+        (category == 'op_stats' && data.keys().hasOnly([
+          'userId', 'operation', 'totalAttempts', 'correctAttempts', 'totalResponseMs', 'createdAt', 'updatedAt'
+        ]) && isValidCloudOpStat(data, userId, id)) ||
+        (category == 'memory_facts' && data.keys().hasOnly([
+          'userId', 'factKey', 'deckId', 'attempts', 'correct', 'streak', 'avgResponseMs', 'bestResponseMs',
+          'nextReviewAtMillis', 'lastPracticedMillis', 'createdAt', 'updatedAt'
+        ]) && isValidCloudMemoryFact(data, userId)) ||
+        (category == 'mistakes' && data.keys().hasOnly([
+          'userId', 'mistakeId', 'expression', 'correctAnswer', 'lastWrongAnswer', 'hint', 'operation',
+          'missCount', 'redemptionStreak', 'mastered', 'lastMissedMillis', 'createdAt', 'updatedAt'
+        ]) && isValidCloudMistake(data, userId, id));
+    }
+
     match /users/{userId} {
       allow get: if isOwner(userId) && isValidId(userId);
       allow list: if isOwner(userId);
@@ -196,7 +247,7 @@ service cloud.firestore {
           'dailyGoalMinutes', 'autoSubmitEnabled', 'hapticsEnabled', 'soundEnabled',
           'musicEnabled', 'musicVolume', 'sfxVolume', 'musicStyleId', 'darkThemeEnabled',
           'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
-          'accentColorId', 'soundPackId', 'syncVersion', 'createdAt', 'updatedAt'
+          'accentColorId', 'soundPackId', 'syncVersion', 'backupSnapshotId', 'backupSnapshotVersion', 'createdAt', 'updatedAt'
         ]) &&
         request.resource.data.sparkCoins == 100 &&
         request.resource.data.sparkGems == 0 &&
@@ -211,11 +262,13 @@ service cloud.firestore {
         (!('heldReason' in request.resource.data) || request.resource.data.heldReason == '') &&
         (!('pendingSpendConflict' in request.resource.data) || request.resource.data.pendingSpendConflict == false) &&
         isValidUserStats(request.resource.data, userId) &&
-        isValidUserOptionals(request.resource.data);
+        isValidUserOptionals(request.resource.data) && validBackupPointer(userId, incoming());
 
       // Cloud coin & gem balances, wallet ledger, held currency, deletion lock, and spend conflict flag are server-only.
       allow update: if isOwner(userId) && isValidId(userId) &&
         resource.data.get('deletingAccount', false) != true &&
+        (!('backupSnapshotId' in existing()) ||
+          ('backupSnapshotId' in incoming() && incoming().syncVersion == existing().syncVersion + 1)) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'xp', 'level',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
@@ -235,19 +288,38 @@ service cloud.firestore {
           'dailyGoalMinutes', 'autoSubmitEnabled', 'hapticsEnabled', 'soundEnabled',
           'musicEnabled', 'musicVolume', 'sfxVolume', 'musicStyleId', 'darkThemeEnabled',
           'mascotVoicesEnabled', 'numpadCalculatorLayout', 'surfaceThemeId',
-          'accentColorId', 'soundPackId', 'syncVersion', 'updatedAt'
+          'accentColorId', 'soundPackId', 'syncVersion', 'backupSnapshotId', 'backupSnapshotVersion', 'updatedAt'
         ]) &&
         isValidUserStats(request.resource.data, userId) &&
-        isValidUserOptionals(request.resource.data);
+        isValidUserOptionals(request.resource.data) && validBackupPointer(userId, incoming());
 
       // The account-deletion callable removes the profile, ledger, and receipts together.
       allow delete: if false;
 
-      match /quests/{nodeId} {
-        allow get: if isOwner(userId) && isValidId(nodeId);
-        allow list: if isOwner(userId);
+      match /backup_snapshots/{snapshotId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidId(snapshotId) && isAccountNotDeleting(userId) &&
+          incoming().keys().hasOnly(['createdAt']) && incoming().createdAt == request.time;
+        allow delete: if isOwner(userId) && isAccountNotDeleting(userId) && !snapshotIsActive(userId, snapshotId);
 
-        allow create: if isOwner(userId) && isValidId(nodeId) && isAccountNotDeleting(userId) &&
+        match /{category}/{id} {
+          allow read: if isOwner(userId);
+          allow create: if isOwner(userId) && isValidId(id) && isValidId(snapshotId) && isAccountNotDeleting(userId) &&
+            exists(/databases/$(database)/documents/users/$(userId)/backup_snapshots/$(snapshotId)) &&
+            (!snapshotIsActive(userId, snapshotId) || snapshotWriteInVersionUpdate(userId, snapshotId)) &&
+            validSnapshotRecord(category, userId, id, incoming());
+          allow update: if isOwner(userId) && isValidId(id) && isValidId(snapshotId) && isAccountNotDeleting(userId) &&
+            snapshotIsActive(userId, snapshotId) && snapshotWriteInVersionUpdate(userId, snapshotId) &&
+            incoming().createdAt == existing().createdAt && validSnapshotRecord(category, userId, id, incoming());
+          allow delete: if isOwner(userId) && isAccountNotDeleting(userId) && !snapshotIsActive(userId, snapshotId);
+        }
+      }
+
+      match /quests/{nodeId} {
+        allow get: if isOwner(userId) && isValidId(nodeId) && canAccessLegacyBackup(userId);
+        allow list: if isOwner(userId) && canAccessLegacyBackup(userId);
+
+        allow create: if isOwner(userId) && isValidId(nodeId) && canAccessLegacyBackup(userId) &&
           incoming().keys().hasAll([
             'userId', 'nodeId', 'starsEarned', 'bestScore', 'bestAccuracy', 'createdAt', 'updatedAt'
           ]) &&
@@ -257,7 +329,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudQuestNode(incoming(), userId, nodeId);
 
-        allow update: if isOwner(userId) && isValidId(nodeId) && isAccountNotDeleting(userId) &&
+        allow update: if isOwner(userId) && isValidId(nodeId) && canAccessLegacyBackup(userId) &&
           incoming().userId == existing().userId &&
           incoming().nodeId == existing().nodeId &&
           incoming().createdAt == existing().createdAt &&
@@ -267,14 +339,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudQuestNode(incoming(), userId, nodeId);
 
-        allow delete: if isOwner(userId) && isValidId(nodeId) && isAccountNotDeleting(userId);
+        allow delete: if isOwner(userId) && isValidId(nodeId) && canAccessLegacyBackup(userId);
       }
 
       match /sessions/{sessionId} {
-        allow get: if isOwner(userId) && isValidId(sessionId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(sessionId) && canAccessLegacyBackup(userId);
+        allow list: if isOwner(userId) && canAccessLegacyBackup(userId);
 
-        allow create: if isOwner(userId) && isValidId(sessionId) && isAccountNotDeleting(userId) &&
+        allow create: if isOwner(userId) && isValidId(sessionId) && canAccessLegacyBackup(userId) &&
           incoming().keys().hasAll([
             'userId', 'timestampMillis', 'epochDay', 'mode', 'difficulty',
             'score', 'qpm', 'accuracyPercent', 'createdAt', 'updatedAt'
@@ -288,7 +360,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudSession(incoming(), userId);
 
-        allow update: if isOwner(userId) && isValidId(sessionId) && isAccountNotDeleting(userId) &&
+        allow update: if isOwner(userId) && isValidId(sessionId) && canAccessLegacyBackup(userId) &&
           incoming().userId == existing().userId &&
           incoming().createdAt == existing().createdAt &&
           incoming().diff(existing()).affectedKeys().hasOnly([
@@ -297,14 +369,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudSession(incoming(), userId);
 
-        allow delete: if isOwner(userId) && isValidId(sessionId) && isAccountNotDeleting(userId);
+        allow delete: if isOwner(userId) && isValidId(sessionId) && canAccessLegacyBackup(userId);
       }
 
       match /missions/{missionId} {
-        allow get: if isOwner(userId) && isValidId(missionId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(missionId) && canAccessLegacyBackup(userId);
+        allow list: if isOwner(userId) && canAccessLegacyBackup(userId);
 
-        allow create: if isOwner(userId) && isValidId(missionId) && isAccountNotDeleting(userId) &&
+        allow create: if isOwner(userId) && isValidId(missionId) && canAccessLegacyBackup(userId) &&
           incoming().keys().hasOnly([
             'userId', 'missionKey', 'epochDay', 'periodType', 'missionType',
             'title', 'targetCount', 'currentCount', 'rewardCoins', 'rewardXp',
@@ -312,7 +384,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMission(incoming(), userId);
 
-        allow update: if isOwner(userId) && isValidId(missionId) && isAccountNotDeleting(userId) &&
+        allow update: if isOwner(userId) && isValidId(missionId) && canAccessLegacyBackup(userId) &&
           incoming().userId == existing().userId &&
           incoming().missionKey == existing().missionKey &&
           incoming().createdAt == existing().createdAt &&
@@ -321,21 +393,21 @@ service cloud.firestore {
           ]) &&
           isValidCloudMission(incoming(), userId);
 
-        allow delete: if isOwner(userId) && isValidId(missionId) && isAccountNotDeleting(userId);
+        allow delete: if isOwner(userId) && isValidId(missionId) && canAccessLegacyBackup(userId);
       }
 
       match /op_stats/{operationId} {
-        allow get: if isOwner(userId) && isValidId(operationId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(operationId) && canAccessLegacyBackup(userId);
+        allow list: if isOwner(userId) && canAccessLegacyBackup(userId);
 
-        allow create: if isOwner(userId) && isValidId(operationId) && isAccountNotDeleting(userId) &&
+        allow create: if isOwner(userId) && isValidId(operationId) && canAccessLegacyBackup(userId) &&
           incoming().keys().hasOnly([
             'userId', 'operation', 'totalAttempts', 'correctAttempts', 'totalResponseMs',
             'createdAt', 'updatedAt'
           ]) &&
           isValidCloudOpStat(incoming(), userId, operationId);
 
-        allow update: if isOwner(userId) && isValidId(operationId) && isAccountNotDeleting(userId) &&
+        allow update: if isOwner(userId) && isValidId(operationId) && canAccessLegacyBackup(userId) &&
           incoming().userId == existing().userId &&
           incoming().operation == existing().operation &&
           incoming().createdAt == existing().createdAt &&
@@ -344,14 +416,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudOpStat(incoming(), userId, operationId);
 
-        allow delete: if isOwner(userId) && isValidId(operationId) && isAccountNotDeleting(userId);
+        allow delete: if isOwner(userId) && isValidId(operationId) && canAccessLegacyBackup(userId);
       }
 
       match /memory_facts/{factId} {
-        allow get: if isOwner(userId) && isValidId(factId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(factId) && canAccessLegacyBackup(userId);
+        allow list: if isOwner(userId) && canAccessLegacyBackup(userId);
 
-        allow create: if isOwner(userId) && isValidId(factId) && isAccountNotDeleting(userId) &&
+        allow create: if isOwner(userId) && isValidId(factId) && canAccessLegacyBackup(userId) &&
           incoming().keys().hasOnly([
             'userId', 'factKey', 'deckId', 'attempts', 'correct', 'streak',
             'avgResponseMs', 'bestResponseMs', 'nextReviewAtMillis', 'lastPracticedMillis',
@@ -359,7 +431,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMemoryFact(incoming(), userId);
 
-        allow update: if isOwner(userId) && isValidId(factId) && isAccountNotDeleting(userId) &&
+        allow update: if isOwner(userId) && isValidId(factId) && canAccessLegacyBackup(userId) &&
           incoming().userId == existing().userId &&
           incoming().factKey == existing().factKey &&
           incoming().createdAt == existing().createdAt &&
@@ -369,14 +441,14 @@ service cloud.firestore {
           ]) &&
           isValidCloudMemoryFact(incoming(), userId);
 
-        allow delete: if isOwner(userId) && isValidId(factId) && isAccountNotDeleting(userId);
+        allow delete: if isOwner(userId) && isValidId(factId) && canAccessLegacyBackup(userId);
       }
 
       match /mistakes/{mistakeId} {
-        allow get: if isOwner(userId) && isValidId(mistakeId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isValidId(mistakeId) && canAccessLegacyBackup(userId);
+        allow list: if isOwner(userId) && canAccessLegacyBackup(userId);
 
-        allow create: if isOwner(userId) && isValidId(mistakeId) && isAccountNotDeleting(userId) &&
+        allow create: if isOwner(userId) && isValidId(mistakeId) && canAccessLegacyBackup(userId) &&
           incoming().keys().hasOnly([
             'userId', 'mistakeId', 'expression', 'correctAnswer', 'lastWrongAnswer',
             'hint', 'operation', 'missCount', 'redemptionStreak', 'mastered',
@@ -384,7 +456,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMistake(incoming(), userId, mistakeId);
 
-        allow update: if isOwner(userId) && isValidId(mistakeId) && isAccountNotDeleting(userId) &&
+        allow update: if isOwner(userId) && isValidId(mistakeId) && canAccessLegacyBackup(userId) &&
           incoming().userId == existing().userId &&
           incoming().mistakeId == existing().mistakeId &&
           incoming().createdAt == existing().createdAt &&
@@ -394,7 +466,7 @@ service cloud.firestore {
           ]) &&
           isValidCloudMistake(incoming(), userId, mistakeId);
 
-        allow delete: if isOwner(userId) && isValidId(mistakeId) && isAccountNotDeleting(userId);
+        allow delete: if isOwner(userId) && isValidId(mistakeId) && canAccessLegacyBackup(userId);
       }
 
       // Server-only verified IAP receipts; owner can read for sync reconciliation

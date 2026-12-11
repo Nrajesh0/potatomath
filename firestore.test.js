@@ -4,6 +4,7 @@ const {
   assertSucceeds,
 } = require("@firebase/rules-unit-testing");
 const { test, before, after, beforeEach } = require("node:test");
+const { serverTimestamp } = require("firebase/firestore");
 const fs = require("node:fs");
 
 let testEnv;
@@ -204,6 +205,41 @@ test("Owner can create starter backup and update allowed fields, while currency/
     bobDb.collection("users").doc(ALICE_UID).update({ xp: 99999, updatedAt: created })
   );
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).delete());
+});
+
+test("Staged rows publish through the owner backup version and protect the active snapshot", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const other = testEnv.authenticatedContext(BOB_UID).firestore();
+  const user = db.collection("users").doc(ALICE_UID);
+  const old = new Date(Date.now() - 2000);
+  const backup = validUserPayload(ALICE_UID, old);
+  await assertSucceeds(user.set(backup));
+
+  const snapshotId = "save_1";
+  const snapshot = user.collection("backup_snapshots").doc(snapshotId);
+  const quest = snapshot.collection("quests").doc("chapter_1");
+  const row = {
+    userId: ALICE_UID, nodeId: quest.id, starsEarned: 1, bestScore: 60,
+    bestAccuracy: 90, createdAt: old, updatedAt: old,
+  };
+  await assertFails(quest.set(row));
+  await assertSucceeds(snapshot.set({ createdAt: serverTimestamp() }));
+  await assertSucceeds(quest.set(row));
+  await assertFails(other.doc(quest.path).get());
+
+  const version = backup.syncVersion + 1;
+  await assertSucceeds(user.update({ backupSnapshotId: snapshotId, backupSnapshotVersion: version, syncVersion: version }));
+  await assertFails(quest.update({ starsEarned: 2 }));
+  await assertFails(snapshot.delete());
+  await assertFails(user.update({ syncVersion: version + 1 }));
+  await assertFails(user.collection("quests").doc(quest.id).set(row));
+  await assertFails(user.collection("quests").get());
+
+  const batch = db.batch();
+  batch.update(quest, { starsEarned: 2 });
+  batch.update(user, { syncVersion: version + 1, backupSnapshotVersion: version + 1 });
+  await assertSucceeds(batch.commit());
+  await assertFails(user.update({ offlineTransferCoins: 0 }));
 });
 
 test("Owner missions, op_stats, memory_facts, and mistakes subcollections work; currency_events, pending_purchases, claimed_rewards, and rate_limits are server-controlled", async () => {

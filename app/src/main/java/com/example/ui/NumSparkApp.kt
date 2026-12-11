@@ -171,6 +171,7 @@ import com.google.firebase.auth.FirebaseUser
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val ROUTE_HOME = "home"
@@ -238,7 +239,6 @@ fun NumSparkApp(
     val quickConfig by appViewModel.quickConfig.collectAsStateWithLifecycle()
     val toastMessage by appViewModel.toastMessage.collectAsStateWithLifecycle()
     val unlockEvent by appViewModel.unlockEvent.collectAsStateWithLifecycle()
-    val showStreakBanner by appViewModel.showStreakBannerThisSession.collectAsStateWithLifecycle()
     val showAppTour by appViewModel.showAppTour.collectAsStateWithLifecycle()
     val recentQuestClearId by appViewModel.recentQuestClearId.collectAsStateWithLifecycle()
     val showFrostPromoPopup by appViewModel.showFrostPromoPopup.collectAsStateWithLifecycle()
@@ -357,7 +357,7 @@ fun NumSparkApp(
         }
     }.collectAsStateWithLifecycle(initialValue = false)
 
-    // Debounced auto-sync when connectivity returns or profile progress advances while signed in;
+    // Debounced auto-sync when connectivity returns or a saved profile changes while signed in;
     // paused whenever an account switch, conflict resolution, overspend selection, or delete is active.
     LaunchedEffect(
         cloudViewModel,
@@ -366,16 +366,7 @@ fun NumSparkApp(
         pendingConflict,
         overspendConflict,
         isDeletingAccount,
-        profile.totalSolved,
-        profile.xp,
-        profile.sparkCoins,
-        profile.sparkGems,
-        profile.earnedCoins,
-        profile.spentCoins,
-        profile.earnedGems,
-        profile.spentGems,
-        profile.equippedMascotId,
-        profile.equippedThemeId
+        loadedProfile?.localRevision
     ) {
         if (
             cloudViewModel != null &&
@@ -387,6 +378,7 @@ fun NumSparkApp(
             !isDeletingAccount
         ) {
             delay(8000L)
+            cloudViewModel.isSyncing.first { !it }
             cloudViewModel.syncNow(silent = true)
         }
     }
@@ -569,7 +561,7 @@ fun NumSparkApp(
 
         SideEffect {
             requireSignInHandler.value = {
-                appViewModel.showToast("Sign in with Google to buy & verify packs")
+                appViewModel.showToast("Sign in to buy packs and keep them with your account.")
                 openAuth()
             }
         }
@@ -767,8 +759,8 @@ fun NumSparkApp(
                                 completedLessonCount = completedLessons,
                                 totalLessonCount = ExamTricksCatalog.lessons.size,
                                 todayEpochDay = appViewModel.todayEpochDay,
-                                showStreakPulse = showStreakBanner && !showAppTour && (loadedProfile?.onboardingCompleted == true),
-                                onDismissStreakPulse = appViewModel::claimDailyStreakReward,
+                                showStreakReward = !showAppTour && loadedProfile?.onboardingCompleted == true,
+                                onClaimStreakReward = appViewModel::claimDailyStreakReward,
                                 onOpenSettings = openSettings,
                                 onSelectDifficulty = appViewModel::selectDifficulty,
                                 onSelectDuration = appViewModel::selectDuration,
@@ -1151,6 +1143,7 @@ fun NumSparkApp(
                                 onPurchasePack = { activity, productId ->
                                     billingManager.launchPurchase(activity, productId)
                                 },
+                                onRetryBilling = billingManager::start,
                                 onDismissRefundNotice = billingManager::dismissRefundedNotice,
                                 onBack = { navController.popBackStack() }
                             )

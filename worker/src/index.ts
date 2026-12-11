@@ -11,6 +11,7 @@ import {
   evaluateIncomingEvent,
   evidencePaths,
   generateServerQuestion,
+  limitOfflineTransfer,
   parseMetadataJson,
   safeFirestoreDocId,
   serverUtcWeekNumber,
@@ -32,11 +33,11 @@ import {
   verifyFirebaseIdToken,
 } from "./googleAuth";
 import {
-  consumePlayProductPurchase,
   deleteFirebaseAuthUser,
   getPlayProductPurchase,
   listPlayVoidedPurchases,
 } from "./playApi";
+import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
 export interface Env {
   FIREBASE_PROJECT_ID: string;
@@ -88,7 +89,10 @@ async function enforceRateLimit(
   const ratePath = `users/${uid}/rate_limits/${fnName}`;
   const now = Date.now();
   await db.runTransaction(async (tx) => {
-    const snap = await tx.get(ratePath);
+    const [snap, account] = await tx.getAll(ratePath, `users/${uid}`);
+    if (account.data()?.deletingAccount === true) {
+      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
     const data = snap.exists ? snap.data() : undefined;
     const windowStartMs = Number(data?.windowStartMs ?? 0);
     const count = Number(data?.count ?? 0);
@@ -139,6 +143,9 @@ function revokePlayPurchaseInTx(
   } = params;
 
   const uData = userSnap.exists ? userSnap.data() : undefined;
+  if (uData?.deletingAccount === true) {
+    throw new ApiError("failed-precondition", "Account deletion is in progress.");
+  }
   let purchasedCoins = Math.max(0, Math.floor(Number(uData?.purchasedCoins ?? 0)));
   let purchasedGems = Math.max(0, Math.floor(Number(uData?.purchasedGems ?? 0)));
   const earnedCoins =
@@ -254,6 +261,16 @@ function revokePlayPurchaseInTx(
   };
 }
 
+async function recordPendingPurchase(db: FirestoreRestClient, userPath: string, path: string, data: DocData) {
+  await db.runTransaction(async (tx) => {
+    const user = await tx.get(userPath);
+    if (user.data()?.deletingAccount === true) {
+      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
+    tx.set(path, data);
+  });
+}
+
 async function handleVerifyPlayPurchase(
   env: Env,
   db: FirestoreRestClient,
@@ -317,7 +334,7 @@ async function handleVerifyPlayPurchase(
 
   const playState = Number(verification.purchaseState ?? -1);
   if (playState === 2) {
-    await db.setDoc(pendingPath, {
+    await recordPendingPurchase(db, userPath, pendingPath, {
       userId: uid,
       tokenHash,
       productId,
@@ -467,6 +484,9 @@ async function handleVerifyPlayPurchase(
       status: payment.status,
       verifiedAt: SERVER_TIMESTAMP,
     });
+    if (!payment.record.refunded && verification.consumptionState !== 1) {
+      queuePlayDelivery(tx, tokenHash, uid, productId, purchaseToken);
+    }
 
     if (pendingSnap.exists) {
       tx.delete(pendingPath);
@@ -516,9 +536,10 @@ async function handleVerifyPlayPurchase(
   });
 
   if (!txResult.refunded && verification.consumptionState !== 1) {
-    await consumePlayProductPurchase(accessToken, env.PLAY_PACKAGE_NAME, productId, purchaseToken).catch(
-      () => false
-    );
+    await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
+      `${PLAY_DELIVERY_JOBS}/${tokenHash}`, productId, purchaseToken).catch(() => {
+      console.warn("Google Play purchase delivery queued for retry");
+    });
   }
 
   return {
@@ -592,7 +613,7 @@ async function handleReconcilePlayPurchases(
       if (playState === 2) {
         pendingCount++;
         pendingProductIds.push(candidate.productId);
-        await db.setDoc(pendingPath, {
+        await recordPendingPurchase(db, userPath, pendingPath, {
           userId: uid,
           tokenHash,
           productId: candidate.productId,
@@ -648,6 +669,9 @@ async function handleReconcilePlayPurchases(
             return false;
           }
           const uData = userSnap.exists ? userSnap.data() : undefined;
+          if (uData?.deletingAccount === true) {
+            throw new ApiError("failed-precondition", "Account deletion is in progress.");
+          }
           const prevPurchasedCoins = Math.max(0, Math.floor(Number(uData?.purchasedCoins ?? 0)));
           const prevPurchasedGems = Math.max(0, Math.floor(Number(uData?.purchasedGems ?? 0)));
           const prevEarnedCoins =
@@ -681,6 +705,9 @@ async function handleReconcilePlayPurchases(
             status: payment.status,
             verifiedAt: SERVER_TIMESTAMP,
           });
+          if (!payment.record.refunded && verification.consumptionState !== 1) {
+            queuePlayDelivery(tx, tokenHash, uid, candidate.productId, candidate.purchaseToken);
+          }
           if (pendSnap.exists) tx.delete(pendingPath);
           tx.set(
             userPath,
@@ -716,13 +743,11 @@ async function handleReconcilePlayPurchases(
           return payment.remaining > 0;
         });
         if (creditedNow) newlyCreditedCount++;
-        if (verification.consumptionState !== 1) {
-          await consumePlayProductPurchase(
-            accessToken,
-            env.PLAY_PACKAGE_NAME,
-            candidate.productId,
-            candidate.purchaseToken
-          ).catch(() => false);
+        if (!payment.record.refunded && verification.consumptionState !== 1) {
+          await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
+            `${PLAY_DELIVERY_JOBS}/${tokenHash}`, candidate.productId, candidate.purchaseToken).catch(() => {
+            console.warn("Google Play purchase delivery queued for retry");
+          });
         }
       }
     } catch {
@@ -817,18 +842,20 @@ async function handleSyncCloudWallet(
   const orderedEvents = parsedEvents.sort(
     (a, b) => Number(b.sourceType === "LEGACY_BALANCE") - Number(a.sourceType === "LEGACY_BALANCE")
   );
-  const evidenceRelPaths = [...new Set(orderedEvents.flatMap(evidencePaths))].map(
-    (p) => `${userPath}/${p}`
-  );
+  const evidencePathsForEvents = [...new Set(orderedEvents.flatMap(evidencePaths))];
+  const transferDay = Math.floor(Date.now() / 86_400_000);
 
   return await db.runTransaction(async (tx) => {
-    const [profileSnapshot, savedEvidence] = await Promise.all([
-      tx.get(userPath),
-      evidenceRelPaths.length > 0 ? tx.getAll(...evidenceRelPaths) : Promise.resolve([]),
-    ]);
-    if (profileSnapshot.data()?.deletingAccount === true) {
+    const profileSnapshot = await tx.get(userPath);
+    const profile = profileSnapshot.data();
+    if (profile?.deletingAccount === true) {
       throw new ApiError("failed-precondition", "Account deletion is in progress.");
     }
+    const snapshotId = String(profile?.backupSnapshotId ?? "");
+    const backupPath = /^[a-zA-Z0-9_-]{1,128}$/.test(snapshotId)
+      ? `${userPath}/backup_snapshots/${snapshotId}`
+      : userPath;
+    const savedEvidence = await tx.getAll(...evidencePathsForEvents.map((path) => `${backupPath}/${path}`));
     const evidence = new Map<string, DocData>();
     for (const doc of savedEvidence) {
       const docData = doc.data();
@@ -844,7 +871,7 @@ async function handleSyncCloudWallet(
     );
     const fallbackSessions = new Map<number, DocData[]>();
     for (const day of fallbackDays) {
-      const saved = await tx.query(`${userPath}/sessions`, [{ field: "epochDay", op: "EQUAL", value: day }], 500);
+      const saved = await tx.query(`${backupPath}/sessions`, [{ field: "epochDay", op: "EQUAL", value: day }], 500);
       fallbackSessions.set(
         day,
         saved.map((doc) => doc.data() ?? {})
@@ -943,6 +970,9 @@ async function handleSyncCloudWallet(
     let heldCoins = Math.max(0, Math.floor(Number(uData?.heldCoins ?? 0)));
     let heldGems = Math.max(0, Math.floor(Number(uData?.heldGems ?? 0)));
     let heldReason = String(uData?.heldReason ?? "");
+    const sameTransferDay = Number(uData?.offlineTransferDay) === transferDay;
+    let transferredCoins = sameTransferDay ? Number(uData?.offlineTransferCoins ?? 0) : 0;
+    let transferredGems = sameTransferDay ? Number(uData?.offlineTransferGems ?? 0) : 0;
     let streakFreezes = Math.max(0, Math.floor(Number(uData?.streakFreezes ?? 1)));
     let prestigeStars = Math.max(0, Math.floor(Number(uData?.prestigeStars ?? 0)));
     const unlockedSet = new Set<string>(
@@ -1204,12 +1234,20 @@ async function handleSyncCloudWallet(
       }
 
       if (ev.direction === "EARN") {
+        const capped = limitOfflineTransfer(finalServerCoins, finalServerGems, transferredCoins, transferredGems);
+        const hitTransferLimit = capped.coins < finalServerCoins || capped.gems < finalServerGems;
+        finalServerCoins = capped.coins;
+        finalServerGems = capped.gems;
+        transferredCoins += finalServerCoins;
+        transferredGems += finalServerGems;
         const excessCoins = Math.max(0, ev.coinsDelta - finalServerCoins);
         const excessGems = Math.max(0, ev.gemsDelta - finalServerGems);
         if (excessCoins > 0 || excessGems > 0) {
           heldCoins += excessCoins;
           heldGems += excessGems;
-          heldReason = `Adjusted offline reward (${ev.sourceType}) to match official values.`;
+          heldReason = hitTransferLimit
+            ? "Some offline rewards exceeded the daily cloud transfer limit. Contact support if you need help."
+            : `Adjusted offline reward (${ev.sourceType}) to match official values.`;
         }
         earnedCoins += finalServerCoins;
         earnedGems += finalServerGems;
@@ -1295,6 +1333,9 @@ async function handleSyncCloudWallet(
       heldGems,
       heldReason: heldReason.slice(0, 300),
       pendingSpendConflict: overspendConflict,
+      offlineTransferDay: transferDay,
+      offlineTransferCoins: transferredCoins,
+      offlineTransferGems: transferredGems,
       updatedAt: SERVER_TIMESTAMP,
     };
     if (revokedRewardIds.length > 0) {
@@ -1360,11 +1401,6 @@ async function handleStartLeaderboardChallenge(
   data: DocData
 ) {
   await enforceRateLimit(db, uid, "startLeaderboardChallenge", 10, 60_000);
-  const preUserSnap = await db.getDoc(`users/${uid}`);
-  if (preUserSnap.data()?.deletingAccount === true) {
-    throw new ApiError("failed-precondition", "Account deletion is in progress.");
-  }
-
   const mode = String(data.mode ?? "").trim();
   const difficulty = String(data.difficulty ?? "").trim();
   const durationSeconds = Number(data.durationSeconds ?? 120);
@@ -1415,18 +1451,24 @@ async function handleStartLeaderboardChallenge(
   const expiresAtMs = issuedAtMs + maxRunSeconds * 1000 + 180_000;
   const challengeId = `lc_${crypto.randomUUID().replace(/-/g, "")}`;
 
-  await db.createDoc(`users/${uid}/leaderboard_challenges/${challengeId}`, {
-    userId: uid,
-    weekKey: resolvedWeekKey,
-    mode,
-    difficulty,
-    durationSeconds,
-    operationFilter,
-    issuedAtMs,
-    expiresAtMs,
-    consumed: false,
-    questions,
-    createdAt: SERVER_TIMESTAMP,
+  await db.runTransaction(async (tx) => {
+    const user = await tx.get(`users/${uid}`);
+    if (user.data()?.deletingAccount === true) {
+      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
+    tx.create(`users/${uid}/leaderboard_challenges/${challengeId}`, {
+      userId: uid,
+      weekKey: resolvedWeekKey,
+      mode,
+      difficulty,
+      durationSeconds,
+      operationFilter,
+      issuedAtMs,
+      expiresAtMs,
+      consumed: false,
+      questions,
+      createdAt: SERVER_TIMESTAMP,
+    });
   });
 
   return {
@@ -1726,90 +1768,92 @@ async function handlePublishWeeklyLeaderboard(
     });
   }
 
-  const [userSnap, existingLb] = await Promise.all([db.getDoc(userPath), db.getDoc(lbPath)]);
-  const userData = userSnap.exists ? userSnap.data() : undefined;
-  if (userData?.deletingAccount === true) {
-    throw new ApiError("failed-precondition", "Account deletion is in progress.");
-  }
+  return db.runTransaction(async (tx) => {
+    const [userSnap, existingLb] = await tx.getAll(userPath, lbPath);
+    const userData = userSnap.exists ? userSnap.data() : undefined;
+    if (userData?.deletingAccount === true) {
+      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
 
-  const rawCache =
-    typeof userData?.weeklyLeaderboardCache === "object" && userData.weeklyLeaderboardCache !== null
-      ? (userData.weeklyLeaderboardCache as Record<string, { xp?: unknown; bestQpm?: unknown }>)
-      : {};
-  const cachedWeek = rawCache[rawWeekKey];
-  let serverWeeklyXp = 0;
-  let serverBestQpm = 0;
+    const rawCache =
+      typeof userData?.weeklyLeaderboardCache === "object" && userData.weeklyLeaderboardCache !== null
+        ? (userData.weeklyLeaderboardCache as Record<string, { xp?: unknown; bestQpm?: unknown }>)
+        : {};
+    const cachedWeek = rawCache[rawWeekKey];
+    let serverWeeklyXp = 0;
+    let serverBestQpm = 0;
 
-  if (
-    cachedWeek != null &&
-    Number.isFinite(Number(cachedWeek.xp)) &&
-    Number.isFinite(Number(cachedWeek.bestQpm))
-  ) {
-    serverWeeklyXp = Math.max(0, Number(cachedWeek.xp));
-    serverBestQpm = Math.min(180, Number(cachedWeek.bestQpm));
-  } else {
-    const weekSessionsSnap = await db.queryCollection(
-      lbSessionsCol,
-      [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
-      300
+    if (
+      cachedWeek != null &&
+      Number.isFinite(Number(cachedWeek.xp)) &&
+      Number.isFinite(Number(cachedWeek.bestQpm))
+    ) {
+      serverWeeklyXp = Math.max(0, Number(cachedWeek.xp));
+      serverBestQpm = Math.min(180, Number(cachedWeek.bestQpm));
+    } else {
+      const weekSessionsSnap = await tx.query(
+        lbSessionsCol,
+        [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
+        300
+      );
+      weekSessionsSnap.forEach((doc) => {
+        const d = doc.data() ?? {};
+        serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
+        serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
+      });
+    }
+    serverWeeklyXp = Math.min(2_000_000, Math.floor(serverWeeklyXp));
+    serverBestQpm = Number(Math.min(180, serverBestQpm).toFixed(2));
+
+    const displayName =
+      (String(userData?.displayName ?? data.displayName ?? "Speedster").trim() || "Speedster").slice(0, 30);
+    const equippedMascotId =
+      String(userData?.equippedMascotId ?? data.equippedMascotId ?? "mascot_pip").slice(0, 64) || "mascot_pip";
+    const equippedHatId =
+      String(userData?.equippedHatId ?? data.equippedHatId ?? "hat_none").slice(0, 64) || "hat_none";
+    const equippedColorId =
+      String(userData?.equippedColorId ?? data.equippedColorId ?? "color_default").slice(0, 64) || "color_default";
+    const prestigeStars = Math.max(
+      0,
+      Math.min(5000, Math.floor(Number(userData?.prestigeStars ?? data.prestigeStars ?? 0)))
     );
-    weekSessionsSnap.forEach((doc) => {
-      const d = doc.data() ?? {};
-      serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
-      serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
-    });
-  }
-  serverWeeklyXp = Math.min(2_000_000, Math.floor(serverWeeklyXp));
-  serverBestQpm = Number(Math.min(180, serverBestQpm).toFixed(2));
+    const botElo = Math.max(600, Math.min(5000, Math.floor(Number(userData?.botElo ?? data.botElo ?? 1000))));
 
-  const displayName =
-    (String(userData?.displayName ?? data.displayName ?? "Speedster").trim() || "Speedster").slice(0, 30);
-  const equippedMascotId =
-    String(userData?.equippedMascotId ?? data.equippedMascotId ?? "mascot_pip").slice(0, 64) || "mascot_pip";
-  const equippedHatId =
-    String(userData?.equippedHatId ?? data.equippedHatId ?? "hat_none").slice(0, 64) || "hat_none";
-  const equippedColorId =
-    String(userData?.equippedColorId ?? data.equippedColorId ?? "color_default").slice(0, 64) || "color_default";
-  const prestigeStars = Math.max(
-    0,
-    Math.min(5000, Math.floor(Number(userData?.prestigeStars ?? data.prestigeStars ?? 0)))
-  );
-  const botElo = Math.max(600, Math.min(5000, Math.floor(Number(userData?.botElo ?? data.botElo ?? 1000))));
+    if (existingLb.exists) {
+      tx.update(lbPath, {
+        displayName,
+        equippedMascotId,
+        equippedHatId,
+        equippedColorId,
+        prestigeStars,
+        weeklyXp: serverWeeklyXp,
+        bestQpm: serverBestQpm,
+        botElo,
+        updatedAt: SERVER_TIMESTAMP,
+      });
+    } else {
+      tx.create(lbPath, {
+        userId: uid,
+        weekKey: rawWeekKey,
+        displayName,
+        equippedMascotId,
+        equippedHatId,
+        equippedColorId,
+        prestigeStars,
+        weeklyXp: serverWeeklyXp,
+        bestQpm: serverBestQpm,
+        botElo,
+        createdAt: SERVER_TIMESTAMP,
+        updatedAt: SERVER_TIMESTAMP,
+      });
+    }
 
-  if (existingLb.exists) {
-    await db.updateDoc(lbPath, {
-      displayName,
-      equippedMascotId,
-      equippedHatId,
-      equippedColorId,
-      prestigeStars,
-      weeklyXp: serverWeeklyXp,
-      bestQpm: serverBestQpm,
-      botElo,
-      updatedAt: SERVER_TIMESTAMP,
-    });
-  } else {
-    await db.createDoc(lbPath, {
-      userId: uid,
+    return {
       weekKey: rawWeekKey,
-      displayName,
-      equippedMascotId,
-      equippedHatId,
-      equippedColorId,
-      prestigeStars,
       weeklyXp: serverWeeklyXp,
       bestQpm: serverBestQpm,
-      botElo,
-      createdAt: SERVER_TIMESTAMP,
-      updatedAt: SERVER_TIMESTAMP,
-    });
-  }
-
-  return {
-    weekKey: rawWeekKey,
-    weeklyXp: serverWeeklyXp,
-    bestQpm: serverBestQpm,
-  };
+    };
+  });
 }
 
 const KNOWN_USER_SUBCOLLECTIONS = [
@@ -1828,6 +1872,9 @@ const KNOWN_USER_SUBCOLLECTIONS = [
   "leaderboard_challenges",
 ];
 
+const ACCOUNT_DELETION_JOBS = "account_deletion_jobs";
+const DELETION_LEASE_MS = 2 * 60_000;
+
 async function handleDeleteUserAccountData(
   env: Env,
   db: FirestoreRestClient,
@@ -1843,250 +1890,315 @@ async function handleDeleteUserAccountData(
     );
   }
 
-  const userPath = `users/${uid}`;
-  const userSnap = await db.getDoc(userPath);
-  if (userSnap.exists && userSnap.data()?.deletingAccount !== true) {
-    await db.updateDoc(userPath, {
-      deletingAccount: true,
-      deleteStartedAt: SERVER_TIMESTAMP,
-    });
-  }
-
-  let subrequestBudget = 28;
-  const discoveredCollections = userSnap.exists
-    ? await db.listCollectionIds(userPath).catch(() => [] as string[])
-    : [];
-  if (userSnap.exists) subrequestBudget--;
-
-  const collectionsToClean = Array.from(
-    new Set([...KNOWN_USER_SUBCOLLECTIONS, ...discoveredCollections])
-  );
-
-  for (const colName of collectionsToClean) {
-    if (colName === "rate_limits") continue;
-    const colPath = `${userPath}/${colName}`;
-    while (subrequestBudget >= 2) {
-      const batchSnap = await db.queryCollection(colPath, [], 300);
-      subrequestBudget--;
-      if (batchSnap.length === 0) break;
-      await db.deleteDocs(batchSnap.map((d) => d.path));
-      subrequestBudget--;
-      if (batchSnap.length < 300) break;
+  const jobPath = `${ACCOUNT_DELETION_JOBS}/${uid}`;
+  await db.runTransaction(async (tx) => {
+    const job = await tx.get(jobPath);
+    if (!job.exists) {
+      tx.set(`users/${uid}`, { deletingAccount: true }, { merge: true });
+      tx.create(jobPath, { nextAttemptMillis: 0 });
     }
-    if (subrequestBudget < 2) {
-      return { deleted: false, continuationRequired: true };
-    }
-  }
-
-  while (subrequestBudget >= 2) {
-    const lbSnap = await db.queryCollection(
-      "weekly_leaderboard",
-      [{ field: "userId", op: "EQUAL", value: uid }],
-      300
-    );
-    subrequestBudget--;
-    if (lbSnap.length === 0) break;
-    await db.deleteDocs(lbSnap.map((d) => d.path));
-    subrequestBudget--;
-    if (lbSnap.length < 300) break;
-  }
-  if (subrequestBudget < 2) {
-    return { deleted: false, continuationRequired: true };
-  }
-
-  while (subrequestBudget >= 2) {
-    const tokensSnap = await db.queryCollection(
-      "play_purchase_tokens",
-      [{ field: "userId", op: "EQUAL", value: uid }],
-      300
-    );
-    subrequestBudget--;
-    if (tokensSnap.length === 0) break;
-    await db.updateDocs(
-      tokensSnap.map((d) => ({
-        path: d.path,
-        data: {
-          userId: "__deleted__",
-          orderId: "",
-          accountDeletedAt: SERVER_TIMESTAMP,
-        },
-      }))
-    );
-    subrequestBudget--;
-    if (tokensSnap.length < 300) break;
-  }
-  if (subrequestBudget < 2) {
-    return { deleted: false, continuationRequired: true };
-  }
-
-  const accessToken = await getToken();
-  await deleteFirebaseAuthUser(accessToken, env.FIREBASE_PROJECT_ID, uid);
-
-  const rateSnap = await db.queryCollection(`${userPath}/rate_limits`, [], 100);
-  if (rateSnap.length > 0) {
-    await db.deleteDocs(rateSnap.map((d) => d.path));
-  }
-  if (userSnap.exists) {
-    await db.deleteDocs([userPath]);
-  }
-
-  return { deleted: true, continuationRequired: false };
+  });
+  return advanceAccountDeletion(env, db, getToken, uid);
 }
 
-async function runReconcileVoidedPlayPurchases(
+export async function advanceAccountDeletion(
+  env: Env,
+  db: FirestoreRestClient,
+  getToken: () => Promise<string>,
+  uid: string
+) {
+  const userPath = `users/${uid}`;
+  const jobPath = `${ACCOUNT_DELETION_JOBS}/${uid}`;
+  const now = Date.now();
+  const job = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(jobPath);
+    const data = snap.data();
+    if (data && Number(data.nextAttemptMillis) <= now) {
+      tx.update(jobPath, { nextAttemptMillis: now + DELETION_LEASE_MS });
+      return { data, acquired: true };
+    }
+    return { data, acquired: false };
+  });
+  const purgeAfter = Number(job.data?.purgeAfterMillis ?? 0);
+  if (!job.acquired) {
+    const stillRunning = purgeAfter === 0 && !!job.data;
+    return { deleted: !stillRunning, continuationRequired: stillRunning, retryLater: stillRunning };
+  }
+
+  try {
+    if (purgeAfter > 0) {
+      await db.deleteDocs([userPath, jobPath]);
+      return { deleted: true, continuationRequired: false };
+    }
+
+    if (!(await cleanDeletedAccountData(db, uid))) {
+      await db.updateDoc(jobPath, { nextAttemptMillis: 0 });
+      return { deleted: false, continuationRequired: true };
+    }
+
+    // The job survives a failure after Auth deletion. Redact the profile and
+    // keep the write lock until previously issued ID tokens have expired.
+    const accessToken = await getToken();
+    await deleteFirebaseAuthUser(accessToken, env.FIREBASE_PROJECT_ID, uid);
+    const purgeAfterMillis = Date.now() + 65 * 60_000;
+    await db.runTransaction(async (tx) => {
+      tx.set(userPath, { deletingAccount: true });
+      tx.set(jobPath, { purgeAfterMillis, nextAttemptMillis: purgeAfterMillis });
+    });
+    return { deleted: true, continuationRequired: false };
+  } catch (err) {
+    console.error("Account deletion job will retry", { phase: purgeAfter > 0 ? "purge" : "cleanup" });
+    // The lease expires even when the failure prevents another database write.
+    throw err;
+  }
+}
+
+async function cleanDeletedAccountData(db: FirestoreRestClient, uid: string): Promise<boolean> {
+  const userPath = `users/${uid}`;
+  let budget = 28;
+  const discovered = await db.listCollectionIds(userPath);
+  budget--;
+  const collections = new Set([...KNOWN_USER_SUBCOLLECTIONS, ...discovered]);
+  if (collections.delete("backup_snapshots")) {
+    const snapshots = await db.queryCollection(`${userPath}/backup_snapshots`, [], 2);
+    budget--;
+    for (const snapshot of snapshots) {
+      const subcollections = await db.listCollectionIds(snapshot.path);
+      budget--;
+      for (const collection of subcollections) {
+        if (!(await clearCollection(`${snapshot.path}/${collection}`))) return false;
+      }
+      if (budget < 1) return false;
+      await db.deleteDocs([snapshot.path]);
+      budget--;
+    }
+    if (snapshots.length === 2) return false;
+  }
+  for (const name of collections) {
+    if (!(await clearCollection(`${userPath}/${name}`))) return false;
+  }
+  for (const collection of ["weekly_leaderboard", PLAY_DELIVERY_JOBS, REFUND_RETRY_JOBS]) {
+    if (!(await clearCollection(collection, uid))) return false;
+  }
+  while (budget >= 2) {
+    const tokens = await db.queryCollection("play_purchase_tokens", [
+      { field: "userId", op: "EQUAL", value: uid },
+    ], 300);
+    budget--;
+    if (tokens.length === 0) return true;
+    await db.updateDocs(tokens.map((token) => ({
+      path: token.path,
+      data: { userId: "__deleted__", orderId: "", accountDeletedAt: SERVER_TIMESTAMP },
+    })));
+    budget--;
+    if (tokens.length < 300) return true;
+  }
+  return false;
+
+  async function clearCollection(path: string, owner?: string): Promise<boolean> {
+    const filters = owner ? [{ field: "userId", op: "EQUAL" as const, value: owner }] : [];
+    while (budget >= 2) {
+      const batch = await db.queryCollection(path, filters, 300);
+      budget--;
+      if (batch.length === 0) return true;
+      await db.deleteDocs(batch.map((doc) => doc.path));
+      budget--;
+      if (batch.length < 300) return true;
+    }
+    return false;
+  }
+}
+
+async function runAccountDeletionJobs(env: Env, db: FirestoreRestClient, getToken: () => Promise<string>) {
+  const jobs = await db.queryCollection(ACCOUNT_DELETION_JOBS, [
+    { field: "nextAttemptMillis", op: "LESS_THAN_OR_EQUAL", value: Date.now() },
+  ], 1);
+  for (const job of jobs) {
+    await advanceAccountDeletion(env, db, getToken, job.id);
+  }
+}
+
+const REFUND_RETRY_JOBS = "play_refund_retry_jobs";
+
+async function reconcileVoidedPurchase(
+  env: Env,
+  db: FirestoreRestClient,
+  accessToken: string,
+  tokenHash: string,
+  purchaseToken: string,
+  voidedMillis: number,
+  partial: boolean,
+  saved: DocData | undefined
+) {
+  if (!saved || saved.refunded === true || saved.userId === "__deleted__" ||
+      (voidedMillis > 0 && Number(saved.lastVoidedTimeMillis ?? 0) >= voidedMillis)) return;
+
+  let totalRefundedQuantity: number | undefined;
+  if (partial) {
+    const verified = await getPlayProductPurchase(accessToken, env.PLAY_PACKAGE_NAME, String(saved.productId), purchaseToken);
+    const refundable = verified.refundableQuantity;
+    const quantity = Number(saved.quantity ?? 1);
+    if (verified.purchaseState === 1) {
+      totalRefundedQuantity = quantity;
+    } else if (refundable != null && Number.isInteger(refundable) && refundable >= 0 && refundable <= quantity) {
+      totalRefundedQuantity = quantity - refundable;
+      if (totalRefundedQuantity === 0) throw new Error("Google Play has not confirmed the partial refund quantity.");
+    } else {
+      throw new Error("Google Play did not report the remaining refundable quantity.");
+    }
+  }
+
+  const tokenPath = `play_purchase_tokens/${tokenHash}`;
+  const uid = String(saved.userId);
+  const userPath = `users/${uid}`;
+  const receiptPath = `${userPath}/receipts/${tokenHash}`;
+  const pendingPath = `${userPath}/pending_purchases/${tokenHash}`;
+  await db.runTransaction(async (tx) => {
+    const [token, user, receipt, pending] = await tx.getAll(tokenPath, userPath, receiptPath, pendingPath);
+    const entry = token.data();
+    if (!entry || entry.userId !== uid || entry.refunded === true || !user.exists ||
+        user.data()?.deletingAccount === true ||
+        (voidedMillis > 0 && Number(entry.lastVoidedTimeMillis ?? 0) >= voidedMillis)) return;
+    revokePlayPurchaseInTx(tx, {
+      userPath,
+      receiptPath,
+      globalTokenPath: tokenPath,
+      pendingPath,
+      userSnap: user,
+      tokenSnap: token,
+      receiptSnap: receipt,
+      pendingSnap: pending,
+      uid,
+      productId: String(entry.productId ?? ""),
+      reason: "PLAY_VOIDED_PURCHASE",
+      totalRefundedQuantity,
+      voidedTimeMillis: voidedMillis > 0 ? voidedMillis : undefined,
+    });
+  });
+}
+
+async function runRefundRetryJobs(env: Env, db: FirestoreRestClient, getToken: () => Promise<string>) {
+  const jobs = await db.queryCollection(REFUND_RETRY_JOBS, [
+    { field: "nextAttemptMillis", op: "LESS_THAN_OR_EQUAL", value: Date.now() },
+  ], 2);
+  if (jobs.length === 0) return;
+  const accessToken = await getToken();
+  for (const job of jobs) {
+    const data = job.data()!;
+    const tokenHash = String(data.tokenHash);
+    try {
+      const token = await db.getDoc(`play_purchase_tokens/${tokenHash}`);
+      await reconcileVoidedPurchase(env, db, accessToken, tokenHash, String(data.purchaseToken),
+        Number(data.voidedMillis), data.partial === true, token.data());
+      await db.deleteDocs([job.path]);
+    } catch {
+      const attempts = Number(data.attempts ?? 0) + 1;
+      const nextAttemptMillis = Date.now() + Math.min(24 * 60, 10 * 2 ** Math.min(attempts, 8)) * 60_000;
+      console.error("Google Play refund reconciliation will retry", { attempts });
+      await db.runTransaction(async (tx) => {
+        const existing = await tx.get(job.path);
+        if (existing.exists) tx.update(job.path, { attempts, nextAttemptMillis });
+      });
+    }
+  }
+}
+
+export async function runReconcileVoidedPlayPurchases(
   env: Env,
   db: FirestoreRestClient,
   getToken: () => Promise<string>
 ): Promise<void> {
   const checkpointPath = "billing_jobs/voided_play_purchases";
-  const previous = await db.getDoc(checkpointPath);
-  const prevData = previous.data() ?? {};
+  const prevData = (await db.getDoc(checkpointPath)).data() ?? {};
   const now = Date.now();
   const day = 86_400_000;
-  const savedPendingToken = String(prevData.pendingPageToken ?? "").trim();
-  const through = savedPendingToken
-    ? Math.max(now - 29 * day, Number(prevData.pendingThroughMillis ?? now))
-    : now;
   const last = Number(prevData.throughMillis ?? now - 29 * day);
-  const start = savedPendingToken
-    ? Math.max(now - 29 * day, Number(prevData.pendingStartMillis ?? now - 29 * day))
+  const pendingThrough = Number(prevData.pendingThroughMillis ?? 0);
+  const resume = pendingThrough > now - 29 * day;
+  const through = resume ? pendingThrough : now;
+  const start = resume
+    ? Number(prevData.pendingStartMillis)
     : Math.max(now - 29 * day, Math.min(last, through) - 6 * 60 * 60 * 1000);
+  let page = resume ? String(prevData.pendingPageToken ?? "") || undefined : undefined;
+  let itemOffset = resume ? Math.max(0, Number(prevData.pendingItemOffset ?? 0)) : 0;
   const accessToken = await getToken();
+  let processed = 0;
 
-  let page: string | undefined = savedPendingToken || undefined;
-  let processedInRun = 0;
-  const maxVoidedPerRun = 10;
-
-  while (true) {
-    const response = await listPlayVoidedPurchases(
-      accessToken,
-      env.PLAY_PACKAGE_NAME,
-      start,
-      through,
-      page
-    );
-    const items = (response.voidedPurchases ?? []).filter(
-      (p): p is typeof p & { purchaseToken: string } => typeof p.purchaseToken === "string" && p.purchaseToken.length > 0
-    );
-    const tokenHashes = await Promise.all(items.map((p) => sha256Hex(p.purchaseToken)));
-    const tokenPaths = tokenHashes.map((h) => `play_purchase_tokens/${h}`);
-    const tokenSnaps = tokenPaths.length > 0 ? await db.batchGet(tokenPaths) : [];
-    const snapMap = new Map(tokenSnaps.map((s) => [s.path, s.data()]));
-
-    for (let i = 0; i < items.length; i++) {
-      if (processedInRun >= maxVoidedPerRun) {
-        await db.setDoc(
-          checkpointPath,
-          {
-            throughMillis: last,
-            pendingStartMillis: start,
-            pendingThroughMillis: through,
-            pendingPageToken: page ?? "",
-            updatedAt: SERVER_TIMESTAMP,
-          },
-          { merge: true }
-        );
-        return;
-      }
-
-      const purchase = items[i];
-      const tokenPath = tokenPaths[i];
-      const tokenHash = tokenHashes[i];
-      const saved = snapMap.get(tokenPath);
-      const itemVoidedMs = Number(purchase.voidedTimeMillis ?? 0);
-      if (
-        !saved ||
-        saved.refunded === true ||
-        saved.userId === "__deleted__" ||
-        (itemVoidedMs > 0 && Number(saved.lastVoidedTimeMillis ?? 0) >= itemVoidedMs)
-      ) {
-        continue;
-      }
-
-      processedInRun++;
-      let totalRefundedQuantity: number | undefined;
-      if (purchase.voidedQuantity != null) {
-        const verified = await getPlayProductPurchase(
-          accessToken,
-          env.PLAY_PACKAGE_NAME,
-          String(saved.productId),
-          purchase.purchaseToken
-        );
-        const refundable = verified.refundableQuantity;
-        const quantity = Number(saved.quantity ?? 1);
-        if (verified.purchaseState === 1) {
-          totalRefundedQuantity = quantity;
-        } else if (
-          refundable != null &&
-          Number.isInteger(refundable) &&
-          refundable >= 0 &&
-          refundable <= quantity
-        ) {
-          totalRefundedQuantity = quantity - refundable;
-        } else {
-          throw new Error("Google Play did not report the remaining refundable quantity.");
-        }
-      }
-
-      await db.runTransaction(async (tx) => {
-        const token = await tx.get(tokenPath);
-        const entry = token.data();
-        const uid = String(entry?.userId ?? "");
-        if (!entry || !uid || uid === "__deleted__" || entry.refunded === true) return;
-        const userPath = `users/${uid}`;
-        const receiptPath = `${userPath}/receipts/${tokenHash}`;
-        const pendingPath = `${userPath}/pending_purchases/${tokenHash}`;
-        const [user, receipt, pending] = await tx.getAll(userPath, receiptPath, pendingPath);
-        if (!user.exists) return;
-        revokePlayPurchaseInTx(tx, {
-          userPath,
-          receiptPath,
-          globalTokenPath: tokenPath,
-          pendingPath,
-          userSnap: user,
-          tokenSnap: token,
-          receiptSnap: receipt,
-          pendingSnap: pending,
-          uid,
-          productId: String(entry.productId ?? ""),
-          reason: "PLAY_VOIDED_PURCHASE",
-          totalRefundedQuantity,
-          voidedTimeMillis: itemVoidedMs > 0 ? itemVoidedMs : undefined,
-        });
-      });
-    }
-
-    const nextPage = response.tokenPagination?.nextPageToken || undefined;
-    if (!nextPage) break;
-    page = nextPage;
-    if (processedInRun >= maxVoidedPerRun) {
-      await db.setDoc(
-        checkpointPath,
-        {
-          throughMillis: last,
-          pendingStartMillis: start,
-          pendingThroughMillis: through,
-          pendingPageToken: page,
-          updatedAt: SERVER_TIMESTAMP,
-        },
-        { merge: true }
-      );
-      return;
-    }
+  async function savePosition(nextPage: string | undefined, nextOffset = 0) {
+    await db.setDoc(checkpointPath, {
+      throughMillis: last,
+      pendingStartMillis: start,
+      pendingThroughMillis: through,
+      pendingPageToken: nextPage ?? "",
+      pendingItemOffset: nextOffset,
+      updatedAt: SERVER_TIMESTAMP,
+    }, { merge: true });
   }
 
-  await db.runTransaction(async (tx) => {
-    const current = await tx.get(checkpointPath);
-    if (Number(current.data()?.throughMillis ?? 0) < through || current.data()?.pendingPageToken) {
-      tx.set(checkpointPath, {
+  for (let scannedPages = 0; scannedPages < 3; scannedPages++) {
+    const response = await listPlayVoidedPurchases(accessToken, env.PLAY_PACKAGE_NAME, start, through, page);
+    const items = await Promise.all((response.voidedPurchases ?? [])
+      .filter((item): item is typeof item & { purchaseToken: string } => !!item.purchaseToken)
+      .map(async (item) => {
+        const tokenHash = await sha256Hex(item.purchaseToken);
+        const voidedMillis = Number(item.voidedTimeMillis) || 0;
+        return { ...item, tokenHash, voidedMillis, retryPath: `${REFUND_RETRY_JOBS}/${tokenHash}_${voidedMillis}` };
+      }));
+    const paths = [...new Set(items.flatMap((item) => [`play_purchase_tokens/${item.tokenHash}`, item.retryPath]))];
+    const snapshots = paths.length ? await db.batchGet(paths) : [];
+    const savedByPath = new Map(snapshots.map((snap) => [snap.path, snap.data()]));
+
+    for (let index = itemOffset; index < items.length; index++) {
+      const item = items[index];
+      const saved = savedByPath.get(`play_purchase_tokens/${item.tokenHash}`);
+      if (!saved || saved.refunded === true || saved.userId === "__deleted__" ||
+          savedByPath.get(item.retryPath) ||
+          (item.voidedMillis > 0 && Number(saved.lastVoidedTimeMillis ?? 0) >= item.voidedMillis)) continue;
+      if (processed >= 5) {
+        await savePosition(page, index);
+        return;
+      }
+      processed++;
+      const partial = item.voidedQuantity != null;
+      try {
+        await reconcileVoidedPurchase(env, db, accessToken, item.tokenHash, item.purchaseToken, item.voidedMillis, partial, saved);
+      } catch {
+        // Persist the retry before advancing the Play cursor.
+        await db.runTransaction(async (tx) => {
+          const uid = String(saved.userId);
+          const [user, retry] = await tx.getAll(`users/${uid}`, item.retryPath);
+          if (user.exists && user.data()?.deletingAccount !== true && !retry.exists) {
+            tx.create(item.retryPath, {
+              userId: uid,
+              tokenHash: item.tokenHash,
+              purchaseToken: item.purchaseToken,
+              voidedMillis: item.voidedMillis,
+              partial,
+              attempts: 0,
+              nextAttemptMillis: Date.now(),
+            });
+          }
+        });
+        console.error("Google Play refund queued for reconciliation");
+      }
+    }
+
+    page = response.tokenPagination?.nextPageToken || undefined;
+    itemOffset = 0;
+    if (!page) {
+      await db.setDoc(checkpointPath, {
         throughMillis: through,
         pendingStartMillis: 0,
         pendingThroughMillis: 0,
         pendingPageToken: "",
+        pendingItemOffset: 0,
         updatedAt: SERVER_TIMESTAMP,
-      });
+      }, { merge: true });
+      return;
     }
-  });
+  }
+
+  await savePosition(page);
 }
 
 async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Promise<void> {
@@ -2177,8 +2289,12 @@ export default {
     const { db, getToken } = createClients(env);
     if (controller.cron === "55 23 * * SUN") {
       ctx.waitUntil(runArchiveWeeklyLeaderboard(db));
-    } else {
+    } else if (controller.cron === "0 */6 * * *") {
       ctx.waitUntil(runReconcileVoidedPlayPurchases(env, db, getToken));
+    } else if (controller.cron === "*/10 * * * *") {
+      ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
+    } else if (controller.cron === "5-55/10 * * * *") {
+      ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
     }
   },
 };

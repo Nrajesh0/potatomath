@@ -159,8 +159,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     private val _unlockEvent = MutableStateFlow<UnlockCelebrationEvent?>(null)
     val unlockEvent: StateFlow<UnlockCelebrationEvent?> = _unlockEvent.asStateFlow()
 
-    private val _showStreakBannerThisSession = MutableStateFlow(true)
-    val showStreakBannerThisSession: StateFlow<Boolean> = _showStreakBannerThisSession.asStateFlow()
 
     private val _showAppTour = MutableStateFlow(false)
     val showAppTour: StateFlow<Boolean> = _showAppTour.asStateFlow()
@@ -624,10 +622,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    fun dismissStreakBanner() {
-        _showStreakBannerThisSession.value = false
-    }
-
     fun claimDailyStreakReward() {
         viewModelScope.launch {
             val label = repository.claimDailyStreakReward()
@@ -635,7 +629,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                 SoundEffectEngine.playCoinSparkle()
                 _toastMessage.value = label
             }
-            _showStreakBannerThisSession.value = false
         }
     }
 

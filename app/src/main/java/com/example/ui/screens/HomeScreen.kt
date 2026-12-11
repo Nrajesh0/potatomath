@@ -127,8 +127,8 @@ fun HomeScreen(
     completedLessonCount: Int,
     totalLessonCount: Int,
     todayEpochDay: Long,
-    showStreakPulse: Boolean,
-    onDismissStreakPulse: () -> Unit,
+    showStreakReward: Boolean,
+    onClaimStreakReward: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelectDifficulty: (Difficulty) -> Unit,
     onSelectDuration: (Int) -> Unit,
@@ -835,15 +835,13 @@ fun HomeScreen(
                 }
             }
 
-            // 1B. PERSISTENT ONE-LINE STREAK REWARD BAR (Visible until today's reward is collected)
-            val streakRewardUnclaimed = profile.lastStreakRewardEpochDay != todayEpochDay
-            if (showStreakPulse || streakRewardUnclaimed) {
+            if (showStreakReward && profile.lastStreakRewardEpochDay != todayEpochDay) {
                 item(key = "home_streak_reward_bar") {
                     StreakDailyPulseCard(
                         profile = profile,
                         heatmapActivity = heatmapActivity,
                         todayEpochDay = todayEpochDay,
-                        onClaimReward = onDismissStreakPulse
+                        onClaimReward = onClaimStreakReward
                     )
                 }
             }

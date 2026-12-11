@@ -6,6 +6,17 @@ export const RECENT_AUTH_MAX_AGE_SECONDS = 300;
 export const STREAK_FREEZE_COST = 650;
 export const PRESTIGE_STAR_COST = 2000;
 
+// Server-day caps apply to credits backed by device activity. Play purchases
+// and server-graded leaderboard scores have separate verification paths.
+export const OFFLINE_TRANSFER_LIMITS = { coins: 50_000, gems: 1_000 };
+
+export function limitOfflineTransfer(coins: number, gems: number, transferredCoins: number, transferredGems: number) {
+  return {
+    coins: Math.min(coins, Math.max(0, OFFLINE_TRANSFER_LIMITS.coins - transferredCoins)),
+    gems: Math.min(gems, Math.max(0, OFFLINE_TRANSFER_LIMITS.gems - transferredGems)),
+  };
+}
+
 export const PACK_REWARDS: Record<string, { coins: number; gems: number }> = {
   pack_bundle_starter: { coins: 2000, gems: 50 },
   pack_gems_starter: { coins: 0, gems: 80 },

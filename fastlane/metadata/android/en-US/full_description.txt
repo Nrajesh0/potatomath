@@ -1,11 +1,13 @@
-Potato Math is a 100% offline mental arithmetic trainer designed for speed, accuracy, and exam preparation with zero ads, zero trackers, and no internet permission.
+How many can you solve in two minutes? Warm up with easy sums, then work your way up to percentages, roots and two-step calculations. In Potato Math, a spare minute is enough to squeeze in a round.
 
-Core Features:
-* 10 Arithmetic Modes: All Mix, Addition, Subtraction, Multiplication, Division, Squares, Percentages, Roots & Cubes, Missing Numbers, and 2-Step Chains.
-* Smart Anti-Repetition & Review: Dynamic problem generation with spaced repetition, mistake notebook tracking, and step-by-step mental math hints.
-* 20-Chapter Quest Campaign: 170 progressive stages across 5 arcs with 510 stars, milestone chests, and adaptive assist.
-* Exam Tricks Dojo & Memory Vault: 16 interactive mental math shortcut lessons plus spaced-repetition decks for tables, squares, cubes, and fractions.
-* Arcade Games & Ranked Bot Arena: Math Drop, True/False Blitz, Target Matrix, Operator Rush, Target 24, and 2-Player Split Duel, plus 6 AI bot opponents.
-* Companions & Studio: Unlockable 2D Canvas companions, outfits, effects, titles, and limited-event themes, paired with 5 synthesized offline sound packs.
-* Backup & Restore: Export and import SHA-256 verified local JSON backups of all progress, history, and settings via Android's Storage Access Framework.
-* Privacy: Practice data is stored on your device. The app has no accounts, ads, or analytics.
+Chase a personal best
+Pick a 1-, 2- or 5-minute Speed Sprint, with four difficulty levels from Easy to Expert. If one type of calculation keeps tripping you up, build a drill for it, try a shortcut in Exam Tricks Dojo, or have another go at missed questions in your Mistake Notebook.
+
+Make it a game
+In Math Drop, you've got three lives and a screen full of falling equations. Solve them before they hit the bottom. Race a friend on the same phone in Split Duel, make 24 out of four numbers in Target 24, or earn stars and open chests across 12 quest chapters. Use the rewards you earn to unlock and customise companions in Studio.
+
+See where you're improving
+Check your questions per minute and accuracy after a round, then use your skill breakdown to pick what to practise next. It's handy for banking, government recruitment and other competitive exams, or for getting quicker at everyday calculations.
+
+Play offline and back up when you want
+Drills, quests and games work offline without an account, and you can export a local backup. Sign in with email or Google for cloud backup or to buy optional coin and gem packs through Google Play. There are no ads.

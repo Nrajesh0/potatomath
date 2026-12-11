@@ -10,4 +10,4 @@ FIRESTORE_DATABASE_ID = "ai-studio-android-potatoma-3c20f765-b19e-425b-9dc3-9490
 PLAY_PACKAGE_NAME = "com.byrj.potato"
 
 [triggers]
-crons = ["0 */6 * * *", "55 23 * * SUN"]
+crons = ["0 */6 * * *", "55 23 * * SUN", "*/10 * * * *", "5-55/10 * * * *"]
