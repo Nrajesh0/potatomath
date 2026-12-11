@@ -97,11 +97,12 @@ object SoundEffectEngine {
         "mascot_bloop",
         "mascot_frost_queen",
         "mascot_cinderella",
-        "mascot_aurelia"
+        "mascot_aurelia",
+        "mascot_wukong"
     )
 
     private fun isFourVariantPrincess(id: String): Boolean =
-        id == "mascot_frost_queen" || id == "mascot_cinderella" || id == "mascot_aurelia"
+        id == "mascot_frost_queen" || id == "mascot_cinderella" || id == "mascot_aurelia" || id == "mascot_wukong"
 
     private enum class SynthInstrument {
         CELESTA_BELL,    // Mallet transient + celesta fundamental + bell shimmer
@@ -187,6 +188,9 @@ object SoundEffectEngine {
                     }
                     if (!GameCatalog.isCinderellaEventActive) {
                         add(GameCatalog.CINDERELLA_MASCOT_ID)
+                    }
+                    if (!GameCatalog.isWukongEventActive) {
+                        add(GameCatalog.WUKONG_MASCOT_ID)
                     }
                 }
                 for (id in mascotIds) {
@@ -486,6 +490,7 @@ object SoundEffectEngine {
         val effectiveInput = when {
             !GameCatalog.isAureliaEventActive && mascotId == GameCatalog.AURELIA_MASCOT_ID -> "mascot_pip"
             !GameCatalog.isCinderellaEventActive && mascotId == GameCatalog.CINDERELLA_MASCOT_ID -> "mascot_pip"
+            !GameCatalog.isWukongEventActive && mascotId == GameCatalog.WUKONG_MASCOT_ID -> "mascot_pip"
             else -> mascotId
         }
         val resolvedId = if (effectiveInput != null && effectiveInput in mascotIds) effectiveInput else "mascot_pip"
@@ -499,6 +504,7 @@ object SoundEffectEngine {
         val effectiveInput = when {
             !GameCatalog.isAureliaEventActive && mascotId == GameCatalog.AURELIA_MASCOT_ID -> "mascot_pip"
             !GameCatalog.isCinderellaEventActive && mascotId == GameCatalog.CINDERELLA_MASCOT_ID -> "mascot_pip"
+            !GameCatalog.isWukongEventActive && mascotId == GameCatalog.WUKONG_MASCOT_ID -> "mascot_pip"
             else -> mascotId
         }
         val resolvedId = if (effectiveInput in mascotIds) effectiveInput else "mascot_pip"
@@ -1044,6 +1050,86 @@ object SoundEffectEngine {
                 finalizePcm(buf)
             }
 
+            "mascot_wukong" -> {
+                // SUN WUKONG (Great Sage Monkey King): 4 energetic pentatonic motifs —
+                // 1) Guzheng pentatonic flourish + playful whoop, 2) Ruyi Staff wind-whoosh + bronze gong shimmer,
+                // 3) Bamboo Dizi flute cloud-leap trill, 4) Havoc in Heaven heroic gong & pentatonic cadence!
+                val buf = DoubleArray((SAMPLE_RATE * 780) / 1000)
+                val sageVariant = Math.floorMod(variant, 4)
+                val events = mutableListOf<NoteEvent>()
+
+                when (sageVariant) {
+                    0 -> {
+                        // 1. Guzheng D-Pentatonic Pluck Sweep + bold Monkey King cheer
+                        mixFormantVoiceInto(
+                            buf,
+                            listOf(
+                                FormantSyllable(330.0, 520.0, 12, 125, 680.0, 920.0, 1450.0, 2100.0, gain = 0.56, vibratoHz = 8.5, vibratoDepth = 0.025, breathiness = 0.08),
+                                FormantSyllable(460.0, 620.0, 148, 145, 720.0, 980.0, 1650.0, 2240.0, gain = 0.52, vibratoHz = 9.0, vibratoDepth = 0.022, breathiness = 0.08)
+                            )
+                        )
+                        val guzheng = doubleArrayOf(293.66, 329.63, 440.00, 587.33, 659.25, 880.00, 1174.66)
+                        guzheng.forEachIndexed { idx, hz ->
+                            events.add(NoteEvent(hz, 18 + idx * 44, 240, SynthInstrument.LIQUID_HARP, gain = 0.50 + idx * 0.02, malletClick = 0.42))
+                            events.add(NoteEvent(hz, 22 + idx * 44, 190, SynthInstrument.KALIMBA_TINE, gain = 0.34, malletClick = 0.46))
+                        }
+                    }
+                    1 -> {
+                        // 2. Ruyi Jingu Bang Staff Whoosh + Golden Bronze Bell Strike
+                        mixArcticWindSweepInto(
+                            buf = buf,
+                            startMs = 0,
+                            durationMs = 420,
+                            centerStartHz = 360.0,
+                            centerPeakHz = 2100.0,
+                            centerEndHz = 620.0,
+                            q = 2.6,
+                            gain = 0.48,
+                            seed = 7201L
+                        )
+                        mixIceCrackleFreezeInto(buf, startMs = 130, count = 7, spreadMs = 220, baseFreqHz = 1650.0, gain = 0.36, seed = 7202L)
+                        val gongChord = doubleArrayOf(293.66, 440.00, 587.33, 880.00, 1318.51)
+                        gongChord.forEachIndexed { idx, hz ->
+                            events.add(NoteEvent(hz, 120 + idx * 24, 460, SynthInstrument.CELESTA_BELL, gain = 0.52 - idx * 0.04, malletClick = 0.55))
+                        }
+                        events.add(NoteEvent(146.83, 115, 560, SynthInstrument.RHODES_CHORD, gain = 0.42, attackMs = 6.0))
+                    }
+                    2 -> {
+                        // 3. Somersault Cloud Bamboo Dizi Flute Trill + Cloud Gust
+                        mixArcticWindSweepInto(
+                            buf = buf,
+                            startMs = 15,
+                            durationMs = 520,
+                            centerStartHz = 480.0,
+                            centerPeakHz = 1680.0,
+                            centerEndHz = 920.0,
+                            q = 2.4,
+                            gain = 0.28,
+                            seed = 7203L
+                        )
+                        val diziNotes = doubleArrayOf(587.33, 659.25, 880.00, 987.77, 1174.66, 1318.51)
+                        diziNotes.forEachIndexed { idx, hz ->
+                            events.add(NoteEvent(hz, 24 + idx * 62, 220, SynthInstrument.OCARINA_WOOD, gain = 0.54, slideToHz = hz * 1.03))
+                            events.add(NoteEvent(hz * 0.5, 38 + idx * 62, 240, SynthInstrument.LIQUID_HARP, gain = 0.30))
+                        }
+                    }
+                    else -> {
+                        // 4. Great Sage Heroic Pentatonic Cadence + Spark Crackle
+                        mixIceCrackleFreezeInto(buf, startMs = 40, count = 10, spreadMs = 300, baseFreqHz = 1950.0, gain = 0.34, seed = 7204L)
+                        val heroic = doubleArrayOf(440.00, 587.33, 659.25, 880.00, 1174.66, 1760.00)
+                        events.add(NoteEvent(220.00, 0, 660, SynthInstrument.RHODES_CHORD, gain = 0.34, attackMs = 10.0))
+                        events.add(NoteEvent(293.66, 60, 620, SynthInstrument.RHODES_CHORD, gain = 0.30, attackMs = 12.0))
+                        heroic.forEachIndexed { idx, hz ->
+                            events.add(NoteEvent(hz, 32 + idx * 54, 290, SynthInstrument.KALIMBA_TINE, gain = 0.46, malletClick = 0.48))
+                            events.add(NoteEvent(hz, 52 + idx * 54, 280, SynthInstrument.CELESTA_BELL, gain = 0.42, malletClick = 0.40))
+                        }
+                    }
+                }
+                mixEventsInto(buf, events)
+                applyStudioReverb(buf, wet = 0.36)
+                finalizePcm(buf)
+            }
+
             else -> synthMascotVoice("mascot_pip", v)
         }
     }
@@ -1234,6 +1320,36 @@ object SoundEffectEngine {
                 )
                 mixEventsInto(buf, events)
                 applyStudioReverb(buf, wet = 0.48)
+                finalizePcm(buf)
+            }
+            "mascot_wukong" -> {
+                // Great Sage Ascension Unlock Fanfare: cloud wind rush + imperial gong + blazing pentatonic guzheng & dizi fanfare
+                val buf = DoubleArray((SAMPLE_RATE * 1060) / 1000)
+                mixArcticWindSweepInto(
+                    buf = buf,
+                    startMs = 0,
+                    durationMs = 680,
+                    centerStartHz = 340.0,
+                    centerPeakHz = 2350.0,
+                    centerEndHz = 840.0,
+                    q = 2.8,
+                    gain = 0.44,
+                    seed = 7272L
+                )
+                mixIceCrackleFreezeInto(buf, startMs = 90, count = 12, spreadMs = 380, baseFreqHz = 1850.0, gain = 0.38, seed = 7273L)
+                val sagePentatonic = doubleArrayOf(293.66, 329.63, 440.00, 587.33, 659.25, 880.00, 1174.66, 1760.00)
+                val events = sagePentatonic.mapIndexed { i, hz ->
+                    NoteEvent(hz, i * 52, 340, SynthInstrument.LIQUID_HARP, gain = 0.62, malletClick = 0.44)
+                } + sagePentatonic.takeLast(5).mapIndexed { i, hz ->
+                    NoteEvent(hz, 210 + i * 68, 360, SynthInstrument.CELESTA_BELL, gain = 0.56, malletClick = 0.48)
+                } + listOf(
+                    NoteEvent(146.83, 0, 940, SynthInstrument.RHODES_CHORD, gain = 0.42, attackMs = 8.0),
+                    NoteEvent(220.00, 95, 860, SynthInstrument.RHODES_CHORD, gain = 0.34, attackMs = 12.0),
+                    NoteEvent(293.66, 195, 760, SynthInstrument.RHODES_CHORD, gain = 0.32, attackMs = 12.0),
+                    NoteEvent(1174.66, 460, 420, SynthInstrument.OCARINA_WOOD, gain = 0.46, slideToHz = 1318.51)
+                )
+                mixEventsInto(buf, events)
+                applyStudioReverb(buf, wet = 0.40)
                 finalizePcm(buf)
             }
             else -> synthLegacyMascotBacking(SoundPackPreset.CRYSTAL)

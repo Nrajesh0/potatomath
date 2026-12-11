@@ -53,6 +53,7 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Cancel
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
@@ -1039,7 +1040,7 @@ private fun SessionSummaryView(
     }
     val sequentialNextQuest = remember(summary.questNodeId) {
         if (summary.mode == GameMode.QUEST && summary.questNodeId != null) {
-            QuestCampaignCatalog.nextNodeAfter(summary.questNodeId)
+            QuestCampaignCatalog.nextActiveNodeAfter(summary.questNodeId)
         } else null
     }
     val effectiveStarsById = remember(questProgress, summary.questNodeId, summary.questStarsEarned) {
@@ -1057,13 +1058,14 @@ private fun SessionSummaryView(
         QuestCampaignCatalog.computeUnlockedNodeIds(effectiveStarsById)
     }
     val currentChapter = baseQuestNode?.chapter ?: 1
+    val hasActiveNextChapter = currentChapter < QuestCampaignCatalog.activeMaxChapter
     val currentChapterStars = remember(currentChapter, effectiveStarsById) {
         QuestCampaignCatalog.starsEarnedInChapter(currentChapter, effectiveStarsById)
     }
-    val nextChapterReq = remember(currentChapter) {
-        QuestCampaignCatalog.starsToUnlockNextChapter(currentChapter)
+    val nextChapterReq = remember(currentChapter, hasActiveNextChapter) {
+        if (hasActiveNextChapter) QuestCampaignCatalog.starsToUnlockNextChapter(currentChapter) else 0
     }
-    val nextChapterUnlocked = (currentChapter + 1) in unlockedChapters
+    val nextChapterUnlocked = hasActiveNextChapter && (currentChapter + 1) in unlockedChapters
     val nextQuestNode = remember(
         summary.mode,
         summary.questCleared,
@@ -1077,8 +1079,8 @@ private fun SessionSummaryView(
         } else if (sequentialNextQuest != null && sequentialNextQuest.id in unlockedNodeIds) {
             sequentialNextQuest
         } else {
-            // Next chapter is still star-gated: route player to an unlocked unplayed stage in this chapter
-            GameCatalog.questNodes.firstOrNull { candidate ->
+            // Next chapter is still star-gated (or Season 1 finale): route player to an unlocked unplayed stage in this chapter
+            GameCatalog.activeQuestNodes.firstOrNull { candidate ->
                 candidate.chapter == baseQuestNode.chapter &&
                     candidate.id != baseQuestNode.id &&
                     candidate.id in unlockedNodeIds &&
@@ -1088,6 +1090,7 @@ private fun SessionSummaryView(
     }
     val justUnlockedNextChapter = summary.mode == GameMode.QUEST &&
         summary.questCleared &&
+        hasActiveNextChapter &&
         nextChapterReq > 0 &&
         nextChapterUnlocked &&
         (currentChapterStars - summary.questStarsEarned) < nextChapterReq
@@ -1143,18 +1146,26 @@ private fun SessionSummaryView(
     val rewards = buildList {
         if (summary.xpEarned > 0) add(ResultRewardPill("+${summary.xpEarned}", Icons.Rounded.Bolt, palette.sky))
         if (summary.coinsEarned > 0) add(ResultRewardPill("+${summary.coinsEarned}", Icons.Rounded.MonetizationOn, palette.amber))
+        if (summary.gemsEarned > 0) add(ResultRewardPill("+${summary.gemsEarned}", Icons.Rounded.Diamond, Color(0xFF38BDF8)))
     }
 
     val bannerText = when {
-        summary.leveledUp -> "Level Up · Welcome to Level ${summary.newLevel} (+50c)"
+        summary.leveledUp -> buildString {
+            append("Level Up · Welcome to Level ${summary.newLevel} (+50c")
+            if (summary.newLevel % 5 == 0) append(" & +${GameCatalog.LEVEL_FIVE_MILESTONE_GEMS} Gems")
+            append(")")
+        }
         summary.mode == GameMode.QUEST && !summary.questCleared && summary.questAssistNextRun ->
             "Adaptive Assist Ready · Next try uses easier numbers & targets"
         justUnlockedNextChapter ->
             "Chapter ${currentChapter + 1} Unlocked! First 2 stages open"
+        summary.mode == GameMode.QUEST && summary.questCleared && !hasActiveNextChapter && !QuestCampaignCatalog.SEASON_2_ENABLED && baseQuestNode?.isBoss == true ->
+            "Season 1 Finale Cleared! Season 2 Chapters 13–20 Coming Soon"
         summary.mode == GameMode.QUEST && summary.questCleared && nextChapterReq > 0 && !nextChapterUnlocked -> {
             val needed = (nextChapterReq - currentChapterStars).coerceAtLeast(0)
             "Ch $currentChapter: $currentChapterStars/$nextChapterReq★ · Need $needed more ★ for Ch ${currentChapter + 1}"
         }
+        summary.dailyStreakRewardLabel != null -> summary.dailyStreakRewardLabel
         summary.mode == GameMode.QUEST && baseQuestNode != null && summary.questCleared && summary.questStarsEarned < 3 -> {
             if (summary.questStarsEarned == 1) {
                 "Next: 2★ at ${baseQuestNode.twoStarTarget} solved · ${baseQuestNode.twoStarAccuracy}% acc"

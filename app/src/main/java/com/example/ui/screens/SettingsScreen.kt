@@ -2,10 +2,7 @@ package com.example.ui.screens
 
 import android.Manifest
 import android.app.TimePickerDialog
-import android.content.Context
-import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Build
 import android.text.format.DateFormat
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -13,6 +10,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,7 +62,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -74,6 +74,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -91,22 +92,22 @@ import androidx.core.content.ContextCompat
 import com.example.BuildConfig
 import com.example.audio.SoundEffectEngine
 import com.example.audio.SoundPackPreset
-import com.example.data.backup.PotatoMathBackupCodec
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.GameCatalog
 import com.example.notifications.DailyReminderScheduler
-import com.example.ui.components.BackupRestoreSheetContent
 import com.example.ui.components.ChunkyButton
-import com.example.ui.components.ThemeAtmosphereBackdrop
+import com.example.ui.components.CleanCard
 import com.example.ui.components.MascotAvatar2D
+import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
+import com.example.ui.components.ThemeAtmosphereBackdrop
 import com.example.ui.theme.AccentColorPreset
 import com.example.ui.theme.AppThemeAtmosphere
+import com.example.ui.theme.BricolageFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
 import com.example.ui.theme.NunitoFontFamily
 import com.example.ui.theme.SurfaceThemePreset
-import com.example.viewmodel.BackupUiState
 import kotlin.math.roundToInt
 
 private enum class SettingsSheet {
@@ -114,7 +115,6 @@ private enum class SettingsSheet {
     ACCENT_COLOR,
     SOUND_AND_VOICES,
     DAILY_GOAL,
-    BACKUP_RESTORE,
     REDEEM_CODE
 }
 
@@ -122,12 +122,6 @@ private enum class SettingsSheet {
 @Composable
 fun SettingsScreen(
     profile: UserProfileEntity,
-    backupState: BackupUiState = BackupUiState(),
-    onOpenBackupSheet: () -> Unit = {},
-    onExportBackupToUri: (Uri) -> Unit = {},
-    onInspectBackupFromUri: (Uri) -> Unit = {},
-    onConfirmRestoreBackup: (onRestored: () -> Unit) -> Unit = {},
-    onCancelPendingImport: () -> Unit = {},
     onSelectSurfaceTheme: (String) -> Unit,
     onSelectAccentColor: (String) -> Unit,
     onToggleAutoSubmit: (Boolean) -> Unit,
@@ -142,6 +136,8 @@ fun SettingsScreen(
     onStartAppTour: () -> Unit,
     onReplayGuidedTour: () -> Unit,
     onRedeemCode: (String) -> Unit,
+    onOpenAuth: () -> Unit = {},
+    onOpenSignUp: () -> Unit = onOpenAuth,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -162,32 +158,6 @@ fun SettingsScreen(
     var reminderNotice by remember { mutableStateOf<String?>(null) }
     var sfxVolDraft by remember(profile.sfxVolume) { mutableStateOf(profile.sfxVolume) }
     var previewIndex by remember { mutableIntStateOf(0) }
-
-    val exportBackupLauncher = rememberLauncherForActivityResult(
-        contract = remember {
-            object : ActivityResultContracts.CreateDocument("application/json") {
-                override fun createIntent(context: Context, input: String): Intent =
-                    super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-            }
-        }
-    ) { uri ->
-        if (uri != null) {
-            onExportBackupToUri(uri)
-        }
-    }
-
-    val importBackupLauncher = rememberLauncherForActivityResult(
-        contract = remember {
-            object : ActivityResultContracts.OpenDocument() {
-                override fun createIntent(context: Context, input: Array<String>): Intent =
-                    super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-            }
-        }
-    ) { uri ->
-        if (uri != null) {
-            onInspectBackupFromUri(uri)
-        }
-    }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -272,6 +242,154 @@ fun SettingsScreen(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 4.dp, bottom = 32.dp)
             ) {
+                item {
+                    ObsidianHeroCard(
+                        glowColor = palette.heroAccent,
+                        cornerRadius = 26.dp,
+                        contentPadding = PaddingValues(18.dp),
+                        onClick = {
+                            SoundEffectEngine.playTap()
+                            onOpenAuth()
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp, bottom = 18.dp)
+                            .testTag("settings_auth_top_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(56.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            Brush.radialGradient(
+                                                colors = listOf(
+                                                    palette.heroAccent.copy(alpha = 0.28f),
+                                                    palette.heroSurfaceElevated
+                                                )
+                                            )
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = Color.Transparent,
+                                        border = BorderStroke(1.25.dp, palette.heroAccent.copy(alpha = 0.45f)),
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {}
+                                    MascotAvatar2D(
+                                        mascotId = profile.equippedMascotId,
+                                        mood = PipMood.CHEER,
+                                        hatId = profile.equippedHatId,
+                                        colorId = profile.equippedColorId,
+                                        fxId = profile.equippedFxId,
+                                        size = 46.dp,
+                                        animated = true
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "CLOUD PROFILE",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 1.2.sp
+                                        ),
+                                        color = palette.heroAccent
+                                    )
+                                    Text(
+                                        text = profile.displayName,
+                                        style = MaterialTheme.typography.titleLarge.copy(
+                                            fontFamily = BricolageFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 20.sp
+                                        ),
+                                        color = palette.heroInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "Lv ${profile.level} · ${profile.currentStreak}d streak · Sync across devices",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.heroMutedInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ChunkyButton(
+                                    text = "Sign In",
+                                    containerColor = palette.heroAccent,
+                                    contentColor = palette.onHeroAccent,
+                                    height = 42.dp,
+                                    horizontalPadding = 12.dp,
+                                    onClick = {
+                                        SoundEffectEngine.playTap()
+                                        onOpenAuth()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "settings_sign_in_btn"
+                                )
+                                val createInteraction = remember { MutableInteractionSource() }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.heroSurfaceElevated,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(42.dp)
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable(
+                                            interactionSource = createInteraction,
+                                            indication = ripple(color = Color.White),
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                onOpenSignUp()
+                                            }
+                                        )
+                                        .testTag("settings_sign_up_btn")
+                                ) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "Create Account",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = BricolageFontFamily,
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 14.sp
+                                            ),
+                                            color = palette.heroInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 item {
                     SettingsSectionHeading("APPEARANCE & AUDIO")
                 }
@@ -439,17 +557,50 @@ fun SettingsScreen(
                 }
 
                 item {
-                    SettingsValueRow(
-                        icon = Icons.Rounded.Backup,
-                        title = "Backup & Restore",
-                        value = "Export / Import",
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            onOpenBackupSheet()
-                            activeSheet = SettingsSheet.BACKUP_RESTORE
-                        },
-                        testTag = "setting_backup_restore"
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 13.dp)
+                            .testTag("setting_cloud_backup_coming_soon"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Backup,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "Cloud Backup",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(50),
+                            color = palette.subtleSurface,
+                            border = BorderStroke(0.8.dp, palette.border.copy(alpha = 0.7f))
+                        ) {
+                            Text(
+                                text = "COMING SOON",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 0.6.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
@@ -532,9 +683,6 @@ fun SettingsScreen(
             val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
             ModalBottomSheet(
                 onDismissRequest = {
-                    if (activeSheet == SettingsSheet.BACKUP_RESTORE) {
-                        onCancelPendingImport()
-                    }
                     activeSheet = null
                 },
                 sheetState = sheetState,
@@ -953,24 +1101,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSheet.BACKUP_RESTORE -> {
-                        BackupRestoreSheetContent(
-                            backupState = backupState,
-                            onSaveBackupFile = {
-                                exportBackupLauncher.launch(PotatoMathBackupCodec.suggestedFileName())
-                            },
-                            onPickImportFile = {
-                                importBackupLauncher.launch(arrayOf("*/*"))
-                            },
-                            onConfirmRestore = {
-                                onConfirmRestoreBackup {
-                                    activeSheet = null
-                                }
-                            },
-                            onCancelPendingImport = onCancelPendingImport
-                        )
-                    }
-
                     SettingsSheet.REDEEM_CODE -> {
                         if (BuildConfig.DEBUG) {
                             val submitCode = {
@@ -1203,62 +1333,62 @@ private val editorialPrivacySections = listOf(
     EditorialPrivacySection(
         number = "01",
         mascotId = "mascot_pip",
-        title = "About this policy",
-        body = "This privacy policy applies to Potato Math, developed and published by By Rj. Potato Math is a mental maths practice app for students preparing for competitive exams, including banking and government exams. It combines practice drills, games, and progress rewards. This policy explains how the Android app, package com.byrj.potato, handles information and how to contact the developer."
+        title = "About this policy & offline-first promise",
+        body = "This privacy policy applies to Potato Math (Android package com.byrj.potato), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, leaderboards, and In-App Purchases are completely optional."
     ),
     EditorialPrivacySection(
         number = "02",
         mascotId = "mascot_kibo",
         title = "Information stored on your device",
-        body = "The app stores your chosen display name, practice dates and history, scores, accuracy, speed, mistakes saved for review, learning and quest progress, streaks, rewards, companion selections, and preferences on your device. Preferences include practice goals, reminder times, sound, and appearance. This information runs the app, personalises practice, and shows your progress. You can use a nickname. No account or sign-in is required."
+        body = "When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed, mistakes saved for review, quest stars, streaks, coins, gems, unlocked companions/themes, and app preferences stay in Android’s app-private storage on your device. This data runs your training sessions and tracks your progress locally."
     ),
     EditorialPrivacySection(
         number = "03",
         mascotId = "mascot_astro",
-        title = "Collection and sharing by By Rj",
-        body = "Potato Math does not send your practice data to By Rj. It has no advertising, analytics, tracking, or automatic crash-reporting SDKs. By Rj does not sell or share your app data for advertising. The app does not request access to your location, contacts, camera, or microphone. Core practice and games work offline. Bot Arena opponents are simulated on your device, and Split Duel is played on one device."
+        title = "Optional account & Firebase cloud backup",
+        body = "If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore). When signed in, we collect and store your email address, display nickname, unique authentication ID (UID), and your game progress snapshot (streaks, quests, scores, currency balances, and unlocked items) so you can restore your progress across devices. If you stay offline, none of this information leaves your device."
     ),
     EditorialPrivacySection(
         number = "04",
-        mascotId = "mascot_bloop",
-        title = "Optional permissions and audio",
-        body = "Notifications are used for practice reminders that you enable. On Android versions that require notification permission, you can decline it and continue practising. You can turn reminders off in Settings or manage notification permission in Android settings. Vibration provides optional haptic feedback, which you can turn off in the app.\n\nAudio Drill passes generated maths questions to the Android text-to-speech engine on your device so they can be read aloud. The speech engine and selected voice may process text online under their provider’s privacy policy. You can choose an offline voice in your device’s speech settings. Audio Drill does not record your voice."
+        mascotId = "mascot_mochi",
+        title = "In-app purchases & billing",
+        body = "Optional in-app purchases (such as Gem or Coin packs) are processed securely by Google Play Billing. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. When you complete a purchase, Google Play sends us only a non-financial purchase token, product ID, and order ID so the app can verify your purchase and deliver your in-game items."
     ),
     EditorialPrivacySection(
         number = "05",
-        mascotId = "mascot_mochi",
-        title = "Local backups and security",
-        body = "You can export or restore a JSON backup through Settings using Android’s file picker, which requests local files. A backup contains your profile, practice history, progress, rewards, and settings. The app reads or writes only the file you choose and does not request broad storage access. It has no built-in cloud backup or sync. Its Android backup configuration disables automatic cloud backup and device-transfer backup.\n\nApp data is held in Android’s app-private storage. Exported JSON backups are readable files and are not encrypted by Potato Math. Keep them in a location you trust and protect your device. A backup integrity check detects accidental corruption or changes, but does not encrypt the file. Any copies you move, sync, or share through another service are subject to that service’s handling."
+        mascotId = "mascot_bloop",
+        title = "Third-party services & zero ads",
+        body = "Potato Math has no third-party advertising networks, no data-broker tracking, and never sells your personal information. We rely only on essential platform services when you use the corresponding feature: Google Firebase (for optional sign-in and cloud backup), Google Play Services & Google Play Billing (for app distribution and optional purchases), and your device’s built-in Android Text-to-Speech engine (for Audio Drill). Each provider processes technical identifiers (such as IP address or installation ID) needed to deliver its service under Google’s Privacy Policy."
     ),
     EditorialPrivacySection(
         number = "06",
         mascotId = "mascot_pip",
-        title = "Sharing results and other services",
-        body = "Sharing a result is optional. When you choose Share, Android passes the result text to the app you select. Shared text can include scores, performance statistics, and the player names entered for Split Duel. Review it before sending. The receiving app handles that information under its own policy. Google Play, your device manufacturer, and Android service providers may separately process information under their own policies. They do not provide By Rj with your in-app practice database."
+        title = "Optional permissions & audio",
+        body = "Notifications are used only for daily practice reminders that you enable, and you can turn them off at any time. Vibration provides optional haptic feedback. Audio Drill sends generated math problems to your device’s Android text-to-speech engine to read them aloud and never records your microphone. Potato Math does not request access to your camera, microphone, contacts, location, or photos/files."
     ),
     EditorialPrivacySection(
         number = "07",
         mascotId = "mascot_kibo",
-        title = "Retention and deletion",
-        body = "Your progress stays on your device until you clear the app’s storage or uninstall it. To delete the app’s stored data, open Android Settings, select Potato Math, and use the option to clear its storage, or uninstall the app. Clearing storage resets your progress and preferences.\n\nExported backup files remain wherever you saved them. Delete those files and any copies separately using your file manager or the service holding the copy. Restoring an old backup restores its saved data. There is no server account to delete, and By Rj cannot remotely access or erase your device’s practice data."
+        title = "Data security & sharing results",
+        body = "Local progress is stored inside Android’s sandboxed app-private storage. When you use optional Cloud Backup or sign-in, all data sent between your device and Google Firebase is encrypted in transit using HTTPS/TLS and encrypted at rest on Google Cloud servers. If you tap Share on a score card, Android passes that text only to the app you select."
     ),
     EditorialPrivacySection(
         number = "08",
         mascotId = "mascot_astro",
-        title = "Children and younger users",
-        body = "Potato Math stores younger users’ practice data on their device, using the same privacy practices described above. Parents and guardians can help younger users choose a nickname and manage permissions, optional score sharing, and local backups."
+        title = "Data retention & account deletion",
+        body = "Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all associated Firebase backup data at any time using the Delete Account option inside the app or by emailing byrj.dev@gmail.com with your registered email address. Account deletion requests are completed within 7 days."
     ),
     EditorialPrivacySection(
         number = "09",
         mascotId = "mascot_bloop",
-        title = "Contact and support emails",
-        body = "By Rj is responsible for Potato Math. For privacy questions, data requests, or support, email byrj.dev@gmail.com. If you email us, we receive your email address, message, and any attachments you choose to send. We use this information to respond and resolve your request, and retain it only as long as needed for that purpose or to meet legal obligations. Email is processed by our email provider under its own privacy and security practices. You can request deletion of your support correspondence at the same address. Avoid sending backup files or other personal information unless needed to resolve your request."
+        title = "Children & families",
+        body = "Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email byrj.dev@gmail.com and we will promptly delete the account and its data."
     ),
     EditorialPrivacySection(
         number = "10",
         mascotId = "mascot_mochi",
-        title = "Changes to this policy",
-        body = "We will update this policy when the app’s data practices change and revise the date above. The current policy is available in the app’s Settings and on the published privacy policy page. Changes that require a new permission or consent will be presented through the relevant app or Android prompt."
+        title = "Contact & policy updates",
+        body = "By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email byrj.dev@gmail.com. When we update this policy to reflect new features, we revise the 'Last updated' date above and publish the updated text in the app and on our official privacy policy page."
     )
 )
 
@@ -1329,7 +1459,7 @@ private fun MascotPrivacyFullScreenPage(
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Potato Math keeps your practice data on your device.",
+                            text = "Offline by default. Transparent when you sync.",
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontFamily = NunitoFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
@@ -1339,7 +1469,7 @@ private fun MascotPrivacyFullScreenPage(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "Last updated December 9, 2026",
+                            text = "Last updated December 10, 2026",
                             style = MaterialTheme.typography.bodyMedium.copy(
                                 lineHeight = 22.sp
                             ),

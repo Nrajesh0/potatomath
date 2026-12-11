@@ -91,6 +91,8 @@ import com.example.ui.components.LimitedAureliaPromoDialog
 import com.example.ui.components.LimitedFrostPromoDialog
 import com.example.ui.components.LocalCalculatorNumpadLayout
 import com.example.ui.components.UnlockCelebrationOverlay
+import com.example.ui.screens.AuthMode
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.BotArenaScreen
 import com.example.ui.screens.CustomDrillLabScreen
 import com.example.ui.screens.DailyWarmupScreen
@@ -108,6 +110,7 @@ import com.example.ui.screens.QuestMapScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.SplitDuelGameScreen
 import com.example.ui.screens.StatsScreen
+import com.example.ui.screens.StoreScreen
 import com.example.ui.screens.Target24GameScreen
 import com.example.ui.screens.TargetMatrixScreen
 import com.example.ui.screens.TrueFalseBlitzScreen
@@ -128,6 +131,8 @@ private const val ROUTE_VAULT = "vault"
 
 private const val ROUTE_BOT_ARENA = "sub/bot_arena"
 private const val ROUTE_SETTINGS = "sub/settings"
+private const val ROUTE_STORE = "sub/store"
+private const val ROUTE_AUTH = "sub/auth?mode={mode}"
 private const val ROUTE_EXAM_DOJO = "sub/exam_dojo"
 private const val ROUTE_CUSTOM_LAB = "sub/custom_lab"
 private const val ROUTE_MEMORY_VAULT = "sub/memory_vault"
@@ -188,7 +193,6 @@ fun NumSparkApp(
     val showAureliaPromoPopup by appViewModel.showAureliaPromoPopup.collectAsStateWithLifecycle()
     val showFrostThemeTour by appViewModel.showFrostThemeTour.collectAsStateWithLifecycle()
     val requestedVaultCategory by appViewModel.requestedVaultCategory.collectAsStateWithLifecycle()
-    val backupUiState by appViewModel.backupUiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(
         loadedProfile?.onboardingCompleted,
@@ -220,6 +224,8 @@ fun NumSparkApp(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> false
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> true
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> false
+        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> true
+        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> false
         AppThemeAtmosphere.NONE -> activeSurfacePreset.isDark
     }
 
@@ -283,12 +289,24 @@ fun NumSparkApp(
             navController.navigate(ROUTE_SETTINGS)
         }
 
+        val openStore: () -> Unit = {
+            SoundEffectEngine.playTap()
+            navController.navigate(ROUTE_STORE)
+        }
+
+        val openAuth: () -> Unit = {
+            SoundEffectEngine.playTap()
+            navController.navigate("sub/auth?mode=${AuthMode.LOGIN.name}")
+        }
+
+        val openSignUp: () -> Unit = {
+            SoundEffectEngine.playTap()
+            navController.navigate("sub/auth?mode=${AuthMode.SIGN_UP.name}")
+        }
+
         fun navigateTab(route: String) {
             if (currentRoute != route) {
                 SoundEffectEngine.playTap()
-            }
-            if (route != ROUTE_HOME) {
-                appViewModel.dismissStreakBanner()
             }
             navController.navigate(route) {
                 popUpTo(navController.graph.findStartDestination().id) {
@@ -333,6 +351,21 @@ fun NumSparkApp(
                                             Color(0xFF60A5FA).copy(alpha = 0.28f)
                                         )
                                     )
+                                )
+                            palette.atmosphere == com.example.ui.theme.AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC ->
+                                androidx.compose.foundation.BorderStroke(
+                                    1.1.dp,
+                                    Brush.linearGradient(
+                                        listOf(
+                                            Color(0xFFF59E0B).copy(alpha = 0.52f),
+                                            Color(0xFFDC2626).copy(alpha = 0.34f)
+                                        )
+                                    )
+                                )
+                            palette.atmosphere == com.example.ui.theme.AppThemeAtmosphere.WUKONG_HUAGUOSHAN ->
+                                androidx.compose.foundation.BorderStroke(
+                                    1.05.dp,
+                                    Color(0xFF5EEAD4).copy(alpha = 0.34f)
                                 )
                             else -> androidx.compose.foundation.BorderStroke(
                                 1.dp,
@@ -460,7 +493,7 @@ fun NumSparkApp(
                                 totalLessonCount = ExamTricksCatalog.lessons.size,
                                 todayEpochDay = appViewModel.todayEpochDay,
                                 showStreakPulse = showStreakBanner && !showAppTour && (loadedProfile?.onboardingCompleted == true),
-                                onDismissStreakPulse = appViewModel::dismissStreakBanner,
+                                onDismissStreakPulse = appViewModel::claimDailyStreakReward,
                                 onOpenSettings = openSettings,
                                 onSelectDifficulty = appViewModel::selectDifficulty,
                                 onSelectDuration = appViewModel::selectDuration,
@@ -501,6 +534,7 @@ fun NumSparkApp(
                                 onOpenCustomLab = { navController.navigate(ROUTE_CUSTOM_LAB) },
                                 onOpenGamesTab = { navigateTab(ROUTE_GAMES) },
                                 onOpenStudioTab = { navigateTab(ROUTE_VAULT) },
+                                onOpenStore = openStore,
                                 onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) },
                                 onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) },
                                 onStartDailyWarmup = { navController.navigate(ROUTE_DAILY_WARMUP) },
@@ -625,6 +659,7 @@ fun NumSparkApp(
                                 onLaunchSplitDuel = { navController.navigate(ROUTE_SPLIT_DUEL) },
                                 onOpenExamElimination = { navController.navigate(ROUTE_EXAM_ELIMINATION) },
                                 onOpenWorkingMemory = { navController.navigate(ROUTE_WORKING_MEMORY) },
+                                onOpenStore = openStore,
                                 onOpenSettings = openSettings
                             )
                         }
@@ -774,6 +809,7 @@ fun NumSparkApp(
                                 questProgress = questProgress,
                                 memoryFacts = memoryFacts,
                                 mistakes = mistakes,
+                                beatenBotNames = beatenBotNames,
                                 onTrainOperation = { targetOp ->
                                     launchGame(
                                         mode = GameMode.SPEED_DRILL,
@@ -786,6 +822,8 @@ fun NumSparkApp(
                                 onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) },
                                 onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) },
                                 onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) },
+                                onOpenStore = openStore,
+                                onOpenAuth = openAuth,
                                 onOpenSettings = openSettings
                             )
                         }
@@ -807,29 +845,31 @@ fun NumSparkApp(
                                 onBuyStreakFreeze = appViewModel::buyStreakFreeze,
                                 onBuyPrestigeStar = appViewModel::buyPrestigeStar,
                                 onUpdateDisplayName = appViewModel::updateDisplayName,
+                                onOpenStore = openStore,
                                 onOpenSettings = openSettings
                             )
                         }
 
+                        composable(ROUTE_STORE) {
+                            StoreScreen(
+                                profile = profile,
+                                unlockedRewardIds = unlockedRewards,
+                                todayEpochDay = appViewModel.todayEpochDay,
+                                onBuyOrEquipMascot = appViewModel::buyOrEquipMascot,
+                                onBuyOrEquipReward = appViewModel::buyOrEquipReward,
+                                onBuyStreakFreeze = appViewModel::buyStreakFreeze,
+                                onBuyPrestigeStar = appViewModel::buyPrestigeStar,
+                                onOpenStudio = {
+                                    navController.popBackStack()
+                                    navigateTab(ROUTE_VAULT)
+                                },
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
                         composable(ROUTE_SETTINGS) {
-                            val settingsContext = androidx.compose.ui.platform.LocalContext.current
                             SettingsScreen(
                                 profile = profile,
-                                backupState = backupUiState,
-                                onOpenBackupSheet = {
-                                    appViewModel.clearBackupMessages()
-                                    appViewModel.refreshBackupSummary()
-                                },
-                                onExportBackupToUri = { uri ->
-                                    appViewModel.exportBackupToUri(settingsContext, uri)
-                                },
-                                onInspectBackupFromUri = { uri ->
-                                    appViewModel.inspectBackupFromUri(settingsContext, uri)
-                                },
-                                onConfirmRestoreBackup = { onRestored ->
-                                    appViewModel.confirmRestorePendingBackup(settingsContext, onRestored)
-                                },
-                                onCancelPendingImport = appViewModel::cancelPendingImport,
                                 onSelectSurfaceTheme = appViewModel::selectSurfaceTheme,
                                 onSelectAccentColor = appViewModel::selectAccentColor,
                                 onToggleAutoSubmit = appViewModel::toggleAutoSubmit,
@@ -850,6 +890,29 @@ fun NumSparkApp(
                                     appViewModel.replayGuidedTour()
                                 },
                                 onRedeemCode = appViewModel::redeemCode,
+                                onOpenAuth = openAuth,
+                                onOpenSignUp = openSignUp,
+                                onBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = ROUTE_AUTH,
+                            arguments = listOf(
+                                navArgument("mode") {
+                                    type = NavType.StringType
+                                    defaultValue = AuthMode.LOGIN.name
+                                }
+                            )
+                        ) { entry ->
+                            val initialMode = AuthMode.entries.firstOrNull {
+                                it.name == entry.arguments?.getString("mode")
+                            } ?: AuthMode.LOGIN
+                            AuthScreen(
+                                profile = profile,
+                                onUpdateDisplayName = appViewModel::updateDisplayName,
+                                onShowToast = {},
+                                initialMode = initialMode,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -1123,6 +1186,20 @@ private fun FloatingCapsuleDock(
         palette.atmosphere == AppThemeAtmosphere.AURELIA_LANTERN_NIGHT ||
             palette.atmosphere == AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM ->
             BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.28f))
+        palette.atmosphere == AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC ->
+            remember {
+                BorderStroke(
+                    width = 1.15.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color(0xFFF59E0B).copy(alpha = 0.55f),
+                            Color(0xFFDC2626).copy(alpha = 0.36f)
+                        )
+                    )
+                )
+            }
+        palette.atmosphere == AppThemeAtmosphere.WUKONG_HUAGUOSHAN ->
+            BorderStroke(1.05.dp, Color(0xFF5EEAD4).copy(alpha = 0.36f))
         else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.13f))
     }
     val activePillBg = if (palette.dockActiveBg != Color.Unspecified) palette.dockActiveBg else palette.heroAccent

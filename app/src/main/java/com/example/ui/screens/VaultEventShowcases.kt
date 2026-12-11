@@ -884,3 +884,278 @@ internal fun CinderellaShowcaseCard(
         }
     }
 }
+
+@Composable
+internal fun WukongShowcaseCard(
+    mascot: MascotDefinition,
+    unlocked: Boolean,
+    equipped: Boolean,
+    sparkCoins: Int,
+    hapticsEnabled: Boolean,
+    onBuyOrEquip: () -> Unit
+) {
+    val haptic = LocalHapticFeedback.current
+    var previewTrickNonce by remember { mutableIntStateOf(0) }
+    val canAfford = sparkCoins >= mascot.costCoins
+    val borderColor = when {
+        equipped -> Color(0xFFFBBF24)
+        unlocked -> Color(0xFFF59E0B).copy(alpha = 0.72f)
+        else -> Color(0xFFFB7185).copy(alpha = 0.65f)
+    }
+
+    Surface(
+        shape = RoundedCornerShape(28.dp),
+        color = Color(0xFF1A0A0E),
+        border = BorderStroke(if (equipped) 1.6.dp else 1.1.dp, borderColor),
+        shadowElevation = 6.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("wukong_showcase_${mascot.id}")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawWithCache {
+                    val bgGradient = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF16080B),
+                            Color(0xFF330F17),
+                            Color(0xFF4C151F)
+                        ),
+                        start = Offset.Zero,
+                        end = Offset(size.width, size.height)
+                    )
+                    val imperialAura = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFBBF24).copy(alpha = 0.30f),
+                            Color(0xFFEF4444).copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.24f, size.height * 0.54f),
+                        radius = size.width * 0.58f
+                    )
+                    val templeGoldShimmer = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFDE68A).copy(alpha = 0.20f),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.90f, size.height * 0.14f),
+                        radius = size.width * 0.44f
+                    )
+                    onDrawBehind {
+                        drawRect(brush = bgGradient)
+                        drawRect(brush = imperialAura)
+                        drawRect(brush = templeGoldShimmer)
+                    }
+                }
+                .padding(18.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF3B1219),
+                        border = BorderStroke(0.8.dp, Color(0xFFFBBF24).copy(alpha = 0.72f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.AutoAwesome,
+                                contentDescription = null,
+                                tint = Color(0xFFFBBF24),
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = "HAVOC IN HEAVEN",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 0.5.sp
+                                ),
+                                color = Color(0xFFFEF3C7),
+                                maxLines = 1
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF45161F),
+                        border = BorderStroke(0.8.dp, Color(0xFFFB7185).copy(alpha = 0.58f))
+                    ) {
+                        Text(
+                            text = mascot.perkLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color(0xFFFDE68A),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(15.dp)
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(116.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF230B10))
+                                .drawWithCache {
+                                    val halo = Brush.radialGradient(
+                                        colors = listOf(
+                                            Color(0xFFFBBF24).copy(alpha = 0.34f),
+                                            Color(0xFFDC2626).copy(alpha = 0.18f),
+                                            Color.Transparent
+                                        )
+                                    )
+                                    onDrawBehind {
+                                        drawCircle(brush = halo)
+                                    }
+                                }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null
+                                ) {
+                                    previewTrickNonce++
+                                    if (hapticsEnabled) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                    SoundEffectEngine.playMascotJoy(previewTrickNonce, mascot.id)
+                                }
+                                .testTag("wukong_preview_tap_${mascot.id}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MascotAvatar2D(
+                                mascotId = mascot.id,
+                                mood = PipMood.IDLE,
+                                hatId = "hat_phoenix_crown",
+                                colorId = "color_default",
+                                fxId = "fx_ruyi_orbit",
+                                size = 108.dp,
+                                animated = true,
+                                trickNonce = previewTrickNonce
+                            )
+                        }
+                        Text(
+                            text = "Tap to spin staff",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFFFDE68A).copy(alpha = 0.90f)
+                        )
+                    }
+
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = mascot.name,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = BricolageFontFamily,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        Text(
+                            text = mascot.speciesLabel,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = 0.4.sp
+                            ),
+                            color = Color(0xFFFBBF24),
+                            maxLines = 1
+                        )
+                        Text(
+                            text = if (unlocked) {
+                                "Yours forever · Unlock his 2 Journey to the West UI Themes in Studio → Themes + Phoenix Crown & Ruyi Aura."
+                            } else {
+                                "Limited legend · Keep forever + 2 exclusive Full-App UI Themes in Studio!"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color(0xFFFEE2E2).copy(alpha = 0.90f),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        Spacer(Modifier.height(2.dp))
+
+                        when {
+                            equipped -> {
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = Color(0xFF47151F),
+                                    border = BorderStroke(1.dp, Color(0xFFFBBF24).copy(alpha = 0.82f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(40.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxSize(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.CheckCircle,
+                                            contentDescription = null,
+                                            tint = Color(0xFFFBBF24),
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "Active Companion",
+                                            color = Color.White,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                        )
+                                    }
+                                }
+                            }
+                            unlocked -> {
+                                ChunkyButton(
+                                    text = "Select ${mascot.name}",
+                                    containerColor = Color(0xFFF59E0B),
+                                    contentColor = Color(0xFF1F0A06),
+                                    height = 40.dp,
+                                    onClick = onBuyOrEquip,
+                                    testTag = "equip_${mascot.id}",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            else -> {
+                                ChunkyButton(
+                                    text = "Unlock · 5,500c",
+                                    containerColor = if (canAfford) Color(0xFFFBBF24) else Color(0xFF3E141C),
+                                    contentColor = if (canAfford) Color(0xFF210B05) else Color(0xFFFDE68A),
+                                    height = 40.dp,
+                                    onClick = onBuyOrEquip,
+                                    testTag = "buy_${mascot.id}",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

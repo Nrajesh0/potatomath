@@ -1,51 +1,56 @@
 # Potato Math Privacy Policy
 
-**Last updated December 9, 2026**
+**Last updated December 10, 2026**
 
-Potato Math keeps your practice data on your device.
+Offline by default. Transparent when you sync.
 
-## About this policy
+## 01. About this policy & offline-first promise
 
-This privacy policy applies to Potato Math, developed and published by By Rj. Potato Math is a mental maths practice app for students preparing for competitive exams, including banking and government exams. It combines practice drills, games, and progress rewards. This policy explains how the Android app, package com.byrj.potato, handles information and how to contact the developer.
+This privacy policy applies to Potato Math (Android package `com.byrj.potato`), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, leaderboards, and In-App Purchases are completely optional.
 
-## Information stored on your device
+## 02. Information stored on your device
 
-The app stores your chosen display name, practice dates and history, scores, accuracy, speed, mistakes saved for review, learning and quest progress, streaks, rewards, companion selections, and preferences on your device. Preferences include practice goals, reminder times, sound, and appearance. This information runs the app, personalises practice, and shows your progress. You can use a nickname. No account or sign-in is required.
+When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed, mistakes saved for review, quest stars, streaks, coins, gems, unlocked companions/themes, and app preferences stay in Android’s app-private storage on your device. This data runs your training sessions and tracks your progress locally.
 
-## Collection and sharing by By Rj
+## 03. Optional account & Firebase cloud backup
 
-Potato Math does not send your practice data to By Rj. It has no advertising, analytics, tracking, or automatic crash-reporting SDKs. By Rj does not sell or share your app data for advertising. The app does not request access to your location, contacts, camera, or microphone. Core practice and games work offline. Bot Arena opponents are simulated on your device, and Split Duel is played on one device.
+If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore). When signed in, we collect and store:
 
-## Optional permissions and audio
+- **Account identifiers:** Your email address, display nickname, and unique Firebase authentication ID (`UID`).
+- **Cloud backup snapshot:** Your streaks, quest progress, scores, arena rating, currency balances, and unlocked companions/themes so you can sync and restore your progress across devices.
 
-Notifications are used for practice reminders that you enable. On Android versions that require notification permission, you can decline it and continue practising. You can turn reminders off in Settings or manage notification permission in Android settings. Vibration provides optional haptic feedback, which you can turn off in the app.
+If you stay offline, none of this information leaves your device.
 
-Audio Drill passes generated maths questions to the Android text-to-speech engine on your device so they can be read aloud. The speech engine and selected voice may process text online under their provider’s privacy policy. You can choose an offline voice in your device’s speech settings. Audio Drill does not record your voice.
+## 04. In-app purchases & billing
 
-## Local backups and security
+Optional in-app purchases (such as Gem or Coin packs) are processed securely by **Google Play Billing**. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. When you complete a purchase, Google Play sends us only a non-financial purchase token, product ID, and order ID so the app can verify your purchase and deliver your in-game items.
 
-You can export or restore a JSON backup through Settings using Android’s file picker, which requests local files. A backup contains your profile, practice history, progress, rewards, and settings. The app reads or writes only the file you choose and does not request broad storage access. It has no built-in cloud backup or sync. Its Android backup configuration disables automatic cloud backup and device-transfer backup.
+## 05. Third-party services & zero ads
 
-App data is held in Android’s app-private storage. Exported JSON backups are readable files and are not encrypted by Potato Math. Keep them in a location you trust and protect your device. A backup integrity check detects accidental corruption or changes, but does not encrypt the file. Any copies you move, sync, or share through another service are subject to that service’s handling.
+Potato Math has **no third-party advertising networks, no data-broker tracking, and never sells your personal information**. We rely only on essential platform services when you use the corresponding feature:
 
-## Sharing results and other services
+- **Google Firebase (Authentication & Cloud Firestore):** Used only if you choose to sign in or back up your progress to the cloud.
+- **Google Play Services & Google Play Billing:** Used for app updates and optional in-app purchases.
+- **Android Text-to-Speech (TTS):** Used on your device when you play Audio Drill.
 
-Sharing a result is optional. When you choose Share, Android passes the result text to the app you select. Shared text can include scores, performance statistics, and the player names entered for Split Duel. Review it before sending. The receiving app handles that information under its own policy. Google Play, your device manufacturer, and Android service providers may separately process information under their own policies. They do not provide By Rj with your in-app practice database.
+Each provider processes technical identifiers (such as IP address or installation ID) required to deliver its service under [Google’s Privacy Policy](https://policies.google.com/privacy).
 
-## Retention and deletion
+## 06. Optional permissions & audio
 
-Your progress stays on your device until you clear the app’s storage or uninstall it. To delete the app’s stored data, open Android Settings, select Potato Math, and use the option to clear its storage, or uninstall the app. Clearing storage resets your progress and preferences.
+Notifications are used only for daily practice reminders that you enable, and you can turn them off at any time in Settings or Android system settings. Vibration provides optional haptic feedback. Audio Drill sends generated math problems to your device’s Android text-to-speech engine to read them aloud and never records your microphone. Potato Math does not request access to your camera, microphone, contacts, location, or photos/files.
 
-Exported backup files remain wherever you saved them. Delete those files and any copies separately using your file manager or the service holding the copy. Restoring an old backup restores its saved data. There is no server account to delete, and By Rj cannot remotely access or erase your device’s practice data.
+## 07. Data security & sharing results
 
-## Children and younger users
+Local progress is stored inside Android’s sandboxed app-private storage. When you use optional Cloud Backup or sign-in, all data sent between your device and Google Firebase is encrypted in transit using HTTPS/TLS and encrypted at rest on Google Cloud servers. If you tap Share on a score card, Android passes that text only to the app you select.
 
-Potato Math stores younger users’ practice data on their device, using the same privacy practices described above. Parents and guardians can help younger users choose a nickname and manage permissions, optional score sharing, and local backups.
+## 08. Data retention & account deletion
 
-## Contact and support emails
+Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all associated Firebase backup data at any time using the **Delete Account** option inside the app or by emailing [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com) from your registered email address. Account deletion requests are completed within 7 days.
 
-By Rj is responsible for Potato Math. For privacy questions, data requests, or support, email byrj.dev@gmail.com. If you email us, we receive your email address, message, and any attachments you choose to send. We use this information to respond and resolve your request, and retain it only as long as needed for that purpose or to meet legal obligations. Email is processed by our email provider under its own privacy and security practices. You can request deletion of your support correspondence at the same address. Avoid sending backup files or other personal information unless needed to resolve your request.
+## 09. Children & families
 
-## Changes to this policy
+Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com) and we will promptly delete the account and its data.
 
-We will update this policy when the app’s data practices change and revise the date above. The current policy is available in the app’s Settings and on the published privacy policy page. Changes that require a new permission or consent will be presented through the relevant app or Android prompt.
+## 10. Contact & policy updates
+
+By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email [byrj.dev@gmail.com](mailto:byrj.dev@gmail.com). When we update this policy to reflect new features, we revise the "Last updated" date above and publish the updated text in the app and on our official privacy policy page.

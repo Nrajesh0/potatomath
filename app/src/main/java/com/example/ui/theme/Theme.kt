@@ -24,7 +24,9 @@ enum class AppThemeAtmosphere(val label: String) {
     CINDERELLA_MIDNIGHT_BALL("Starlight Cosmos UI"),
     CINDERELLA_GLASS_SLIPPER("Lunar Crescent UI"),
     AURELIA_LANTERN_NIGHT("Butterfly Dusk UI"),
-    AURELIA_SUNDROP_BLOOM("Solstice Meadow UI");
+    AURELIA_SUNDROP_BLOOM("Solstice Meadow UI"),
+    WUKONG_HEAVEN_HAVOC("Havoc in Heaven UI"),
+    WUKONG_HUAGUOSHAN("Flower-Fruit Peak UI");
 
     companion object {
         fun fromThemeId(themeId: String): AppThemeAtmosphere = when (themeId) {
@@ -34,6 +36,8 @@ enum class AppThemeAtmosphere(val label: String) {
             GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID -> if (GameCatalog.isCinderellaEventActive) CINDERELLA_GLASS_SLIPPER else NONE
             "fx_sky_lanterns" -> if (GameCatalog.isAureliaEventActive) AURELIA_LANTERN_NIGHT else NONE
             "fx_sundrop_bloom" -> if (GameCatalog.isAureliaEventActive) AURELIA_SUNDROP_BLOOM else NONE
+            GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID -> if (GameCatalog.isWukongEventActive) WUKONG_HEAVEN_HAVOC else NONE
+            GameCatalog.WUKONG_THEME_HUAGUOSHAN_ID -> if (GameCatalog.isWukongEventActive) WUKONG_HUAGUOSHAN else NONE
             else -> NONE
         }
 
@@ -452,6 +456,8 @@ fun NumSparkTheme(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> false
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> true
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> false
+        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> true
+        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> false
         AppThemeAtmosphere.NONE -> surfacePreset.isDark
     }
 
@@ -667,6 +673,68 @@ fun NumSparkTheme(
             resolvedDockActiveInk = Color.Unspecified
             resolvedDockInactiveInk = Color.Unspecified
         }
+        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> {
+            // Havoc in Heaven (Danao Tiangong): Imperial Obsidian Lacquer, Crimson Velvet & Molten Gold
+            resolvedBg = Color(0xFF0E0608)
+            resolvedSurface = Color(0xFF1A0C10)
+            resolvedSubtleSurface = Color(0xFF2B131A)
+            resolvedBorder = Color(0xFF6B2430)
+            resolvedOnBg = Color(0xFFFFFAF0)
+            resolvedOnSurface = Color(0xFFFFF8EB)
+            resolvedOnSurfaceVariant = Color(0xFFE7C2B2)
+            resolvedKeyShadow = Color(0xFF070204)
+            resolvedHeroSurface = Color(0xFF220E14)
+            resolvedHeroSurfaceElevated = Color(0xFF35151E)
+            resolvedDockSurface = Color(0xFF1B0C11)
+            primaryMain = Color(0xFFF59E0B)
+            onPrimaryMain = Color(0xFF1F0C02)
+            primaryText = Color(0xFFFDE68A)
+            primaryLip = Color(0xFFB45309)
+            resolvedHeroAccent = Color(0xFFFDE047)
+            resolvedOnHeroAccent = Color(0xFF210E02)
+            resolvedCardBorder = Color(0xFFF59E0B).copy(alpha = 0.28f)
+            resolvedGlassCardSurface = Color.Unspecified
+            resolvedGlassSubtleSurface = Color.Unspecified
+            resolvedGlassRimTop = Color.Unspecified
+            resolvedGlassRimBottom = Color.Unspecified
+            resolvedGlassSheenTop = Color.Unspecified
+            resolvedHeroRimTop = Color.Unspecified
+            resolvedHeroRimBottom = Color.Unspecified
+            resolvedDockActiveBg = Color.Unspecified
+            resolvedDockActiveInk = Color.Unspecified
+            resolvedDockInactiveInk = Color.Unspecified
+        }
+        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> {
+            // Flower-Fruit Peak (Huaguoshan): Sunlit Celadon Mist, Mountain Jade & Immortal Peach Gold
+            resolvedBg = Color(0xFFEBF4F0)
+            resolvedSurface = Color(0xFFFAFDFA)
+            resolvedSubtleSurface = Color(0xFFDCECE5)
+            resolvedBorder = Color(0xFF9AC9BA)
+            resolvedOnBg = Color(0xFF0A201D)
+            resolvedOnSurface = Color(0xFF0A201D)
+            resolvedOnSurfaceVariant = Color(0xFF3B5E58)
+            resolvedKeyShadow = Color(0xFFBBD7CC)
+            resolvedHeroSurface = Color(0xFF0C2421)
+            resolvedHeroSurfaceElevated = Color(0xFF163B36)
+            resolvedDockSurface = Color(0xFF0E2623)
+            primaryMain = Color(0xFF0F766E)
+            onPrimaryMain = Color.White
+            primaryText = Color(0xFF115E59)
+            primaryLip = Color(0xFF0D5B55)
+            resolvedHeroAccent = Color(0xFFFBBF24)
+            resolvedOnHeroAccent = Color(0xFF1F1202)
+            resolvedCardBorder = Color(0xFF0F766E).copy(alpha = 0.22f)
+            resolvedGlassCardSurface = Color.Unspecified
+            resolvedGlassSubtleSurface = Color.Unspecified
+            resolvedGlassRimTop = Color.Unspecified
+            resolvedGlassRimBottom = Color.Unspecified
+            resolvedGlassSheenTop = Color.Unspecified
+            resolvedHeroRimTop = Color.Unspecified
+            resolvedHeroRimBottom = Color.Unspecified
+            resolvedDockActiveBg = Color.Unspecified
+            resolvedDockActiveInk = Color.Unspecified
+            resolvedDockInactiveInk = Color.Unspecified
+        }
         AppThemeAtmosphere.NONE -> {
             resolvedBg = surfacePreset.background
             resolvedSurface = surfacePreset.surface
@@ -719,6 +787,8 @@ fun NumSparkTheme(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> Color(0xFF3B82F6)
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> Color(0xFFC084FC)
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> Color(0xFF9333EA)
+        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> Color(0xFFF87171)
+        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> Color(0xFF0D9488)
         AppThemeAtmosphere.NONE -> if (isDark) Color(0xFF8BA0FF) else BrandIndigo
     }
 
@@ -808,6 +878,7 @@ fun NumSparkTheme(
                 AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> Color(0xFF99F6E4)
                 AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL -> Color(0xFFBAE6FD)
                 AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> Color(0xFFE9D5FF)
+                AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> Color(0xFFFDE68A)
                 else -> Color(0xFFC7D2FE)
             },
             indigoSoft = indigoSoftHarmonized,
@@ -818,6 +889,7 @@ fun NumSparkTheme(
                 AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> Color(0xFFAAD8F5)
                 AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL -> Color(0xFFC5D7FA)
                 AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> Color(0xFFCDB4EB)
+                AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> Color(0xFFEBC8B8)
                 else -> HeroObsidianMuted
             },
             heroAccent = resolvedHeroAccent,
@@ -874,6 +946,7 @@ fun NumSparkTheme(
             indigoDeep = when (atmosphere) {
                 AppThemeAtmosphere.FREYA_GLACIER_PALACE -> Color(0xFF034E7B)
                 AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> Color(0xFF1E3A8A)
+                AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> Color(0xFF115E59)
                 else -> BrandIndigoDeep
             },
             indigoSoft = indigoSoftHarmonized,
@@ -884,6 +957,7 @@ fun NumSparkTheme(
                 AppThemeAtmosphere.FREYA_GLACIER_PALACE -> Color(0xFFD8F1FF)
                 AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> Color(0xFFDCEAFE)
                 AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> Color(0xFFD5BCEA)
+                AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> Color(0xFFB7DDD5)
                 else -> HeroObsidianMuted
             },
             heroAccent = resolvedHeroAccent,

@@ -33,25 +33,24 @@ import com.example.ui.components.SegmentedControl
 import com.example.ui.components.SettingsGearButton
 import com.example.ui.components.StatsActivityHeatmapCard
 import com.example.ui.components.StatsJourneySnapshotStrip
-import com.example.ui.components.StatsMemoryAndMistakesCards
-import com.example.ui.components.StatsMilestonesGrid
 import com.example.ui.components.StatsModeRecordRow
 import com.example.ui.components.StatsOperationSkillMapCard
 import com.example.ui.components.StatsOverviewData
+import com.example.ui.components.StatsLeaderboardSection
 import com.example.ui.components.StatsPersonalRecordsCarousel
 import com.example.ui.components.StatsProgressionCard
 import com.example.ui.components.StatsRecentSessionsBlock
-import com.example.ui.components.StatsRecentSummaryStrip
 import com.example.ui.components.StatsRunFilter
 import com.example.ui.components.StatsSpeedIndexHeroCard
+import com.example.ui.components.StatsStreakRewardsAndMilestonesCard
 import com.example.ui.components.StatsTrendMetric
-import com.example.ui.components.StatsWeeklyPulseCard
+import com.example.ui.components.StoreHeaderButton
+import com.example.ui.components.UnifiedStatusPill
 import kotlin.math.roundToInt
 
 private enum class StatsSection(val label: String) {
     OVERVIEW("Overview"),
-    SKILLS("Skills"),
-    HISTORY("History")
+    LEADERBOARD("Leaderboard")
 }
 
 @Composable
@@ -65,11 +64,14 @@ fun StatsScreen(
     questProgress: Map<String, QuestProgressEntity> = emptyMap(),
     memoryFacts: Map<String, MemoryFactEntity> = emptyMap(),
     mistakes: List<MistakeRecordEntity> = emptyList(),
+    beatenBotNames: Set<String> = emptySet(),
     onTrainOperation: (OperationType) -> Unit,
     onOpenQuests: () -> Unit = {},
     onOpenMemoryVault: () -> Unit = {},
     onOpenMistakeNotebook: () -> Unit = {},
     onOpenExamDojo: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
+    onOpenAuth: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -139,14 +141,16 @@ fun StatsScreen(
         }?.first ?: OperationType.MIXED
     }
 
-    // Campaign, Memory Vault, Dojo, and Mistake aggregates
-    val questStars = remember(questProgress) { questProgress.values.sumOf { it.starsEarned } }
-    val maxQuestStars = GameCatalog.questNodes.size * 3
-    val unlockedChaptersCount = remember(questProgress) {
-        val starsById = questProgress.mapValues { it.value.starsEarned }
-        QuestCampaignCatalog.computeUnlockedChapters(starsById).size
+    val activeQuestIds = remember { GameCatalog.activeQuestNodes.map { it.id }.toSet() }
+    val questStars = remember(questProgress, activeQuestIds) {
+        questProgress.entries.sumOf { (id, entity) -> if (id in activeQuestIds) entity.starsEarned else 0 }
     }
-    val totalChaptersCount = 20
+    val maxQuestStars = GameCatalog.activeQuestNodes.size * 3
+    val totalChaptersCount = QuestCampaignCatalog.activeMaxChapter
+    val unlockedChaptersCount = remember(questProgress, totalChaptersCount) {
+        val starsById = questProgress.mapValues { it.value.starsEarned }
+        QuestCampaignCatalog.computeUnlockedChapters(starsById).count { it <= totalChaptersCount }
+    }
     val campaignRankTitle = remember(questStars) { QuestCampaignCatalog.rankForStars(questStars).title }
 
     val memoryMasteredCount = remember(memoryFacts) {
@@ -161,7 +165,6 @@ fun StatsScreen(
     val totalDojoLessons = ExamTricksCatalog.lessons.size
     val activeMistakesCount = remember(mistakes) { mistakes.count { !it.mastered } }
 
-    // Progression trend series (last 12 sessions)
     val chronologicalRuns = remember(recentSessions) { recentSessions.take(12).reversed() }
     val trendValues = remember(chronologicalRuns, selectedMetric) {
         chronologicalRuns.map { s ->
@@ -190,15 +193,17 @@ fun StatsScreen(
     }
 
     val modeRecordList = remember(modeRecords) {
-        GameMode.entries.map { mode ->
+        GameMode.entries.mapNotNull { mode ->
             val rec = modeRecords[mode.name]
-            StatsModeRecordRow(
-                mode = mode,
-                bestScore = rec?.bestScore ?: 0,
-                runCount = rec?.runCount ?: 0,
-                bestAccuracy = rec?.bestAccuracy ?: 0,
-                bestQpm = rec?.bestQpm ?: 0.0
-            )
+            if ((rec?.runCount ?: 0) > 0 || mode == GameMode.SPEED_DRILL || mode == GameMode.QUEST) {
+                StatsModeRecordRow(
+                    mode = mode,
+                    bestScore = rec?.bestScore ?: 0,
+                    runCount = rec?.runCount ?: 0,
+                    bestAccuracy = rec?.bestAccuracy ?: 0,
+                    bestQpm = rec?.bestQpm ?: 0.0
+                )
+            } else null
         }.sortedWith(
             compareByDescending<StatsModeRecordRow> { it.runCount > 0 }
                 .thenByDescending { it.bestScore }
@@ -274,7 +279,7 @@ fun StatsScreen(
                 .fillMaxSize()
                 .widthIn(max = 580.dp),
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 2.dp, bottom = 128.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
                 AppTabHeader(
@@ -285,6 +290,20 @@ fun StatsScreen(
                         "$campaignRankTitle · $solvedToday/$dailyGoalTarget today"
                     },
                     trailing = {
+                        UnifiedStatusPill(
+                            coins = profile.sparkCoins,
+                            gems = profile.sparkGems,
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
+                        )
+                        StoreHeaderButton(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
+                        )
                         SettingsGearButton(
                             onClick = {
                                 SoundEffectEngine.playTap()
@@ -320,12 +339,10 @@ fun StatsScreen(
                         )
                     }
                     item {
-                        StatsWeeklyPulseCard(
+                        StatsStreakRewardsAndMilestonesCard(
+                            profile = profile,
                             solvedToday = solvedToday,
-                            dailyGoalTarget = dailyGoalTarget,
-                            currentStreak = profile.currentStreak,
-                            heatmapActivity = heatmapActivity,
-                            todayEpochDay = todayEpochDay
+                            dailyGoalTarget = dailyGoalTarget
                         )
                     }
                     item {
@@ -347,12 +364,6 @@ fun StatsScreen(
                         )
                     }
                     item {
-                        StatsMilestonesGrid(data = overviewData)
-                    }
-                }
-
-                StatsSection.SKILLS -> {
-                    item {
                         StatsOperationSkillMapCard(
                             coreOps = coreOps,
                             masteryOps = masteryOps,
@@ -361,23 +372,6 @@ fun StatsScreen(
                             weakestOp = weakestOp,
                             onTrainOperation = onTrainOperation
                         )
-                    }
-                    item {
-                        StatsMemoryAndMistakesCards(
-                            memoryFacts = memoryFacts,
-                            mistakes = mistakes,
-                            onOpenMemoryVault = onOpenMemoryVault,
-                            onOpenMistakeNotebook = onOpenMistakeNotebook
-                        )
-                    }
-                    item {
-                        StatsPersonalRecordsCarousel(modeRecordList = modeRecordList)
-                    }
-                }
-
-                StatsSection.HISTORY -> {
-                    item {
-                        StatsRecentSummaryStrip(sessions = recentSessions)
                     }
                     item {
                         StatsActivityHeatmapCard(
@@ -390,11 +384,23 @@ fun StatsScreen(
                         )
                     }
                     item {
+                        StatsPersonalRecordsCarousel(modeRecordList = modeRecordList)
+                    }
+                    item {
                         StatsRecentSessionsBlock(
                             selectedFilter = selectedFilter,
                             onSelectFilter = { selectedFilter = it },
                             filteredRuns = filteredRuns,
                             todayEpochDay = todayEpochDay
+                        )
+                    }
+                }
+
+                StatsSection.LEADERBOARD -> {
+                    item {
+                        StatsLeaderboardSection(
+                            profile = profile,
+                            onOpenAuth = onOpenAuth
                         )
                     }
                 }

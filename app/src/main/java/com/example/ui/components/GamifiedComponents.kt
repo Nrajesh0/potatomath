@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -39,9 +40,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Storefront
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -87,6 +90,7 @@ import com.example.ui.theme.AppThemeAtmosphere
 import com.example.ui.theme.BricolageFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
+import com.example.util.formatCompactCurrency
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -137,6 +141,8 @@ fun AtmosphericScreenCanvas(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> Color(0xFF60A5FA)
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> Color(0xFFFBBF24)
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> Color(0xFF9333EA)
+        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> Color(0xFFDC2626)
+        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> Color(0xFF14B8A6)
         AppThemeAtmosphere.NONE -> auraColor
     }
     val auraAlpha = when (palette.atmosphere) {
@@ -146,6 +152,8 @@ fun AtmosphericScreenCanvas(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> 0.20f
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> 0.17f
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> 0.11f
+        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> 0.18f
+        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> 0.14f
         AppThemeAtmosphere.NONE -> if (palette.isDark) 0.14f else 0.08f
     }
     CompositionLocalProvider(LocalThemeStoryPhase provides storyPhaseState) {
@@ -402,6 +410,61 @@ fun ThemeAtmosphereBackdrop(
                     colors = listOf(Color(0xFFC084FC).copy(alpha = 0.10f), Color.Transparent),
                     center = sundropBotRightCenter,
                     radius = sundropBotRightRadius
+                )
+
+                // Sun Wukong — Havoc in Heaven (imperial crimson & molten gold) + Flower-Fruit Peak (celadon waterfall & peach mist)
+                val wukongHeavenTopCenter = Offset(w * 0.18f, h * 0.10f)
+                val wukongHeavenTopRadius = (w * 0.78f).coerceAtLeast(1f)
+                val wukongHeavenTopBrush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFDC2626).copy(alpha = 0.18f),
+                        Color(0xFFF59E0B).copy(alpha = 0.08f),
+                        Color.Transparent
+                    ),
+                    center = wukongHeavenTopCenter,
+                    radius = wukongHeavenTopRadius
+                )
+                val wukongHeavenBotCenter = Offset(w * 0.84f, h * 0.86f)
+                val wukongHeavenBotRadius = (w * 0.72f).coerceAtLeast(1f)
+                val wukongHeavenBotBrush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFF59E0B).copy(alpha = 0.14f), Color.Transparent),
+                    center = wukongHeavenBotCenter,
+                    radius = wukongHeavenBotRadius
+                )
+                val wukongHeavenRibbonBrush = Brush.horizontalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFDC2626).copy(alpha = 0.12f),
+                        Color(0xFFF59E0B).copy(alpha = 0.14f),
+                        Color(0xFFEF4444).copy(alpha = 0.10f),
+                        Color.Transparent
+                    )
+                )
+                val wukongHeavenRibbonStroke = Stroke(width = h * 0.075f, cap = StrokeCap.Round)
+
+                val wukongPeakTopCenter = Offset(w * 0.22f, h * 0.09f)
+                val wukongPeakTopRadius = (w * 0.76f).coerceAtLeast(1f)
+                val wukongPeakTopBrush = Brush.radialGradient(
+                    colors = listOf(Color(0xFFFDE68A).copy(alpha = 0.22f), Color.Transparent),
+                    center = wukongPeakTopCenter,
+                    radius = wukongPeakTopRadius
+                )
+                val wukongPeakBotCenter = Offset(w * 0.82f, h * 0.84f)
+                val wukongPeakBotRadius = (w * 0.72f).coerceAtLeast(1f)
+                val wukongPeakBotBrush = Brush.radialGradient(
+                    colors = listOf(Color(0xFF14B8A6).copy(alpha = 0.14f), Color.Transparent),
+                    center = wukongPeakBotCenter,
+                    radius = wukongPeakBotRadius
+                )
+                val wukongWaterfallBrush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF14B8A6).copy(alpha = 0.10f),
+                        Color(0xFF99F6E4).copy(alpha = 0.13f),
+                        Color.Transparent
+                    ),
+                    startY = h * 0.04f,
+                    endY = h * 0.62f
                 )
 
                 val stroke11 = 1.1.dp.toPx()
@@ -881,6 +944,133 @@ fun ThemeAtmosphereBackdrop(
                             }
                         }
 
+                        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> {
+                            // Imperial crimson-gold atmospheric glows
+                            drawCircle(
+                                brush = wukongHeavenTopBrush,
+                                radius = wukongHeavenTopRadius,
+                                center = wukongHeavenTopCenter,
+                                alpha = flicker
+                            )
+                            drawCircle(
+                                brush = wukongHeavenBotBrush,
+                                radius = wukongHeavenBotRadius,
+                                center = wukongHeavenBotCenter
+                            )
+                            // Swirling Havoc in Heaven celestial cloud-ribbon across upper palace sky
+                            val cloudSway = sin(angle) * w * 0.06f
+                            backdropAuroraScratchPath.rewind()
+                            backdropAuroraScratchPath.moveTo(-w * 0.08f, h * 0.24f)
+                            backdropAuroraScratchPath.cubicTo(
+                                w * 0.30f + cloudSway, h * 0.12f,
+                                w * 0.68f - cloudSway, h * 0.32f,
+                                w * 1.08f, h * 0.18f
+                            )
+                            drawPath(
+                                path = backdropAuroraScratchPath,
+                                brush = wukongHeavenRibbonBrush,
+                                style = wukongHeavenRibbonStroke
+                            )
+                            // Rotating Great Sage Seal Mandala in upper-right vault
+                            drawWukongSealMandala(
+                                center = crestCenterHigh,
+                                radius = w * 0.23f,
+                                phase = angle * 0.42f,
+                                goldColor = Color(0xFFF59E0B).copy(alpha = 0.18f),
+                                crimsonColor = Color(0xFFEF4444).copy(alpha = 0.14f),
+                                strokeWidth = stroke14
+                            )
+                            // Floating golden xiangyun cloud scrolls & rising molten embers
+                            for (i in 0 until 6) {
+                                val p = (phase + i * 0.167f) % 1f
+                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+                                val sx = w * BACKDROP_ANCHORS_6[i] + sin(angle * 1.2f + i * 1.5f) * drift16
+                                val sy = h * (0.94f - p * 0.86f)
+                                if (i % 2 == 0) {
+                                    drawWukongCloudScroll(
+                                        center = Offset(sx, sy),
+                                        size = w * 0.085f,
+                                        color = Color(0xFFFDE68A).copy(alpha = fade * 0.28f),
+                                        flipped = i == 2
+                                    )
+                                } else {
+                                    drawStarSpark(
+                                        center = Offset(sx, sy),
+                                        r = starRadii6[i] * (0.75f + 0.25f * sin(angle * 3.2f + i)),
+                                        color = if (i == 3) Color(0xFFEF4444).copy(alpha = fade * 0.36f) else Color(0xFFF59E0B).copy(alpha = fade * 0.34f)
+                                    )
+                                }
+                            }
+                        }
+
+                        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> {
+                            // Sunlit celadon mountain mist & jade cavern warmth
+                            drawCircle(
+                                brush = wukongPeakTopBrush,
+                                radius = wukongPeakTopRadius,
+                                center = wukongPeakTopCenter,
+                                alpha = flicker
+                            )
+                            drawCircle(
+                                brush = wukongPeakBotBrush,
+                                radius = wukongPeakBotRadius,
+                                center = wukongPeakBotCenter
+                            )
+                            // Water Curtain Cave (Shuilian Dong) shimmering vertical waterfall veil ribbons
+                            for (s in 0 until 3) {
+                                val wx = w * (0.72f + s * 0.085f) + sin(angle + s * 1.2f) * (w * 0.012f)
+                                val sway = cos(angle * 1.4f + s) * (w * 0.014f)
+                                backdropPrismScratchPath.rewind()
+                                backdropPrismScratchPath.moveTo(wx, h * 0.03f)
+                                backdropPrismScratchPath.cubicTo(
+                                    wx + sway, h * 0.22f,
+                                    wx - sway, h * 0.42f,
+                                    wx + sway * 0.5f, h * 0.60f
+                                )
+                                drawPath(
+                                    path = backdropPrismScratchPath,
+                                    brush = wukongWaterfallBrush,
+                                    style = Stroke(width = w * (0.045f - s * 0.008f), cap = StrokeCap.Round)
+                                )
+                            }
+                            // Subtle misty celadon mountain ridge silhouette along lower horizon
+                            backdropStaircaseScratchPath.rewind()
+                            backdropStaircaseScratchPath.moveTo(0f, h)
+                            backdropStaircaseScratchPath.lineTo(0f, h * 0.87f)
+                            backdropStaircaseScratchPath.quadraticTo(w * 0.24f, h * 0.77f, w * 0.48f, h * 0.85f)
+                            backdropStaircaseScratchPath.quadraticTo(w * 0.74f, h * 0.74f, w, h * 0.83f)
+                            backdropStaircaseScratchPath.lineTo(w, h)
+                            backdropStaircaseScratchPath.close()
+                            drawPath(
+                                path = backdropStaircaseScratchPath,
+                                color = Color(0xFF0F766E).copy(alpha = 0.065f)
+                            )
+                            // Drifting Immortal Peach Blossoms & serene mountain cloud scrolls
+                            for (i in 0 until 7) {
+                                val p = (phase + i * 0.143f) % 1f
+                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+                                val px = w * BACKDROP_ANCHORS_7[i] + sin(angle * 1.3f + i * 1.4f) * drift16
+                                val py = h * (0.06f + p * 0.86f)
+                                if (i % 3 == 0) {
+                                    drawWukongCloudScroll(
+                                        center = Offset(px, py),
+                                        size = w * 0.078f,
+                                        color = Color(0xFF0F766E).copy(alpha = fade * 0.16f),
+                                        flipped = i % 2 == 1
+                                    )
+                                } else {
+                                    drawPeachBlossom(
+                                        center = Offset(px, py),
+                                        radius = blossomRadii7[i],
+                                        rotationDeg = phase * 220f + i * 48f,
+                                        petalColor = if (i % 2 == 0) Color(0xFFF472B6) else Color(0xFFF9A8D4),
+                                        centerColor = Color(0xFFF59E0B),
+                                        alpha = fade * 0.30f
+                                    )
+                                }
+                            }
+                        }
+
                         AppThemeAtmosphere.NONE -> Unit
                     }
                 }
@@ -1020,6 +1210,39 @@ fun AppTabHeader(
                                     }
                                 }
                         )
+                    } else if (palette.atmosphere == AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC ||
+                        palette.atmosphere == AppThemeAtmosphere.WUKONG_HUAGUOSHAN
+                    ) {
+                        val isHeaven = palette.atmosphere == AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC
+                        Box(
+                            modifier = Modifier
+                                .size(18.dp)
+                                .drawWithCache {
+                                    val r = size.minDimension * 0.44f
+                                    val sw = 1.15.dp.toPx()
+                                    onDrawBehind {
+                                        if (isHeaven) {
+                                            drawWukongSealMandala(
+                                                center = center,
+                                                radius = r,
+                                                phase = 0.3f,
+                                                goldColor = Color(0xFFF59E0B),
+                                                crimsonColor = Color(0xFFEF4444),
+                                                strokeWidth = sw
+                                            )
+                                        } else {
+                                            drawPeachBlossom(
+                                                center = center,
+                                                radius = r * 0.95f,
+                                                rotationDeg = 12f,
+                                                petalColor = Color(0xFFF472B6),
+                                                centerColor = Color(0xFFF59E0B),
+                                                alpha = 0.96f
+                                            )
+                                        }
+                                    }
+                                }
+                        )
                     }
                     Text(
                         text = subtitle.uppercase(),
@@ -1063,6 +1286,7 @@ fun AppTabHeader(
 fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
     Row(
@@ -1072,18 +1296,28 @@ fun SectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontFamily = BricolageFontFamily,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.15).sp
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontFamily = BricolageFontFamily,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.15).sp
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
         if (trailing != null) {
             Spacer(Modifier.width(10.dp))
             Row(
@@ -1250,11 +1484,14 @@ fun CleanCard(
         val isFreyaBorealis = palette.atmosphere == AppThemeAtmosphere.FREYA_BOREALIS_NIGHT
         val isCindyBall = palette.atmosphere == AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL
         val isCindySlipper = palette.atmosphere == AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER
+        val isWukongHeaven = palette.atmosphere == AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC
+        val isWukongPeak = palette.atmosphere == AppThemeAtmosphere.WUKONG_HUAGUOSHAN
         Column(
             modifier = Modifier
                 .then(
                     if ((palette.isSpatialGlass && palette.glassSheenTop != Color.Unspecified) ||
-                        isFreyaGlacier || isFreyaBorealis || isCindyBall || isCindySlipper
+                        isFreyaGlacier || isFreyaBorealis || isCindyBall || isCindySlipper ||
+                        isWukongHeaven || isWukongPeak
                     ) {
                         Modifier.drawWithCache {
                             val twoPi = (2.0 * PI).toFloat()
@@ -1273,6 +1510,18 @@ fun CleanCard(
                             } else if (isFreyaBorealis) {
                                 Brush.verticalGradient(
                                     colors = listOf(Color(0xFF67E8F9).copy(alpha = 0.06f), Color.Transparent),
+                                    startY = 0f,
+                                    endY = size.height * 0.24f
+                                )
+                            } else if (isWukongHeaven) {
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFFF59E0B).copy(alpha = 0.08f), Color.Transparent),
+                                    startY = 0f,
+                                    endY = size.height * 0.26f
+                                )
+                            } else if (isWukongPeak) {
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF14B8A6).copy(alpha = 0.07f), Color.Transparent),
                                     startY = 0f,
                                     endY = size.height * 0.24f
                                 )
@@ -1408,6 +1657,23 @@ fun CleanCard(
                                         accentColor = Color(0xFFD97706),
                                         alpha = 0.26f
                                     )
+                                } else if (isWukongHeaven && size.width > 120f && size.height > 72f) {
+                                    // Imperial lacquer gold corner brackets + subtle xiangyun cloud curl
+                                    cardFiligreeScratchPath.rewind()
+                                    cardFiligreeScratchPath.moveTo(cornerInset, cornerInset + bracketLen)
+                                    cardFiligreeScratchPath.lineTo(cornerInset, cornerInset)
+                                    cardFiligreeScratchPath.lineTo(cornerInset + bracketLen, cornerInset)
+                                    cardFiligreeScratchPath.moveTo(size.width - cornerInset - bracketLen, size.height - cornerInset)
+                                    cardFiligreeScratchPath.lineTo(size.width - cornerInset, size.height - cornerInset)
+                                    cardFiligreeScratchPath.lineTo(size.width - cornerInset, size.height - cornerInset - bracketLen)
+                                    drawPath(cardFiligreeScratchPath, Color(0xFFF59E0B).copy(alpha = 0.34f), style = filigreeStroke)
+                                } else if (isWukongPeak && size.width >= minWideCardPx && size.height >= minTallCardPx) {
+                                    drawWukongCloudScroll(
+                                        center = Offset(size.width - 26.dp.toPx(), size.height - 16.dp.toPx()),
+                                        size = 24.dp.toPx(),
+                                        color = Color(0xFF0F766E).copy(alpha = 0.14f),
+                                        flipped = false
+                                    )
                                 }
                             }
                         }
@@ -1440,7 +1706,10 @@ fun ObsidianHeroCard(
     val isFreyaBorealisHero = palette.atmosphere == AppThemeAtmosphere.FREYA_BOREALIS_NIGHT
     val isCindyBallHero = palette.atmosphere == AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL
     val isCindySlipperHero = palette.atmosphere == AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER
-    val hasStoryHeroArt = isFreyaGlacierHero || isFreyaBorealisHero || isCindyBallHero || isCindySlipperHero
+    val isWukongHeavenHero = palette.atmosphere == AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC
+    val isWukongPeakHero = palette.atmosphere == AppThemeAtmosphere.WUKONG_HUAGUOSHAN
+    val hasStoryHeroArt = isFreyaGlacierHero || isFreyaBorealisHero || isCindyBallHero || isCindySlipperHero ||
+        isWukongHeavenHero || isWukongPeakHero
     val heroBorder = when {
         palette.isSpatialGlass ->
             rememberSpatialGlassBorder(palette.heroRimTop, palette.heroRimBottom, 1.15.dp)
@@ -1459,6 +1728,21 @@ fun ObsidianHeroCard(
                     )
                 )
             }
+        palette.atmosphere == AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC ->
+            remember {
+                BorderStroke(
+                    width = 1.25.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            Color(0xFFF59E0B).copy(alpha = 0.58f),
+                            Color(0xFFDC2626).copy(alpha = 0.40f),
+                            Color(0xFFFDE047).copy(alpha = 0.45f)
+                        )
+                    )
+                )
+            }
+        palette.atmosphere == AppThemeAtmosphere.WUKONG_HUAGUOSHAN ->
+            BorderStroke(1.15.dp, Color(0xFF5EEAD4).copy(alpha = 0.36f))
         palette.atmosphere != AppThemeAtmosphere.NONE ->
             BorderStroke(1.1.dp, Color(0xFFFBBF24).copy(alpha = 0.28f))
         else -> BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
@@ -1722,6 +2006,38 @@ fun ObsidianHeroCard(
                                     r = spark50Px * (0.75f + 0.25f * cos(angle * 3f)),
                                     color = Color(0xFFFDE68A).copy(alpha = 0.44f)
                                 )
+                            } else if (isWukongHeavenHero) {
+                                // Great Sage Imperial Seal Mandala + gilded corner filigree + cloud curl
+                                drawWukongSealMandala(
+                                    center = heroMandalaCenter,
+                                    radius = heroMandalaRadius,
+                                    phase = angle * 0.55f,
+                                    goldColor = Color(0xFFF59E0B).copy(alpha = 0.24f),
+                                    crimsonColor = Color(0xFFEF4444).copy(alpha = 0.20f),
+                                    strokeWidth = heroStrokeW
+                                )
+                                drawWukongCloudScroll(
+                                    center = Offset(heroCoachCenter.x, heroCoachCenter.y + sin(angle) * bob3Px),
+                                    size = heroCoachWidth * 0.72f,
+                                    color = Color(0xFFFDE68A).copy(alpha = 0.24f),
+                                    flipped = true
+                                )
+                            } else if (isWukongPeakHero) {
+                                // Flower-Fruit Peak subtle golden cloud scroll & blooming peach blossom
+                                drawWukongCloudScroll(
+                                    center = Offset(heroMandalaCenter.x, heroMandalaCenter.y + sin(angle) * bob3Px),
+                                    size = heroMandalaRadius * 1.15f,
+                                    color = Color(0xFF5EEAD4).copy(alpha = 0.24f),
+                                    flipped = false
+                                )
+                                drawPeachBlossom(
+                                    center = Offset(heroSlipperCenter.x, heroSlipperCenter.y + cos(angle) * bob3Px),
+                                    radius = heroSlipperSize * 0.34f,
+                                    rotationDeg = (phase * 120f) % 360f,
+                                    petalColor = Color(0xFFF9A8D4),
+                                    centerColor = Color(0xFFFBBF24),
+                                    alpha = 0.36f
+                                )
                             }
                         }
                     }
@@ -1801,7 +2117,7 @@ fun ChunkyButton(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxHeight()
                 .padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -1970,7 +2286,7 @@ fun CoinsChip(coins: Int, modifier: Modifier = Modifier) {
             )
             Spacer(Modifier.width(4.dp))
             Text(
-                text = "$coins",
+                text = formatCompactCurrency(coins),
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 softWrap = false,
@@ -1985,45 +2301,47 @@ fun CoinsChip(coins: Int, modifier: Modifier = Modifier) {
 }
 
 /**
- * Combined floating Streak + Coins capsule for top headers.
+ * Combined floating Compact Coins + Spark Gems capsule for top headers.
+ * Uses compact notation (1.8K, 99K, 1M) so large balances stay clean on narrow screens.
  */
 @Composable
 fun UnifiedStatusPill(
-    streak: Int,
     coins: Int,
+    gems: Int,
+    onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
-    val iconAmberTint = if (palette.isDark) palette.amber else palette.amberDeep
-    Surface(
-        modifier = modifier.height(38.dp),
-        shape = RoundedCornerShape(50),
-        color = if (palette.isSpatialGlass) palette.glassCardSurface else MaterialTheme.colorScheme.surface,
-        border = when {
-            palette.isSpatialGlass ->
-                rememberSpatialGlassBorder(palette.glassRimTop, palette.glassRimBottom, 1.dp)
-            palette.isDark -> BorderStroke(0.8.dp, Color.White.copy(alpha = 0.09f))
-            else -> null
-        },
-        shadowElevation = if (palette.isDark || palette.isSpatialGlass) 0.dp else 1.5.dp
-    ) {
+    val coinTint = if (palette.isDark) palette.amber else palette.amberDeep
+    val gemTint = if (palette.isDark) Color(0xFF38BDF8) else Color(0xFF0284C7)
+    val pillColor = if (palette.isSpatialGlass) palette.glassCardSurface else MaterialTheme.colorScheme.surface
+    val pillBorder = when {
+        palette.isSpatialGlass ->
+            rememberSpatialGlassBorder(palette.glassRimTop, palette.glassRimBottom, 1.dp)
+        palette.isDark -> BorderStroke(0.8.dp, Color.White.copy(alpha = 0.09f))
+        else -> null
+    }
+    val pillShadow = if (palette.isDark || palette.isSpatialGlass) 0.dp else 1.5.dp
+
+    val content: @Composable () -> Unit = {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 11.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Rounded.LocalFireDepartment,
-                    contentDescription = "Daily streak",
-                    tint = iconAmberTint,
+                    imageVector = Icons.Rounded.MonetizationOn,
+                    contentDescription = "Spark coins",
+                    tint = coinTint,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
-                    text = "$streak",
+                    text = formatCompactCurrency(coins),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    softWrap = false,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold
@@ -2038,20 +2356,96 @@ fun UnifiedStatusPill(
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
-                    imageVector = Icons.Rounded.MonetizationOn,
-                    contentDescription = "Spark coins",
-                    tint = iconAmberTint,
+                    imageVector = Icons.Rounded.Diamond,
+                    contentDescription = "Spark gems",
+                    tint = gemTint,
                     modifier = Modifier.size(15.dp)
                 )
                 Spacer(Modifier.width(3.dp))
                 Text(
-                    text = "$coins",
+                    text = formatCompactCurrency(gems),
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
+                    softWrap = false,
                     style = MaterialTheme.typography.labelMedium.copy(
                         fontFamily = JetBrainsMonoFontFamily,
                         fontWeight = FontWeight.Bold
                     )
+                )
+            }
+        }
+    }
+
+    if (onClick != null) {
+        Box(
+            modifier = modifier
+                .minimumInteractiveComponentSize()
+                .testTag("top_currency_pill")
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onClick
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                modifier = Modifier.height(38.dp),
+                shape = RoundedCornerShape(50),
+                color = pillColor,
+                border = pillBorder,
+                shadowElevation = pillShadow,
+                content = content
+            )
+        }
+    } else {
+        Surface(
+            modifier = modifier
+                .height(38.dp)
+                .testTag("top_currency_pill"),
+            shape = RoundedCornerShape(50),
+            color = pillColor,
+            border = pillBorder,
+            shadowElevation = pillShadow,
+            content = content
+        )
+    }
+}
+
+@Composable
+fun StoreHeaderButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNumSparkPalette.current
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .testTag("open_store_button")
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = if (palette.isSpatialGlass) palette.glassCardSurface else palette.emeraldSoft,
+            border = when {
+                palette.isSpatialGlass ->
+                    rememberSpatialGlassBorder(palette.emerald.copy(alpha = 0.55f), palette.glassRimBottom, 1.dp)
+                palette.isDark -> BorderStroke(0.9.dp, palette.emerald.copy(alpha = 0.4f))
+                else -> BorderStroke(0.9.dp, palette.emerald.copy(alpha = 0.35f))
+            },
+            shadowElevation = if (palette.isDark || palette.isSpatialGlass) 0.dp else 1.5.dp,
+            modifier = Modifier.size(38.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = Icons.Rounded.Storefront,
+                    contentDescription = "Open Store",
+                    tint = if (palette.isDark || palette.isSpatialGlass) palette.emerald else palette.emeraldDeep,
+                    modifier = Modifier.size(18.dp)
                 )
             }
         }

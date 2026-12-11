@@ -1569,6 +1569,264 @@ internal suspend fun playMascotSignatureTrick(
             }
         }
 
+        // 9. Sun Wukong (Great Sage Monkey King): 8 acrobatic martial-arts & cloud choreographies!
+        "mascot_wukong" -> when (trickIndex % 8) {
+            0 -> {
+                // 1. Jindouyun Somersault Cloud Flip: deep martial crouch -> explosive 360-degree mid-air somersault!
+                onMoodChange(PipMood.VICTORY)
+                coroutineScope {
+                    launch { rig.jumpAnim.animateTo(-0.20f, tween(110, easing = FastOutSlowInEasing)) }
+                    launch { rig.scaleYAnim.animateTo(0.84f, tween(110, easing = FastOutSlowInEasing)) }
+                    launch { rig.scaleXAnim.animateTo(1.14f, tween(110, easing = FastOutSlowInEasing)) }
+                }
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(880, easing = LinearEasing)) }
+                    launch {
+                        rig.jumpAnim.animateTo(1.42f, spring(dampingRatio = 0.44f, stiffness = Spring.StiffnessMediumLow))
+                        delay(180)
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow))
+                    }
+                    launch {
+                        rig.scaleXAnim.animateTo(0.90f, tween(160))
+                        delay(260)
+                        rig.scaleXAnim.animateTo(1.08f, tween(110))
+                        rig.scaleXAnim.animateTo(1f, spring(dampingRatio = 0.58f))
+                    }
+                    launch {
+                        rig.scaleYAnim.animateTo(1.14f, tween(160))
+                        delay(260)
+                        rig.scaleYAnim.animateTo(0.91f, tween(110))
+                        rig.scaleYAnim.animateTo(1f, spring(dampingRatio = 0.58f))
+                    }
+                    launch {
+                        rig.tiltAnim.animateTo(-360f, tween(560, easing = FastOutSlowInEasing))
+                        rig.tiltAnim.snapTo(0f)
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(1f, tween(150))
+                        delay(420)
+                        rig.extraPoseAnim.animateTo(0f, tween(240))
+                    }
+                }
+            }
+            1 -> {
+                // 2. Ruyi Jingu Bang Expand & Slam: dramatic overhead vault -> heavy golden pillar ground impact!
+                onMoodChange(PipMood.FEVER)
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(900, easing = LinearEasing)) }
+                    launch {
+                        rig.jumpAnim.animateTo(1.18f, tween(240, easing = FastOutSlowInEasing))
+                        rig.jumpAnim.animateTo(-0.18f, tween(130, easing = FastOutSlowInEasing))
+                        rig.jumpAnim.animateTo(0.24f, spring(dampingRatio = 0.42f, stiffness = Spring.StiffnessMedium))
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.65f))
+                    }
+                    launch {
+                        rig.scaleYAnim.animateTo(1.14f, tween(240))
+                        rig.scaleYAnim.animateTo(0.80f, tween(130))
+                        rig.scaleYAnim.animateTo(1.06f, tween(130))
+                        rig.scaleYAnim.animateTo(1f, spring(dampingRatio = 0.60f))
+                    }
+                    launch {
+                        rig.scaleXAnim.animateTo(0.90f, tween(240))
+                        rig.scaleXAnim.animateTo(1.18f, tween(130))
+                        rig.scaleXAnim.animateTo(0.96f, tween(130))
+                        rig.scaleXAnim.animateTo(1f, spring(dampingRatio = 0.60f))
+                    }
+                    launch {
+                        rig.tiltAnim.animateTo(-16f, tween(220))
+                        rig.tiltAnim.animateTo(14f, tween(140))
+                        rig.tiltAnim.animateTo(0f, spring(dampingRatio = 0.62f))
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(1f, tween(160))
+                        delay(440)
+                        rig.extraPoseAnim.animateTo(0f, tween(240))
+                    }
+                }
+            }
+            2 -> {
+                // 3. 72 Transformations Clone Dash: rapid lightning-fast zig-zag cloud dashes!
+                onMoodChange(PipMood.CHEER)
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(860, easing = LinearEasing)) }
+                    launch {
+                        rig.shiftXAnim.animateTo(-0.22f, tween(120, easing = FastOutSlowInEasing))
+                        rig.shiftXAnim.animateTo(0.22f, tween(150, easing = FastOutSlowInEasing))
+                        rig.shiftXAnim.animateTo(-0.14f, tween(130, easing = FastOutSlowInEasing))
+                        rig.shiftXAnim.animateTo(0f, spring(dampingRatio = 0.56f, stiffness = Spring.StiffnessMedium))
+                    }
+                    launch {
+                        rig.tiltAnim.animateTo(-20f, tween(120))
+                        rig.tiltAnim.animateTo(20f, tween(150))
+                        rig.tiltAnim.animateTo(-12f, tween(130))
+                        rig.tiltAnim.animateTo(0f, spring(dampingRatio = 0.60f))
+                    }
+                    launch {
+                        rig.jumpAnim.animateTo(0.58f, tween(140))
+                        rig.jumpAnim.animateTo(0.22f, tween(140))
+                        rig.jumpAnim.animateTo(0.72f, tween(150))
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.65f))
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(1f, tween(120))
+                        delay(420)
+                        rig.extraPoseAnim.animateTo(0f, tween(220))
+                    }
+                }
+            }
+            3 -> {
+                // 4. Fiery Golden Eyes (Huoyan Jinjing): intense hovering focus -> blazing golden pulse!
+                onMoodChange(PipMood.FEVER)
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(900, easing = LinearEasing)) }
+                    launch {
+                        rig.jumpAnim.animateTo(0.62f, tween(260, easing = FastOutSlowInEasing))
+                        delay(280)
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessLow))
+                    }
+                    launch {
+                        rig.scaleXAnim.animateTo(1.09f, tween(180))
+                        rig.scaleXAnim.animateTo(0.95f, tween(160))
+                        rig.scaleXAnim.animateTo(1.06f, tween(160))
+                        rig.scaleXAnim.animateTo(1f, spring(dampingRatio = 0.65f))
+                    }
+                    launch {
+                        rig.scaleYAnim.animateTo(1.09f, tween(180))
+                        rig.scaleYAnim.animateTo(0.95f, tween(160))
+                        rig.scaleYAnim.animateTo(1.06f, tween(160))
+                        rig.scaleYAnim.animateTo(1f, spring(dampingRatio = 0.65f))
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(1f, tween(180))
+                        delay(420)
+                        rig.extraPoseAnim.animateTo(0f, tween(240))
+                    }
+                }
+            }
+            4 -> {
+                // 5. Havoc in Heaven Whirlwind: high-speed staff tornado spin with heroic lean!
+                onMoodChange(PipMood.FEVER)
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(920, easing = LinearEasing)) }
+                    launch {
+                        rig.jumpAnim.animateTo(0.96f, tween(220, easing = FastOutSlowInEasing))
+                        delay(340)
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessLow))
+                    }
+                    launch {
+                        rig.tiltAnim.animateTo(360f, tween(480, easing = LinearEasing))
+                        rig.tiltAnim.snapTo(0f)
+                        rig.tiltAnim.animateTo(12f, tween(120))
+                        rig.tiltAnim.animateTo(0f, spring(dampingRatio = 0.62f))
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(1f, tween(120))
+                        delay(500)
+                        rig.extraPoseAnim.animateTo(0f, tween(220))
+                    }
+                }
+            }
+            5 -> {
+                // 6. Peach Garden Leap: playful triple acrobatic monkey-king bounce!
+                onMoodChange(PipMood.CHEER)
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(920, easing = LinearEasing)) }
+                    launch {
+                        rig.jumpAnim.animateTo(0.76f, tween(150, easing = FastOutSlowInEasing))
+                        rig.jumpAnim.animateTo(0.05f, tween(110))
+                        rig.jumpAnim.animateTo(1.02f, tween(160, easing = FastOutSlowInEasing))
+                        rig.jumpAnim.animateTo(0.08f, tween(110))
+                        rig.jumpAnim.animateTo(1.24f, spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium))
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.64f))
+                    }
+                    launch {
+                        rig.tiltAnim.animateTo(-14f, tween(160))
+                        rig.tiltAnim.animateTo(15f, tween(190))
+                        rig.tiltAnim.animateTo(-10f, tween(160))
+                        rig.tiltAnim.animateTo(0f, spring(dampingRatio = 0.62f))
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(0.9f, tween(180))
+                        delay(420)
+                        rig.extraPoseAnim.animateTo(0f, tween(240))
+                    }
+                }
+            }
+            6 -> {
+                // 7. Dragon Palace Tidal Surge: sweeping figure-8 cloud surf across the jade wave!
+                onMoodChange(PipMood.VICTORY)
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(920, easing = LinearEasing)) }
+                    launch {
+                        rig.shiftXAnim.animateTo(-0.18f, tween(200, easing = FastOutSlowInEasing))
+                        rig.shiftXAnim.animateTo(0.18f, tween(260, easing = FastOutSlowInEasing))
+                        rig.shiftXAnim.animateTo(0f, spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessLow))
+                    }
+                    launch {
+                        rig.tiltAnim.animateTo(-16f, tween(200, easing = FastOutSlowInEasing))
+                        rig.tiltAnim.animateTo(16f, tween(260, easing = FastOutSlowInEasing))
+                        rig.tiltAnim.animateTo(0f, spring(dampingRatio = 0.65f))
+                    }
+                    launch {
+                        rig.jumpAnim.animateTo(0.45f, tween(180))
+                        rig.jumpAnim.animateTo(0.95f, tween(240))
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.64f))
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(1f, tween(180))
+                        delay(420)
+                        rig.extraPoseAnim.animateTo(0f, tween(240))
+                    }
+                }
+            }
+            else -> {
+                // 8. Great Sage Ascension Finale: double power pulse -> soaring 360° golden supernova!
+                onMoodChange(PipMood.FEVER)
+                coroutineScope {
+                    launch {
+                        rig.scaleXAnim.animateTo(1.12f, tween(95))
+                        rig.scaleXAnim.animateTo(0.92f, tween(95))
+                        rig.scaleXAnim.animateTo(1.14f, tween(105))
+                    }
+                    launch {
+                        rig.scaleYAnim.animateTo(0.88f, tween(95))
+                        rig.scaleYAnim.animateTo(1.08f, tween(95))
+                        rig.scaleYAnim.animateTo(0.86f, tween(105))
+                    }
+                }
+                coroutineScope {
+                    launch { rig.burstProgress.animateTo(1f, tween(960, easing = LinearEasing)) }
+                    launch {
+                        rig.jumpAnim.animateTo(1.52f, spring(dampingRatio = 0.44f, stiffness = Spring.StiffnessMediumLow))
+                        delay(260)
+                        onMoodChange(PipMood.VICTORY)
+                        rig.jumpAnim.animateTo(0f, spring(dampingRatio = 0.64f, stiffness = Spring.StiffnessLow))
+                    }
+                    launch {
+                        rig.scaleXAnim.animateTo(0.90f, tween(150))
+                        delay(260)
+                        rig.scaleXAnim.animateTo(1.06f, tween(120))
+                        rig.scaleXAnim.animateTo(1f, spring(dampingRatio = 0.62f))
+                    }
+                    launch {
+                        rig.scaleYAnim.animateTo(1.16f, tween(150))
+                        delay(260)
+                        rig.scaleYAnim.animateTo(0.94f, tween(120))
+                        rig.scaleYAnim.animateTo(1f, spring(dampingRatio = 0.62f))
+                    }
+                    launch {
+                        rig.tiltAnim.animateTo(360f, tween(560, easing = FastOutSlowInEasing))
+                        rig.tiltAnim.snapTo(0f)
+                    }
+                    launch {
+                        rig.extraPoseAnim.animateTo(1f, tween(140))
+                        delay(520)
+                        rig.extraPoseAnim.animateTo(0f, tween(240))
+                    }
+                }
+            }
+        }
+
         else -> {
             // Safe fallback
             onMoodChange(PipMood.CHEER)

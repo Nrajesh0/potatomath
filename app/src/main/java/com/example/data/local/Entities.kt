@@ -33,7 +33,7 @@ data class UserProfileEntity(
     val equippedMascotId: String = "mascot_pip",
     val equippedTitleId: String = "title_spark",
     val equippedHatId: String = "hat_none",
-    val equippedColorId: String = "color_sky",
+    val equippedColorId: String = "color_default",
     val equippedFxId: String = "fx_none",
     val mascotBondXp: Int = 0,
     val lastMascotGiftDay: Long = 0L,
@@ -59,7 +59,15 @@ data class UserProfileEntity(
     val frostThemeUpgradeChecked: Boolean = false,
     val frostThemeTourEligible: Boolean = false,
     val frostThemeTourCompleted: Boolean = false,
-    val aureliaPromoPopupShownCount: Int = 0
+    val aureliaPromoPopupShownCount: Int = 0,
+    val sparkGems: Int = 0,
+    val lastStreakRewardEpochDay: Long = 0L,
+    val claimedStreakMilestones: String = "",
+    val dailyArcadeBonusEpochDay: Long = 0L,
+    val dailySplitDuelBonusEpochDay: Long = 0L,
+    val weeklyGemBonusWeekKey: String = "",
+    val restoredFromLocalFile: Boolean = false,
+    val mascotSavedCoats: String = ""
 )
 
 @Entity(tableName = "session_history")

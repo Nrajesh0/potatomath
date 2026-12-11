@@ -99,6 +99,7 @@ import com.example.ui.components.QuickReferenceModalSheet
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SegmentedControl
 import com.example.ui.components.SettingsGearButton
+import com.example.ui.components.StoreHeaderButton
 import com.example.ui.components.StreakDailyPulseCard
 import com.example.ui.components.UnifiedDailyGoalsCard
 import com.example.ui.components.UnifiedStatusPill
@@ -140,6 +141,7 @@ fun HomeScreen(
     onOpenCustomLab: () -> Unit,
     onOpenGamesTab: () -> Unit,
     onOpenStudioTab: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
     onOpenMemoryVault: () -> Unit = {},
     onOpenMistakeNotebook: () -> Unit = {},
     onStartDailyWarmup: () -> Unit = {},
@@ -184,13 +186,6 @@ fun HomeScreen(
     var selectedGoalsTab by remember { mutableStateOf(GoalsTab.DAILY) }
     var showSprintSetupSheet by remember { mutableStateOf(false) }
     var showQuickRefSheet by remember { mutableStateOf(false) }
-
-    LaunchedEffect(showStreakPulse) {
-        if (showStreakPulse) {
-            delay(4_200L)
-            onDismissStreakPulse()
-        }
-    }
 
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, activeMascot.id, profile.displayName, trickNonce) {
@@ -255,8 +250,18 @@ fun HomeScreen(
                     subtitle = "Lv $level · $equippedTitle",
                     trailing = {
                         UnifiedStatusPill(
-                            streak = profile.currentStreak,
-                            coins = profile.sparkCoins
+                            coins = profile.sparkCoins,
+                            gems = profile.sparkGems,
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
+                        )
+                        StoreHeaderButton(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
                         )
                         SettingsGearButton(
                             onClick = {
@@ -830,20 +835,15 @@ fun HomeScreen(
                 }
             }
 
-            // 1B. FIRST-OPEN STREAK SPOTLIGHT
-            item {
-                AnimatedVisibility(
-                    visible = showStreakPulse,
-                    exit = fadeOut(tween(420)) + shrinkVertically(tween(420))
-                ) {
+            // 1B. PERSISTENT ONE-LINE STREAK REWARD BAR (Visible until today's reward is collected)
+            val streakRewardUnclaimed = profile.lastStreakRewardEpochDay != todayEpochDay
+            if (showStreakPulse || streakRewardUnclaimed) {
+                item(key = "home_streak_reward_bar") {
                     StreakDailyPulseCard(
                         profile = profile,
                         heatmapActivity = heatmapActivity,
                         todayEpochDay = todayEpochDay,
-                        modifier = Modifier.clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) { onDismissStreakPulse() }
+                        onClaimReward = onDismissStreakPulse
                     )
                 }
             }

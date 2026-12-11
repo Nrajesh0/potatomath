@@ -9,11 +9,12 @@ object GameCatalog {
     val redeemCodesEnabled: Boolean get() = BuildConfig.DEBUG
 
     fun isMascotEnabled(id: String): Boolean =
-        unreleasedCompanionsEnabled || (id != AURELIA_MASCOT_ID && id != CINDERELLA_MASCOT_ID)
+        unreleasedCompanionsEnabled || (id != AURELIA_MASCOT_ID && id != CINDERELLA_MASCOT_ID && id != WUKONG_MASCOT_ID)
 
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
     const val AURELIA_MASCOT_ID = "mascot_aurelia"
+    const val WUKONG_MASCOT_ID = "mascot_wukong"
 
     // Feature toggles for Limited #2 (Aurelia) and Limited #3 (Ella)
     // Aurelia runs Dec 15 at 8:00 AM through Jan 15 (3 launch pop-ups max, hidden once owned).
@@ -28,20 +29,26 @@ object GameCatalog {
     const val AURELIA_EVENT_DURATION_DAYS = 31
     const val AURELIA_PROMO_MAX_POPUPS = 3
     const val SHOW_CINDERELLA_EVENT = false
+    const val SHOW_WUKONG_EVENT = false
 
     const val FROST_EVENT_DURATION_DAYS = 30
     const val FROST_PROMO_MAX_POPUPS = 3
     const val FROST_PROMO_CODE = "GETFREYA"
     const val LIMITED_2_PROMO_CODE = "GETLIMITED2"
     const val LIMITED_3_PROMO_CODE = "GETLIMITED3"
+    const val LIMITED_4_PROMO_CODE = "GETLIMITED4"
     const val UNHIDE_LIMITED_2_MARKER = "secret_unhide_limited_2"
     const val UNHIDE_LIMITED_3_MARKER = "secret_unhide_limited_3"
+    const val UNHIDE_LIMITED_4_MARKER = "secret_unhide_limited_4"
 
     @Volatile
     var aureliaUnhiddenByCode: Boolean = false
 
     @Volatile
     var cinderellaUnhiddenByCode: Boolean = false
+
+    @Volatile
+    var wukongUnhiddenByCode: Boolean = false
 
     @Volatile
     var overrideCalendarForTesting: Triple<Int, Int, Int>? = null
@@ -52,9 +59,13 @@ object GameCatalog {
     val isCinderellaEventActive: Boolean
         get() = unreleasedCompanionsEnabled && (SHOW_CINDERELLA_EVENT || cinderellaUnhiddenByCode)
 
+    val isWukongEventActive: Boolean
+        get() = unreleasedCompanionsEnabled && (SHOW_WUKONG_EVENT || wukongUnhiddenByCode)
+
     fun resetHiddenEventOverridesForTesting() {
         aureliaUnhiddenByCode = false
         cinderellaUnhiddenByCode = false
+        wukongUnhiddenByCode = false
         overrideCalendarForTesting = null
     }
     const val DEFAULT_THEME_ID = "theme_default"
@@ -64,19 +75,23 @@ object GameCatalog {
     const val AURELIA_THEME_SUNDROP_BLOOM_ID = "fx_sundrop_bloom"
     const val CINDERELLA_THEME_MIDNIGHT_BALL_ID = "theme_midnight_ball"
     const val CINDERELLA_THEME_GLASS_SLIPPER_ID = "theme_glass_slipper"
+    const val WUKONG_THEME_HEAVEN_HAVOC_ID = "theme_wukong_heaven"
+    const val WUKONG_THEME_HUAGUOSHAN_ID = "theme_wukong_huaguoshan"
     val frostThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID, FROST_THEME_GLACIER_ID)
     val frostGiftThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID)
     val aureliaThemeIds: List<String> = listOf(AURELIA_THEME_LANTERN_NIGHT_ID, AURELIA_THEME_SUNDROP_BLOOM_ID)
     val cinderellaThemeIds: List<String> = listOf(CINDERELLA_THEME_MIDNIGHT_BALL_ID, CINDERELLA_THEME_GLASS_SLIPPER_ID)
+    val wukongThemeIds: List<String> = listOf(WUKONG_THEME_HEAVEN_HAVOC_ID, WUKONG_THEME_HUAGUOSHAN_ID)
 
     fun themeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
         FROST_QUEEN_MASCOT_ID -> frostThemeIds
         AURELIA_MASCOT_ID -> aureliaThemeIds
         CINDERELLA_MASCOT_ID -> cinderellaThemeIds
+        WUKONG_MASCOT_ID -> wukongThemeIds
         else -> emptyList()
     }
 
-    /** Only Freya's Aurora Night UI theme is included as a free launch gift; all other companion themes cost 1,400 coins. */
+    /** Only Freya's Aurora Night UI theme is included as a free launch gift; all other companion themes cost Spark Gems. */
     fun giftThemeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
         FROST_QUEEN_MASCOT_ID -> frostGiftThemeIds
         else -> emptyList()
@@ -88,7 +103,9 @@ object GameCatalog {
         CINDERELLA_THEME_MIDNIGHT_BALL_ID,
         CINDERELLA_THEME_GLASS_SLIPPER_ID,
         AURELIA_THEME_LANTERN_NIGHT_ID,
-        AURELIA_THEME_SUNDROP_BLOOM_ID
+        AURELIA_THEME_SUNDROP_BLOOM_ID,
+        WUKONG_THEME_HEAVEN_HAVOC_ID,
+        WUKONG_THEME_HUAGUOSHAN_ID
     )
 
     val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
@@ -184,6 +201,19 @@ object GameCatalog {
             limitedTagline = "Dec 15 – Jan 15 Limited Event · Keep Forever Once Unlocked",
             isTrial = false,
             trialTagline = ""
+        ),
+        MascotDefinition(
+            id = WUKONG_MASCOT_ID,
+            name = "Wukong",
+            speciesLabel = "Great Sage Monkey King",
+            personality = "Bold, sharp-witted Monkey King surfing a golden Somersault Cloud with the legendary Ruyi Jingu Bang",
+            perkLabel = "+25% All Rewards",
+            costCoins = 5500,
+            defaultColorHex = 0xFFF59E0B,
+            accentHex = 0xFFDC2626,
+            isLimitedTime = true,
+            limitedDurationDays = FROST_EVENT_DURATION_DAYS,
+            limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         )
     )
 
@@ -293,8 +323,10 @@ object GameCatalog {
     )
 
     val questNodes: List<QuestNode> get() = QuestCampaignCatalog.nodes
+    val activeQuestNodes: List<QuestNode> get() = QuestCampaignCatalog.activeNodes
 
     val chapterChests: List<ChapterChest> get() = QuestCampaignCatalog.chests
+    val activeChapterChests: List<ChapterChest> get() = QuestCampaignCatalog.activeChests
 
     val rewards: List<RewardItem> = listOf(
         // Universal + Mascot-Exclusive Hats (Balanced for 5-6 week progression)
@@ -316,6 +348,8 @@ object GameCatalog {
         RewardItem("hat_sun_diadem", "Solstice Crown", "Aurelia Exclusive · Golden filigree sunburst crown with blooming lotus gem", RewardCategory.HAT, 1400, 0xFFFBBF24, "sun_diadem", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("hat_floral_braid_crown", "Blossom Wreath", "Aurelia Exclusive · Woven sunlit meadow flowers & fluttering golden butterfly", RewardCategory.HAT, 650, 0xFFC084FC, "floral_crown", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("hat_pascal_pal", "Sunfinch Pal", "Aurelia Exclusive · Tiny crowned golden sunfinch perched on her hair", RewardCategory.HAT, 980, 0xFFF59E0B, "pascal_pal", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("hat_phoenix_crown", "Phoenix-Feather Crown", "Wukong Exclusive · Purple-gold Fengchi Zijinguan crown with twin sweeping crimson phoenix plumes", RewardCategory.HAT, 1400, 0xFFDC2626, "phoenix_crown", exclusiveMascotId = WUKONG_MASCOT_ID),
+        RewardItem("hat_sage_headband", "Golden Fillet", "Wukong Exclusive · Radiant engraved Jingu'er headband with blazing ember crest", RewardCategory.HAT, 850, 0xFFF59E0B, "sage_headband", exclusiveMascotId = WUKONG_MASCOT_ID),
 
         // Live Animated Canvas FX around your Mascot!
         RewardItem("fx_none", "Clean Minimal", "Zero distraction pure canvas", RewardCategory.FX, 0, 0xFF94A3B8, "none"),
@@ -330,29 +364,73 @@ object GameCatalog {
         RewardItem("fx_sundrop_petals", "Sun-Lotus Bloom", "Aurelia Exclusive · Blooming golden lotus petals & radiant solstice halo", RewardCategory.FX, 1180, 0xFFC084FC, "sundrop_petals", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("fx_fairy_godmother", "Comet Trail", "Ella Exclusive · Sweeping golden shooting comets & swirling starlight trails", RewardCategory.FX, 800, 0xFFFDE68A, "fairy_godmother", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("fx_midnight_chime", "Constellation Chart", "Ella Exclusive · Rotating golden star-chart mandala & orbiting lunar crescents", RewardCategory.FX, 1150, 0xFF60A5FA, "midnight_chime", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("fx_jindouyun_cloud", "Somersault Cloud", "Wukong Exclusive · Billowing golden Jindouyun cloud scrolls & swift wind-sparks", RewardCategory.FX, 850, 0xFFF59E0B, "jindouyun_cloud", exclusiveMascotId = WUKONG_MASCOT_ID),
+        RewardItem("fx_ruyi_orbit", "Ruyi Staff Aura", "Wukong Exclusive · Orbiting crimson-gold Ruyi arcs & blazing Great Sage seal", RewardCategory.FX, 1180, 0xFFDC2626, "ruyi_orbit", exclusiveMascotId = WUKONG_MASCOT_ID),
 
-        // Full-App UI Themes (Freya's Aurora Night UI is a free launch gift; all other companion themes cost 1,400 coins each)
+        // Full-App UI Themes (Freya's Aurora Night UI is a free launch gift; all other companion themes are Gem-exclusive)
         RewardItem(DEFAULT_THEME_ID, "Standard UI", "Uses your Settings palette & accent color", RewardCategory.THEME, 0, 0xFF94A3B8, "default"),
         RewardItem(FROST_THEME_BOREALIS_ID, "Aurora Night UI", "Freya Gift · Full-app northern lights sky, glowing aurora ribbons & floating light prisms", RewardCategory.THEME, 0, 0xFF67E8F9, "frost_blizzard", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
-        RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Exclusive · Refracted crystal beams, prismatic glass cards & rotating spectrum mandalas", RewardCategory.THEME, 1400, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
-        RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Exclusive · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 1400, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID),
-        RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Exclusive · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 1400, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID),
-        RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Exclusive · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 1400, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID),
-        RewardItem(AURELIA_THEME_SUNDROP_BLOOM_ID, "Solstice Meadow UI", "Aurelia Exclusive · Full-app sunlit ivory & amber theme with blooming sun-lotus petals", RewardCategory.THEME, 1400, 0xFFC084FC, "sundrop_bloom", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Exclusive · Refracted crystal beams, prismatic glass cards & rotating spectrum mandalas", RewardCategory.THEME, 0, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 120),
+        RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Exclusive · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 0, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 120),
+        RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Exclusive · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 0, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 180),
+        RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Exclusive · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 0, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 120),
+        RewardItem(AURELIA_THEME_SUNDROP_BLOOM_ID, "Solstice Meadow UI", "Aurelia Exclusive · Full-app sunlit ivory & amber theme with blooming sun-lotus petals", RewardCategory.THEME, 0, 0xFFC084FC, "sundrop_bloom", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 180),
+        RewardItem(WUKONG_THEME_HEAVEN_HAVOC_ID, "Havoc in Heaven UI", "Wukong Exclusive · Imperial obsidian lacquer, crimson palace clouds, Great Sage mandala & molten gold embers", RewardCategory.THEME, 0, 0xFFDC2626, "wukong_heaven", exclusiveMascotId = WUKONG_MASCOT_ID, costGems = 120),
+        RewardItem(WUKONG_THEME_HUAGUOSHAN_ID, "Flower-Fruit Peak UI", "Wukong Exclusive · Sunlit celadon-jade mist, Water Curtain Cave waterfall shimmer & drifting immortal peach blossoms", RewardCategory.THEME, 0, 0xFF0F766E, "wukong_huaguoshan", exclusiveMascotId = WUKONG_MASCOT_ID, costGems = 180),
 
-        // Coats / Color Styles
-        RewardItem("color_default", "Signature Coat", "Each mascot's original studio colors", RewardCategory.COLOR, 0, 0xFF2ED48F, "default"),
-        RewardItem("color_sky", "Cloud Sky", "Cool cerulean sky studio finish", RewardCategory.COLOR, 0, 0xFF38BDF8, "sky"),
-        RewardItem("color_peach", "Warm Peach", "Sunny apricot pastel coat", RewardCategory.COLOR, 320, 0xFFFB923C, "peach"),
-        RewardItem("color_lavender", "Soft Lilac", "Dreamy modern lavender coat", RewardCategory.COLOR, 520, 0xFFA78BFA, "lavender"),
-        RewardItem("color_gold", "Championship Gold", "Precious warm honey-gold finish", RewardCategory.COLOR, 980, 0xFFFBBF24, "gold"),
-        RewardItem("color_midnight", "Obsidian Star", "Sleek midnight indigo collector coat", RewardCategory.COLOR, 1450, 0xFF334155, "midnight"),
-        RewardItem("color_aurora_emerald", "Borealis Gown", "Freya Exclusive · Shimmering northern-lights emerald & amethyst prism silk", RewardCategory.COLOR, 850, 0xFF2DD4BF, "aurora_emerald", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
-        RewardItem("color_midnight_glacier", "Sapphire Prism", "Freya Exclusive · Deep indigo silk with iridescent silver-cyan prism trim", RewardCategory.COLOR, 1350, 0xFF0284C7, "midnight_glacier", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
-        RewardItem("color_midnight_waltz", "Nebula Velvet", "Ella Exclusive · Deep midnight nebula velvet gown stitched with golden constellations", RewardCategory.COLOR, 950, 0xFF2563EB, "midnight_waltz", exclusiveMascotId = CINDERELLA_MASCOT_ID),
-        RewardItem("color_pink_blossom_gown", "Starlight Rose Silk", "Ella Exclusive · Luminous blush-rose nebula silk gown with golden star-filigree", RewardCategory.COLOR, 750, 0xFFF472B6, "pink_blossom_gown", exclusiveMascotId = CINDERELLA_MASCOT_ID),
-        RewardItem("color_sundrop_silk", "Solstice Sun-Gown", "Aurelia Exclusive · Sunlit coral-gold wrap gown with embroidered sunburst obi", RewardCategory.COLOR, 780, 0xFFF59E0B, "sundrop_silk", exclusiveMascotId = AURELIA_MASCOT_ID),
-        RewardItem("color_twilight_lagoon", "Twilight Blossom", "Aurelia Exclusive · Deep twilight indigo silk & luminous golden butterfly trim", RewardCategory.COLOR, 1100, 0xFF6D28D9, "twilight_lagoon", exclusiveMascotId = AURELIA_MASCOT_ID),
+        // Per-Mascot Coats (no universal coats; each mascot owns its own wardrobe)
+        RewardItem("color_default", "Signature Coat", "Original studio look for this buddy", RewardCategory.COLOR, 0, 0xFF2ED48F, "default"),
+
+        // Pip's Coats (Standard · Affordable Coin progression)
+        RewardItem("color_pip_sky", "Cloud Sky", "Pip Exclusive · Cool cerulean breeze studio finish", RewardCategory.COLOR, 150, 0xFF38BDF8, "pip_sky", exclusiveMascotId = "mascot_pip"),
+        RewardItem("color_pip_peach", "Sunny Apricot", "Pip Exclusive · Warm coral-peach citrus glaze", RewardCategory.COLOR, 250, 0xFFFB923C, "pip_peach", exclusiveMascotId = "mascot_pip"),
+        RewardItem("color_pip_lilac", "Soft Lilac", "Pip Exclusive · Dreamy pastel lavender coat", RewardCategory.COLOR, 380, 0xFFA78BFA, "pip_lilac", exclusiveMascotId = "mascot_pip"),
+        RewardItem("color_pip_gold", "Champion Gold", "Pip Exclusive · Honey-gold speedster finish", RewardCategory.COLOR, 550, 0xFFFBBF24, "pip_gold", exclusiveMascotId = "mascot_pip"),
+
+        // Mochi's Coats
+        RewardItem("color_mochi_matcha", "Matcha Cream", "Mochi Exclusive · Soft Uji matcha & whipped cream coat", RewardCategory.COLOR, 150, 0xFF86EFAC, "mochi_matcha", exclusiveMascotId = "mascot_mochi"),
+        RewardItem("color_mochi_berry", "Berry Sorbet", "Mochi Exclusive · Sweet raspberry sorbet glaze", RewardCategory.COLOR, 250, 0xFFFB7185, "mochi_berry", exclusiveMascotId = "mascot_mochi"),
+        RewardItem("color_mochi_lavender", "Taro Milk", "Mochi Exclusive · Creamy taro-violet café coat", RewardCategory.COLOR, 380, 0xFFC084FC, "mochi_lavender", exclusiveMascotId = "mascot_mochi"),
+        RewardItem("color_mochi_caramel", "Honey Caramel", "Mochi Exclusive · Toasted caramel drizzle & pearl belly", RewardCategory.COLOR, 550, 0xFFF59E0B, "mochi_caramel", exclusiveMascotId = "mascot_mochi"),
+
+        // Kibo's Coats
+        RewardItem("color_kibo_amber", "Autumn Amber", "Kibo Exclusive · Warm copper-maple scholar feathers", RewardCategory.COLOR, 150, 0xFFF97316, "kibo_amber", exclusiveMascotId = "mascot_kibo"),
+        RewardItem("color_kibo_frost", "Arctic Snowy", "Kibo Exclusive · Frost-white tundra owl plumage", RewardCategory.COLOR, 250, 0xFFBAE6FD, "kibo_frost", exclusiveMascotId = "mascot_kibo"),
+        RewardItem("color_kibo_plum", "Starlight Plum", "Kibo Exclusive · Deep twilight plum & gold trim", RewardCategory.COLOR, 380, 0xFF9333EA, "kibo_plum", exclusiveMascotId = "mascot_kibo"),
+        RewardItem("color_kibo_obsidian", "Night Owl", "Kibo Exclusive · Sleek midnight slate & cyan visor", RewardCategory.COLOR, 550, 0xFF334155, "kibo_obsidian", exclusiveMascotId = "mascot_kibo"),
+
+        // Lumi's Coats (mascot_astro)
+        RewardItem("color_lumi_mint", "Mint Coral", "Lumi Exclusive · Seafoam lagoon glow & coral gills", RewardCategory.COLOR, 150, 0xFF34D399, "lumi_mint", exclusiveMascotId = "mascot_astro"),
+        RewardItem("color_lumi_peach", "Sunset Reef", "Lumi Exclusive · Luminous reef peach & turquoise fins", RewardCategory.COLOR, 250, 0xFFFB923C, "lumi_peach", exclusiveMascotId = "mascot_astro"),
+        RewardItem("color_lumi_galaxy", "Nebula Violet", "Lumi Exclusive · Deep cosmic violet & bioluminescent cyan", RewardCategory.COLOR, 380, 0xFF8B5CF6, "lumi_galaxy", exclusiveMascotId = "mascot_astro"),
+        RewardItem("color_lumi_gold", "Golden Pearl", "Lumi Exclusive · Shimmering golden pearl & opal gills", RewardCategory.COLOR, 550, 0xFFFBBF24, "lumi_gold", exclusiveMascotId = "mascot_astro"),
+
+        // Byte's Coats (mascot_bloop)
+        RewardItem("color_byte_lime", "Arcade Lime", "Byte Exclusive · Classic phosphor green 8-bit chassis", RewardCategory.COLOR, 150, 0xFF84CC16, "byte_lime", exclusiveMascotId = "mascot_bloop"),
+        RewardItem("color_byte_plasma", "Neon Magenta", "Byte Exclusive · Synthwave hot-magenta cabinet shell", RewardCategory.COLOR, 250, 0xFFEC4899, "byte_plasma", exclusiveMascotId = "mascot_bloop"),
+        RewardItem("color_byte_solar", "Turbo Amber", "Byte Exclusive · High-voltage amber arcade casing", RewardCategory.COLOR, 380, 0xFFF59E0B, "byte_solar", exclusiveMascotId = "mascot_bloop"),
+        RewardItem("color_byte_stealth", "Stealth Core", "Byte Exclusive · Matte obsidian matte-black & cyan LEDs", RewardCategory.COLOR, 550, 0xFF334155, "byte_stealth", exclusiveMascotId = "mascot_bloop"),
+
+        // Limited Mascot Coats (1 High-Coin Prestige Coat + 2 Gem-Exclusive Coats per Limited Mascot)
+        // Freya
+        RewardItem("color_aurora_emerald", "Borealis Gown", "Freya Exclusive · Shimmering northern-lights emerald & amethyst prism silk", RewardCategory.COLOR, 3500, 0xFF2DD4BF, "aurora_emerald", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("color_midnight_glacier", "Sapphire Prism", "Freya Exclusive · Deep indigo silk with iridescent silver-cyan prism trim", RewardCategory.COLOR, 0, 0xFF0284C7, "midnight_glacier", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 80),
+        RewardItem("color_frost_rose_crystal", "Rose Quartz Silk", "Freya Exclusive · Radiant rose-crystal gown with pale diamond frost filigree", RewardCategory.COLOR, 0, 0xFFF472B6, "frost_rose_crystal", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 150),
+
+        // Aurelia
+        RewardItem("color_sundrop_silk", "Solstice Sun-Gown", "Aurelia Exclusive · Sunlit coral-gold wrap gown with embroidered sunburst obi", RewardCategory.COLOR, 3800, 0xFFF59E0B, "sundrop_silk", exclusiveMascotId = AURELIA_MASCOT_ID),
+        RewardItem("color_twilight_lagoon", "Twilight Blossom", "Aurelia Exclusive · Deep twilight indigo silk & luminous golden butterfly trim", RewardCategory.COLOR, 0, 0xFF6D28D9, "twilight_lagoon", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 80),
+        RewardItem("color_aurelia_celestial_gold", "Solar Empress Silk", "Aurelia Exclusive · Pure spun-gold ceremonial silk & radiant sunset amber sash", RewardCategory.COLOR, 0, 0xFFFBBF24, "aurelia_celestial_gold", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 150),
+
+        // Ella
+        RewardItem("color_pink_blossom_gown", "Starlight Rose Silk", "Ella Exclusive · Luminous blush-rose nebula silk gown with golden star-filigree", RewardCategory.COLOR, 3800, 0xFFF472B6, "pink_blossom_gown", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("color_midnight_waltz", "Nebula Velvet", "Ella Exclusive · Deep midnight nebula velvet gown stitched with golden constellations", RewardCategory.COLOR, 0, 0xFF2563EB, "midnight_waltz", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 80),
+        RewardItem("color_ella_diamond_gala", "Diamond Gala Gown", "Ella Exclusive · Ethereal pearl-ice couture gown spun with platinum stardust", RewardCategory.COLOR, 0, 0xFF7DD3FC, "ella_diamond_gala", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 150),
+
+        // Wukong
+        RewardItem("color_jade_pilgrim", "Jade Pilgrim Silk", "Wukong Exclusive · Mountain-jade Huaguoshan silk tunic with tiger-sash & antique gold trim", RewardCategory.COLOR, 4200, 0xFF0F766E, "jade_pilgrim", exclusiveMascotId = WUKONG_MASCOT_ID),
+        RewardItem("color_sage_armor", "Great Sage Mail", "Wukong Exclusive · Molten imperial Suozi Huangjinjia golden chainmail & crimson battle cloak", RewardCategory.COLOR, 0, 0xFFF59E0B, "sage_armor", exclusiveMascotId = WUKONG_MASCOT_ID, costGems = 80),
+        RewardItem("color_wukong_celestial_ember", "Celestial Crimson Plate", "Wukong Exclusive · Forged vermilion lacquer armor with blazing solar-gold pauldrons", RewardCategory.COLOR, 0, 0xFFDC2626, "wukong_celestial_ember", exclusiveMascotId = WUKONG_MASCOT_ID, costGems = 150),
 
         // Profile Titles
         RewardItem("title_spark", "Spark Rookie", "Starting profile title", RewardCategory.TITLE, 0, 0xFF18B86A, "bolt"),
@@ -362,14 +440,42 @@ object GameCatalog {
         RewardItem("title_grandmaster", "Grandmaster Mind", "Peak mental calculation legend", RewardCategory.TITLE, 1600, 0xFFF59E0B, "crown"),
         RewardItem("title_frost_sovereign", "Aurora Sovereign", "Freya Exclusive · Sovereign of the Prismatic Aurora", RewardCategory.TITLE, 900, 0xFF38BDF8, "frost_sovereign", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
         RewardItem("title_sundrop_luminary", "Solstice Luminary", "Aurelia Exclusive · Weaver of Sun-Lotus Blossoms & Butterflies", RewardCategory.TITLE, 900, 0xFFF59E0B, "sundrop_luminary", exclusiveMascotId = AURELIA_MASCOT_ID),
-        RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID)
+        RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
+        RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)
     )
 
-    const val STREAK_FREEZE_COST = 400
-    const val STREAK_FREEZE_MAX = 5
+    const val STREAK_FREEZE_COST = 650
+    const val STREAK_FREEZE_MAX = 2
     const val PRESTIGE_STAR_COST = 2000
     const val DAILY_HIGH_FIVE_COINS = 20
     const val MISTAKE_MASTERY_COINS = 10
+    const val BOT_DAILY_FIRST_WIN_CAP = 3
+    const val DAILY_ARCADE_FIRST_WIN_COINS = 60
+    const val DAILY_SPLIT_DUEL_BONUS_COINS = 40
+    const val WEEKLY_ALL_MISSIONS_GEMS = 10
+    const val LEVEL_FIVE_MILESTONE_GEMS = 10
+
+    val streakCalendarRewards: List<StreakDayReward> = listOf(
+        StreakDayReward(1, "Day 1", coins = 25),
+        StreakDayReward(2, "Day 2", coins = 40),
+        StreakDayReward(3, "Day 3", gems = 5),
+        StreakDayReward(4, "Day 4", coins = 60),
+        StreakDayReward(5, "Day 5", coins = 80),
+        StreakDayReward(6, "Day 6", coins = 100),
+        StreakDayReward(7, "Day 7", coins = 150, gems = 15)
+    )
+
+    val streakMilestones: List<StreakMilestoneReward> = listOf(
+        StreakMilestoneReward(14, "2-Week Habit", gems = 20),
+        StreakMilestoneReward(30, "30-Day Flame", gems = 45, bonusFreezes = 1),
+        StreakMilestoneReward(60, "60-Day Legend", gems = 75),
+        StreakMilestoneReward(100, "100-Day Mythic", gems = 120)
+    )
+
+    fun streakRewardForStreak(streakDays: Int): StreakDayReward {
+        val idx = ((streakDays.coerceAtLeast(1) - 1) % streakCalendarRewards.size)
+        return streakCalendarRewards[idx]
+    }
 
     fun questReplayCoins(baseRewardCoins: Int): Int =
         (baseRewardCoins / 5).coerceIn(10, 45)
@@ -468,6 +574,7 @@ object GameCatalog {
             return isAureliaBannerOpenNow()
         }
         if (!isCinderellaEventActive && mascot.id == CINDERELLA_MASCOT_ID) return false
+        if (!isWukongEventActive && mascot.id == WUKONG_MASCOT_ID) return false
         if (!mascot.isLimitedTime) return true
         if (isOwned) return true
         return limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay, mascot.limitedDurationDays) > 0
@@ -486,6 +593,7 @@ object GameCatalog {
         val requiredMascotId = item.exclusiveMascotId ?: return true
         if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
         if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
+        if (!isWukongEventActive && requiredMascotId == WUKONG_MASCOT_ID) return false
         if (unlockedRewardIds.contains(item.id)) return true
         val mascot = mascots.firstOrNull { it.id == requiredMascotId } ?: return true
         val ownsMascot = unlockedRewardIds.contains(requiredMascotId)

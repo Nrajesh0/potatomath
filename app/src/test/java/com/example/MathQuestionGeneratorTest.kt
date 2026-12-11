@@ -729,7 +729,7 @@ class MathQuestionGeneratorTest {
         assertTrue(auroraLine.contains("aurora", ignoreCase = true))
         assertTrue(prismLine.contains("Prism Glass", ignoreCase = true))
 
-        // Verify Freya's paid gear (hats & coats) and free-gift Full-App UI themes in RewardCategory.THEME
+        // Verify Freya's paid gear (hats, FX, 3 exclusive coats: 1 high-Coin + 2 Gem) and UI themes
         val freyaPaidGearIds = listOf(
             "hat_frost_tiara",
             "hat_frost_veil_crown",
@@ -737,13 +737,20 @@ class MathQuestionGeneratorTest {
             "fx_glacier_prisms",
             "color_aurora_emerald",
             "color_midnight_glacier",
+            "color_frost_rose_crystal",
             "title_frost_sovereign"
         )
         freyaPaidGearIds.forEach { id ->
             val reward = GameCatalog.rewards.first { it.id == id }
             assertEquals(GameCatalog.FROST_QUEEN_MASCOT_ID, reward.exclusiveMascotId)
-            assertTrue("Expected Freya item $id to cost > 0 coins", reward.costCoins > 0)
+            assertTrue("Expected Freya item $id to cost > 0 coins or gems", reward.costCoins > 0 || reward.costGems > 0)
         }
+        val freyaCoats = GameCatalog.rewards.filter {
+            it.category == com.example.data.model.RewardCategory.COLOR && it.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
+        }
+        assertEquals(3, freyaCoats.size)
+        assertEquals(1, freyaCoats.count { it.costCoins >= 3500 && it.costGems == 0 })
+        assertEquals(listOf(80, 150), freyaCoats.filter { it.costGems > 0 }.map { it.costGems }.sorted())
 
         assertEquals(
             listOf(GameCatalog.FROST_THEME_BOREALIS_ID),
@@ -753,12 +760,14 @@ class MathQuestionGeneratorTest {
         assertEquals(com.example.data.model.RewardCategory.THEME, auroraTheme.category)
         assertEquals(GameCatalog.FROST_QUEEN_MASCOT_ID, auroraTheme.exclusiveMascotId)
         assertEquals(0, auroraTheme.costCoins)
+        assertEquals(0, auroraTheme.costGems)
         assertTrue("Expected Aurora Night UI to be marked isGift", auroraTheme.isGift)
 
         val prismTheme = GameCatalog.rewards.first { it.id == GameCatalog.FROST_THEME_GLACIER_ID }
         assertEquals(com.example.data.model.RewardCategory.THEME, prismTheme.category)
         assertEquals(GameCatalog.FROST_QUEEN_MASCOT_ID, prismTheme.exclusiveMascotId)
-        assertEquals(1400, prismTheme.costCoins)
+        assertEquals(0, prismTheme.costCoins)
+        assertEquals(120, prismTheme.costGems)
         assertFalse("Expected Prism Glass UI not to be marked isGift", prismTheme.isGift)
 
         // No full-app UI theme remains under Effects (FX) category
@@ -847,7 +856,7 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `aurelia is scheduled for Dec 15 8 AM to Jan 15 with paid gear, 2 paid 1400c UI themes, and 3-open cap`() {
+    fun `aurelia is scheduled for Dec 15 8 AM to Jan 15 with paid gear, 3 coats, 2 Gem UI themes, and 3-open cap`() {
         GameCatalog.resetHiddenEventOverridesForTesting()
         try {
             assertTrue(GameCatalog.SHOW_AURELIA_EVENT)
@@ -873,7 +882,7 @@ class MathQuestionGeneratorTest {
             assertTrue(GameCatalog.isAureliaBannerOpenNow())
             assertTrue(GameCatalog.isMascotVisibleInShop(aurelia, isOwned = false, firstSeenEpochDay = 100L, todayEpochDay = 20_000L))
 
-            // All Aurelia equip (hats, FX, coats, title) is for sale (> 0 coins) while banner is open
+            // All Aurelia equip (hats, FX, 3 exclusive coats, title) is for sale while banner is open
             val aureliaPaidGearIds = listOf(
                 "hat_sun_diadem",
                 "hat_floral_braid_crown",
@@ -882,27 +891,36 @@ class MathQuestionGeneratorTest {
                 "fx_sundrop_petals",
                 "color_sundrop_silk",
                 "color_twilight_lagoon",
+                "color_aurelia_celestial_gold",
                 "title_sundrop_luminary"
             )
             aureliaPaidGearIds.forEach { id ->
                 val reward = GameCatalog.rewards.first { it.id == id }
                 assertEquals(GameCatalog.AURELIA_MASCOT_ID, reward.exclusiveMascotId)
-                assertTrue("Expected Aurelia equip $id to be for sale (> 0c)", reward.costCoins > 0)
+                assertTrue("Expected Aurelia equip $id to be for sale (> 0c or > 0g)", reward.costCoins > 0 || reward.costGems > 0)
                 assertTrue(
                     "Expected Aurelia equip $id to be visible while banner is open",
                     GameCatalog.isRewardVisibleInShop(reward, setOf(GameCatalog.AURELIA_MASCOT_ID), 20_000L, 20_000L)
                 )
             }
+            val aureliaCoats = GameCatalog.rewards.filter {
+                it.category == com.example.data.model.RewardCategory.COLOR && it.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+            }
+            assertEquals(3, aureliaCoats.size)
+            assertEquals(1, aureliaCoats.count { it.costCoins >= 3500 && it.costGems == 0 })
+            assertEquals(listOf(80, 150), aureliaCoats.filter { it.costGems > 0 }.map { it.costGems }.sorted())
 
-            // Both Aurelia Full-App UI themes cost 1,400 coins each (not free gifts)
+            // Both Aurelia Full-App UI themes are Gem-exclusive (120g & 180g, not free gifts)
             assertTrue(GameCatalog.giftThemeIdsForMascot(GameCatalog.AURELIA_MASCOT_ID).isEmpty())
-            GameCatalog.aureliaThemeIds.forEach { id ->
+            val aureliaThemeGems = GameCatalog.aureliaThemeIds.map { id ->
                 val reward = GameCatalog.rewards.first { it.id == id }
                 assertEquals(com.example.data.model.RewardCategory.THEME, reward.category)
                 assertEquals(GameCatalog.AURELIA_MASCOT_ID, reward.exclusiveMascotId)
-                assertEquals(1400, reward.costCoins)
+                assertEquals(0, reward.costCoins)
                 assertFalse("Expected Aurelia UI theme $id not to be marked isGift", reward.isGift)
-            }
+                reward.costGems
+            }.sorted()
+            assertEquals(listOf(120, 180), aureliaThemeGems)
 
             assertEquals(
                 com.example.ui.theme.AppThemeAtmosphere.AURELIA_LANTERN_NIGHT,
@@ -936,7 +954,7 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `ella is hidden by default as 3rd limited character with paid gear and 2 paid 1400c UI themes when unhidden via getlimited3`() {
+    fun `ella is hidden by default as 3rd limited character with paid gear, 3 coats, and 2 Gem UI themes when unhidden via getlimited3`() {
         GameCatalog.resetHiddenEventOverridesForTesting()
         try {
             assertFalse(GameCatalog.SHOW_CINDERELLA_EVENT)
@@ -962,6 +980,7 @@ class MathQuestionGeneratorTest {
                 "fx_midnight_chime",
                 "color_midnight_waltz",
                 "color_pink_blossom_gown",
+                "color_ella_diamond_gala",
                 "title_midnight_royalty"
             )
             val ellaThemeIds = GameCatalog.cinderellaThemeIds
@@ -971,17 +990,26 @@ class MathQuestionGeneratorTest {
                 val reward = GameCatalog.rewards.first { it.id == id }
                 assertEquals(GameCatalog.CINDERELLA_MASCOT_ID, reward.exclusiveMascotId)
                 assertTrue("Expected Ella item $id description to start with Ella Exclusive", reward.description.startsWith("Ella Exclusive"))
-                assertTrue("Expected Ella paid gear $id to cost > 0 coins", reward.costCoins > 0)
+                assertTrue("Expected Ella paid gear $id to cost > 0 coins or gems", reward.costCoins > 0 || reward.costGems > 0)
                 assertFalse("Expected Ella item $id to be hidden by default", GameCatalog.isRewardVisibleInShop(reward, setOf(GameCatalog.CINDERELLA_MASCOT_ID, id), dayZero, dayZero))
             }
+            val ellaCoats = GameCatalog.rewards.filter {
+                it.category == com.example.data.model.RewardCategory.COLOR && it.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
+            }
+            assertEquals(3, ellaCoats.size)
+            assertEquals(1, ellaCoats.count { it.costCoins >= 3500 && it.costGems == 0 })
+            assertEquals(listOf(80, 150), ellaCoats.filter { it.costGems > 0 }.map { it.costGems }.sorted())
+
             assertTrue(GameCatalog.giftThemeIdsForMascot(GameCatalog.CINDERELLA_MASCOT_ID).isEmpty())
-            ellaThemeIds.forEach { id ->
+            val ellaThemeGems = ellaThemeIds.map { id ->
                 val reward = GameCatalog.rewards.first { it.id == id }
                 assertEquals(GameCatalog.CINDERELLA_MASCOT_ID, reward.exclusiveMascotId)
-                assertEquals(1400, reward.costCoins)
+                assertEquals(0, reward.costCoins)
                 assertFalse("Expected Ella UI theme $id not to be marked isGift", reward.isGift)
                 assertFalse("Expected Ella theme $id to be hidden by default", GameCatalog.isRewardVisibleInShop(reward, setOf(GameCatalog.CINDERELLA_MASCOT_ID, id), dayZero, dayZero))
-            }
+                reward.costGems
+            }.sorted()
+            assertEquals(listOf(120, 180), ellaThemeGems)
 
             assertEquals(
                 com.example.ui.theme.AppThemeAtmosphere.NONE,
@@ -1026,4 +1054,105 @@ class MathQuestionGeneratorTest {
             GameCatalog.resetHiddenEventOverridesForTesting()
         }
     }
+
+    @Test
+    fun `wukong is hidden by default as 4th limited character with paid gear, 3 coats, and 2 Gem UI themes when unhidden via getlimited4`() {
+        GameCatalog.resetHiddenEventOverridesForTesting()
+        try {
+            assertFalse(GameCatalog.SHOW_WUKONG_EVENT)
+            assertFalse(GameCatalog.isWukongEventActive)
+            assertEquals("GETLIMITED4", GameCatalog.LIMITED_4_PROMO_CODE)
+
+            val wukong = GameCatalog.mascots.first { it.id == GameCatalog.WUKONG_MASCOT_ID }
+            assertEquals("Wukong", wukong.name)
+            assertEquals(5500, wukong.costCoins)
+            assertEquals("+25% All Rewards", wukong.perkLabel)
+            assertTrue(wukong.isLimitedTime)
+            assertFalse(wukong.isTrial)
+
+            val dayZero = 20_000L
+            // Hidden by default before GETLIMITED4
+            assertFalse(GameCatalog.isMascotVisibleInShop(wukong, isOwned = false, firstSeenEpochDay = dayZero, todayEpochDay = dayZero))
+            assertFalse(GameCatalog.isMascotVisibleInShop(wukong, isOwned = true, firstSeenEpochDay = dayZero, todayEpochDay = dayZero))
+
+            val wukongPaidGearIds = listOf(
+                "hat_phoenix_crown",
+                "hat_sage_headband",
+                "fx_jindouyun_cloud",
+                "fx_ruyi_orbit",
+                "color_sage_armor",
+                "color_jade_pilgrim",
+                "color_wukong_celestial_ember",
+                "title_great_sage"
+            )
+            val wukongThemeIds = GameCatalog.wukongThemeIds
+            val wukongAllIds = wukongPaidGearIds + wukongThemeIds
+
+            wukongPaidGearIds.forEach { id ->
+                val reward = GameCatalog.rewards.first { it.id == id }
+                assertEquals(GameCatalog.WUKONG_MASCOT_ID, reward.exclusiveMascotId)
+                assertTrue("Expected Wukong paid gear $id to cost > 0 coins or gems", reward.costCoins > 0 || reward.costGems > 0)
+                assertFalse("Expected Wukong item $id to be hidden by default", GameCatalog.isRewardVisibleInShop(reward, setOf(GameCatalog.WUKONG_MASCOT_ID, id), dayZero, dayZero))
+            }
+            val wukongCoats = GameCatalog.rewards.filter {
+                it.category == com.example.data.model.RewardCategory.COLOR && it.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
+            }
+            assertEquals(3, wukongCoats.size)
+            assertEquals(1, wukongCoats.count { it.costCoins >= 3500 && it.costGems == 0 })
+            assertEquals(listOf(80, 150), wukongCoats.filter { it.costGems > 0 }.map { it.costGems }.sorted())
+
+            assertTrue(GameCatalog.giftThemeIdsForMascot(GameCatalog.WUKONG_MASCOT_ID).isEmpty())
+            val wukongThemeGems = wukongThemeIds.map { id ->
+                val reward = GameCatalog.rewards.first { it.id == id }
+                assertEquals(com.example.data.model.RewardCategory.THEME, reward.category)
+                assertEquals(GameCatalog.WUKONG_MASCOT_ID, reward.exclusiveMascotId)
+                assertEquals(0, reward.costCoins)
+                assertFalse("Expected Wukong UI theme $id not to be marked isGift", reward.isGift)
+                assertFalse("Expected Wukong theme $id to be hidden by default", GameCatalog.isRewardVisibleInShop(reward, setOf(GameCatalog.WUKONG_MASCOT_ID, id), dayZero, dayZero))
+                reward.costGems
+            }.sorted()
+            assertEquals(listOf(120, 180), wukongThemeGems)
+
+            assertEquals(
+                com.example.ui.theme.AppThemeAtmosphere.NONE,
+                com.example.ui.theme.AppThemeAtmosphere.fromThemeId(GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID)
+            )
+            assertEquals(
+                com.example.ui.theme.AppThemeAtmosphere.NONE,
+                com.example.ui.theme.AppThemeAtmosphere.fromThemeId(GameCatalog.WUKONG_THEME_HUAGUOSHAN_ID)
+            )
+
+            // Unhiding Limited #4 via GETLIMITED4 flag makes Sun Wukong, his gear, themes, and quips available
+            GameCatalog.wukongUnhiddenByCode = true
+            assertTrue(GameCatalog.isWukongEventActive)
+            assertTrue(GameCatalog.isMascotVisibleInShop(wukong, isOwned = false, firstSeenEpochDay = dayZero, todayEpochDay = dayZero))
+            assertTrue(GameCatalog.isMascotVisibleInShop(wukong, isOwned = true, firstSeenEpochDay = dayZero, todayEpochDay = dayZero + 120))
+
+            wukongAllIds.forEach { id ->
+                val reward = GameCatalog.rewards.first { it.id == id }
+                assertTrue("Expected Wukong item $id to be visible after GETLIMITED4", GameCatalog.isRewardVisibleInShop(reward, emptySet(), dayZero, dayZero))
+            }
+
+            val havocTheme = com.example.ui.theme.AppThemeAtmosphere.fromThemeId(GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID)
+            val peakTheme = com.example.ui.theme.AppThemeAtmosphere.fromThemeId(GameCatalog.WUKONG_THEME_HUAGUOSHAN_ID)
+            assertEquals(com.example.ui.theme.AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC, havocTheme)
+            assertEquals("Havoc in Heaven UI", havocTheme.label)
+            assertEquals(com.example.ui.theme.AppThemeAtmosphere.WUKONG_HUAGUOSHAN, peakTheme)
+            assertEquals("Flower-Fruit Peak UI", peakTheme.label)
+
+            val replies = (1..8).map {
+                com.example.data.model.CompanionVoice.playfulReply(GameCatalog.WUKONG_MASCOT_ID, "Alex", it)
+            }.toSet()
+            assertEquals(8, replies.size)
+
+            wukongAllIds.forEach { id ->
+                val itemName = GameCatalog.rewards.first { it.id == id }.name
+                val reaction = com.example.data.model.CompanionVoice.outfitReaction(GameCatalog.WUKONG_MASCOT_ID, itemName, 0)
+                assertTrue("Expected bespoke Wukong reaction for $itemName", reaction.isNotBlank())
+            }
+        } finally {
+            GameCatalog.resetHiddenEventOverridesForTesting()
+        }
+    }
 }
+

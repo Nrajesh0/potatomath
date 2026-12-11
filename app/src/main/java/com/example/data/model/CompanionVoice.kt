@@ -13,6 +13,7 @@ import java.util.Calendar
  * - Freya (Aurora Prism Weaver): Regal light-prism weaver commanding northern lights & crystal beams
  * - Ella (Starlight Weaver): Graceful stargazer weaving golden constellations, comets & lunar crescents
  * - Aurelia (Solstice Blossom): Warm sunlit weaver summoning golden solar butterflies & blooming sun-lotuses
+ * - Wukong (Great Sage Monkey King): Bold, playful, razor-sharp Monkey King surfing the Somersault Cloud
  */
 object CompanionVoice {
 
@@ -20,6 +21,7 @@ object CompanionVoice {
         mascotId == "mascot_pebble" -> "mascot_pip"
         mascotId == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.isAureliaEventActive -> "mascot_pip"
         mascotId == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.isCinderellaEventActive -> "mascot_pip"
+        mascotId == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.isWukongEventActive -> "mascot_pip"
         else -> mascotId
     }
 
@@ -49,6 +51,7 @@ object CompanionVoice {
                 "mascot_frost_queen" -> "$streak days of prismatic brilliance, $firstName. Unstoppable clarity!"
                 "mascot_cinderella" -> "$streak days shining across the cosmos, $firstName! Every constellation marks a new record!"
                 "mascot_aurelia" -> "$streak sunlit days together, $firstName! Our golden butterflies shine brighter every morning!"
+                "mascot_wukong" -> "$streak days riding the Somersault Cloud, $firstName! Not even the Jade Palace could stop this streak!"
                 else -> "$streak-day streak, $firstName! Feet barely touching the ground!"
             }
         }
@@ -91,6 +94,12 @@ object CompanionVoice {
                 in 17..20 -> "Golden butterflies are rising at dusk, $firstName — let's make every answer glow!"
                 else -> "Warm solstice blooms tonight, $firstName. One serene run?"
             }
+            "mascot_wukong" -> when (hour) {
+                in 5..11 -> "Morning mist over Flower-Fruit Peak, $firstName! Grab your staff — let's shatter the clock!"
+                in 12..16 -> "Heh, right on time, $firstName! One leap on the Somersault Cloud and these numbers are ours!"
+                in 17..20 -> "Crimson dusk over the Jade Gate, $firstName — ready to stir up some havoc?"
+                else -> "Late-night training on the cloud, $firstName? My Fiery Golden Eyes never blink!"
+            }
             else -> when (hour) {
                 in 5..11 -> "Up already, $firstName?! Let's race the sunrise!"
                 in 22..23, in 0..4 -> "Still awake, $firstName? Quick blitz before sleep!"
@@ -125,6 +134,11 @@ object CompanionVoice {
                 in 5..11 -> "Sunlight through the garden studio, $firstName! Let's try a radiant look~"
                 in 20..23, in 0..4 -> "Golden butterfly glow in the dressing room, $firstName! Pick something bright!"
                 else -> "Welcome to my solstice atelier, $firstName! Tap me to see all 8 butterfly dances!"
+            }
+            "mascot_wukong" -> when (hour) {
+                in 5..11 -> "Dragon Palace armory is open, $firstName! Pick my battle mail and let's fly!"
+                in 20..23, in 0..4 -> "Golden armor gleams sharpest at midnight, $firstName — tap me to spin the Ruyi Staff!"
+                else -> "Step into the Great Sage's armory, $firstName! Tap me to see all 8 cloud arts!"
             }
             else -> if (hour in 5..11) "Morning makeover, $firstName! Make me look fast!"
             else "Ooh, gear swap! Pick something electric, $firstName!"
@@ -191,6 +205,14 @@ object CompanionVoice {
                     "Warm solar gold makes every silk wrap shimmer like noon sunlight.",
                     "A curious heart solves faster than a worried mind, $firstName!"
                 )
+                "mascot_wukong" -> listOf(
+                    "13,500 jin of iron-gold staff and I still spin it with one finger, $firstName!",
+                    "Phoenix-Feather Crown + Great Sage Mail? Even the Dragon King would applaud!",
+                    "Try Havoc in Heaven UI or Flower-Fruit Peak UI in Themes — both transform the whole app!",
+                    "72 Transformations, and mental math is my 73rd trick, $firstName!",
+                    "One leap on the Somersault Cloud covers 108,000 li — let's fly through these drills!",
+                    "Tap me again — I've got 8 legendary Monkey King techniques ready to show off!"
+                )
                 else -> listOf(
                     "Wait — does a visor make me 10% faster?",
                     "18 × 5 = 90! Bet I said it first!",
@@ -251,6 +273,14 @@ object CompanionVoice {
                     "Every big number unfolds like soft petals when you look closely.",
                     "Your +25% solstice blessing is glowing — let's gather a meadow full of coins!",
                     "Ready to spread our wings and chase a brand-new personal best, $firstName?"
+                )
+                "mascot_wukong" -> listOf(
+                    "72 × 15 = 1080! Just like the 108,000 li of my Somersault Cloud, $firstName!",
+                    "Fiery Golden Eyes locked on — no tricky digit can disguise itself from us!",
+                    "Ruyi Staff ready! Strike the tens first, then sweep the ones clean!",
+                    "Your +25% Great Sage blessing is blazing — let's raid the leaderboard for coins!",
+                    "Stay loose, grin wide, and outsmart every boss bot in the arena, $firstName!",
+                    "Too slow for a Monkey King? Never! Let's break your personal best right now!"
                 )
                 else -> listOf(
                     "17 × 4 = 68! Boom! Your turn!",
@@ -324,6 +354,16 @@ object CompanionVoice {
                 "Sun-lotus pollen on the warm breeze — feels like a winning streak!",
                 "I wove a golden butterfly spiral for your next personal best, $firstName!",
                 "Solstice finale!! A dazzling swarm of golden butterflies just for you!"
+            )
+            "mascot_wukong" -> listOf(
+                "Jindouyun flip!! One somersault and we're halfway across the sky, $firstName!",
+                "Ruyi Jingu Bang — EXPAND!! *golden pillar shockwave rattles the cloud*",
+                "72 Transformations clone dash!! Blink twice and you'll miss all three of me!",
+                "Fiery Golden Eyes awakened!! Every hidden pattern just lit up in gold!",
+                "Havoc in Heaven whirlwind!! Watch the crimson-gold vortex spin, $firstName!",
+                "Peach Garden vault!! Three acrobatic bounds and a shower of immortal blossoms!",
+                "Dragon Palace tidal surge!! Surf the jade wave straight to a new record!",
+                "Great Sage Ascension!! Equal of Heaven — now let's go crush that timer, $firstName!"
             )
             else -> listOf(
                 "Whoa!! Fast reflexes, $firstName!",
@@ -414,6 +454,23 @@ object CompanionVoice {
                     "Look how $itemName brings out my golden hair!"
                 )[Math.floorMod(nonce, 4)]
             }
+            "mascot_wukong" -> when (itemName) {
+                "Phoenix-Feather Crown" -> "Heh! The Fengchi Zijinguan — twin crimson phoenix plumes sweeping the clouds!"
+                "Golden Fillet" -> "My iconic Golden Fillet, glowing with ember fire — sharp focus, zero hesitation!"
+                "Somersault Cloud" -> "Jindouyun awakened! 108,000 li in a single leap — hang on tight!"
+                "Ruyi Staff Aura" -> "Ruyi Jingu Bang spinning in orbit! Nothing stands in the Great Sage's path!"
+                "Havoc in Heaven UI" -> "Danao Tiangong!! The whole app just lit up in imperial lacquer, crimson clouds, and molten gold!"
+                "Flower-Fruit Peak UI" -> "Home sweet Huaguoshan!! Celadon mist, Water Curtain Cave shimmer, and immortal peach blossoms!"
+                "Great Sage Mail" -> "Suozi Huangjinjia — molten golden chainmail forged in the Dragon Palace!"
+                "Jade Pilgrim Silk" -> "Crisp mountain-jade silk and tiger-sash! Light on my feet and ready to sprint!"
+                "Great Sage" -> "Great Sage, Equal of Heaven — now that's a title worthy of our streaks!"
+                else -> listOf(
+                    "Hah! $itemName fits the Monkey King like it was forged in the Dragon Palace!",
+                    "Not bad at all — $itemName looks sharp up here on the Somersault Cloud!",
+                    "Crimson, gold, and $itemName? Ready to cause a little math havoc!",
+                    "Look at that shine — $itemName brings out my Fiery Golden Eyes!"
+                )[Math.floorMod(nonce, 4)]
+            }
             else -> listOf(
                 "$itemName looks FAST!",
                 "Whoa, $itemName gives me sprint energy!",
@@ -430,6 +487,7 @@ object CompanionVoice {
         "mascot_frost_queen" -> "\"Let the aurora prisms awaken — spectrum clarity is ours!\""
         "mascot_cinderella" -> "\"Constellations aligned, comets awake — every star in the sky is ours!\""
         "mascot_aurelia" -> "\"Watch the golden butterflies rise — a radiant new adventure awaits us!\""
+        "mascot_wukong" -> "\"Ruyi Staff ready, Somersault Cloud beneath us — let's stir up some math havoc!\""
         else -> "\"Clock's ticking — let's fly!\""
     }
 }

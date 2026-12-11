@@ -1,0 +1,962 @@
+package com.example.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.Diamond
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MonetizationOn
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.audio.SoundEffectEngine
+import com.example.data.local.UserProfileEntity
+import com.example.data.model.GameCatalog
+import com.example.data.model.MascotDefinition
+import com.example.data.model.RewardCategory
+import com.example.data.model.RewardItem
+import com.example.ui.components.AtmosphericScreenCanvas
+import com.example.ui.components.ChunkyButton
+import com.example.ui.components.CleanCard
+import com.example.ui.components.MascotAvatar2D
+import com.example.ui.components.PipMood
+import com.example.ui.components.SectionHeader
+import com.example.ui.components.SegmentedControl
+import com.example.ui.components.UnifiedStatusPill
+import com.example.ui.theme.BricolageFontFamily
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.theme.LocalNumSparkPalette
+import com.example.util.formatCompactCurrency
+
+private enum class StoreTab(val label: String) {
+    FEATURED("Featured"),
+    THEMES("Themes"),
+    COATS("Coats")
+}
+
+private enum class CoatFilter(val label: String) {
+    ALL("All Coats"),
+    LIMITED("Limited"),
+    CHAMPION("Champion")
+}
+
+private data class ComingSoonCurrencyPack(
+    val id: String,
+    val title: String,
+    val amountLabel: String,
+    val isGemPack: Boolean,
+    val accentColor: Color
+)
+
+@Composable
+fun StoreScreen(
+    profile: UserProfileEntity,
+    unlockedRewardIds: Set<String>,
+    todayEpochDay: Long,
+    onBuyOrEquipMascot: (MascotDefinition) -> Unit,
+    onBuyOrEquipReward: (RewardItem) -> Unit,
+    onBuyStreakFreeze: () -> Unit,
+    onBuyPrestigeStar: () -> Unit,
+    onOpenStudio: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNumSparkPalette.current
+    var selectedTab by remember { mutableStateOf(StoreTab.FEATURED) }
+    var selectedCoatFilter by remember { mutableStateOf(CoatFilter.ALL) }
+
+    val limitedMascotIds = remember {
+        setOf(
+            GameCatalog.FROST_QUEEN_MASCOT_ID,
+            GameCatalog.AURELIA_MASCOT_ID,
+            GameCatalog.CINDERELLA_MASCOT_ID,
+            GameCatalog.WUKONG_MASCOT_ID
+        )
+    }
+
+    // Show only released/active Limited Character Full-App UI Themes in the Store
+    val allLimitedThemes = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+        GameCatalog.rewards.filter { reward ->
+            reward.category == RewardCategory.THEME &&
+                reward.id != GameCatalog.DEFAULT_THEME_ID &&
+                GameCatalog.isRewardVisibleInShop(
+                    item = reward,
+                    unlockedRewardIds = unlockedRewardIds,
+                    firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
+                    todayEpochDay = todayEpochDay
+                )
+        }
+    }
+
+    // Collector Coats moved out of Featured into the dedicated Coats tab (excluding unreleased mascots)
+    val allCollectorCoats = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+        GameCatalog.rewards.filter { reward ->
+            reward.category == RewardCategory.COLOR &&
+                reward.id != "color_default" &&
+                (reward.exclusiveMascotId in limitedMascotIds || reward.costGems > 0 || reward.costCoins >= 550) &&
+                GameCatalog.isRewardVisibleInShop(
+                    item = reward,
+                    unlockedRewardIds = unlockedRewardIds,
+                    firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
+                    todayEpochDay = todayEpochDay
+                )
+        }
+    }
+
+    val filteredCollectorCoats = remember(allCollectorCoats, selectedCoatFilter, limitedMascotIds) {
+        when (selectedCoatFilter) {
+            CoatFilter.ALL -> allCollectorCoats.sortedByDescending { it.exclusiveMascotId in limitedMascotIds }
+            CoatFilter.LIMITED -> allCollectorCoats.filter { it.exclusiveMascotId in limitedMascotIds }
+            CoatFilter.CHAMPION -> allCollectorCoats.filter { it.exclusiveMascotId !in limitedMascotIds }
+        }
+    }
+
+    val comingSoonPacks = remember {
+        listOf(
+            ComingSoonCurrencyPack(
+                id = "pack_gems_starter",
+                title = "Spark Pouch",
+                amountLabel = "80 Gems",
+                isGemPack = true,
+                accentColor = Color(0xFF38BDF8)
+            ),
+            ComingSoonCurrencyPack(
+                id = "pack_gems_scholar",
+                title = "Prism Satchel",
+                amountLabel = "220 Gems",
+                isGemPack = true,
+                accentColor = Color(0xFF0284C7)
+            ),
+            ComingSoonCurrencyPack(
+                id = "pack_gems_sovereign",
+                title = "Sovereign Vault",
+                amountLabel = "550 Gems",
+                isGemPack = true,
+                accentColor = Color(0xFF818CF8)
+            ),
+            ComingSoonCurrencyPack(
+                id = "pack_coins_treasury",
+                title = "Coin Treasury",
+                amountLabel = "5,000 Coins",
+                isGemPack = false,
+                accentColor = Color(0xFFF59E0B)
+            )
+        )
+    }
+
+    AtmosphericScreenCanvas(modifier = modifier, auraColor = Color(0xFF38BDF8)) {
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .widthIn(max = 580.dp)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .testTag("store_screen"),
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Clean Header with compact Coins | Gems pill + Studio link (No Spark Treasury Card)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onBack()
+                            },
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("store_back_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = "Back",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        Text(
+                            text = "Store",
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = BricolageFontFamily,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        UnifiedStatusPill(
+                            coins = profile.sparkCoins,
+                            gems = profile.sparkGems
+                        )
+                        Surface(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStudio()
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = palette.subtleSurface,
+                            border = BorderStroke(0.9.dp, palette.border.copy(alpha = 0.7f)),
+                            modifier = Modifier.testTag("store_open_studio_btn")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Palette,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Text(
+                                    text = "Studio",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Tab Switcher
+            item {
+                SegmentedControl(
+                    options = StoreTab.entries,
+                    selected = selectedTab,
+                    labelFor = { it.label },
+                    tagFor = { "store_tab_${it.name.lowercase()}" },
+                    onSelect = {
+                        SoundEffectEngine.playTap()
+                        selectedTab = it
+                    }
+                )
+            }
+
+            when (selectedTab) {
+                StoreTab.FEATURED -> {
+                    item {
+                        SectionHeader(
+                            title = "Full-App UI Themes",
+                            subtitle = "Transforms every screen with custom atmospheres"
+                        )
+                    }
+
+                    items(allLimitedThemes.chunked(2)) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { item ->
+                                StoreRewardGridCard(
+                                    item = item,
+                                    profile = profile,
+                                    unlockedRewardIds = unlockedRewardIds,
+                                    onBuyOrEquipReward = onBuyOrEquipReward,
+                                    onOpenStudio = onOpenStudio,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    item {
+                        SectionHeader(
+                            title = "Boosts & Prestige",
+                            subtitle = "Streak protection & profile mastery stars"
+                        )
+                    }
+
+                    item {
+                        StoreBoostsAndPrestigeRow(
+                            profile = profile,
+                            onBuyStreakFreeze = onBuyStreakFreeze,
+                            onBuyPrestigeStar = onBuyPrestigeStar
+                        )
+                    }
+
+                    item {
+                        SectionHeader(
+                            title = "Featured Collector Coats",
+                            subtitle = "Signature & champion finishes",
+                            trailing = {
+                                Surface(
+                                    onClick = {
+                                        SoundEffectEngine.playTap()
+                                        selectedTab = StoreTab.COATS
+                                    },
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.subtleSurface
+                                ) {
+                                    Text(
+                                        text = "See All",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = palette.emeraldDeep,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                        )
+                    }
+
+                    val featuredCoats = allCollectorCoats
+                        .sortedByDescending { it.exclusiveMascotId in limitedMascotIds }
+                        .take(4)
+                    items(featuredCoats.chunked(2)) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { coat ->
+                                StoreRewardGridCard(
+                                    item = coat,
+                                    profile = profile,
+                                    unlockedRewardIds = unlockedRewardIds,
+                                    onBuyOrEquipReward = onBuyOrEquipReward,
+                                    onOpenStudio = onOpenStudio,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+
+                StoreTab.THEMES -> {
+                    item {
+                        SectionHeader(
+                            title = "Full-App UI Themes",
+                            subtitle = "Transforms every screen with custom atmospheres"
+                        )
+                    }
+
+                    items(allLimitedThemes.chunked(2)) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { item ->
+                                StoreRewardGridCard(
+                                    item = item,
+                                    profile = profile,
+                                    unlockedRewardIds = unlockedRewardIds,
+                                    onBuyOrEquipReward = onBuyOrEquipReward,
+                                    onOpenStudio = onOpenStudio,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+
+                    item {
+                        SectionHeader(
+                            title = "Boosts & Prestige",
+                            subtitle = "Streak protection & profile mastery stars"
+                        )
+                    }
+
+                    item {
+                        StoreBoostsAndPrestigeRow(
+                            profile = profile,
+                            onBuyStreakFreeze = onBuyStreakFreeze,
+                            onBuyPrestigeStar = onBuyPrestigeStar
+                        )
+                    }
+                }
+
+                StoreTab.COATS -> {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Collector Coats",
+                                style = MaterialTheme.typography.titleLarge.copy(
+                                    fontFamily = BricolageFontFamily,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                items(CoatFilter.entries) { filter ->
+                                    val active = selectedCoatFilter == filter
+                                    Surface(
+                                        onClick = {
+                                            SoundEffectEngine.playTap()
+                                            selectedCoatFilter = filter
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = if (active) palette.emerald else palette.subtleSurface,
+                                        modifier = Modifier.testTag("store_coat_filter_${filter.name.lowercase()}")
+                                    ) {
+                                        Text(
+                                            text = filter.label,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            color = if (active) palette.contentColorFor(palette.emerald) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    items(filteredCollectorCoats.chunked(2)) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { coat ->
+                                StoreRewardGridCard(
+                                    item = coat,
+                                    profile = profile,
+                                    unlockedRewardIds = unlockedRewardIds,
+                                    onBuyOrEquipReward = onBuyOrEquipReward,
+                                    onOpenStudio = onOpenStudio,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Currency Packs moved to the bottom of Store instead of a separate tab
+            item {
+                SectionHeader(
+                    title = "Gem & Coin Packs",
+                    subtitle = "Store bundles launching soon"
+                )
+            }
+
+            items(comingSoonPacks.chunked(2)) { pair ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    pair.forEach { pack ->
+                        CleanCard(
+                            contentPadding = PaddingValues(16.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("store_pack_${pack.id}")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(pack.accentColor.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (pack.isGemPack) Icons.Rounded.Diamond else Icons.Rounded.MonetizationOn,
+                                        contentDescription = null,
+                                        tint = pack.accentColor,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = pack.amountLabel,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = pack.title,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.subtleSurface,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "SOON",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.padding(vertical = 7.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    if (pair.size == 1) {
+                        Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoreBoostsAndPrestigeRow(
+    profile: UserProfileEntity,
+    onBuyStreakFreeze: () -> Unit,
+    onBuyPrestigeStar: () -> Unit
+) {
+    val palette = LocalNumSparkPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        val freezeAtCap = profile.streakFreezes >= GameCatalog.STREAK_FREEZE_MAX
+        val canAffordFreeze = profile.sparkCoins >= GameCatalog.STREAK_FREEZE_COST && !freezeAtCap
+        CleanCard(
+            contentPadding = PaddingValues(15.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.skySoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AcUnit,
+                        contentDescription = "Streak Freeze",
+                        tint = palette.skyDeep,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Text(
+                    text = "Streak Freeze",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = BricolageFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "${profile.streakFreezes}/${GameCatalog.STREAK_FREEZE_MAX} held · Saves 1 missed day",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+                ChunkyButton(
+                    text = if (freezeAtCap) "Max Stocked" else "${GameCatalog.STREAK_FREEZE_COST}c",
+                    enabled = !freezeAtCap,
+                    containerColor = if (canAffordFreeze) palette.amber else palette.subtleSurface,
+                    contentColor = if (canAffordFreeze) palette.contentColorFor(palette.amber) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    height = 38.dp,
+                    onClick = onBuyStreakFreeze,
+                    testTag = "store_buy_streak_freeze",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+
+        val canAffordStar = profile.sparkCoins >= GameCatalog.PRESTIGE_STAR_COST
+        CleanCard(
+            contentPadding = PaddingValues(15.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(50.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(palette.amberSoft),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Star,
+                        contentDescription = "Mastery Star",
+                        tint = palette.amberDeep,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Text(
+                    text = "Mastery Star ★${profile.prestigeStars + 1}",
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = BricolageFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "+1 Profile Star & +60 Bond XP",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
+                )
+                ChunkyButton(
+                    text = "${formatCompactCurrency(GameCatalog.PRESTIGE_STAR_COST)}c",
+                    containerColor = if (canAffordStar) palette.amber else palette.subtleSurface,
+                    contentColor = if (canAffordStar) palette.contentColorFor(palette.amber) else MaterialTheme.colorScheme.onSurfaceVariant,
+                    height = 38.dp,
+                    onClick = onBuyPrestigeStar,
+                    testTag = "store_buy_prestige_star",
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StoreRewardGridCard(
+    item: RewardItem,
+    profile: UserProfileEntity,
+    unlockedRewardIds: Set<String>,
+    onBuyOrEquipReward: (RewardItem) -> Unit,
+    onOpenStudio: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNumSparkPalette.current
+    val previewMascotId = item.exclusiveMascotId ?: profile.equippedMascotId
+    val unlocked = unlockedRewardIds.contains(item.id)
+    val equipped = when (item.category) {
+        RewardCategory.COLOR -> profile.equippedMascotId == previewMascotId && profile.equippedColorId == item.id
+        RewardCategory.THEME -> profile.equippedThemeId == item.id
+        else -> false
+    }
+    val exclusiveMascot = item.exclusiveMascotId?.let { GameCatalog.getMascotById(it) }
+    val lockedByMascot = exclusiveMascot != null &&
+        exclusiveMascot.id != "mascot_pip" &&
+        !unlockedRewardIds.contains(exclusiveMascot.id) &&
+        !unlocked
+
+    val isThemeCategory = item.category == RewardCategory.THEME
+    val isFullAppTheme = isThemeCategory && item.id != GameCatalog.DEFAULT_THEME_ID
+    val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
+    val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+    val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
+    val isWukongExclusive = item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
+
+    // Clean short description without repeating "Freya Exclusive · " prefix
+    val cleanSubtitle = remember(item.description) {
+        item.description.substringAfter("· ", item.description)
+    }
+
+    CleanCard(
+        borderColor = if (equipped) palette.emerald else Color.Unspecified,
+        contentPadding = PaddingValues(14.dp),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            val previewShape = RoundedCornerShape(16.dp)
+            val previewBrush = when {
+                isFrostExclusive -> Brush.linearGradient(listOf(Color(0xFF071930), Color(0xFF0F3458)))
+                isAureliaExclusive -> Brush.linearGradient(listOf(Color(0xFF1A0E2E), Color(0xFF3B1B54)))
+                isCinderellaExclusive -> Brush.linearGradient(listOf(Color(0xFF091330), Color(0xFF1D336B)))
+                isWukongExclusive -> Brush.linearGradient(listOf(Color(0xFF21090E), Color(0xFF4A141E)))
+                else -> Brush.linearGradient(listOf(palette.subtleSurface, palette.subtleSurface))
+            }
+            val isDarkPreview = isFrostExclusive || isAureliaExclusive || isCinderellaExclusive || isWukongExclusive
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(86.dp)
+                    .clip(previewShape)
+                    .background(previewBrush)
+                    .border(
+                        width = 1.dp,
+                        color = if (item.costGems > 0) Color(0xFF38BDF8).copy(alpha = 0.42f)
+                        else palette.border.copy(alpha = 0.45f),
+                        shape = previewShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                MascotAvatar2D(
+                    mascotId = previewMascotId,
+                    mood = PipMood.IDLE,
+                    hatId = "hat_none",
+                    colorId = if (item.category == RewardCategory.COLOR) item.id else "color_default",
+                    fxId = if (isFullAppTheme) item.id else "fx_none",
+                    size = 64.dp,
+                    animated = equipped
+                )
+
+                // Companion tag on TopStart
+                if (exclusiveMascot != null) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (isDarkPreview) Color.Black.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = exclusiveMascot.name.uppercase(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 9.sp
+                            ),
+                            color = if (isDarkPreview) Color.White else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+
+                // Tier badge on TopEnd
+                if (item.isGift) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF5EEAD4),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "GIFT",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.sp
+                            ),
+                            color = Color(0xFF042320),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                } else if (item.costGems > 0) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xFF38BDF8),
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                    ) {
+                        Text(
+                            text = "${item.costGems}G",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 9.sp
+                            ),
+                            color = Color(0xFF041629),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontFamily = BricolageFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = cleanSubtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            when {
+                lockedByMascot && exclusiveMascot != null -> {
+                    Surface(
+                        onClick = {
+                            SoundEffectEngine.playTap()
+                            onOpenStudio()
+                        },
+                        shape = RoundedCornerShape(50),
+                        color = palette.subtleSurface,
+                        border = BorderStroke(0.8.dp, palette.border.copy(alpha = 0.6f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(vertical = 8.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = "Get ${exclusiveMascot.name}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                }
+                equipped -> {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = palette.emeraldSoft,
+                        border = BorderStroke(0.9.dp, palette.emerald.copy(alpha = 0.45f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (isThemeCategory) "ACTIVE UI" else "EQUIPPED",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = palette.emeraldDeep,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 8.dp)
+                        )
+                    }
+                }
+                unlocked -> {
+                    ChunkyButton(
+                        text = if (isThemeCategory) "Apply" else "Equip",
+                        height = 36.dp,
+                        onClick = { onBuyOrEquipReward(item) },
+                        testTag = "store_equip_${item.id}",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+                else -> {
+                    val isGemPriced = item.costGems > 0
+                    val isFreeItem = item.costCoins == 0 && item.costGems == 0
+                    val canAfford = if (isGemPriced) {
+                        profile.sparkGems >= item.costGems
+                    } else {
+                        profile.sparkCoins >= item.costCoins
+                    }
+                    val btnLabel = when {
+                        item.isGift && isFreeItem -> "Claim Gift"
+                        isFreeItem -> "Equip"
+                        isGemPriced -> "${formatCompactCurrency(item.costGems)} Gems"
+                        else -> "${formatCompactCurrency(item.costCoins)}c"
+                    }
+                    val itemBg = when {
+                        isFreeItem -> palette.emerald
+                        isGemPriced && canAfford -> Color(0xFF0284C7)
+                        canAfford -> palette.amber
+                        else -> palette.subtleSurface
+                    }
+                    val itemContent = when {
+                        isGemPriced && canAfford -> Color.White
+                        canAfford || isFreeItem -> palette.contentColorFor(itemBg)
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    }
+                    ChunkyButton(
+                        text = btnLabel,
+                        containerColor = itemBg,
+                        contentColor = itemContent,
+                        leadingIcon = if (isGemPriced) Icons.Rounded.Diamond else null,
+                        height = 36.dp,
+                        onClick = { onBuyOrEquipReward(item) },
+                        testTag = "store_buy_${item.id}",
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+        }
+    }
+}

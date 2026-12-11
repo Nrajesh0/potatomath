@@ -329,7 +329,7 @@ fun StatsRecentSessionsBlock(
                 }
             }
         } else {
-            val itemsToShow = filteredRuns.take(20)
+            val itemsToShow = filteredRuns.take(8)
             CleanCard(contentPadding = PaddingValues(0.dp)) {
                 itemsToShow.forEachIndexed { idx, session ->
                     val modeEnum = GameMode.entries.firstOrNull { it.name == session.mode }

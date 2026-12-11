@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -457,6 +458,7 @@ fun QuestChestOpeningOverlay(
 
     val reveal = contentReveal.value.coerceIn(0f, 1f)
     val animatedCoins = (chest.rewardCoins * reveal).roundToInt()
+    val animatedGems = (chest.rewardGems * reveal).roundToInt()
     val animatedXp = (chest.rewardXp * reveal).roundToInt()
 
     Box(
@@ -678,7 +680,7 @@ fun QuestChestOpeningOverlay(
                 }
             }
 
-            // Reward cards (Coins + XP)
+            // Reward cards (Coins + Gems + XP)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -687,7 +689,7 @@ fun QuestChestOpeningOverlay(
                         scaleX = 0.86f + 0.14f * reveal
                         scaleY = 0.86f + 0.14f * reveal
                     },
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 RewardLootTile(
                     icon = Icons.Rounded.MonetizationOn,
@@ -698,6 +700,17 @@ fun QuestChestOpeningOverlay(
                     borderColor = palette.amber.copy(alpha = 0.55f),
                     modifier = Modifier.weight(1f)
                 )
+                if (chest.rewardGems > 0) {
+                    RewardLootTile(
+                        icon = Icons.Rounded.Diamond,
+                        iconTint = Color(0xFF38BDF8),
+                        label = "GEMS",
+                        value = "+$animatedGems",
+                        accentBg = Color(0xFF102436),
+                        borderColor = Color(0xFF38BDF8).copy(alpha = 0.6f),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
                 RewardLootTile(
                     icon = Icons.Rounded.Bolt,
                     iconTint = accentColor,

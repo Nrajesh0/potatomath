@@ -61,17 +61,49 @@ data class MascotCoatColors(
 
 fun mascotCoatFor(mascotId: String, colorId: String): MascotCoatColors {
     return when (colorId) {
-        "color_sky" -> MascotCoatColors(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFFE0F2FE), Color(0xFFFDA4AF))
-        "color_peach" -> MascotCoatColors(Color(0xFFFB923C), Color(0xFFEA580C), Color(0xFFFFEDD5), Color(0xFFFCA5A5))
-        "color_lavender" -> MascotCoatColors(Color(0xFFA78BFA), Color(0xFF7C3AED), Color(0xFFF3E8FF), Color(0xFFF9A8D4))
-        "color_gold" -> MascotCoatColors(Color(0xFFFBBF24), Color(0xFFD97706), Color(0xFFFEF3C7), Color(0xFFFDA4AF))
-        "color_midnight" -> MascotCoatColors(Color(0xFF475569), Color(0xFF1E293B), Color(0xFFE2E8F0), Color(0xFF38BDF8))
+        // Pip exclusive coats
+        "color_pip_sky" -> MascotCoatColors(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFFE0F2FE), Color(0xFFFDA4AF))
+        "color_pip_peach" -> MascotCoatColors(Color(0xFFFB923C), Color(0xFFEA580C), Color(0xFFFFEDD5), Color(0xFFFCA5A5))
+        "color_pip_lilac" -> MascotCoatColors(Color(0xFFA78BFA), Color(0xFF7C3AED), Color(0xFFF3E8FF), Color(0xFFF9A8D4))
+        "color_pip_gold" -> MascotCoatColors(Color(0xFFFBBF24), Color(0xFFD97706), Color(0xFFFEF3C7), Color(0xFFFDA4AF))
+
+        // Mochi exclusive coats
+        "color_mochi_matcha" -> MascotCoatColors(Color(0xFF86EFAC), Color(0xFF22C55E), Color(0xFFF7FEE7), Color(0xFFF472B6))
+        "color_mochi_berry" -> MascotCoatColors(Color(0xFFFB7185), Color(0xFFE11D48), Color(0xFFFFF1F2), Color(0xFFFDE047))
+        "color_mochi_lavender" -> MascotCoatColors(Color(0xFFD8B4FE), Color(0xFF9333EA), Color(0xFFFAF5FF), Color(0xFFF9A8D4))
+        "color_mochi_caramel" -> MascotCoatColors(Color(0xFFF59E0B), Color(0xFFB45309), Color(0xFFFFFBEB), Color(0xFFFDA4AF))
+
+        // Kibo exclusive coats
+        "color_kibo_amber" -> MascotCoatColors(Color(0xFFF97316), Color(0xFFC2410C), Color(0xFFFFF7ED), Color(0xFFFDE047))
+        "color_kibo_frost" -> MascotCoatColors(Color(0xFFBAE6FD), Color(0xFF38BDF8), Color(0xFFF8FAFC), Color(0xFF818CF8))
+        "color_kibo_plum" -> MascotCoatColors(Color(0xFF9333EA), Color(0xFF581C87), Color(0xFFF3E8FF), Color(0xFFFBBF24))
+        "color_kibo_obsidian" -> MascotCoatColors(Color(0xFF334155), Color(0xFF0F172A), Color(0xFFE2E8F0), Color(0xFF38BDF8))
+
+        // Lumi (mascot_astro) exclusive coats
+        "color_lumi_mint" -> MascotCoatColors(Color(0xFF5EEAD4), Color(0xFF0D9488), Color(0xFFF0FDFA), Color(0xFFFB7185))
+        "color_lumi_peach" -> MascotCoatColors(Color(0xFFFDBA74), Color(0xFFEA580C), Color(0xFFFFF7ED), Color(0xFF22D3EE))
+        "color_lumi_galaxy" -> MascotCoatColors(Color(0xFF8B5CF6), Color(0xFF4C1D95), Color(0xFFEDE9FE), Color(0xFF38BDF8))
+        "color_lumi_gold" -> MascotCoatColors(Color(0xFFFCD34D), Color(0xFFD97706), Color(0xFFFFFBEB), Color(0xFFF472B6))
+
+        // Byte (mascot_bloop) exclusive coats
+        "color_byte_lime" -> MascotCoatColors(Color(0xFF84CC16), Color(0xFF3F6212), Color(0xFFECFCCB), Color(0xFF22D3EE))
+        "color_byte_plasma" -> MascotCoatColors(Color(0xFFEC4899), Color(0xFF9D174D), Color(0xFFFCE7F3), Color(0xFF38BDF8))
+        "color_byte_solar" -> MascotCoatColors(Color(0xFFF59E0B), Color(0xFFB45309), Color(0xFFFEF3C7), Color(0xFF22D3EE))
+        "color_byte_stealth" -> MascotCoatColors(Color(0xFF334155), Color(0xFF0F172A), Color(0xFFCBD5E1), Color(0xFF38BDF8))
+
+        // Limited Mascot exclusive coats (1 High-Coin + 2 Gem-Exclusive each)
         "color_aurora_emerald" -> MascotCoatColors(Color(0xFF10B981), Color(0xFF065F46), Color(0xFFD1FAE5), Color(0xFFA78BFA))
         "color_midnight_glacier" -> MascotCoatColors(Color(0xFF1E3A8A), Color(0xFF0F172A), Color(0xFFE0F2FE), Color(0xFF67E8F9))
+        "color_frost_rose_crystal" -> MascotCoatColors(Color(0xFFF472B6), Color(0xFF9D174D), Color(0xFFFDF2F8), Color(0xFFBAE6FD))
         "color_sundrop_silk" -> MascotCoatColors(Color(0xFFBE185D), Color(0xFF831843), Color(0xFFFEF3C7), Color(0xFFFBBF24))
         "color_twilight_lagoon" -> MascotCoatColors(Color(0xFF3730A3), Color(0xFF1E1B4B), Color(0xFFE9D5FF), Color(0xFFFDE047))
+        "color_aurelia_celestial_gold" -> MascotCoatColors(Color(0xFFF59E0B), Color(0xFF92400E), Color(0xFFFFFBEB), Color(0xFFFB7185))
         "color_midnight_waltz" -> MascotCoatColors(Color(0xFF1D4ED8), Color(0xFF0F172A), Color(0xFFDBEAFE), Color(0xFFFCD34D))
         "color_pink_blossom_gown" -> MascotCoatColors(Color(0xFFF472B6), Color(0xFFBE185D), Color(0xFFFDF2F8), Color(0xFFFDE68A))
+        "color_ella_diamond_gala" -> MascotCoatColors(Color(0xFFBAE6FD), Color(0xFF0369A1), Color(0xFFF8FAFC), Color(0xFFFDE68A))
+        "color_sage_armor" -> MascotCoatColors(Color(0xFFD97706), Color(0xFF78350F), Color(0xFFFEF08A), Color(0xFFDC2626))
+        "color_jade_pilgrim" -> MascotCoatColors(Color(0xFF0F766E), Color(0xFF115E59), Color(0xFF99F6E4), Color(0xFFF59E0B))
+        "color_wukong_celestial_ember" -> MascotCoatColors(Color(0xFFDC2626), Color(0xFF7F1D1D), Color(0xFFFEF2F2), Color(0xFFFBBF24))
         else -> when (mascotId) {
             "mascot_mochi" -> MascotCoatColors(Color(0xFFFCE7F3), Color(0xFFF9A8D4), Color(0xFFFFFFFF), Color(0xFFF472B6))
             "mascot_kibo" -> MascotCoatColors(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFFF0F9FF), Color(0xFFFBBF24))
@@ -85,6 +117,8 @@ fun mascotCoatFor(mascotId: String, colorId: String): MascotCoatColors {
             "mascot_aurelia" -> MascotCoatColors(Color(0xFFE11D48), Color(0xFF9F1239), Color(0xFFFFF1F2), Color(0xFFFBBF24))
             // Ella: Celestial Periwinkle-Indigo Ballroom Gown + Moonlight Pearl + Champagne Gold Accent
             "mascot_cinderella" -> MascotCoatColors(Color(0xFF818CF8), Color(0xFF3730A3), Color(0xFFEEF2FF), Color(0xFFFDE68A))
+            // Wukong: Brushed Forged-Gold Plates + Champagne Specular + Deep Imperial Crimson Silk
+            "mascot_wukong" -> MascotCoatColors(Color(0xFFEAB308), Color(0xFF9A5B0A), Color(0xFFFFF4C4), Color(0xFFB91C1C))
             else -> MascotCoatColors(Color(0xFF2ED48F), Color(0xFF15A96C), Color(0xFFECFDF5), Color(0xFFFDA4AF))
         }
     }
@@ -126,6 +160,16 @@ fun MascotAvatar2D(
     val cinderellaCache = remember(needsCinderellaCache, coat) {
         if (needsCinderellaCache) CinderellaBrushCache(coat) else null
     }
+    val needsWukongCache = mascotId == "mascot_wukong" ||
+        hatId == "hat_phoenix_crown" ||
+        hatId == "hat_sage_headband" ||
+        fxId == "fx_jindouyun_cloud" ||
+        fxId == "fx_ruyi_orbit" ||
+        fxId == "theme_wukong_heaven" ||
+        fxId == "theme_wukong_huaguoshan"
+    val wukongCache = remember(needsWukongCache, coat) {
+        if (needsWukongCache) WukongBrushCache(coat) else null
+    }
     val isLifecycleStarted = if (animated) rememberIsLifecycleStarted() else false
     val shouldAnimate = animated && isLifecycleStarted
 
@@ -140,6 +184,7 @@ fun MascotAvatar2D(
             "mascot_frost_queen" -> 1720
             "mascot_cinderella" -> 1780
             "mascot_aurelia" -> 1920
+            "mascot_wukong" -> 1420
             else -> 1650
         }
     }
@@ -152,7 +197,8 @@ fun MascotAvatar2D(
         mascotId == "mascot_bloop" ||
         mascotId == "mascot_frost_queen" ||
         mascotId == "mascot_cinderella" ||
-        mascotId == "mascot_aurelia"
+        mascotId == "mascot_aurelia" ||
+        mascotId == "mascot_wukong"
 
     val breathState: State<Float>
     val fxPhaseState: State<Float>
@@ -188,6 +234,9 @@ fun MascotAvatar2D(
     }
 
     var isBlinking by remember(mascotId) { mutableStateOf(false) }
+    val blinkAnim = remember(mascotId) { Animatable(0f) }
+    var wukongIdleExpr by remember(mascotId) { mutableStateOf(0) }
+    val wukongExprBlend = remember(mascotId) { Animatable(0f) }
     val rig = remember { MascotMotionRig() }
     var trickMoodOverride by remember(mascotId) { mutableStateOf<PipMood?>(null) }
     var activeTrickIndex by remember(mascotId) { mutableStateOf(-1) }
@@ -202,27 +251,93 @@ fun MascotAvatar2D(
         isTrickActive = false
         activeTrickIndex = -1
         isBlinking = false
+        wukongIdleExpr = 0
+        blinkAnim.snapTo(0f)
+        wukongExprBlend.snapTo(0f)
         rig.snapToNeutral()
     }
 
     // Natural blinking that NEVER gets stuck closed if mood changes mid-blink
     LaunchedEffect(activeMood, mascotId, shouldAnimate) {
         isBlinking = false
-        if (!shouldAnimate || (activeMood != PipMood.IDLE && activeMood != PipMood.FOCUSED)) return@LaunchedEffect
+        blinkAnim.snapTo(0f)
+        val allowBlink = activeMood == PipMood.IDLE ||
+            activeMood == PipMood.FOCUSED ||
+            (mascotId == "mascot_wukong" && activeMood == PipMood.FEVER)
+        if (!shouldAnimate || !allowBlink) return@LaunchedEffect
         val blinkIntervalMs = when (mascotId) {
             "mascot_kibo" -> 3900L
             "mascot_bloop" -> 2700L
+            "mascot_wukong" -> 2250L
             else -> 3100L
         }
+        val wukongCadenceMs = longArrayOf(950L, 2250L, 1900L, 2650L, 2100L)
+        var cycle = 0
         try {
             while (true) {
-                delay(blinkIntervalMs)
-                isBlinking = true
-                delay(125L)
-                isBlinking = false
+                val waitMs = if (mascotId == "mascot_wukong") {
+                    wukongCadenceMs[cycle % wukongCadenceMs.size]
+                } else {
+                    blinkIntervalMs
+                }
+                delay(waitMs)
+                if (mascotId == "mascot_wukong") {
+                    // Skip overlapping blink if Wukong is mid-wink or smiling crescent eyes
+                    if (wukongIdleExpr != 1 && wukongIdleExpr != 3) {
+                        blinkAnim.animateTo(1f, tween(80, easing = FastOutSlowInEasing))
+                        isBlinking = true
+                        delay(110L)
+                        isBlinking = false
+                        blinkAnim.animateTo(0f, tween(110, easing = FastOutSlowInEasing))
+                        // Playful natural double-blink every 3rd cycle
+                        if (cycle % 3 == 2 && wukongIdleExpr != 1 && wukongIdleExpr != 3) {
+                            delay(135L)
+                            blinkAnim.animateTo(1f, tween(68, easing = FastOutSlowInEasing))
+                            isBlinking = true
+                            delay(85L)
+                            isBlinking = false
+                            blinkAnim.animateTo(0f, tween(95, easing = FastOutSlowInEasing))
+                        }
+                    }
+                    cycle++
+                } else {
+                    isBlinking = true
+                    blinkAnim.snapTo(1f)
+                    delay(125L)
+                    isBlinking = false
+                    blinkAnim.snapTo(0f)
+                }
             }
         } finally {
             isBlinking = false
+            blinkAnim.snapTo(0f)
+        }
+    }
+
+    // Lively Monkey King idle facial micro-expressions (cheeky wink, curious glances, warm happy grin)
+    LaunchedEffect(activeMood, mascotId, shouldAnimate) {
+        wukongIdleExpr = 0
+        wukongExprBlend.snapTo(0f)
+        if (!shouldAnimate || mascotId != "mascot_wukong" || activeMood != PipMood.IDLE) {
+            return@LaunchedEffect
+        }
+        val exprSequence = intArrayOf(1, 2, 3, 4)
+        var step = 0
+        try {
+            delay(1750L)
+            while (true) {
+                val nextExpr = exprSequence[step % exprSequence.size]
+                wukongIdleExpr = nextExpr
+                wukongExprBlend.animateTo(1f, tween(210, easing = FastOutSlowInEasing))
+                delay(if (nextExpr == 1 || nextExpr == 3) 1350L else 1450L)
+                wukongExprBlend.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+                wukongIdleExpr = 0
+                step++
+                delay(1850L)
+            }
+        } finally {
+            wukongIdleExpr = 0
+            wukongExprBlend.snapTo(0f)
         }
     }
 
@@ -253,7 +368,8 @@ fun MascotAvatar2D(
         if (trickNonce <= baselineTrickNonce) return@LaunchedEffect
         val isEightTrickMascot = mascotId == "mascot_frost_queen" ||
             mascotId == "mascot_cinderella" ||
-            mascotId == "mascot_aurelia"
+            mascotId == "mascot_aurelia" ||
+            mascotId == "mascot_wukong"
         val trickCount = if (isEightTrickMascot) 8 else 4
         val nextTrickIndex = Math.floorMod(trickNonce - 1, trickCount)
         activeTrickIndex = nextTrickIndex
@@ -273,12 +389,14 @@ fun MascotAvatar2D(
 
     val isPrincessMascot = mascotId == "mascot_frost_queen" ||
         mascotId == "mascot_cinderella" ||
-        mascotId == "mascot_aurelia"
+        mascotId == "mascot_aurelia" ||
+        mascotId == "mascot_wukong"
     val effectiveHat = when {
         activeMood == PipMood.VICTORY && hatId == "hat_none" -> when (mascotId) {
             "mascot_frost_queen" -> "hat_frost_tiara"
             "mascot_cinderella" -> "hat_glass_tiara"
             "mascot_aurelia" -> "hat_sun_diadem"
+            "mascot_wukong" -> "hat_phoenix_crown"
             else -> "hat_crown"
         }
         activeMood == PipMood.FOCUSED && hatId == "hat_none" -> if (isPrincessMascot) "hat_none" else "hat_visor"
@@ -367,6 +485,31 @@ fun MascotAvatar2D(
                     burstProgress = rig.burstProgress.value,
                     w = w,
                     h = h
+                )
+            }
+            "mascot_wukong" -> {
+                drawWukongMascot(
+                    coat = coat,
+                    mood = activeMood,
+                    effectiveHat = effectiveHat,
+                    isBlinking = isBlinking,
+                    breath = breath,
+                    fxPhase = fxPhase,
+                    jumpVal = jumpVal,
+                    shiftX = shiftX,
+                    tiltDeg = tiltDeg,
+                    scaleX = scaleX,
+                    scaleY = scaleY,
+                    extraPose = extraPose,
+                    isTrickExcited = isTrickExcited,
+                    activeTrickIndex = if (isTrickActive) activeTrickIndex else -1,
+                    burstProgress = rig.burstProgress.value,
+                    w = w,
+                    h = h,
+                    wukongCache = wukongCache,
+                    blinkProgress = blinkAnim.value,
+                    idleExpression = wukongIdleExpr,
+                    idleExpressionBlend = wukongExprBlend.value
                 )
             }
             "mascot_bloop" -> {

@@ -140,6 +140,12 @@ fun UnlockCelebrationOverlay(
                     popScale.animateTo(1.11f, spring(dampingRatio = 0.50f, stiffness = Spring.StiffnessLow))
                     popScale.animateTo(1f, spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow))
                 }
+                current.isMascot && current.mascotId == "mascot_wukong" -> {
+                    // Sun Wukong Somersault Cloud heroic vault entrance
+                    popScale.snapTo(0.26f)
+                    popScale.animateTo(1.15f, spring(dampingRatio = 0.44f, stiffness = Spring.StiffnessMedium))
+                    popScale.animateTo(1f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessLow))
+                }
                 else -> {
                     popScale.animateTo(
                         targetValue = 1f,
@@ -219,6 +225,8 @@ fun UnlockCelebrationOverlay(
                         "mascot_cinderella" -> drawCinderellaBallroomReveal(cx, cy, wave, loopAngle, pulse)
                         "mascot_aurelia" ->
                             drawSunLanternFestivalReveal(cx, cy, wave, loopAngle, pulse)
+                        "mascot_wukong" ->
+                            drawWukongHavocReveal(cx, cy, wave, loopAngle, pulse)
                         else -> drawStudioShowcaseReveal(cx, cy, accent, brightAccent, wave, pulse)
                     }
                 } else {
@@ -1084,4 +1092,104 @@ private fun DrawScope.drawCinderellaBallroomReveal(
         )
     }
 }
+
+private fun DrawScope.drawWukongHavocReveal(
+    cx: Float,
+    cy: Float,
+    wave: Float,
+    loopAngle: Float,
+    pulse: Float
+) {
+    val phase = loopAngle / 360f
+
+    // 1. Imperial obsidian-crimson heavenly glow behind the Monkey King
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFBBF24).copy(alpha = 0.34f * pulse),
+                Color(0xFFDC2626).copy(alpha = 0.24f),
+                Color(0xFF450A0A).copy(alpha = 0.16f),
+                Color.Transparent
+            ),
+            center = Offset(cx, cy),
+            radius = 275.dp.toPx() * pulse
+        ),
+        radius = 275.dp.toPx() * pulse,
+        center = Offset(cx, cy)
+    )
+
+    // 2. Sweeping crimson-and-gold heavenly cloud silk ribbon
+    val ribbonShift = sin(phase * 2.0 * PI).toFloat() * 18.dp.toPx()
+    val silkPath = Path().apply {
+        moveTo(0f, cy + 72.dp.toPx() + ribbonShift)
+        cubicTo(
+            size.width * 0.28f, cy - 35.dp.toPx() - ribbonShift,
+            size.width * 0.72f, cy + 95.dp.toPx() + ribbonShift * 0.7f,
+            size.width, cy - 55.dp.toPx() - ribbonShift * 0.6f
+        )
+    }
+    drawPath(
+        path = silkPath,
+        brush = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color(0xFFDC2626).copy(alpha = 0.58f),
+                Color(0xFFFBBF24).copy(alpha = 0.72f),
+                Color(0xFFFB7185).copy(alpha = 0.52f),
+                Color.Transparent
+            )
+        ),
+        style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+    )
+
+    // 3. Rotating Great Sage Seal Mandala
+    drawWukongSealMandala(
+        center = Offset(cx, cy),
+        radius = 152.dp.toPx() * pulse,
+        phase = phase * 0.65f,
+        goldColor = Color(0xFFFBBF24).copy(alpha = 0.48f),
+        crimsonColor = Color(0xFFEF4444).copy(alpha = 0.40f),
+        strokeWidth = 2.4.dp.toPx()
+    )
+
+    // 4. Orbiting Xiangyun cloud scrolls & golden embers
+    for (i in 0 until 8) {
+        val a = Math.toRadians(loopAngle * 0.85 + i * 45.0)
+        val dist = (118.dp.toPx() + (i % 2) * 26.dp.toPx()) * (0.94f + 0.06f * pulse)
+        val sx = cx + (cos(a) * dist).toFloat()
+        val sy = cy + (sin(a) * dist * 0.86f).toFloat()
+        if (i % 2 == 0) {
+            drawWukongCloudScroll(
+                center = Offset(sx, sy),
+                size = 24.dp.toPx(),
+                color = Color(0xFFFDE68A).copy(alpha = 0.80f),
+                flipped = i % 4 == 0
+            )
+        } else {
+            drawStarSpark(
+                center = Offset(sx, sy),
+                r = 8.5.dp.toPx(),
+                color = if (i % 3 == 0) Color(0xFFFB7185).copy(alpha = 0.92f) else Color(0xFFFBBF24).copy(alpha = 0.94f)
+            )
+        }
+    }
+
+    // 5. Dual golden-crimson Ruyi Staff shockwaves
+    if (wave < 0.98f) {
+        val r = 46.dp.toPx() + 255.dp.toPx() * wave
+        drawCircle(
+            color = Color(0xFFFBBF24).copy(alpha = (1f - wave) * 0.94f),
+            radius = r,
+            center = Offset(cx, cy),
+            style = Stroke(width = (6.dp.toPx() * (1f - wave)).coerceAtLeast(1.3f))
+        )
+        drawCircle(
+            color = Color(0xFFEF4444).copy(alpha = (1f - wave) * 0.65f),
+            radius = r * 0.76f,
+            center = Offset(cx, cy),
+            style = Stroke(width = (3.5.dp.toPx() * (1f - wave)).coerceAtLeast(1f))
+        )
+    }
+}
+
 

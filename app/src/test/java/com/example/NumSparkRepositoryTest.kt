@@ -1,7 +1,5 @@
 package com.example
 
-import com.example.data.backup.BackupParseResult
-import com.example.data.backup.PotatoMathBackupCodec
 import com.example.data.local.ClaimedChestEntity
 import com.example.data.local.DailyActivityCount
 import com.example.data.local.DailyMissionEntity
@@ -18,10 +16,14 @@ import com.example.data.model.Difficulty
 import com.example.data.model.GameCatalog
 import com.example.data.model.GameMode
 import com.example.data.model.OperationType
+import com.example.data.model.QuestCampaignCatalog
 import com.example.data.model.QuestNode
 import com.example.data.model.QuestRuleType
+import com.example.data.model.RewardCategory
 import com.example.data.repository.NumSparkRepository
 import com.example.data.repository.RedeemCodeResult
+import com.example.util.formatCompactCurrency
+import com.example.util.formatExactCurrency
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -525,266 +527,389 @@ class NumSparkRepositoryTest {
     }
 
     // -------------------------------------------------------------------------
-    // 5. Full-Database Import / Export Backup & SHA-256 Integrity Validation
+    // 5. Companion Build-Variant Gating & Legacy Equipment Sanitization
     // -------------------------------------------------------------------------
 
     @Test
-    fun backupExportAndRestore_preservesProgressAndDropsRetiredEquipment() = runBlocking {
-        repo.ensureInitialized()
-        val today = repo.currentEpochDay()
-
-        // Populate rich data across all 9 Room tables (including Unicode & escaped characters)
+    fun ensureInitialized_dropsRetiredEquipmentAndMigratesLegacyTheme() = runBlocking {
+        val firstSeen = repo.currentEpochDay() - 2
         dao.upsertProfile(
-            dao.currentProfile().copy(
+            UserProfileEntity(
                 displayName = "Navya \"Ace\" ✨",
-                xp = 4850,
-                level = 12,
-                sparkCoins = 7420,
-                currentStreak = 14,
-                bestStreak = 21,
-                lastPlayedEpochDay = today,
-                botElo = 1380,
-                totalSolved = 540,
-                totalCorrect = 512,
-                bestQpm = 42.5,
-                bestScore = 3980,
-                autoSubmitEnabled = false,
-                hapticsEnabled = false,
-                soundEnabled = true,
-                sfxVolume = 0.65f,
-                soundPackId = "arcade",
-                surfaceThemeId = "dark_obsidian",
-                darkThemeEnabled = true,
-                accentColorId = "accent_emerald",
                 equippedMascotId = "mascot_pebble",
                 equippedHatId = "hat_pebble_chef",
                 equippedColorId = "color_retired_fixture",
                 equippedFxId = "fx_retired_fixture",
                 equippedThemeId = "theme_retired_fixture",
                 equippedTitleId = "title_retired_fixture",
-                mascotBondXp = 410,
-                streakFreezes = 3,
-                prestigeStars = 2,
-                onboardingCompleted = true,
-                dailyGoalMinutes = 15,
-                reminderEnabled = true,
-                reminderHour = 20,
-                reminderMinute = 30,
-                numpadCalculatorLayout = true,
-                completedLessonIds = "lesson_1,lesson_2",
-            )
-        )
-        dao.insertSession(
-            SessionHistoryEntity(
-                epochDay = today,
-                mode = GameMode.BOT_DUEL.name,
-                difficulty = Difficulty.MEDIUM.name,
-                durationSeconds = 120,
-                totalAnswered = 35,
-                correctCount = 33,
-                wrongCount = 2,
-                accuracyPercent = 94,
-                score = 2150,
-                qpm = 28.4,
-                maxCombo = 19,
-                peakTier = 3,
-                xpEarned = 260,
-                coinsEarned = 180,
-                botName = "Nova",
-                botScore = 1900,
-                wonBotMatch = true,
-                questNodeId = null
-            )
-        )
-        dao.upsertQuestProgress(
-            QuestProgressEntity(
-                nodeId = "q_1",
-                starsEarned = 3,
-                bestScore = 1240,
-                bestAccuracy = 98,
-                consecutiveFailures = 0
+                frostEventFirstSeenEpochDay = firstSeen
             )
         )
         listOf(
             "mascot_pebble",
-            "obsolete_event_marker",
             "hat_pebble_chef",
             "color_retired_fixture",
             "fx_retired_fixture",
             "title_retired_fixture"
         ).forEach { dao.insertUnlockedReward(UnlockedRewardEntity(it)) }
-        dao.insertClaimedChest(ClaimedChestEntity("chapter_1"))
-        dao.upsertOperationStat(OperationStatEntity("MUL", totalAttempts = 120, correctAttempts = 114, totalResponseMs = 95_000L))
-        dao.upsertMemoryFact(MemoryFactEntity("tbl_17_8", "tables", attempts = 10, correct = 9, streak = 4, avgResponseMs = 1850L, bestResponseMs = 1100L))
-        dao.upsertMistake(MistakeRecordEntity("17 × 8", correctAnswer = 136, lastWrongAnswer = "126", hint = "10×8 + 7×8", operation = "MUL", missCount = 2, redemptionStreak = 1, mastered = false))
 
-        // Also verify custom daily mission progress round-trips intact
-        dao.upsertDailyMission(
-            DailyMissionEntity(
-                missionKey = "D_${today}_1_solve",
-                epochDay = today,
-                periodType = "DAILY",
-                missionType = "SOLVE_COUNT",
-                title = "Solve 40 calculations today",
-                targetCount = 40,
-                currentCount = 27,
-                rewardCoins = 50,
-                rewardXp = 65,
-                claimed = false
-            )
-        )
+        repo.ensureInitialized()
 
-        // Export JSON backup
-        val legacySnapshotProfile = dao.currentProfile()
-        val retiredUnlocks = dao.observeUnlockedRewards().first()
-        val (exportedJson, exportSummary) = repo.exportBackupJson()
-        assertEquals("Navya \"Ace\" ✨", exportSummary.displayName)
-        assertEquals(7420, exportSummary.sparkCoins)
-        assertEquals(1, exportSummary.sessionCount)
-        assertEquals(3, exportSummary.totalQuestStars)
-
-        // Completely wipe and overwrite local DB with a fresh beginner account
-        dao.clearAllProfiles()
-        dao.clearAllSessions()
-        dao.clearAllQuestProgress()
-        dao.clearAllUnlockedRewards()
-        dao.clearAllClaimedChests()
-        dao.clearAllDailyMissions()
-        dao.clearAllOperationStats()
-        dao.clearAllMemoryFacts()
-        dao.clearAllMistakes()
-        dao.upsertProfile(UserProfileEntity(displayName = "FreshPhone", sparkCoins = 50, level = 1))
-        assertEquals("FreshPhone", dao.currentProfile().displayName)
-        assertTrue(dao.getAllSessionsOnce().isEmpty())
-
-        // Validate & restore backup
-        val parsed = repo.parseAndValidateBackup(exportedJson)
-        assertTrue("Expected valid backup parse result", parsed is BackupParseResult.Valid)
-        val valid = parsed as BackupParseResult.Valid
-        assertEquals("mascot_pip", valid.snapshot.profile.equippedMascotId)
-        assertFalse(valid.snapshot.unlockedRewards.any { it.rewardId == "mascot_pebble" })
-        val restored = repo.restoreBackupSnapshot(
-            valid.snapshot.copy(profile = legacySnapshotProfile, unlockedRewards = retiredUnlocks)
-        )
-        val restoredSummary = restored.summary
-
-        assertEquals("Navya \"Ace\" ✨", restoredSummary.displayName)
-        assertEquals("Navya \"Ace\" ✨", restored.profile.displayName)
-        assertEquals("Navya \"Ace\" ✨", dao.currentProfile().displayName)
-        assertEquals(7420, dao.currentProfile().sparkCoins)
-        assertEquals(12, dao.currentProfile().level)
-        assertEquals(14, dao.currentProfile().currentStreak)
         assertEquals("mascot_pip", dao.currentProfile().equippedMascotId)
         assertEquals(GameCatalog.DEFAULT_THEME_ID, dao.currentProfile().equippedThemeId)
         assertEquals("hat_none", dao.currentProfile().equippedHatId)
         assertEquals("color_default", dao.currentProfile().equippedColorId)
         assertEquals("fx_none", dao.currentProfile().equippedFxId)
         assertEquals("title_spark", dao.currentProfile().equippedTitleId)
-        assertTrue(dao.currentProfile().numpadCalculatorLayout)
-        assertEquals(20, dao.currentProfile().reminderHour)
-        assertEquals(30, dao.currentProfile().reminderMinute)
-
-        // Verify progress tables and that retired unlocks were dropped
-        assertEquals(1, dao.getAllSessionsOnce().size)
-        assertEquals("Nova", dao.getAllSessionsOnce().first().botName)
-        assertEquals(3, dao.getQuestProgressOnce("q_1")?.starsEarned)
-        assertFalse(dao.isRewardUnlocked("mascot_pebble"))
-        assertFalse(dao.isRewardUnlocked("theme_retired_fixture"))
-        assertEquals(1, dao.getAllClaimedChestsOnce().size)
-        assertEquals(27, dao.getMissionsOnce(today, "DAILY").first { it.missionKey == "D_${today}_1_solve" }.currentCount)
-        assertEquals(114, dao.getOperationStatOnce("MUL")?.correctAttempts)
-        assertEquals(4, dao.getMemoryFactOnce("tbl_17_8")?.streak)
-        assertEquals("10×8 + 7×8", dao.getMistakeOnce("17 × 8")?.hint)
-    }
-
-    @Test
-    fun backupRestore_keepsRedesignedCompanionAndMigratesItsLegacyTheme() = runBlocking {
-        repo.ensureInitialized()
-        val snapshot = repo.exportBackupSnapshot()
-        val firstSeen = repo.currentEpochDay() - 2
-        val restored = repo.restoreBackupSnapshot(
-            snapshot.copy(
-                profile = snapshot.profile.copy(
-                    equippedMascotId = GameCatalog.CINDERELLA_MASCOT_ID,
-                    equippedHatId = "hat_glass_tiara",
-                    equippedFxId = GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID,
-                    frostEventFirstSeenEpochDay = firstSeen,
-                    aureliaPromoPopupShownCount = 2
-                ),
-                unlockedRewards = snapshot.unlockedRewards + listOf(
-                    UnlockedRewardEntity(GameCatalog.CINDERELLA_MASCOT_ID),
-                    UnlockedRewardEntity(GameCatalog.UNHIDE_LIMITED_3_MARKER),
-                    UnlockedRewardEntity("hat_glass_tiara")
-                )
-            )
-        )
-
-        assertEquals(GameCatalog.CINDERELLA_MASCOT_ID, restored.profile.equippedMascotId)
-        assertEquals("hat_glass_tiara", restored.profile.equippedHatId)
-        assertEquals("fx_none", restored.profile.equippedFxId)
-        assertEquals(GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID, restored.profile.equippedThemeId)
-        assertFalse(dao.isRewardUnlocked(GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID))
-        assertEquals(firstSeen, restored.profile.frostEventFirstSeenEpochDay)
-        val parsed = repo.parseAndValidateBackup(repo.exportBackupJson().first) as BackupParseResult.Valid
-        assertEquals(2, parsed.snapshot.profile.aureliaPromoPopupShownCount)
+        assertEquals(firstSeen, dao.currentProfile().frostEventFirstSeenEpochDay)
     }
 
     @Test
     fun unreleasedCompanionAccessMatchesBuildVariant() = runBlocking {
-        val snapshot = repo.exportBackupSnapshot()
+        repo.ensureInitialized()
         val cases = listOf(
             Triple(GameCatalog.LIMITED_2_PROMO_CODE, GameCatalog.AURELIA_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_2_MARKER),
-            Triple(GameCatalog.LIMITED_3_PROMO_CODE, GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_3_MARKER)
+            Triple(GameCatalog.LIMITED_3_PROMO_CODE, GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_3_MARKER),
+            Triple(GameCatalog.LIMITED_4_PROMO_CODE, GameCatalog.WUKONG_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_4_MARKER)
         )
         for ((code, mascotId, marker) in cases) {
             val result = repo.redeemCode(code)
             assertEquals(BuildConfig.DEBUG, result is RedeemCodeResult.MascotUnlocked)
             val theme = GameCatalog.themeIdsForMascot(mascotId).first()
-            val restored = repo.restoreBackupSnapshot(
-                snapshot.copy(
-                    profile = snapshot.profile.copy(equippedMascotId = mascotId, equippedFxId = theme),
-                    unlockedRewards = snapshot.unlockedRewards + listOf(
-                        UnlockedRewardEntity(mascotId), UnlockedRewardEntity(marker)
-                    )
-                )
+            dao.insertUnlockedRewards(
+                listOf(UnlockedRewardEntity(mascotId), UnlockedRewardEntity(marker), UnlockedRewardEntity(theme))
             )
-            assertEquals(if (BuildConfig.DEBUG) mascotId else "mascot_pip", restored.profile.equippedMascotId)
-            assertEquals(if (BuildConfig.DEBUG) theme else GameCatalog.DEFAULT_THEME_ID, restored.profile.equippedThemeId)
+            dao.upsertProfile(
+                dao.currentProfile().copy(equippedMascotId = mascotId, equippedThemeId = theme)
+            )
+            repo.ensureInitialized()
+            assertEquals(if (BuildConfig.DEBUG) mascotId else "mascot_pip", dao.currentProfile().equippedMascotId)
+            assertEquals(if (BuildConfig.DEBUG) theme else GameCatalog.DEFAULT_THEME_ID, dao.currentProfile().equippedThemeId)
             val mascot = GameCatalog.mascots.first { it.id == mascotId }
             val today = repo.currentEpochDay()
             assertEquals(BuildConfig.DEBUG, GameCatalog.isMascotVisibleInShop(mascot, true, today, today))
         }
     }
 
+    // -------------------------------------------------------------------------
+    // 8. Batch 1: Compact Currency, Season 2 Gating, Gems & Economy Balance
+    // -------------------------------------------------------------------------
+
     @Test
-    fun backupValidation_rejectsTamperedCorruptedWrongAppAndFutureSchema() = runBlocking {
-        repo.ensureInitialized()
-        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 1234))
-        val (validJson, _) = repo.exportBackupJson()
+    fun formatCompactCurrency_formatsThousandsAndMillionsCleanly() {
+        assertEquals("0", formatCompactCurrency(0))
+        assertEquals("999", formatCompactCurrency(999))
+        assertEquals("1K", formatCompactCurrency(1_000))
+        assertEquals("1.8K", formatCompactCurrency(1_850))
+        assertEquals("99.9K", formatCompactCurrency(99_900))
+        assertEquals("125K", formatCompactCurrency(125_400))
+        assertEquals("1M", formatCompactCurrency(1_000_000))
+        assertEquals("1.2M", formatCompactCurrency(1_250_000))
+        assertEquals("1,850", formatExactCurrency(1_850))
+        assertEquals("99,900", formatExactCurrency(99_900))
+    }
 
-        // 1. Tampering even 1 digit fails SHA-256 integrity verification
-        val tampered = validJson.replace("\"sparkCoins\": 1234", "\"sparkCoins\": 9999")
-        val tamperedResult = repo.parseAndValidateBackup(tampered)
-        assertTrue("Tampered backup must be rejected", tamperedResult is BackupParseResult.Invalid)
-        assertTrue((tamperedResult as BackupParseResult.Invalid).reason.contains("integrity", ignoreCase = true))
+    @Test
+    fun season2Gating_exposesSeason1Chapters1To12WhilePreservingFullCatalog() {
+        assertFalse(QuestCampaignCatalog.SEASON_2_ENABLED)
+        assertEquals(12, QuestCampaignCatalog.activeMaxChapter)
+        assertEquals(98, GameCatalog.activeQuestNodes.size)
+        assertEquals(12, GameCatalog.activeChapterChests.size)
+        assertEquals(170, GameCatalog.questNodes.size)
+        assertEquals(20, GameCatalog.chapterChests.size)
 
-        // 2. Non-Potato-Math JSON rejected
-        val wrongApp = repo.parseAndValidateBackup("""{"app":"other_game","schemaVersion":1,"checksum":"abc","payload":{}}""")
-        assertTrue(wrongApp is BackupParseResult.Invalid)
+        val lastSeason1Node = GameCatalog.activeQuestNodes.last()
+        assertEquals(12, lastSeason1Node.chapter)
+        assertEquals(null, QuestCampaignCatalog.nextActiveNodeAfter(lastSeason1Node.id))
+        assertTrue(QuestCampaignCatalog.nextNodeAfter(lastSeason1Node.id)?.chapter == 13)
+    }
 
-        // 3. Future schema version rejected gracefully
-        val futureSchema = validJson.replace(
-            "\"schemaVersion\": ${PotatoMathBackupCodec.CURRENT_SCHEMA_VERSION}",
-            "\"schemaVersion\": 99"
+    @Test
+    fun streakRewardsAndMilestones_grantGemsOncePerDayAndNeverMultipliedByMascotPerk() = runBlocking {
+        val today = repo.currentEpochDay()
+        // Set up Day 2 streak with Freya equipped (+25% coins/XP perk must NOT boost Gems!)
+        dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.FROST_QUEEN_MASCOT_ID))
+        dao.upsertProfile(
+            UserProfileEntity(
+                equippedMascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
+                currentStreak = 2,
+                bestStreak = 2,
+                lastPlayedEpochDay = today - 1L,
+                lastStreakRewardEpochDay = today - 1L,
+                frostEventFirstSeenEpochDay = today
+            )
         )
-        val futureResult = repo.parseAndValidateBackup(futureSchema)
-        assertTrue(futureResult is BackupParseResult.Invalid)
-        assertTrue((futureResult as BackupParseResult.Invalid).reason.contains("newer version", ignoreCase = true))
 
-        // 4. Malformed / truncated / empty JSON rejected
-        assertTrue(repo.parseAndValidateBackup("") is BackupParseResult.Invalid)
-        assertTrue(repo.parseAndValidateBackup("{not json") is BackupParseResult.Invalid)
-        assertTrue(repo.parseAndValidateBackup(validJson.take(validJson.length / 2)) is BackupParseResult.Invalid)
+        // Day 3 streak -> +5 Gems (exact, NOT 6 from +25% perk)
+        val day3 = repo.recordCompletedSession(
+            mode = GameMode.SPEED_DRILL,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 60,
+            elapsedSeconds = 60,
+            correctCount = 10,
+            wrongCount = 0,
+            score = 300,
+            maxCombo = 10,
+            peakTier = 1,
+            attempts = emptyList()
+        )
+        assertEquals(5, day3.gemsEarned)
+        assertEquals(5, dao.currentProfile().sparkGems)
+
+        // Playing again on the same day must NOT double-award Day 3 streak Gems
+        val sameDayRepeat = repo.recordCompletedSession(
+            mode = GameMode.SPEED_DRILL,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 60,
+            elapsedSeconds = 60,
+            correctCount = 10,
+            wrongCount = 0,
+            score = 300,
+            maxCombo = 10,
+            peakTier = 1,
+            attempts = emptyList()
+        )
+        assertEquals(0, sameDayRepeat.gemsEarned)
+        assertEquals(5, dao.currentProfile().sparkGems)
+
+        // Day 30 milestone -> Day 2 in cycle (+40c, 0 cycle gems) + 30-day milestone (+45 Gems & +1 Freeze)
+        dao.upsertProfile(
+            dao.currentProfile().copy(
+                currentStreak = 29,
+                bestStreak = 29,
+                streakFreezes = 1,
+                lastPlayedEpochDay = today - 1L,
+                lastStreakRewardEpochDay = today - 1L,
+                claimedStreakMilestones = "14"
+            )
+        )
+        val day30 = repo.recordCompletedSession(
+            mode = GameMode.SPEED_DRILL,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 60,
+            elapsedSeconds = 60,
+            correctCount = 10,
+            wrongCount = 0,
+            score = 300,
+            maxCombo = 10,
+            peakTier = 1,
+            attempts = emptyList()
+        )
+        assertEquals(45, day30.gemsEarned)
+        assertEquals(50, dao.currentProfile().sparkGems)
+        assertEquals(2, dao.currentProfile().streakFreezes)
+        assertTrue(dao.currentProfile().claimedStreakMilestones.contains("30"))
+    }
+
+    @Test
+    fun chapterChestAndWeeklyMissions_grantExpectedGems() = runBlocking {
+        repo.ensureInitialized()
+        // Start comfortably at Lv 6 so XP from chest/missions stays inside Lv 6..9
+        dao.upsertProfile(dao.currentProfile().copy(level = 6, xp = 1_500))
+        val chest = GameCatalog.activeChapterChests.first()
+        assertEquals(10, chest.rewardGems)
+        assertTrue(repo.claimChapterChest(chest))
+        assertEquals(10, dao.currentProfile().sparkGems)
+
+        // Claiming all 3 weekly missions grants +10 Gems once for the week
+        val weekly = dao.getAllMissionsOnce().filter { it.periodType == "WEEKLY" }
+        assertEquals(3, weekly.size)
+        weekly.forEach { m -> dao.upsertDailyMission(m.copy(currentCount = m.targetCount)) }
+
+        val (ok1, g1) = repo.claimMissionWithBonus(weekly[0])
+        val (ok2, g2) = repo.claimMissionWithBonus(weekly[1])
+        val (ok3, g3) = repo.claimMissionWithBonus(weekly[2])
+        assertTrue(ok1 && ok2 && ok3)
+        assertEquals(0, g1)
+        assertEquals(0, g2)
+        assertEquals(GameCatalog.WEEKLY_ALL_MISSIONS_GEMS, g3)
+        assertEquals(20, dao.currentProfile().sparkGems)
+    }
+
+    @Test
+    fun levelFiveMilestone_grantsTenGemsWithoutMascotMultiplier() = runBlocking {
+        repo.ensureInitialized()
+        val today = repo.currentEpochDay()
+        // Compute XP right below Level 5 so a single session crosses Level 5
+        var xpJustBelowLv5 = 0
+        while (GameCatalog.calculateLevelFromXp(xpJustBelowLv5 + 1).first < 5) {
+            xpJustBelowLv5++
+        }
+        dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.FROST_QUEEN_MASCOT_ID))
+        dao.upsertProfile(
+            dao.currentProfile().copy(
+                equippedMascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
+                level = 4,
+                xp = xpJustBelowLv5,
+                sparkGems = 0,
+                lastStreakRewardEpochDay = today
+            )
+        )
+
+        val result = repo.recordCompletedSession(
+            mode = GameMode.SPEED_DRILL,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 60,
+            elapsedSeconds = 60,
+            correctCount = 10,
+            wrongCount = 0,
+            score = 300,
+            maxCombo = 10,
+            peakTier = 1,
+            attempts = emptyList()
+        )
+        assertTrue(result.leveledUp)
+        assertEquals(5, result.newLevel)
+        assertEquals(GameCatalog.LEVEL_FIVE_MILESTONE_GEMS, result.gemsEarned)
+        assertEquals(GameCatalog.LEVEL_FIVE_MILESTONE_GEMS, dao.currentProfile().sparkGems)
+    }
+
+    @Test
+    fun economyRebalance_capsBotDailyFirstWinsAndGrantsDailyArcadeAndSplitDuelBonuses() = runBlocking {
+        repo.ensureInitialized()
+        val today = repo.currentEpochDay()
+        dao.upsertProfile(dao.currentProfile().copy(lastStreakRewardEpochDay = today))
+
+        // Beat 4 unique bots on the same day -> first 3 get first-win bonus, 4th gets repeat bonus
+        val bots = GameCatalog.bots.take(4)
+        val botResults = bots.map { bot ->
+            repo.recordCompletedSession(
+                mode = GameMode.BOT_DUEL,
+                difficulty = Difficulty.MEDIUM,
+                durationSeconds = 60,
+                elapsedSeconds = 60,
+                correctCount = 15,
+                wrongCount = 0,
+                score = 900,
+                maxCombo = 15,
+                peakTier = 2,
+                attempts = emptyList(),
+                botId = bot.id,
+                botScore = 400
+            )
+        }
+        assertTrue(botResults[0].isFirstDailyBotWin)
+        assertTrue(botResults[1].isFirstDailyBotWin)
+        assertTrue(botResults[2].isFirstDailyBotWin)
+        assertFalse("4th unique bot win on same day should be capped to repeat reward", botResults[3].isFirstDailyBotWin)
+
+        // Daily Arcade first-win bonus (+60c) triggers once per day
+        val arcade1 = repo.recordCompletedSession(
+            mode = GameMode.ARCADE_DROP,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 60,
+            elapsedSeconds = 60,
+            correctCount = 5,
+            wrongCount = 0,
+            score = 200,
+            maxCombo = 5,
+            peakTier = 1,
+            attempts = emptyList()
+        )
+        val arcade2 = repo.recordCompletedSession(
+            mode = GameMode.ARCADE_DROP,
+            difficulty = Difficulty.EASY,
+            durationSeconds = 60,
+            elapsedSeconds = 60,
+            correctCount = 5,
+            wrongCount = 0,
+            score = 200,
+            maxCombo = 5,
+            peakTier = 1,
+            attempts = emptyList()
+        )
+        assertEquals(GameCatalog.DAILY_ARCADE_FIRST_WIN_COINS, arcade1.coinsEarned - arcade2.coinsEarned)
+
+        // Daily Split Duel bonus (+40c) triggers once per day
+        assertEquals(GameCatalog.DAILY_SPLIT_DUEL_BONUS_COINS, repo.claimSplitDuelDailyBonus())
+        assertEquals(0, repo.claimSplitDuelDailyBonus())
+
+        // Streak Freeze rebalanced constants
+        assertEquals(2, GameCatalog.STREAK_FREEZE_MAX)
+        assertEquals(650, GameCatalog.STREAK_FREEZE_COST)
+    }
+
+    @Test
+    fun perMascotCoats_noUniversalCoats_andStandardMascotsHaveAffordableCoinCoats() = runBlocking {
+        repo.ensureInitialized()
+        val coats = GameCatalog.rewards.filter { it.category == RewardCategory.COLOR }
+        assertTrue(
+            "Every coat besides color_default must belong to a specific mascot",
+            coats.filter { it.id != "color_default" }.all { it.exclusiveMascotId != null }
+        )
+
+        val starterUnlocked = dao.observeUnlockedRewards().first().map { it.rewardId }.toSet()
+        assertFalse("color_sky must not be auto-unlocked at start", "color_sky" in starterUnlocked)
+        assertEquals("color_default", dao.currentProfile().equippedColorId)
+
+        val standardMascots = listOf("mascot_pip", "mascot_mochi", "mascot_kibo", "mascot_astro", "mascot_bloop")
+        standardMascots.forEach { mascotId ->
+            val mascotCoats = coats.filter { it.exclusiveMascotId == mascotId }
+            assertEquals("Expected 4 exclusive coats for $mascotId", 4, mascotCoats.size)
+            assertEquals(listOf(150, 250, 380, 550), mascotCoats.map { it.costCoins }.sorted())
+            assertTrue(mascotCoats.all { it.costGems == 0 })
+        }
+    }
+
+    @Test
+    fun gemPurchase_deductsGemsOnceAndBlocksWhenInsufficient() = runBlocking {
+        repo.ensureInitialized()
+        // Unlock Freya so her exclusive Gem coat & Gem theme are eligible
+        dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.FROST_QUEEN_MASCOT_ID))
+        dao.upsertProfile(dao.currentProfile().copy(sparkGems = 100))
+
+        val gemCoat = GameCatalog.rewards.first { it.id == "color_midnight_glacier" } // 80 Gems
+        val gemTheme = GameCatalog.rewards.first { it.id == GameCatalog.FROST_THEME_GLACIER_ID } // 120 Gems
+
+        // 100 Gems cannot buy 120-Gem theme
+        assertFalse(repo.purchaseOrEquipReward(gemTheme, alreadyUnlocked = false))
+        assertEquals(100, dao.currentProfile().sparkGems)
+
+        // 100 Gems buys 80-Gem coat -> 20 Gems left, auto-equipped
+        assertTrue(repo.purchaseOrEquipReward(gemCoat, alreadyUnlocked = false))
+        assertEquals(20, dao.currentProfile().sparkGems)
+        assertEquals("color_midnight_glacier", dao.currentProfile().equippedColorId)
+
+        // Re-equipping does not double-deduct Gems
+        assertTrue(repo.purchaseOrEquipReward(gemCoat, alreadyUnlocked = true))
+        assertEquals(20, dao.currentProfile().sparkGems)
+    }
+
+    @Test
+    fun switchingMascots_savesAndRestoresEachMascotsEquippedCoat() = runBlocking {
+        repo.ensureInitialized()
+        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 5000))
+
+        val pip = GameCatalog.getMascotById("mascot_pip")
+        val mochi = GameCatalog.getMascotById("mascot_mochi")
+        val pipGold = GameCatalog.rewards.first { it.id == "color_pip_gold" }
+        val mochiBerry = GameCatalog.rewards.first { it.id == "color_mochi_berry" }
+
+        // Equip Pip's Champion Gold coat
+        assertTrue(repo.purchaseOrEquipReward(pipGold, alreadyUnlocked = false))
+        assertEquals("mascot_pip", dao.currentProfile().equippedMascotId)
+        assertEquals("color_pip_gold", dao.currentProfile().equippedColorId)
+
+        // Unlock & switch to Mochi -> Mochi starts with Signature Coat (not Pip's coat!)
+        assertTrue(repo.buyOrEquipMascot(mochi, alreadyUnlocked = false))
+        assertEquals("mascot_mochi", dao.currentProfile().equippedMascotId)
+        assertEquals("color_default", dao.currentProfile().equippedColorId)
+
+        // Buy & equip Mochi's Berry Sorbet coat
+        assertTrue(repo.purchaseOrEquipReward(mochiBerry, alreadyUnlocked = false))
+        assertEquals("color_mochi_berry", dao.currentProfile().equippedColorId)
+
+        // Switch back to Pip -> automatically restores Pip's Champion Gold coat
+        assertTrue(repo.buyOrEquipMascot(pip, alreadyUnlocked = true))
+        assertEquals("mascot_pip", dao.currentProfile().equippedMascotId)
+        assertEquals("color_pip_gold", dao.currentProfile().equippedColorId)
+
+        // Switch back to Mochi -> automatically restores Mochi's Berry Sorbet coat
+        assertTrue(repo.buyOrEquipMascot(mochi, alreadyUnlocked = true))
+        assertEquals("mascot_mochi", dao.currentProfile().equippedMascotId)
+        assertEquals("color_mochi_berry", dao.currentProfile().equippedColorId)
+        assertTrue(dao.currentProfile().mascotSavedCoats.contains("mascot_pip=color_pip_gold"))
+        assertTrue(dao.currentProfile().mascotSavedCoats.contains("mascot_mochi=color_mochi_berry"))
     }
 }
 

@@ -1,20 +1,10 @@
 package com.example.viewmodel
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
-import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.BuildConfig
 import com.example.audio.SoundEffectEngine
-import com.example.data.backup.BackupFileHelper
-import com.example.data.backup.BackupParseResult
-import com.example.data.backup.BackupSnapshot
-import com.example.data.backup.BackupSummary
 import com.example.data.local.DailyMissionEntity
 import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
@@ -31,15 +21,12 @@ import com.example.data.model.OperationType
 import com.example.data.model.RewardCategory
 import com.example.data.model.RewardItem
 import com.example.data.repository.NumSparkRepository
-import com.example.notifications.DailyReminderScheduler
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 data class QuickDrillConfig(
     val difficulty: Difficulty = Difficulty.EASY,
@@ -62,20 +49,6 @@ data class UnlockCelebrationEvent(
     val ctaLabel: String = "Awesome! Equipped",
     val customNote: String? = null,
     val highlightBadges: List<String> = emptyList()
-)
-
-data class PendingBackupImport(
-    val snapshot: BackupSnapshot,
-    val summary: BackupSummary,
-    val fileName: String? = null
-)
-
-data class BackupUiState(
-    val currentSummary: BackupSummary? = null,
-    val isBusy: Boolean = false,
-    val statusMessage: String? = null,
-    val errorMessage: String? = null,
-    val pendingImport: PendingBackupImport? = null
 )
 
 class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
@@ -124,7 +97,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             "title_spark",
             "hat_none",
             "color_default",
-            "color_sky",
             "fx_none",
             GameCatalog.DEFAULT_THEME_ID
         )
@@ -302,10 +274,15 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
 
     fun claimMission(mission: DailyMissionEntity) {
         viewModelScope.launch {
-            val ok = repository.claimMission(mission)
+            val (ok, bonusGems) = repository.claimMissionWithBonus(mission)
             if (ok) {
-                SoundEffectEngine.playCoinSparkle()
-                _toastMessage.value = "+${mission.rewardCoins} Coins & +${mission.rewardXp} XP claimed!"
+                if (bonusGems > 0) {
+                    SoundEffectEngine.playUnlockFanfare()
+                    _toastMessage.value = "+${mission.rewardCoins}c, +${mission.rewardXp} XP & +$bonusGems Gems!"
+                } else {
+                    SoundEffectEngine.playCoinSparkle()
+                    _toastMessage.value = "+${mission.rewardCoins} Coins & +${mission.rewardXp} XP claimed!"
+                }
             }
         }
     }
@@ -315,7 +292,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             val ok = repository.claimChapterChest(chest)
             if (ok) {
                 SoundEffectEngine.playChestOpen()
-                _toastMessage.value = "Opened ${chest.chapterName}! +${chest.rewardCoins} Coins"
+                val gemSuffix = if (chest.rewardGems > 0) " & +${chest.rewardGems} Gems" else ""
+                _toastMessage.value = "Opened ${chest.chapterName}! +${chest.rewardCoins} Coins$gemSuffix"
             }
         }
     }
@@ -399,6 +377,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                     ) {
                         val mascotName = GameCatalog.getMascotById(requiredMascotId).name
                         "Unlock $mascotName first to claim ${item.name}"
+                    } else if (item.costGems > 0 && profile.value.sparkGems < item.costGems) {
+                        "Need ${item.costGems} Gems to unlock ${item.name}"
                     } else {
                         "Need ${item.costCoins} coins to unlock ${item.name}"
                     }
@@ -407,16 +387,18 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                     val isFrostGear = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
                     val isCinderellaGear = GameCatalog.isCinderellaEventActive && item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
                     val isAureliaGear = GameCatalog.isAureliaEventActive && item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+                    val isWukongGear = GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
                     when {
                         isFrostGear -> SoundEffectEngine.playMascotUnlockFanfare(GameCatalog.FROST_QUEEN_MASCOT_ID)
                         isCinderellaGear -> SoundEffectEngine.playMascotUnlockFanfare(GameCatalog.CINDERELLA_MASCOT_ID)
                         isAureliaGear -> SoundEffectEngine.playMascotUnlockFanfare(GameCatalog.AURELIA_MASCOT_ID)
+                        isWukongGear -> SoundEffectEngine.playMascotUnlockFanfare(GameCatalog.WUKONG_MASCOT_ID)
                         else -> SoundEffectEngine.playUnlockFanfare()
                     }
                     val p = profile.value
                     val rarity = when {
-                        item.costCoins >= 900 -> "LEGENDARY ${item.category.label.uppercase()}"
-                        item.costCoins >= 400 -> "EPIC ${item.category.label.uppercase()}"
+                        item.costGems >= 120 || item.costCoins >= 3000 -> "LEGENDARY ${item.category.label.uppercase()}"
+                        item.costGems > 0 || item.costCoins >= 400 -> "EPIC ${item.category.label.uppercase()}"
                         else -> "RARE ${item.category.label.uppercase()}"
                     }
                     val perkText = when (item.category) {
@@ -447,6 +429,9 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                     val isAureliaEquip = GameCatalog.isAureliaEventActive &&
                         (item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID ||
                             profile.value.equippedMascotId == GameCatalog.AURELIA_MASCOT_ID)
+                    val isWukongEquip = GameCatalog.isWukongEventActive &&
+                        (item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID ||
+                            profile.value.equippedMascotId == GameCatalog.WUKONG_MASCOT_ID)
                     when {
                         isFrostEquip -> SoundEffectEngine.playMascotJoy(
                             variant = (System.currentTimeMillis() % 12L).toInt(),
@@ -459,6 +444,10 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         isAureliaEquip -> SoundEffectEngine.playMascotJoy(
                             variant = (System.currentTimeMillis() % 12L).toInt(),
                             mascotId = GameCatalog.AURELIA_MASCOT_ID
+                        )
+                        isWukongEquip -> SoundEffectEngine.playMascotJoy(
+                            variant = (System.currentTimeMillis() % 12L).toInt(),
+                            mascotId = GameCatalog.WUKONG_MASCOT_ID
                         )
                         else -> SoundEffectEngine.playEquip()
                     }
@@ -633,6 +622,17 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         _showStreakBannerThisSession.value = false
     }
 
+    fun claimDailyStreakReward() {
+        viewModelScope.launch {
+            val label = repository.claimDailyStreakReward()
+            if (label != null) {
+                SoundEffectEngine.playCoinSparkle()
+                _toastMessage.value = label
+            }
+            _showStreakBannerThisSession.value = false
+        }
+    }
+
     fun startAppTour() {
         _showAppTour.value = true
     }
@@ -680,6 +680,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         val note = when (result.mascot.id) {
                             GameCatalog.AURELIA_MASCOT_ID -> "Unlocked via GETLIMITED2 · All Aurelia Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
                             GameCatalog.CINDERELLA_MASCOT_ID -> "Unlocked via GETLIMITED3 · All Ella Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
+                            GameCatalog.WUKONG_MASCOT_ID -> "Unlocked via GETLIMITED4 · All Wukong Crowns, Effects, Armor, Title & UI Themes Unhidden in Studio!"
                             else -> "Unlocked via GETFREYA · Includes All Freya Hats, Effects, Coats, Title & UI Themes!"
                         }
                         _unlockEvent.value = UnlockCelebrationEvent(
@@ -784,7 +785,11 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
 
     fun markSplitDuelPlayed() {
         viewModelScope.launch {
-            repository.markDailyWorkoutStep(4)
+            val bonusCoins = repository.claimSplitDuelDailyBonus()
+            if (bonusCoins > 0) {
+                SoundEffectEngine.playCoinSparkle()
+                _toastMessage.value = "+$bonusCoins Coins · Daily Split Duel Bonus!"
+            }
         }
     }
 
@@ -845,201 +850,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    private val _backupUiState = MutableStateFlow(BackupUiState())
-    val backupUiState: StateFlow<BackupUiState> = _backupUiState.asStateFlow()
-
-    fun refreshBackupSummary() {
-        viewModelScope.launch {
-            val summary = withContext(Dispatchers.IO) {
-                repository.getCurrentBackupSummary()
-            }
-            _backupUiState.value = _backupUiState.value.copy(
-                currentSummary = summary,
-                errorMessage = null
-            )
-        }
-    }
-
-    fun exportBackupToUri(context: Context, uri: Uri) {
-        val appContext = context.applicationContext
-        _backupUiState.value = _backupUiState.value.copy(
-            isBusy = true,
-            statusMessage = null,
-            errorMessage = null
-        )
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val (json, summary) = repository.exportBackupJson()
-                    BackupFileHelper.writeBackupToUri(appContext, uri, json)
-                    summary
-                }
-            }
-            result.onSuccess { summary ->
-                SoundEffectEngine.playCoinSparkle()
-                _backupUiState.value = _backupUiState.value.copy(
-                    currentSummary = summary,
-                    isBusy = false,
-                    statusMessage = "Backup saved! (${summary.sessionCount} sessions · ${summary.unlockedItemCount} unlocks)",
-                    errorMessage = null
-                )
-                _toastMessage.value = "Backup saved successfully!"
-            }.onFailure { err ->
-                SoundEffectEngine.playTap()
-                _backupUiState.value = _backupUiState.value.copy(
-                    isBusy = false,
-                    errorMessage = err.message ?: "Could not save backup file."
-                )
-            }
-        }
-    }
-
-    fun inspectBackupFromUri(context: Context, uri: Uri) {
-        val appContext = context.applicationContext
-        _backupUiState.value = _backupUiState.value.copy(
-            isBusy = true,
-            statusMessage = null,
-            errorMessage = null,
-            pendingImport = null
-        )
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    val (rawJson, fileName) = BackupFileHelper.readBackupFromUri(appContext, uri)
-                    repository.parseAndValidateBackup(rawJson) to fileName
-                }
-            }
-            result.onSuccess { (parseResult, fileName) ->
-                when (parseResult) {
-                    is BackupParseResult.Valid -> {
-                        SoundEffectEngine.playTap()
-                        _backupUiState.value = _backupUiState.value.copy(
-                            isBusy = false,
-                            errorMessage = null,
-                            pendingImport = PendingBackupImport(
-                                snapshot = parseResult.snapshot,
-                                summary = parseResult.summary,
-                                fileName = fileName
-                            )
-                        )
-                    }
-                    is BackupParseResult.Invalid -> {
-                        SoundEffectEngine.playTap()
-                        _backupUiState.value = _backupUiState.value.copy(
-                            isBusy = false,
-                            errorMessage = parseResult.reason,
-                            pendingImport = null
-                        )
-                    }
-                }
-            }.onFailure { err ->
-                SoundEffectEngine.playTap()
-                _backupUiState.value = _backupUiState.value.copy(
-                    isBusy = false,
-                    errorMessage = err.message ?: "Could not read selected backup file.",
-                    pendingImport = null
-                )
-            }
-        }
-    }
-
-    fun confirmRestorePendingBackup(context: Context, onRestored: () -> Unit = {}) {
-        val pending = _backupUiState.value.pendingImport ?: return
-        val appContext = context.applicationContext
-        _backupUiState.value = _backupUiState.value.copy(
-            isBusy = true,
-            errorMessage = null
-        )
-        viewModelScope.launch {
-            val result = withContext(Dispatchers.IO) {
-                runCatching {
-                    repository.restoreBackupSnapshot(pending.snapshot)
-                }
-            }
-            result.onSuccess { restored ->
-                val restoredSummary = restored.summary
-                val restoredProfile = restored.profile
-                var reminderNeedsReenable = false
-                // Re-sync daily reminder schedule safely on device
-                if (restoredProfile.reminderEnabled) {
-                    val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                        ContextCompat.checkSelfPermission(
-                            appContext,
-                            Manifest.permission.POST_NOTIFICATIONS
-                        ) == PackageManager.PERMISSION_GRANTED
-                    if (canNotify) {
-                        DailyReminderScheduler.scheduleDailyReminder(
-                            appContext,
-                            restoredProfile.reminderHour,
-                            restoredProfile.reminderMinute
-                        )
-                    } else {
-                        // Keep restored reminder time, but turn toggle off until permission is granted
-                        DailyReminderScheduler.cancelDailyReminder(appContext)
-                        withContext(Dispatchers.IO) {
-                            repository.updateReminderSettings(
-                                enabled = false,
-                                hour = restoredProfile.reminderHour,
-                                minute = restoredProfile.reminderMinute
-                            )
-                        }
-                        reminderNeedsReenable = true
-                    }
-                } else {
-                    DailyReminderScheduler.cancelDailyReminder(appContext)
-                }
-
-                // Dismiss any stale overlays from the previous profile
-                _showFrostPromoPopup.value = false
-                _showAureliaPromoPopup.value = false
-                _showFrostThemeTour.value = false
-                _unlockEvent.value = null
-
-                // Sync audio preferences immediately before playing fanfare so muted backups stay silent
-                SoundEffectEngine.enabled = restoredProfile.soundEnabled
-                SoundEffectEngine.sfxVolume = restoredProfile.sfxVolume
-                SoundEffectEngine.mascotVoicesEnabled = restoredProfile.mascotVoicesEnabled
-                SoundEffectEngine.setSoundPack(restoredProfile.soundPackId)
-                SoundEffectEngine.preloadMascotClips(restoredProfile.equippedMascotId)
-                SoundEffectEngine.playUnlockFanfare()
-
-                val status = buildString {
-                    append("Restored ${restoredSummary.displayName} (Lv ${restoredSummary.level})!")
-                    if (reminderNeedsReenable) {
-                        append(" Re-enable Daily Reminder in Settings to allow notifications.")
-                    }
-                }
-                _backupUiState.value = BackupUiState(
-                    currentSummary = restoredSummary,
-                    isBusy = false,
-                    statusMessage = status,
-                    errorMessage = null,
-                    pendingImport = null
-                )
-                _toastMessage.value = "Backup restored for ${restoredSummary.displayName}!"
-                onRestored()
-            }.onFailure { err ->
-                SoundEffectEngine.playTap()
-                _backupUiState.value = _backupUiState.value.copy(
-                    isBusy = false,
-                    errorMessage = err.message ?: "Restore failed. Your existing progress was kept safe."
-                )
-            }
-        }
-    }
-
-    fun cancelPendingImport() {
-        _backupUiState.value = _backupUiState.value.copy(
-            pendingImport = null,
-            errorMessage = null
-        )
-    }
-
-    fun clearBackupMessages() {
-        _backupUiState.value = _backupUiState.value.copy(
-            statusMessage = null,
-            errorMessage = null
-        )
+    fun showToast(message: String) {
+        _toastMessage.value = message
     }
 
     fun clearToast() {

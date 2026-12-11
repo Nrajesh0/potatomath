@@ -187,7 +187,22 @@ data class ChapterChest(
     val chapterName: String,
     val requiredStars: Int,
     val rewardCoins: Int,
-    val rewardXp: Int
+    val rewardXp: Int,
+    val rewardGems: Int = 0
+)
+
+data class StreakDayReward(
+    val dayInCycle: Int,
+    val label: String,
+    val coins: Int = 0,
+    val gems: Int = 0
+)
+
+data class StreakMilestoneReward(
+    val streakDays: Int,
+    val title: String,
+    val gems: Int,
+    val bonusFreezes: Int = 0
 )
 
 data class MascotDefinition(
@@ -225,7 +240,8 @@ data class RewardItem(
     val accentHex: Long,
     val iconKey: String,
     val exclusiveMascotId: String? = null, // Non-null restricts this item to a specific mascot
-    val isGift: Boolean = false
+    val isGift: Boolean = false,
+    val costGems: Int = 0
 )
 
 data class MathTrick(
@@ -266,5 +282,7 @@ data class SessionSummaryResult(
     val isFirstDailyBotWin: Boolean = false,
     val streakFreezeUsed: Boolean = false,
     val dailyChallengeMedal: String? = null,
-    val missedQuestions: List<MissedQuestionReview> = emptyList()
+    val missedQuestions: List<MissedQuestionReview> = emptyList(),
+    val gemsEarned: Int = 0,
+    val dailyStreakRewardLabel: String? = null
 )

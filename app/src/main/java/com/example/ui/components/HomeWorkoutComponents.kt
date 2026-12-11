@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
@@ -11,6 +12,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,20 +33,29 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.CardGiftcard
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
@@ -54,6 +68,7 @@ import com.example.audio.SoundEffectEngine
 import com.example.data.local.DailyMissionEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.GameCatalog
+import com.example.ui.theme.BricolageFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
 
@@ -77,185 +92,374 @@ fun StreakDailyPulseCard(
     profile: UserProfileEntity,
     heatmapActivity: Map<Long, Int>,
     todayEpochDay: Long,
+    onClaimReward: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
-    val todaySolved = heatmapActivity[todayEpochDay] ?: 0
-    val goalTarget = GameCatalog.dailyGoalSolvedTarget(profile.dailyGoalMinutes)
-    val goalFraction by animateFloatAsState(
-        targetValue = (todaySolved.toFloat() / goalTarget.toFloat()).coerceIn(0f, 1f),
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "daily_goal_ring"
-    )
-    val goalMet = todaySolved >= goalTarget
+    val claimedToday = profile.lastStreakRewardEpochDay == todayEpochDay
 
-    val last7Days = (6 downTo 0).map { offset ->
-        val day = todayEpochDay - offset
-        val letter = weekdayInitialForStatsDay(day)
-        val active = (heatmapActivity[day] ?: 0) > 0 ||
-            (offset == 0 && profile.lastPlayedEpochDay == todayEpochDay && profile.currentStreak > 0)
-        Triple(day, letter, active)
+    val projectedStreak = when {
+        claimedToday -> maxOf(1, profile.currentStreak)
+        profile.lastPlayedEpochDay == todayEpochDay -> maxOf(1, profile.currentStreak)
+        profile.lastPlayedEpochDay == todayEpochDay - 1L -> profile.currentStreak + 1
+        profile.lastPlayedEpochDay == todayEpochDay - 2L && profile.currentStreak > 0 && profile.streakFreezes > 0 ->
+            profile.currentStreak + 1
+        else -> 1
+    }
+    val activeCycleDay = ((projectedStreak - 1) % 7) + 1
+    val todayReward = GameCatalog.streakRewardForStreak(projectedStreak)
+    val isGemReward = todayReward.gems > 0
+    val accentColor = if (isGemReward) Color(0xFF38BDF8) else Color(0xFFF59E0B)
+    val accentGlow = if (isGemReward) Color(0xFF0EA5E9) else Color(0xFFFB923C)
+
+    val claimText = when {
+        claimedToday -> "Collected"
+        todayReward.gems > 0 && todayReward.coins > 0 -> "Claim +${todayReward.gems}G"
+        todayReward.gems > 0 -> "Claim +${todayReward.gems}G"
+        else -> "Claim +${todayReward.coins}c"
     }
 
-    CleanCard(
+    // 2026 Fluid Motion Drivers
+    val infinite = rememberInfiniteTransition(label = "streak_card_motion")
+    val flamePulse by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "streak_flame_pulse"
+    )
+    val shimmerSweep by infinite.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, delayMillis = 600, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "streak_shimmer"
+    )
+
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed && !claimedToday) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
+        label = "streak_press_scale"
+    )
+
+    val cardShape = RoundedCornerShape(24.dp)
+
+    Surface(
+        shape = cardShape,
+        color = palette.heroSurface,
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    accentColor.copy(alpha = if (claimedToday) 0.25f else 0.55f),
+                    Color.White.copy(alpha = 0.12f),
+                    accentGlow.copy(alpha = 0.28f)
+                )
+            )
+        ),
+        shadowElevation = if (palette.isDark) 0.dp else 4.dp,
         modifier = modifier
             .fillMaxWidth()
-            .testTag("streak_daily_pulse_card"),
-        contentPadding = PaddingValues(18.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Box(
-                modifier = Modifier.size(62.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                val trackColor = palette.subtleSurface
-                val ringColor = if (goalMet) palette.success else palette.emerald
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val stroke = 6.dp.toPx()
-                    drawArc(
-                        color = trackColor,
-                        startAngle = 0f,
-                        sweepAngle = 360f,
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                    drawArc(
-                        color = ringColor,
-                        startAngle = -90f,
-                        sweepAngle = (360f * goalFraction).coerceAtLeast(if (todaySolved > 0) 14f else 0f),
-                        useCenter = false,
-                        style = Stroke(width = stroke, cap = StrokeCap.Round)
-                    )
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = "$todaySolved",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = JetBrainsMonoFontFamily,
-                            fontWeight = FontWeight.Bold
-                        ),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = "/$goalTarget",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = JetBrainsMonoFontFamily
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
+            .graphicsLayer {
+                scaleX = pressScale
+                scaleY = pressScale
             }
+            .clip(cardShape)
+            .then(
+                if (!claimedToday) {
+                    Modifier.clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(color = accentColor),
+                        onClick = {
+                            SoundEffectEngine.playTap()
+                            onClaimReward()
+                        }
+                    )
+                } else Modifier
+            )
+            .testTag("streak_daily_pulse_card")
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    // Ambient radial ember/crystal aura behind the flame
+                    val auraCenter = Offset(size.width * 0.12f, size.height * 0.35f)
+                    val auraRadius = size.width * (0.34f + flamePulse * 0.05f)
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                accentGlow.copy(alpha = 0.20f + flamePulse * 0.08f),
+                                Color.Transparent
+                            ),
+                            center = auraCenter,
+                            radius = auraRadius
+                        ),
+                        center = auraCenter,
+                        radius = auraRadius
+                    )
 
+                    // Subtle 2026 liquid glass shimmer sweep while reward is unclaimed
+                    if (!claimedToday) {
+                        val sweepCenterX = size.width * shimmerSweep
+                        val sweepWidth = size.width * 0.28f
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color.White.copy(alpha = 0.065f),
+                                    Color.Transparent
+                                ),
+                                startX = sweepCenterX - sweepWidth,
+                                endX = sweepCenterX + sweepWidth
+                            )
+                        )
+                    }
+                }
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .testTag("home_streak_reward_strip")
+        ) {
             Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                // Top Row: Kinetic Flame + Streak Day + Spring Claim Button
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.LocalFireDepartment,
-                            contentDescription = "Streak flame",
-                            tint = palette.amber,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = if (profile.currentStreak > 0) "${profile.currentStreak}-Day Streak" else "Start a Streak",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        Box(
+                            modifier = Modifier.size(40.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            // Breathing halo ring
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .graphicsLayer {
+                                        val s = 0.94f + flamePulse * 0.16f
+                                        scaleX = s
+                                        scaleY = s
+                                        alpha = 0.35f + (1f - flamePulse) * 0.25f
+                                    }
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.26f))
+                            )
+                            Surface(
+                                shape = CircleShape,
+                                color = accentColor.copy(alpha = 0.18f),
+                                border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocalFireDepartment,
+                                        contentDescription = "Streak flame",
+                                        tint = accentColor,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .graphicsLayer {
+                                                val s = 1.0f + flamePulse * 0.10f
+                                                scaleX = s
+                                                scaleY = s
+                                                rotationZ = (flamePulse - 0.5f) * 6f
+                                            }
+                                    )
+                                }
+                            }
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                            Text(
+                                text = "$projectedStreak-Day Streak",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontFamily = BricolageFontFamily,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = palette.heroInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = if (claimedToday) {
+                                    "Day $activeCycleDay of 7 complete"
+                                } else if (todayReward.gems > 0 && todayReward.coins > 0) {
+                                    "Day $activeCycleDay · +${todayReward.gems}G & +${todayReward.coins}c ready"
+                                } else {
+                                    "Day $activeCycleDay of 7 · Reward ready"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.heroMutedInk,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
 
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    Spacer(Modifier.width(10.dp))
+
+                    // Animated Kinetic Claim CTA
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = when {
+                            claimedToday -> palette.heroSurfaceElevated
+                            else -> accentColor
+                        },
+                        border = if (claimedToday) {
+                            BorderStroke(1.dp, Color.White.copy(alpha = 0.14f))
+                        } else null,
+                        modifier = Modifier
+                            .graphicsLayer {
+                                if (!claimedToday) {
+                                    val s = 1f + flamePulse * 0.03f
+                                    scaleX = s
+                                    scaleY = s
+                                }
+                            }
+                            .testTag("claim_daily_streak_btn")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.AcUnit,
-                            contentDescription = "Streak shields",
-                            tint = palette.skyDeep,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${profile.streakFreezes}",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold
-                            ),
-                            color = palette.skyDeep
-                        )
+                        Row(
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            if (claimedToday) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = palette.emerald,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = if (isGemReward) Icons.Rounded.Diamond else Icons.Rounded.MonetizationOn,
+                                    contentDescription = null,
+                                    tint = if (isGemReward) Color(0xFF041629) else Color(0xFF1F1503),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = claimText,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    fontWeight = FontWeight.ExtraBold
+                                ),
+                                color = when {
+                                    claimedToday -> palette.heroInk
+                                    isGemReward -> Color(0xFF041629)
+                                    else -> Color(0xFF1F1503)
+                                },
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
-                Text(
-                    text = if (goalMet) {
-                        "Daily ${profile.dailyGoalMinutes}m goal met · Best ${profile.bestStreak}d"
-                    } else {
-                        "${(goalTarget - todaySolved).coerceAtLeast(0)} questions left for your ${profile.dailyGoalMinutes}m goal"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-
-        Spacer(Modifier.height(14.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            last7Days.forEach { (epochDay, dayLetter, isActive) ->
-                val isToday = epochDay == todayEpochDay
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                // Bottom Row: Connected 7-Day Milestone Step Rail
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Surface(
-                        shape = CircleShape,
-                        color = when {
-                            isActive -> palette.amberSoft
-                            isToday -> palette.emeraldSoft
-                            else -> palette.subtleSurface
-                        },
-                        modifier = Modifier.size(32.dp)
+                    val railProgress = ((activeCycleDay - 1).coerceAtLeast(0)) / 6f
+                    // Track behind nodes
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(Color.White.copy(alpha = 0.10f))
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            if (isActive) {
-                                Icon(
-                                    imageVector = Icons.Rounded.LocalFireDepartment,
-                                    contentDescription = "Active day",
-                                    tint = palette.amber,
-                                    modifier = Modifier.size(16.dp)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(railProgress)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(50))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(palette.emerald, accentColor)
+                                    )
                                 )
-                            } else if (isToday) {
-                                Text(
-                                    text = "•",
-                                    color = palette.emeraldDeep,
-                                    style = MaterialTheme.typography.titleMedium
-                                )
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        GameCatalog.streakCalendarRewards.forEach { reward ->
+                            val isDone = reward.dayInCycle < activeCycleDay || (claimedToday && reward.dayInCycle <= activeCycleDay)
+                            val isCurrent = !claimedToday && reward.dayInCycle == activeCycleDay
+                            val hasGems = reward.gems > 0
+                            val nodeColor = when {
+                                isDone -> palette.emerald
+                                isCurrent -> accentColor
+                                hasGems -> Color(0xFF38BDF8).copy(alpha = 0.22f)
+                                else -> palette.heroSurfaceElevated
+                            }
+                            Surface(
+                                shape = CircleShape,
+                                color = nodeColor,
+                                border = BorderStroke(
+                                    width = if (isCurrent) 1.5.dp else 1.dp,
+                                    color = when {
+                                        isCurrent -> Color.White.copy(alpha = 0.88f)
+                                        isDone -> palette.emerald.copy(alpha = 0.6f)
+                                        hasGems -> Color(0xFF38BDF8).copy(alpha = 0.45f)
+                                        else -> Color.White.copy(alpha = 0.12f)
+                                    }
+                                ),
+                                modifier = Modifier
+                                    .size(if (isCurrent) 30.dp else 26.dp)
+                                    .graphicsLayer {
+                                        if (isCurrent) {
+                                            val s = 1f + flamePulse * 0.08f
+                                            scaleX = s
+                                            scaleY = s
+                                        }
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    when {
+                                        isDone -> Icon(
+                                            imageVector = Icons.Rounded.Check,
+                                            contentDescription = null,
+                                            tint = Color(0xFF042318),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        hasGems -> Icon(
+                                            imageVector = Icons.Rounded.Diamond,
+                                            contentDescription = null,
+                                            tint = if (isCurrent) Color(0xFF041629) else Color(0xFF7DD3FC),
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        else -> Text(
+                                            text = "${reward.dayInCycle}",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            color = if (isCurrent) Color(0xFF1F1503) else palette.heroMutedInk
+                                        )
+                                    }
+                                }
                             }
                         }
                     }
-                    Text(
-                        text = dayLetter,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontWeight = if (isToday) FontWeight.Bold else FontWeight.Medium
-                        ),
-                        color = if (isToday) palette.emeraldDeep else MaterialTheme.colorScheme.onSurfaceVariant
-                    )
                 }
             }
         }

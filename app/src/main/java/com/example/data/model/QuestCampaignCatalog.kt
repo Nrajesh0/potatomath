@@ -31,6 +31,20 @@ object QuestCampaignCatalog {
     /** Number of quests unlocked ahead of the player's furthest cleared stage in each unlocked chapter. */
     const val UNLOCK_AHEAD_COUNT = 2
 
+    /**
+     * Season 2 (Arc IV · Exam Pace & Arc V · Pro Gauntlet, Chapters 13–20) feature gate.
+     * Kept false for Season 1 launch so Ch 1–12 (98 stages · 294★) form the live campaign
+     * while Ch 13–20 show a "Season 2 · Coming Soon" preview banner with zero data loss.
+     */
+    const val SEASON_2_ENABLED = false
+    const val SEASON_1_MAX_CHAPTER = 12
+    const val SEASON_2_STAGE_COUNT = 72
+    const val SEASON_2_STAR_COUNT = 216
+
+    val activeMaxChapter: Int get() = if (SEASON_2_ENABLED) 20 else SEASON_1_MAX_CHAPTER
+    val activeNodes: List<QuestNode> get() = nodes.filter { it.chapter <= activeMaxChapter }
+    val activeChests: List<ChapterChest> get() = chests.filter { it.chapter <= activeMaxChapter }
+
     private const val ARC_1 = "Arc I · Core Reflexes"
     private const val ARC_2 = "Arc II · Memory & Tables"
     private const val ARC_3 = "Arc III · Speed & Accuracy"
@@ -271,6 +285,12 @@ object QuestCampaignCatalog {
     fun nextNodeAfter(nodeId: String): QuestNode? {
         val idx = nodes.indexOfFirst { it.id == nodeId }
         return if (idx in 0 until nodes.lastIndex) nodes[idx + 1] else null
+    }
+
+    fun nextActiveNodeAfter(nodeId: String): QuestNode? {
+        val list = activeNodes
+        val idx = list.indexOfFirst { it.id == nodeId }
+        return if (idx in 0 until list.lastIndex) list[idx + 1] else null
     }
 
     val nodes: List<QuestNode> = buildList {
@@ -718,25 +738,25 @@ object QuestCampaignCatalog {
      * Ch 1–4 keep legacy IDs (chest_c1..chest_c4) and 8★ threshold so existing players never lose progress.
      */
     val chests: List<ChapterChest> = listOf(
-        ChapterChest("chest_c1", 1, "Spark Valley Chest", 8, 150, 250),
-        ChapterChest("chest_c2", 2, "Cloud Foundry Chest", 8, 200, 400),
-        ChapterChest("chest_c3", 3, "Cobalt Forge Chest", 8, 240, 500),
-        ChapterChest("chest_c4", 4, "Jade Basin Chest", 8, 280, 580),
-        ChapterChest("chest_c5", 5, "Amber Canyon Chest", 16, 320, 680),
-        ChapterChest("chest_c6", 6, "Crimson Ridge Chest", 16, 360, 780),
-        ChapterChest("chest_c7", 7, "Obsidian Cavern Chest", 16, 400, 880),
-        ChapterChest("chest_c8", 8, "Frost Spire Chest", 16, 440, 980),
-        ChapterChest("chest_c9", 9, "Volt Harbor Chest", 16, 480, 1100),
-        ChapterChest("chest_c10", 10, "Prism Peak Chest", 16, 520, 1240),
-        ChapterChest("chest_c11", 11, "Solar Bastion Chest", 16, 560, 1400),
-        ChapterChest("chest_c12", 12, "Horizon Citadel Chest", 16, 600, 1560),
-        ChapterChest("chest_c13", 13, "Nimbus Spire Chest", 16, 650, 1740),
-        ChapterChest("chest_c14", 14, "Emerald Vault Chest", 16, 700, 1920),
-        ChapterChest("chest_c15", 15, "Titan Quarry Chest", 16, 750, 2120),
-        ChapterChest("chest_c16", 16, "Nova Summit Chest", 16, 800, 2340),
-        ChapterChest("chest_c17", 17, "Eclipse Keep Chest", 16, 850, 2580),
-        ChapterChest("chest_c18", 18, "Mirage Observatory Chest", 16, 900, 2840),
-        ChapterChest("chest_c19", 19, "Singularity Gate Chest", 16, 950, 3140),
-        ChapterChest("chest_c20", 20, "Astral Crown Vault", 18, 1200, 4000)
+        ChapterChest("chest_c1", 1, "Spark Valley Chest", 8, 150, 250, rewardGems = 10),
+        ChapterChest("chest_c2", 2, "Cloud Foundry Chest", 8, 200, 400, rewardGems = 10),
+        ChapterChest("chest_c3", 3, "Cobalt Forge Chest", 8, 240, 500, rewardGems = 10),
+        ChapterChest("chest_c4", 4, "Jade Basin Chest", 8, 280, 580, rewardGems = 10),
+        ChapterChest("chest_c5", 5, "Amber Canyon Chest", 16, 320, 680, rewardGems = 10),
+        ChapterChest("chest_c6", 6, "Crimson Ridge Chest", 16, 360, 780, rewardGems = 10),
+        ChapterChest("chest_c7", 7, "Obsidian Cavern Chest", 16, 400, 880, rewardGems = 10),
+        ChapterChest("chest_c8", 8, "Frost Spire Chest", 16, 440, 980, rewardGems = 10),
+        ChapterChest("chest_c9", 9, "Volt Harbor Chest", 16, 480, 1100, rewardGems = 10),
+        ChapterChest("chest_c10", 10, "Prism Peak Chest", 16, 520, 1240, rewardGems = 10),
+        ChapterChest("chest_c11", 11, "Solar Bastion Chest", 16, 560, 1400, rewardGems = 10),
+        ChapterChest("chest_c12", 12, "Horizon Citadel Chest", 16, 600, 1560, rewardGems = 10),
+        ChapterChest("chest_c13", 13, "Nimbus Spire Chest", 16, 650, 1740, rewardGems = 10),
+        ChapterChest("chest_c14", 14, "Emerald Vault Chest", 16, 700, 1920, rewardGems = 10),
+        ChapterChest("chest_c15", 15, "Titan Quarry Chest", 16, 750, 2120, rewardGems = 10),
+        ChapterChest("chest_c16", 16, "Nova Summit Chest", 16, 800, 2340, rewardGems = 10),
+        ChapterChest("chest_c17", 17, "Eclipse Keep Chest", 16, 850, 2580, rewardGems = 10),
+        ChapterChest("chest_c18", 18, "Mirage Observatory Chest", 16, 900, 2840, rewardGems = 10),
+        ChapterChest("chest_c19", 19, "Singularity Gate Chest", 16, 950, 3140, rewardGems = 10),
+        ChapterChest("chest_c20", 20, "Astral Crown Vault", 18, 1200, 4000, rewardGems = 15)
     )
 }

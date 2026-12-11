@@ -84,6 +84,12 @@ internal fun DrawScope.drawMascotFxBehind(
         "fx_sundrop_bloom", "fx_sundrop_petals" -> {
             drawSundropBloomFxBehind(cx, cy, w, h, phase)
         }
+        "fx_jindouyun_cloud", "theme_wukong_huaguoshan" -> {
+            drawJindouyunFxBehind(cx, cy, w, h, phase)
+        }
+        "fx_ruyi_orbit", "theme_wukong_heaven" -> {
+            drawRuyiOrbitFxBehind(cx, cy, w, h, phase)
+        }
     }
 }
 
@@ -152,6 +158,12 @@ internal fun DrawScope.drawMascotFxFront(
         }
         "fx_midnight_chime", "theme_midnight_ball" -> {
             drawMidnightChimeFxFront(w, h, phase)
+        }
+        "fx_jindouyun_cloud", "theme_wukong_huaguoshan" -> {
+            drawJindouyunFxFront(w, h, phase)
+        }
+        "fx_ruyi_orbit", "theme_wukong_heaven" -> {
+            drawRuyiOrbitFxFront(w, h, phase)
         }
     }
 
@@ -274,7 +286,9 @@ internal fun DrawScope.drawMascotHat(
     w: Float,
     h: Float,
     frostCache: FrostBrushCache? = null,
-    cinderellaCache: CinderellaBrushCache? = null
+    cinderellaCache: CinderellaBrushCache? = null,
+    wukongCache: WukongBrushCache? = null,
+    fxPhase: Float = 0f
 ) {
     when (hatId) {
         "hat_crown" -> {
@@ -377,6 +391,12 @@ internal fun DrawScope.drawMascotHat(
         }
         "hat_pascal_pal" -> {
             drawCrownlingChameleonHat(cx, headTop, bodyW, w, h)
+        }
+        "hat_phoenix_crown" -> {
+            drawPhoenixFeatherCrown(cx, headTop, bodyW, w, h, fxPhase = fxPhase, wukongCache = wukongCache)
+        }
+        "hat_sage_headband" -> {
+            drawGoldenFilletHat(cx, headTop, bodyW, fxPhase = fxPhase, wukongCache = wukongCache)
         }
         "hat_bloop_tiara" -> {
             val px = (w / 18f)

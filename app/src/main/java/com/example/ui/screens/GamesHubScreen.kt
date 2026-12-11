@@ -67,11 +67,12 @@ import com.example.ui.components.AppTabHeader
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.BotAvatar2D
 import com.example.ui.components.CleanCard
-import com.example.ui.components.CoinsChip
+import com.example.ui.components.UnifiedStatusPill
 import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SegmentedControl
 import com.example.ui.components.SettingsGearButton
+import com.example.ui.components.StoreHeaderButton
 import com.example.ui.components.rememberIsLifecycleStarted
 import com.example.ui.theme.BricolageFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -90,6 +91,7 @@ fun GamesHubScreen(
     onLaunchSplitDuel: () -> Unit,
     onOpenExamElimination: () -> Unit = {},
     onOpenWorkingMemory: () -> Unit = {},
+    onOpenStore: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -116,7 +118,20 @@ fun GamesHubScreen(
                     title = "Games",
                     subtitle = "Arcade & Head-to-Head",
                     trailing = {
-                        CoinsChip(coins = profile.sparkCoins)
+                        UnifiedStatusPill(
+                            coins = profile.sparkCoins,
+                            gems = profile.sparkGems,
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
+                        )
+                        StoreHeaderButton(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
+                        )
                         SettingsGearButton(
                             onClick = {
                                 SoundEffectEngine.playTap()

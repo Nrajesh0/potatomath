@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -111,9 +112,12 @@ fun QuestMapScreen(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
-    val nodes = GameCatalog.questNodes
-    val chestsByChapter = remember { GameCatalog.chapterChests.associateBy { it.chapter } }
-    val totalStars = remember(questProgress) { questProgress.values.sumOf { it.starsEarned } }
+    val nodes = GameCatalog.activeQuestNodes
+    val chestsByChapter = remember { GameCatalog.activeChapterChests.associateBy { it.chapter } }
+    val activeNodeIds = remember(nodes) { nodes.map { it.id }.toSet() }
+    val totalStars = remember(questProgress, activeNodeIds) {
+        questProgress.entries.sumOf { (id, entity) -> if (id in activeNodeIds) entity.starsEarned else 0 }
+    }
     val maxStars = nodes.size * 3
 
     var selectedNode by remember { mutableStateOf<QuestNode?>(null) }
@@ -390,12 +394,12 @@ fun QuestMapScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Rounded.Map,
-                                        contentDescription = "Open 20-Chapter Campaign Atlas",
+                                        contentDescription = "Open Chapter Campaign Atlas",
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Text(
-                                        text = "Ch $visibleChapter/20",
+                                        text = "Ch $visibleChapter/${QuestCampaignCatalog.activeMaxChapter}",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontWeight = FontWeight.Bold
@@ -459,7 +463,8 @@ fun QuestMapScreen(
                                         text = if (readyChests.size > 1) {
                                             "${readyChests.size} Chests Ready · Jump to Ch ${readyMeta.chapter}"
                                         } else {
-                                            "Chest Ready · ${readyChest.chapterName} (+${readyChest.rewardCoins}c)"
+                                            val gemTag = if (readyChest.rewardGems > 0) " · +${readyChest.rewardGems} Gems" else ""
+                                            "Chest Ready · ${readyChest.chapterName} (+${readyChest.rewardCoins}c$gemTag)"
                                         },
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.ExtraBold),
                                         color = palette.amberDeep,
@@ -631,7 +636,11 @@ fun QuestMapScreen(
                                             )
                                             Spacer(Modifier.height(2.dp))
                                             Text(
-                                                text = "+${chest.rewardCoins} coins · +${chest.rewardXp} XP",
+                                                text = if (chest.rewardGems > 0) {
+                                                    "+${chest.rewardCoins}c · +${chest.rewardGems} Gems · +${chest.rewardXp} XP"
+                                                } else {
+                                                    "+${chest.rewardCoins} coins · +${chest.rewardXp} XP"
+                                                },
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                 color = if (ready) palette.amberDeep else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -740,6 +749,16 @@ fun QuestMapScreen(
                             }
                         }
                     }
+                }
+            }
+
+            if (!QuestCampaignCatalog.SEASON_2_ENABLED) {
+                item(key = "season_2_coming_soon_banner") {
+                    Season2ComingSoonBanner(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                    )
                 }
             }
         }
@@ -870,3 +889,60 @@ fun QuestMapScreen(
         )
     }
 }
+
+@Composable
+private fun Season2ComingSoonBanner(
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNumSparkPalette.current
+    com.example.ui.components.ObsidianHeroCard(
+        glowColor = palette.indigo,
+        cornerRadius = 20.dp,
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp),
+        modifier = modifier.testTag("quest_season_2_coming_soon_banner")
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = Color(0xFFC4B5FD),
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = "Season 2 · Ch 13–20",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = NunitoFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = palette.heroInk
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = palette.indigo.copy(alpha = 0.26f),
+                border = BorderStroke(0.8.dp, Color(0xFFC4B5FD).copy(alpha = 0.45f))
+            ) {
+                Text(
+                    text = "SOON",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 0.7.sp
+                    ),
+                    color = Color(0xFFE0E7FF),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+

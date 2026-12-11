@@ -26,9 +26,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.EmojiEvents
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Psychology
+import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.School
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Star
@@ -67,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.GameCatalog
 import com.example.data.model.OperationType
 import com.example.ui.theme.BricolageFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
@@ -1025,3 +1029,279 @@ private fun StatsDarkTelemetryTile(
         }
     }
 }
+
+/**
+ * Clean, compact Streak & 7-Day Cycle card for Stats Overview.
+ */
+@Composable
+fun StatsStreakRewardsAndMilestonesCard(
+    profile: UserProfileEntity,
+    solvedToday: Int = 0,
+    dailyGoalTarget: Int = 25,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNumSparkPalette.current
+    val cycleDay = if (profile.currentStreak <= 0) 0 else ((profile.currentStreak - 1) % 7) + 1
+    val claimedMilestones = remember(profile.claimedStreakMilestones) {
+        profile.claimedStreakMilestones.split(",").map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    CleanCard(
+        contentPadding = PaddingValues(16.dp),
+        modifier = modifier.testTag("stats_streak_rewards_card")
+    ) {
+        // Single header line: Streak count + Today's Goal + Freezes pill
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.LocalFireDepartment,
+                    contentDescription = null,
+                    tint = palette.amber,
+                    modifier = Modifier.size(19.dp)
+                )
+                Text(
+                    text = "${profile.currentStreak}d Streak",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontFamily = BricolageFontFamily,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "· $solvedToday/$dailyGoalTarget today",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            Surface(
+                shape = RoundedCornerShape(50),
+                color = palette.skySoft
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AcUnit,
+                        contentDescription = null,
+                        tint = palette.skyDeep,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = "${profile.streakFreezes}/${GameCatalog.STREAK_FREEZE_MAX}",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = palette.skyDeep
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        // Compact 1-line 7-day cycle pills
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            GameCatalog.streakCalendarRewards.forEach { dayReward ->
+                val isCompleted = cycleDay >= dayReward.dayInCycle
+                val isCurrent = cycleDay == dayReward.dayInCycle
+                val isGemDay = dayReward.gems > 0
+                val pillBg = when {
+                    isCurrent && isGemDay -> palette.skySoft
+                    isCurrent -> palette.amberSoft
+                    isCompleted -> palette.successSoft
+                    isGemDay -> palette.skySoft.copy(alpha = 0.45f)
+                    else -> palette.subtleSurface
+                }
+                val pillBorder = when {
+                    isCurrent -> BorderStroke(1.2.dp, if (isGemDay) palette.sky else palette.amber)
+                    else -> null
+                }
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = pillBg,
+                    border = pillBorder
+                ) {
+                    Column(
+                        modifier = Modifier.padding(vertical = 6.dp, horizontal = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "D${dayReward.dayInCycle}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = if (isGemDay) "+${dayReward.gems}G" else "+${dayReward.coins}c",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            ),
+                            color = when {
+                                isCompleted -> palette.successDeep
+                                isGemDay -> palette.skyDeep
+                                else -> MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Single compact row of lifetime Streak Gem Milestones (14d / 30d / 60d / 100d)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            GameCatalog.streakMilestones.forEach { ms ->
+                val isClaimed = ms.streakDays.toString() in claimedMilestones || profile.bestStreak >= ms.streakDays
+                Surface(
+                    modifier = Modifier.weight(1f),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (isClaimed) palette.successSoft else palette.subtleSurface
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "${ms.streakDays}d · +${ms.gems}G",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = JetBrainsMonoFontFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold
+                            ),
+                            color = if (isClaimed) palette.successDeep else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Dedicated top-level Leaderboard tab content in StatsScreen (`StatsSection.LEADERBOARD`).
+ * Modern minimal Coming Soon card featuring the user's equipped mascot (no fake leaderboard data).
+ */
+@Composable
+fun StatsLeaderboardSection(
+    profile: UserProfileEntity,
+    onOpenAuth: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalNumSparkPalette.current
+
+    CleanCard(
+        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("stats_online_leagues_card")
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(124.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                palette.sky.copy(alpha = 0.18f),
+                                palette.emerald.copy(alpha = 0.06f),
+                                Color.Transparent
+                            )
+                        )
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                MascotAvatar2D(
+                    mascotId = profile.equippedMascotId,
+                    mood = PipMood.CHEER,
+                    hatId = profile.equippedHatId,
+                    colorId = profile.equippedColorId,
+                    fxId = profile.equippedFxId,
+                    size = 96.dp,
+                    animated = true
+                )
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "Global Leaderboard",
+                    style = MaterialTheme.typography.headlineSmall.copy(
+                        fontFamily = BricolageFontFamily,
+                        fontWeight = FontWeight.ExtraBold
+                    ),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "Coming Soon",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = JetBrainsMonoFontFamily,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = palette.emeraldDeep
+                )
+                Text(
+                    text = "Live weekly rankings and seasonal leagues are on the way.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.widthIn(max = 280.dp)
+                )
+            }
+
+            Spacer(Modifier.height(2.dp))
+
+            ChunkyButton(
+                text = "Sign In for Launch",
+                containerColor = palette.emerald,
+                contentColor = palette.contentColorFor(palette.emerald),
+                height = 44.dp,
+                horizontalPadding = 22.dp,
+                onClick = {
+                    SoundEffectEngine.playTap()
+                    onOpenAuth()
+                },
+                testTag = "leaderboard_connect_account_btn"
+            )
+        }
+    }
+}
+
+
+

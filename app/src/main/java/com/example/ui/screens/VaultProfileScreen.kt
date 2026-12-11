@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.AcUnit
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Palette
@@ -96,7 +97,10 @@ import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SettingsGearButton
+import com.example.ui.components.StoreHeaderButton
+import com.example.ui.components.UnifiedStatusPill
 import com.example.ui.theme.BricolageFontFamily
+import com.example.util.formatCompactCurrency
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
 import kotlinx.coroutines.delay
@@ -116,6 +120,7 @@ fun VaultProfileScreen(
     onBuyStreakFreeze: () -> Unit,
     onBuyPrestigeStar: () -> Unit,
     onUpdateDisplayName: (String) -> Unit,
+    onOpenStore: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -179,6 +184,7 @@ fun VaultProfileScreen(
         it.isLimitedTime && !it.isTrial &&
             it.id != GameCatalog.AURELIA_MASCOT_ID &&
             it.id != GameCatalog.CINDERELLA_MASCOT_ID &&
+            it.id != GameCatalog.WUKONG_MASCOT_ID &&
             !unlockedRewardIds.contains(it.id)
     }
     val cinderellaShowcaseMascots = visibleMascots.filter {
@@ -186,17 +192,26 @@ fun VaultProfileScreen(
             it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
             !unlockedRewardIds.contains(it.id)
     }
-    val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots)
+    val wukongShowcaseMascots = visibleMascots.filter {
+        !it.isTrial &&
+            it.id == GameCatalog.WUKONG_MASCOT_ID &&
+            !unlockedRewardIds.contains(it.id)
+    }
+    val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
         .map { it.id }
         .toSet()
     val gridMascots = visibleMascots.filterNot { it.id in showcaseMascotIds }
     val filteredRewards = GameCatalog.rewards.filter { reward ->
-        reward.category == selectedCategory && GameCatalog.isRewardVisibleInShop(
-            item = reward,
-            unlockedRewardIds = unlockedRewardIds,
-            firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-            todayEpochDay = todayEpochDay
-        )
+        reward.category == selectedCategory &&
+            (selectedCategory != RewardCategory.COLOR ||
+                reward.id == "color_default" ||
+                reward.exclusiveMascotId == profile.equippedMascotId) &&
+            GameCatalog.isRewardVisibleInShop(
+                item = reward,
+                unlockedRewardIds = unlockedRewardIds,
+                firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
+                todayEpochDay = todayEpochDay
+            )
     }
 
     var ambientSeed by remember { mutableIntStateOf(profile.totalSolved % 5) }
@@ -263,7 +278,20 @@ fun VaultProfileScreen(
                     title = "Studio",
                     subtitle = "Companion & Collectibles",
                     trailing = {
-                        CoinsChip(coins = profile.sparkCoins)
+                        UnifiedStatusPill(
+                            coins = profile.sparkCoins,
+                            gems = profile.sparkGems,
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
+                        )
+                        StoreHeaderButton(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onOpenStore()
+                            }
+                        )
                         SettingsGearButton(
                             onClick = {
                                 SoundEffectEngine.playTap()
@@ -612,6 +640,28 @@ fun VaultProfileScreen(
                     }
                 }
 
+                if (GameCatalog.isWukongEventActive) {
+                    items(wukongShowcaseMascots, key = { "showcase_${it.id}" }) { mascot ->
+                        val unlocked = unlockedRewardIds.contains(mascot.id)
+                        val equipped = profile.equippedMascotId == mascot.id
+                        WukongShowcaseCard(
+                            mascot = mascot,
+                            unlocked = unlocked,
+                            equipped = equipped,
+                            sparkCoins = profile.sparkCoins,
+                            hapticsEnabled = profile.hapticsEnabled,
+                            onBuyOrEquip = {
+                                val canProceed = unlocked || profile.sparkCoins >= mascot.costCoins || mascot.costCoins == 0
+                                if (canProceed) {
+                                    lastEquippedLabel = mascot.name
+                                    equipNonce++
+                                }
+                                onBuyOrEquipMascot(mascot)
+                            }
+                        )
+                    }
+                }
+
                 items(gridMascots.chunked(2)) { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -878,6 +928,52 @@ fun VaultProfileScreen(
                     }
                 }
 
+                if (selectedCategory == RewardCategory.COLOR) {
+                    item(key = "active_mascot_coats_banner") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${activeMascot.name}'s Coats",
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = BricolageFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Saved per buddy · Switch mascot for their looks",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                onClick = {
+                                    SoundEffectEngine.playTap()
+                                    selectedCategory = RewardCategory.MASCOT
+                                },
+                                shape = RoundedCornerShape(50),
+                                color = palette.subtleSurface,
+                                border = BorderStroke(0.9.dp, palette.border.copy(alpha = 0.7f)),
+                                modifier = Modifier.testTag("vault_switch_buddy_coats")
+                            ) {
+                                Text(
+                                    text = "Switch Buddy",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // 2-COLUMN VISUAL COLLECTIBLE GRID: HATS, EFFECTS, THEMES, COATS, TITLES
                 items(filteredRewards.chunked(2)) { pair ->
                     Row(
@@ -910,6 +1006,7 @@ fun VaultProfileScreen(
                                     val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
                                     val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
                                     val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+                                    val isWukongExclusive = item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
                                     val isThemeCategory = item.category == RewardCategory.THEME
                                     val isFullAppTheme = isThemeCategory && item.id != GameCatalog.DEFAULT_THEME_ID
                                     val previewShape = RoundedCornerShape(18.dp)
@@ -946,6 +1043,38 @@ fun VaultProfileScreen(
                                                 ),
                                                 shape = previewShape
                                             )
+                                        item.id == GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID -> Modifier
+                                            .fillMaxWidth()
+                                            .height(80.dp)
+                                            .clip(previewShape)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(Color(0xFF1A080C), Color(0xFF54141D), Color(0xFF9A3412))
+                                                )
+                                            )
+                                            .border(
+                                                width = 1.1.dp,
+                                                brush = Brush.linearGradient(
+                                                    listOf(Color(0xFFFBBF24), Color(0xFFFB7185).copy(alpha = 0.75f))
+                                                ),
+                                                shape = previewShape
+                                            )
+                                        item.id == GameCatalog.WUKONG_THEME_HUAGUOSHAN_ID -> Modifier
+                                            .fillMaxWidth()
+                                            .height(80.dp)
+                                            .clip(previewShape)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(Color(0xFFECFDF5), Color(0xFFD1FAE5), Color(0xFFFEF3C7))
+                                                )
+                                            )
+                                            .border(
+                                                width = 1.dp,
+                                                brush = Brush.linearGradient(
+                                                    listOf(Color(0xFF10B981).copy(alpha = 0.55f), Color(0xFFF59E0B).copy(alpha = 0.55f))
+                                                ),
+                                                shape = previewShape
+                                            )
                                         isFrostExclusive -> Modifier
                                             .fillMaxWidth()
                                             .height(80.dp)
@@ -959,6 +1088,16 @@ fun VaultProfileScreen(
                                             .border(
                                                 width = 1.dp,
                                                 color = Color(0xFFFDE68A).copy(alpha = 0.36f),
+                                                shape = previewShape
+                                            )
+                                        isWukongExclusive -> Modifier
+                                            .fillMaxWidth()
+                                            .height(80.dp)
+                                            .clip(previewShape)
+                                            .background(Color(0xFF230B10))
+                                            .border(
+                                                width = 1.dp,
+                                                color = Color(0xFFFBBF24).copy(alpha = 0.42f),
                                                 shape = previewShape
                                             )
                                         isAureliaExclusive -> Modifier
@@ -997,7 +1136,7 @@ fun VaultProfileScreen(
                                                     else -> "fx_none"
                                                 },
                                                 size = 64.dp,
-                                                animated = equipped || isFrostExclusive || isCinderellaExclusive || isAureliaExclusive
+                                                animated = equipped || isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive
                                             )
                                         } else {
                                             Box(
@@ -1029,9 +1168,12 @@ fun VaultProfileScreen(
                                         } else if (isFullAppTheme) {
                                             Surface(
                                                 shape = RoundedCornerShape(50),
-                                                color = when {
+                                                color = if (item.costGems > 0) {
+                                                    Color(0xFF38BDF8)
+                                                } else when {
                                                     isFrostExclusive -> Color(0xFF67E8F9)
                                                     isCinderellaExclusive -> Color(0xFFFDE68A)
+                                                    isWukongExclusive -> Color(0xFFFBBF24)
                                                     else -> Color(0xFFFBBF24)
                                                 },
                                                 modifier = Modifier
@@ -1039,17 +1181,39 @@ fun VaultProfileScreen(
                                                     .padding(6.dp)
                                             ) {
                                                 Text(
-                                                    text = "APP UI",
+                                                    text = if (item.costGems > 0) "UI · GEM" else "APP UI",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = JetBrainsMonoFontFamily,
                                                         fontWeight = FontWeight.ExtraBold,
                                                         fontSize = 9.sp
                                                     ),
-                                                    color = when {
+                                                    color = if (item.costGems > 0) {
+                                                        Color(0xFF041629)
+                                                    } else when {
                                                         isFrostExclusive -> Color(0xFF041629)
                                                         isCinderellaExclusive -> Color(0xFF221703)
+                                                        isWukongExclusive -> Color(0xFF230A06)
                                                         else -> Color(0xFF251202)
                                                     },
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        } else if (item.costGems > 0) {
+                                            Surface(
+                                                shape = RoundedCornerShape(50),
+                                                color = Color(0xFF38BDF8),
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "GEM",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = JetBrainsMonoFontFamily,
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        fontSize = 9.sp
+                                                    ),
+                                                    color = Color(0xFF041629),
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -1129,20 +1293,38 @@ fun VaultProfileScreen(
                                             modifier = Modifier.fillMaxWidth()
                                         )
                                         else -> {
-                                            val canAfford = profile.sparkCoins >= item.costCoins
-                                            val btnLabel = when {
-                                                item.isGift && item.costCoins == 0 -> "Claim Free"
-                                                item.costCoins == 0 -> "Try"
-                                                else -> "${item.costCoins}c"
+                                            val isGemPriced = item.costGems > 0
+                                            val isFreeItem = item.costCoins == 0 && item.costGems == 0
+                                            val canAfford = if (isGemPriced) {
+                                                profile.sparkGems >= item.costGems
+                                            } else {
+                                                profile.sparkCoins >= item.costCoins
                                             }
-                                            val itemBg = if (item.costCoins == 0) palette.emerald else if (canAfford) palette.amber else palette.subtleSurface
+                                            val btnLabel = when {
+                                                item.isGift && isFreeItem -> "Claim Free"
+                                                isFreeItem -> "Try"
+                                                isGemPriced -> formatCompactCurrency(item.costGems)
+                                                else -> "${formatCompactCurrency(item.costCoins)}c"
+                                            }
+                                            val itemBg = when {
+                                                isFreeItem -> palette.emerald
+                                                isGemPriced && canAfford -> Color(0xFF0284C7)
+                                                canAfford -> palette.amber
+                                                else -> palette.subtleSurface
+                                            }
+                                            val itemContent = when {
+                                                isGemPriced && canAfford -> Color.White
+                                                canAfford || isFreeItem -> palette.contentColorFor(itemBg)
+                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                            }
                                             ChunkyButton(
                                                 text = btnLabel,
                                                 containerColor = itemBg,
-                                                contentColor = if (canAfford || item.costCoins == 0) palette.contentColorFor(itemBg) else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                contentColor = itemContent,
+                                                leadingIcon = if (isGemPriced) Icons.Rounded.Diamond else null,
                                                 height = 38.dp,
                                                 onClick = {
-                                                    if (canAfford || item.costCoins == 0) {
+                                                    if (canAfford || isFreeItem) {
                                                         lastEquippedLabel = item.name
                                                         equipNonce++
                                                         studioSpeech = CompanionVoice.outfitReaction(

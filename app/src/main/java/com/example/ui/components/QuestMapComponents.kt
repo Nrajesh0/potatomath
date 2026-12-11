@@ -1237,16 +1237,18 @@ fun ChapterAtlasModalSheet(
 
             Spacer(Modifier.height(10.dp))
 
-            // 5-Arc section filter chips
-            val arcFilters = remember {
-                listOf(
-                    0 to "All (20)",
-                    1 to "Arc I · Ch 1–4",
-                    2 to "Arc II · Ch 5–8",
-                    3 to "Arc III · Ch 9–12",
-                    4 to "Arc IV · Ch 13–16",
-                    5 to "Arc V · Ch 17–20"
-                )
+            // Arc section filter chips (Season 1 = Arcs I–III; Season 2 unlocks Arcs IV–V)
+            val arcFilters = remember(chapterMetas.size) {
+                buildList {
+                    add(0 to "All (${chapterMetas.size})")
+                    add(1 to "Arc I · Ch 1–4")
+                    add(2 to "Arc II · Ch 5–8")
+                    add(3 to "Arc III · Ch 9–12")
+                    if (QuestCampaignCatalog.SEASON_2_ENABLED) {
+                        add(4 to "Arc IV · Ch 13–16")
+                        add(5 to "Arc V · Ch 17–20")
+                    }
+                }
             }
             var selectedArc by remember { mutableIntStateOf(0) }
             val filteredMetas = remember(chapterMetas, selectedArc) {
@@ -1416,6 +1418,54 @@ fun ChapterAtlasModalSheet(
                                         contentDescription = "Locked",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
                                         modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (!QuestCampaignCatalog.SEASON_2_ENABLED && selectedArc == 0) {
+                    item(key = "atlas_season_2_teaser") {
+                        Surface(
+                            shape = RoundedCornerShape(16.dp),
+                            color = palette.indigoSoft,
+                            border = BorderStroke(1.dp, palette.indigo.copy(alpha = 0.4f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("atlas_season_2_teaser")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(palette.indigo),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = "Season 2 coming soon",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Season 2 · Coming Soon",
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = "New worlds & bosses brewing ✨",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
