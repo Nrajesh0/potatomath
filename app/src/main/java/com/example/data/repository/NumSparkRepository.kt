@@ -203,8 +203,7 @@ class NumSparkRepository(
             earnedGems = maxOf(p.earnedGems, serverEarnedGems),
             spentGems = maxOf(p.spentGems, serverSpentGems),
             sparkCoins = serverSparkCoins.coerceAtLeast(0),
-            sparkGems = serverSparkGems.coerceAtLeast(0),
-            localRevision = p.localRevision + 1L
+            sparkGems = serverSparkGems.coerceAtLeast(0)
         )
         if (updated != p) {
             dao.upsertLocalProfileMutation(updated)
@@ -1108,7 +1107,8 @@ class NumSparkRepository(
                 ) {
                     gemsEarned += milestone.gems
                     if (milestone.bonusFreezes > 0) {
-                        nextStreakFreezes += milestone.bonusFreezes
+                        nextStreakFreezes = (nextStreakFreezes + milestone.bonusFreezes)
+                            .coerceAtMost(GameCatalog.STREAK_FREEZE_MAX)
                     }
                     sessionEvents += CurrencyChangeEventEntity(
                         eventId = "ev_sm_${milestone.streakDays}_${UUID.randomUUID().toString().take(6)}",

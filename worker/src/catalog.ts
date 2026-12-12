@@ -671,6 +671,11 @@ export function evidencePaths(ev: IncomingCurrencyEvent): string[] {
       paths.push(`missions/W_${ev.sourceId}_${mission}`);
     }
   }
+  if (ev.sourceType === "DAILY_MILESTONE_CHEST" && Number.isSafeInteger(ev.epochDay) && ev.epochDay > 0) {
+    for (const mission of ["1_solve", "2_accuracy", "3_game"]) {
+      paths.push(`missions/D_${ev.epochDay}_${mission}`);
+    }
+  }
   if (ev.sourceType === "MISTAKE_MASTERY" && ev.sourceId.length <= 128 && ev.sourceIdHash) {
     paths.push(`mistakes/m_${ev.sourceIdHash.slice(0, 24)}`);
   }
@@ -794,9 +799,12 @@ export function validateActivity(
       const match = /^([DW])_(\d{1,6})_([123]_[a-z]+)$/.exec(ev.sourceId);
       const mission = evidence.get(`missions/${ev.sourceId}`);
       const group = ev.sourceType === "DAILY_MISSION" ? "D" : "W";
+      const expectedPeriod = group === "D" ? ev.epochDay : Math.floor((ev.epochDay + 3) / 7);
+      const missionPeriod = match ? Number(match[2]) : NaN;
+      const periodMatches = missionPeriod === expectedPeriod || missionPeriod === expectedPeriod - 1;
       if (
         match?.[1] !== group ||
-        Number(match[2]) !== (group === "D" ? ev.epochDay : Math.floor((ev.epochDay + 3) / 7)) ||
+        !periodMatches ||
         mission?.claimed !== true ||
         Number(mission.currentCount) < (MISSION_TARGETS[`${group}:${match[3]}`] ?? Infinity)
       ) {
@@ -806,12 +814,16 @@ export function validateActivity(
     }
     case "WEEKLY_ALL_MISSIONS_GEM": {
       const week = Math.floor((ev.epochDay + 3) / 7);
-      const completed = ["1_solve", "2_games", "3_quests"].every((mission) => {
-        const saved = evidence.get(`missions/W_${week}_${mission}`);
-        return saved?.claimed === true && Number(saved.currentCount) >= MISSION_TARGETS[`W:${mission}`];
-      });
-      return Number(ev.sourceId) === week && completed
-        ? claim(`weekly_all_missions:${week}`)
+      const sourceWeek = Number(ev.sourceId);
+      const weekMatches = Number.isInteger(sourceWeek) && (sourceWeek === week || sourceWeek === week - 1);
+      const completed =
+        weekMatches &&
+        ["1_solve", "2_games", "3_quests"].every((mission) => {
+          const saved = evidence.get(`missions/W_${sourceWeek}_${mission}`);
+          return saved?.claimed === true && Number(saved.currentCount) >= MISSION_TARGETS[`W:${mission}`];
+        });
+      return completed
+        ? claim(`weekly_all_missions:${sourceWeek}`)
         : reject("All three weekly missions must be completed.");
     }
     case "CHAPTER_CHEST": {
@@ -823,13 +835,19 @@ export function validateActivity(
     case "DAILY_MILESTONE_CHEST": {
       const mask = Number(profile?.dailyWorkoutStepsMask ?? 0);
       const steps = Number(Boolean(mask & 1)) + Number(Boolean(mask & 2)) + Number(Boolean(mask & 4));
+      const completedMissions = (["1_solve", "2_accuracy", "3_game"] as const).filter((mission) => {
+        const saved = evidence.get(`missions/D_${ev.epochDay}_${mission}`);
+        return Number(saved?.currentCount ?? 0) >= MISSION_TARGETS[`D:${mission}`];
+      }).length;
       const chestKey = `daily_milestone_${ev.epochDay}_${ev.sourceId}`;
       const recordedInChests =
         Array.isArray(profile?.claimedChestIds) && profile.claimedChestIds.includes(chestKey);
       const matchingWorkoutDay = Number(profile?.dailyWorkoutEpochDay ?? 0) === ev.epochDay;
+      const tier = Number(ev.sourceId);
+      const totalMilestones = Math.max(matchingWorkoutDay ? steps : 0, completedMissions);
       const chestEligible =
-        (recordedInChests && (!matchingWorkoutDay || steps >= Number(ev.sourceId))) ||
-        (matchingWorkoutDay && steps >= Number(ev.sourceId));
+        totalMilestones >= tier ||
+        (recordedInChests && !matchingWorkoutDay);
       return chestEligible
         ? claim(`daily_milestone:${ev.epochDay}:${ev.sourceId}`)
         : reject("The daily milestone is incomplete.");

@@ -182,10 +182,12 @@ fun MemoryVaultScreen(
             feedbackCorrect = null
             questionShownAt = System.currentTimeMillis()
         } else {
-            val coins = (drillCorrect * 2 + drillInstantCount).coerceAtLeast(8)
-            val xp = (drillCorrect * 4 + 12)
-            onGrantBonus(coins, xp, drillCorrect, 2, null)
-            SoundEffectEngine.playVictory()
+            if (drillCorrect > 0) {
+                val coins = (drillCorrect * 2 + drillInstantCount).coerceAtLeast(8)
+                val xp = (drillCorrect * 4 + 12)
+                onGrantBonus(coins, xp, drillCorrect, 2, null)
+                SoundEffectEngine.playVictory()
+            }
             mode = VaultMode.SUMMARY
         }
     }

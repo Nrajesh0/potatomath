@@ -204,10 +204,23 @@ function memoryFirestore(initial) {
     docs,
     getDoc: async (path) => snapshot(path),
     batchGet: async (paths) => paths.map(snapshot),
-    queryCollection: async (collection, filters, limit) => [...docs.keys()].filter((path) =>
-      path.slice(0, path.lastIndexOf("/")) === collection &&
-      filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : docs.get(path)[field] <= value)
-    ).slice(0, limit).map(snapshot),
+    queryCollection: async (collection, filters, limit, descending = []) => {
+      const matched = [...docs.keys()].filter((path) =>
+        path.slice(0, path.lastIndexOf("/")) === collection &&
+        filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : docs.get(path)[field] <= value)
+      );
+      if (Array.isArray(descending) && descending.length > 0) {
+        matched.sort((a, b) => {
+          for (const field of descending) {
+            const av = Number(docs.get(a)?.[field] ?? 0);
+            const bv = Number(docs.get(b)?.[field] ?? 0);
+            if (av !== bv) return bv - av;
+          }
+          return 0;
+        });
+      }
+      return matched.slice(0, limit).map(snapshot);
+    },
     listCollectionIds: async () => [],
     deleteDocs: async (paths) => paths.forEach((path) => docs.delete(path)),
     setDoc: async (path, data) => docs.set(path, { ...docs.get(path), ...data }),
@@ -584,4 +597,180 @@ test("wallet rejects ambiguous batches without writing an incomplete ledger", as
   }
   assert.equal(db.docs.get("users/alice").sparkCoins,100);
   assert(![...db.docs.keys()].some(k=>k.includes("/currency_events/")));
+});
+
+test("daily milestone chest accepts completed daily missions without workout steps and holds unearned tiers", async () => {
+  const today = Math.floor(Date.now() / 86400000);
+  const db = memoryFirestore({
+    "users/alice": { sparkCoins: 100, sparkGems: 0, dailyWorkoutEpochDay: today, dailyWorkoutStepsMask: 0 },
+    [`users/alice/missions/D_${today}_1_solve`]: { claimed: true, currentCount: 40, targetCount: 40 },
+    [`users/alice/missions/D_${today}_2_accuracy`]: { claimed: false, currentCount: 1, targetCount: 1 },
+    [`users/alice/missions/D_${today}_3_game`]: { claimed: false, currentCount: 0, targetCount: 1 },
+  });
+  const ok = await workerMod.handleSyncCloudWallet(db, "alice", {
+    events: [{
+      eventId: "ev_chest_2",
+      direction: "EARN",
+      sourceType: "DAILY_MILESTONE_CHEST",
+      sourceId: "2",
+      claimKey: `daily_milestone:${today}:2`,
+      coinsDelta: 50,
+      gemsDelta: 0,
+      epochDay: today,
+      createdAtMillis: Date.now(),
+      metadataJson: "{}",
+    }],
+  });
+  assert.deepEqual(ok.acceptedEventIds, ["ev_chest_2"]);
+  assert.deepEqual(ok.heldEventIds, []);
+
+  const held = await workerMod.handleSyncCloudWallet(db, "alice", {
+    events: [{
+      eventId: "ev_chest_3",
+      direction: "EARN",
+      sourceType: "DAILY_MILESTONE_CHEST",
+      sourceId: "3",
+      claimKey: `daily_milestone:${today}:3`,
+      coinsDelta: 100,
+      gemsDelta: 0,
+      epochDay: today,
+      createdAtMillis: Date.now(),
+      metadataJson: "{}",
+    }],
+  });
+  assert.deepEqual(held.acceptedEventIds, []);
+  assert.deepEqual(held.heldEventIds, ["ev_chest_3"]);
+});
+
+test("daily and weekly mission claims survive midnight and week rollover while rejecting older periods", async () => {
+  const today = Math.floor(Date.now() / 86400000);
+  const yesterday = today - 1;
+  const twoDaysAgo = today - 2;
+  const thisWeek = Math.floor((today + 3) / 7);
+  const lastWeek = thisWeek - 1;
+  const db = memoryFirestore({
+    "users/alice": { sparkCoins: 100, sparkGems: 0 },
+    [`users/alice/missions/D_${yesterday}_1_solve`]: { claimed: true, currentCount: 40, targetCount: 40 },
+    [`users/alice/missions/D_${twoDaysAgo}_1_solve`]: { claimed: true, currentCount: 40, targetCount: 40 },
+    [`users/alice/missions/W_${lastWeek}_1_solve`]: { claimed: true, currentCount: 300, targetCount: 300 },
+    [`users/alice/missions/W_${lastWeek}_2_games`]: { claimed: true, currentCount: 5, targetCount: 5 },
+    [`users/alice/missions/W_${lastWeek}_3_quests`]: { claimed: true, currentCount: 3, targetCount: 3 },
+  });
+  const reply = await workerMod.handleSyncCloudWallet(db, "alice", {
+    events: [
+      {
+        eventId: "ev_dm_prev",
+        direction: "EARN",
+        sourceType: "DAILY_MISSION",
+        sourceId: `D_${yesterday}_1_solve`,
+        claimKey: `mission:D_${yesterday}_1_solve`,
+        coinsDelta: 40,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: Date.now(),
+        metadataJson: "{}",
+      },
+      {
+        eventId: "ev_dm_old",
+        direction: "EARN",
+        sourceType: "DAILY_MISSION",
+        sourceId: `D_${twoDaysAgo}_1_solve`,
+        claimKey: `mission:D_${twoDaysAgo}_1_solve`,
+        coinsDelta: 40,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: Date.now(),
+        metadataJson: "{}",
+      },
+      {
+        eventId: "ev_wm_prev",
+        direction: "EARN",
+        sourceType: "WEEKLY_MISSION",
+        sourceId: `W_${lastWeek}_1_solve`,
+        claimKey: `mission:W_${lastWeek}_1_solve`,
+        coinsDelta: 180,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: Date.now(),
+        metadataJson: "{}",
+      },
+      {
+        eventId: "ev_wall_prev",
+        direction: "EARN",
+        sourceType: "WEEKLY_ALL_MISSIONS_GEM",
+        sourceId: String(lastWeek),
+        claimKey: `weekly_all_missions:${lastWeek}`,
+        coinsDelta: 0,
+        gemsDelta: 10,
+        epochDay: today,
+        createdAtMillis: Date.now(),
+        metadataJson: "{}",
+      },
+    ],
+  });
+  assert.deepEqual(reply.acceptedEventIds, ["ev_dm_prev", "ev_wm_prev", "ev_wall_prev"]);
+  assert.deepEqual(reply.heldEventIds, ["ev_dm_old"]);
+});
+
+test("reconcilePlayPurchases processes bounded batches and reports remaining work", async (t) => {
+  const db = memoryFirestore({ "users/alice": { sparkGems: 0, purchasedGems: 0 } });
+  for (let i = 0; i < 8; i++) {
+    const token = `pending_tok_${i}`;
+    const hash = await catalog.sha256Hex(token);
+    db.docs.set(`users/alice/pending_purchases/${hash}`, {
+      userId: "alice",
+      tokenHash: hash,
+      productId: "pack_gems_starter",
+      purchaseToken: token,
+      state: "PENDING",
+    });
+  }
+  t.mock.method(globalThis, "fetch", async () => playResponse(0));
+
+  const first = await workerMod.handleReconcilePlayPurchases(playEnv, db, async () => "test", "alice", {
+    purchases: [],
+  });
+  assert.equal(first.processedPendingCount, workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
+  assert.equal(first.newlyCreditedCount, workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
+  assert.equal(first.hasMore, true);
+  assert.equal(first.remainingCount, 2);
+
+  const second = await workerMod.handleReconcilePlayPurchases(playEnv, db, async () => "test", "alice", {
+    purchases: [],
+  });
+  assert.equal(second.processedPendingCount, 2);
+  assert.equal(second.newlyCreditedCount, 2);
+  assert.equal(second.hasMore, false);
+  assert.equal(second.remainingCount, 0);
+  assert.equal(db.docs.get("users/alice").purchasedGems, 8 * 80);
+});
+
+test("overspend conflict query returns the newest active spends first", async () => {
+  const initial = {
+    "users/alice": {
+      sparkCoins: 0,
+      sparkGems: 0,
+      earnedGems: 50,
+      spentGems: 350,
+      pendingSpendConflict: true,
+    },
+  };
+  for (let i = 1; i <= 35; i++) {
+    initial[`users/alice/currency_events/spend_${String(i).padStart(2, "0")}`] = {
+      eventId: `spend_${String(i).padStart(2, "0")}`,
+      direction: "SPEND",
+      syncStatus: "ACCEPTED",
+      sourceType: "STREAK_FREEZE_BUY",
+      sourceId: `freeze_${i}`,
+      coinsDelta: 0,
+      gemsDelta: 10,
+      createdAtMillis: i * 1000,
+    };
+  }
+  const db = memoryFirestore(initial);
+  const reply = await workerMod.handleSyncCloudWallet(db, "alice", { events: [] });
+  assert.equal(reply.hasOverspendConflict, true);
+  assert.equal(reply.conflictingSpends.length, 30);
+  assert.equal(reply.conflictingSpends[0].eventId, "spend_35");
+  assert.equal(reply.conflictingSpends.at(-1).eventId, "spend_06");
 });

@@ -1243,36 +1243,76 @@ class CloudSyncRepository(
             val uid = requireUserId()
             val profileSnapshot = localDao.getProfileOnce() ?: UserProfileEntity()
             val revisionSnapshot = profileSnapshot.localRevision
-            val payload = hashMapOf(
-                "purchases" to activePlayPurchases.map { (productId, token) ->
-                    hashMapOf("productId" to productId, "purchaseToken" to token)
-                }
-            )
-            val response = WorkerApiClient.callFunction(
-                baseUrl = workerBaseUrl,
-                functionName = "reconcilePlayPurchases",
-                payload = payload,
-                auth = auth,
-                expectedUid = accountUid
-            )
-            val refundedInResponse = (response["refundedTokenHashes"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+            val incomingChunks = if (activePlayPurchases.isEmpty()) {
+                listOf(emptyList())
+            } else {
+                activePlayPurchases.chunked(6)
+            }
+            var response: Map<String, Any?> = emptyMap()
+            var totalNewlyCredited = 0
+            val refundedInResponse = mutableListOf<String>()
+            val pendingProducts = mutableListOf<String>()
+
+            suspend fun callReconcileBatch(batch: List<Pair<String, String>>): Map<String, Any?> {
+                val payload = hashMapOf(
+                    "purchases" to batch.map { (productId, token) ->
+                        hashMapOf("productId" to productId, "purchaseToken" to token)
+                    }
+                )
+                return WorkerApiClient.callFunction(
+                    baseUrl = workerBaseUrl,
+                    functionName = "reconcilePlayPurchases",
+                    payload = payload,
+                    auth = auth,
+                    expectedUid = accountUid
+                )
+            }
+
+            fun recordBatchResult(batchResp: Map<String, Any?>): Boolean {
+                response = batchResp
+                val batchCredited = (batchResp["newlyCreditedCount"] as? Number)?.toInt() ?: 0
+                val batchRefunded = (batchResp["refundedTokenHashes"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                val batchPending = (batchResp["pendingProductIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                totalNewlyCredited += batchCredited
+                refundedInResponse += batchRefunded
+                pendingProducts += batchPending
+                return batchCredited > 0 || batchRefunded.isNotEmpty()
+            }
+
+            var madeProgress = false
+            for (chunk in incomingChunks) {
+                madeProgress = recordBatchResult(callReconcileBatch(chunk)) || madeProgress
+            }
+            var drainRounds = 0
+            var shouldTryPendingDrain = activePlayPurchases.isNotEmpty() || madeProgress
+            while ((response["hasMore"] as? Boolean == true) && shouldTryPendingDrain && drainRounds < 4) {
+                drainRounds++
+                shouldTryPendingDrain = recordBatchResult(callReconcileBatch(emptyList()))
+            }
+
+            val distinctRefundedInResponse = refundedInResponse.distinct()
+            val distinctPendingProducts = pendingProducts.distinct()
             val cloudRefunds = db.collection("users").document(uid).collection("receipts")
                 .where(Filter.or(Filter.equalTo("refunded", true), Filter.greaterThan("refundedQuantity", 0L)))
                 .get(Source.SERVER).await().documents
             requireUserId()
             // Receipt reads can observe a refund committed after the HTTP response.
             // Only apply wallet totals read at least as recently as those receipts.
-            val map = if (cloudRefunds.isEmpty() && refundedInResponse.isEmpty()) response else {
+            val map = if (cloudRefunds.isEmpty() && distinctRefundedInResponse.isEmpty()) response else {
                 val latest = db.collection("users").document(uid).get(Source.SERVER).await()
                 requireUserId()
-                val wallet = requireNotNull(latest.data)
-                check(wallet["deletingAccount"] != true)
-                requireWalletTotals(wallet)
-                response + wallet.filterKeys { it in setOf("earnedCoins", "earnedGems", "spentCoins", "spentGems",
-                    "heldCoins", "heldGems", "heldReason", "pendingSpendConflict") } + mapOf(
-                    "serverSparkCoins" to wallet["sparkCoins"], "serverSparkGems" to wallet["sparkGems"],
-                    "serverPurchasedCoins" to wallet["purchasedCoins"], "serverPurchasedGems" to wallet["purchasedGems"]
-                )
+                val wallet = latest.data
+                if (wallet == null) {
+                    response
+                } else {
+                    check(wallet["deletingAccount"] != true)
+                    requireWalletTotals(wallet)
+                    response + wallet.filterKeys { it in setOf("earnedCoins", "earnedGems", "spentCoins", "spentGems",
+                        "heldCoins", "heldGems", "heldReason", "pendingSpendConflict") } + mapOf(
+                        "serverSparkCoins" to wallet["sparkCoins"], "serverSparkGems" to wallet["sparkGems"],
+                        "serverPurchasedCoins" to wallet["purchasedCoins"], "serverPurchasedGems" to wallet["purchasedGems"]
+                    )
+                }
             }
             requireWalletTotals(map + mapOf(
                 "sparkCoins" to map["serverSparkCoins"], "sparkGems" to map["serverSparkGems"],
@@ -1280,7 +1320,7 @@ class CloudSyncRepository(
             ))
             val knownRefunds = localDao.getAllCreditedPurchasesOnce()
                 .filter { it.purchaseState == "REFUNDED" }.mapTo(mutableSetOf()) { it.tokenHash }
-            val refundedHashes = (refundedInResponse + cloudRefunds.filter { it.getBoolean("refunded") == true }
+            val refundedHashes = (distinctRefundedInResponse + cloudRefunds.filter { it.getBoolean("refunded") == true }
                 .map { it.id }).distinct().filterNot { it in knownRefunds }
             val partialAdjustments = cloudRefunds.filter { it.getBoolean("refunded") != true }.mapNotNull { doc ->
                 val old = localDao.getCreditedPurchaseOnce(doc.id) ?: return@mapNotNull null
@@ -1289,8 +1329,7 @@ class CloudSyncRepository(
                 val gems = ((doc.getLong("gemsAdded") ?: 0L) - (doc.getLong("gemsRefunded") ?: 0L)).toInt().coerceAtLeast(0)
                 old.copy(coinsCredited = coins, gemsCredited = gems).takeIf { it != old }
             }
-            val pendingProducts = (map["pendingProductIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-            val newlyCredited = (map["newlyCreditedCount"] as? Number)?.toInt() ?: 0
+            val newlyCredited = totalNewlyCredited
             val serverPurchasedCoins = (map["serverPurchasedCoins"] as? Number)?.toInt() ?: profileSnapshot.purchasedCoinsSynced
             val serverPurchasedGems = (map["serverPurchasedGems"] as? Number)?.toInt() ?: profileSnapshot.purchasedGemsSynced
             val purchaseBalanceChanged = ((map["earnedCoins"] as? Number)?.toInt() ?: 0) > profileSnapshot.earnedCoins ||
@@ -1324,7 +1363,7 @@ class CloudSyncRepository(
             Result.success(
                 PlayReconcileSummary(
                     newlyCreditedCount = newlyCredited,
-                    pendingProductIds = pendingProducts,
+                    pendingProductIds = distinctPendingProducts,
                     refundedTokenHashes = refundedHashes,
                     serverSparkCoins = (map["serverSparkCoins"] as? Number)?.toInt() ?: profileSnapshot.sparkCoins,
                     serverSparkGems = (map["serverSparkGems"] as? Number)?.toInt() ?: profileSnapshot.sparkGems,
@@ -1497,8 +1536,8 @@ class CloudSyncRepository(
     private fun resolveSpendLabel(sourceType: String, sourceId: String): String = when (sourceType) {
         "MASCOT_PURCHASE" -> GameCatalog.mascots.firstOrNull { it.id == sourceId }?.name ?: sourceId
         "REWARD_PURCHASE" -> GameCatalog.rewards.firstOrNull { it.id == sourceId }?.name ?: sourceId
-        "STREAK_FREEZE" -> "Streak Freeze"
-        "PRESTIGE_STAR" -> "Mastery Star"
+        "STREAK_FREEZE", "STREAK_FREEZE_BUY" -> "Streak Freeze"
+        "PRESTIGE_STAR", "PRESTIGE_STAR_BUY" -> "Mastery Star"
         else -> sourceId.ifBlank { sourceType }
     }
 

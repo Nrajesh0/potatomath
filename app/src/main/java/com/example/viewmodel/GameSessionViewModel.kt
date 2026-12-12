@@ -118,6 +118,7 @@ class GameSessionViewModel(
     private var lastRecordedAnswerOffsetMs: Long = 0L
     private var lastWrongTyped: String? = null
     private var hasRecordedSession = false
+    private var pausedDuringConnect = false
 
     fun startSession(
         mode: GameMode,
@@ -140,6 +141,7 @@ class GameSessionViewModel(
         lastRecordedAnswerOffsetMs = 0L
         lastWrongTyped = null
         hasRecordedSession = false
+        pausedDuringConnect = false
 
         val isDailySeeded = mode == GameMode.DAILY_CHALLENGE
         if (isDailySeeded) {
@@ -271,7 +273,7 @@ class GameSessionViewModel(
                 if (_uiState.value.isFinished) return@launch
                 clock.reset()
                 clock.setPaused(_uiState.value.isPaused)
-                if (challenge == null || _uiState.value.isPaused) {
+                if (challenge == null || _uiState.value.isPaused || pausedDuringConnect) {
                     _uiState.update { it.copy(rankedStatus = RankedRunStatus.SUBMISSION_FAILED) }
                 } else {
                     activeChallengeId = challenge.challengeId
@@ -336,7 +338,10 @@ class GameSessionViewModel(
 
     fun setPaused(paused: Boolean) {
         if (_uiState.value.isFinished) return
-        if (paused && activeChallengeId != null) {
+        if (paused && (activeChallengeId != null || _uiState.value.rankedStatus == RankedRunStatus.CONNECTING)) {
+            if (_uiState.value.rankedStatus == RankedRunStatus.CONNECTING) {
+                pausedDuringConnect = true
+            }
             activeChallengeId = null
             _uiState.update { it.copy(rankedStatus = RankedRunStatus.SUBMISSION_FAILED) }
         }

@@ -370,6 +370,8 @@ interface NumSparkDao {
         refundedHashes: List<String> = emptyList(),
         partialAdjustments: List<CreditedPurchaseEntity> = emptyList()
     ): Boolean {
+        val initialProfile = getProfileOnce() ?: return false
+        val hadNoConcurrentLocalEdit = initialProfile.localRevision == expectedRevision
         refundedHashes.forEach { applyRefundedPlayPurchaseAtomically(it, "") }
         partialAdjustments.forEach { row ->
             val old = getCreditedPurchaseOnce(row.tokenHash)
@@ -410,12 +412,12 @@ interface NumSparkDao {
         val nextEarnedGems = (serverEarnedGems + concurrentEarnGems).coerceAtLeast(0)
         val nextSpentGems = (serverSpentGems + concurrentSpendGems).coerceAtLeast(0)
 
-        val nextCoins = if (p.localRevision == expectedRevision && concurrentPending.isEmpty()) {
+        val nextCoins = if (hadNoConcurrentLocalEdit && concurrentPending.isEmpty()) {
             serverSparkCoins.coerceAtLeast(0)
         } else {
             (100 + nextPurchasedCoins + nextEarnedCoins - nextSpentCoins).coerceAtLeast(0)
         }
-        val nextGems = if (p.localRevision == expectedRevision && concurrentPending.isEmpty()) {
+        val nextGems = if (hadNoConcurrentLocalEdit && concurrentPending.isEmpty()) {
             serverSparkGems.coerceAtLeast(0)
         } else {
             (nextPurchasedGems + nextEarnedGems - nextSpentGems).coerceAtLeast(0)
@@ -438,7 +440,7 @@ interface NumSparkDao {
         if (updated != p) {
             upsertProfile(updated)
         }
-        return p.localRevision == expectedRevision
+        return hadNoConcurrentLocalEdit
     }
 
     @Transaction

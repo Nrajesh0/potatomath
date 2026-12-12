@@ -560,7 +560,9 @@ export async function handleVerifyPlayPurchase(
   };
 }
 
-async function handleReconcilePlayPurchases(
+export const MAX_RECONCILE_TOKENS_PER_CALL = 6;
+
+export async function handleReconcilePlayPurchases(
   env: Env,
   db: FirestoreRestClient,
   getToken: () => Promise<string>,
@@ -576,14 +578,6 @@ async function handleReconcilePlayPurchases(
   }
   const pendingSnap = await db.queryCollection(`${userPath}/pending_purchases`, [], 20);
   const candidateTokens = new Map<string, { productId: string; purchaseToken: string }>();
-  pendingSnap.forEach((doc) => {
-    const d = doc.data() ?? {};
-    const productId = String(d.productId ?? "").trim();
-    const purchaseToken = String(d.purchaseToken ?? "").trim();
-    if (Object.hasOwn(PACK_REWARDS, productId) && purchaseToken) {
-      candidateTokens.set(doc.id, { productId, purchaseToken });
-    }
-  });
 
   const incoming = Array.isArray(data.purchases)
     ? (data.purchases as Array<{ productId?: unknown; purchaseToken?: unknown }>).slice(0, 20)
@@ -596,6 +590,20 @@ async function handleReconcilePlayPurchases(
     }
   }
 
+  pendingSnap.forEach((doc) => {
+    const d = doc.data() ?? {};
+    const productId = String(d.productId ?? "").trim();
+    const purchaseToken = String(d.purchaseToken ?? "").trim();
+    if (Object.hasOwn(PACK_REWARDS, productId) && purchaseToken && !candidateTokens.has(doc.id)) {
+      candidateTokens.set(doc.id, { productId, purchaseToken });
+    }
+  });
+
+  const allCandidates = [...candidateTokens.entries()];
+  const batchCandidates = allCandidates.slice(0, MAX_RECONCILE_TOKENS_PER_CALL);
+  const remainingCount = Math.max(0, allCandidates.length - batchCandidates.length);
+  const hasMore = remainingCount > 0;
+
   const accessToken = await getToken();
   let newlyCreditedCount = 0;
   let pendingCount = 0;
@@ -603,7 +611,7 @@ async function handleReconcilePlayPurchases(
   const refundedTokenHashes: string[] = [];
   const pendingProductIds: string[] = [];
 
-  for (const [tokenHash, candidate] of candidateTokens.entries()) {
+  for (const [tokenHash, candidate] of batchCandidates) {
     try {
       const verification = await getPlayProductPurchase(
         accessToken,
@@ -770,7 +778,9 @@ async function handleReconcilePlayPurchases(
   const finalUserSnap = await db.getDoc(userPath);
   const uData = finalUserSnap.data();
   return {
-    processedPendingCount: candidateTokens.size,
+    processedPendingCount: batchCandidates.length,
+    hasMore,
+    remainingCount,
     newlyCreditedCount,
     pendingCount,
     refundedCount,
@@ -952,7 +962,8 @@ export async function handleSyncCloudWallet(
               { field: "direction", op: "EQUAL", value: "SPEND" },
               { field: "syncStatus", op: "EQUAL", value: "ACCEPTED" },
             ],
-            100
+            100,
+            ["createdAtMillis"]
           )
         : Promise.resolve([]),
       staticPaths.length > 0 ? tx.getAll(...staticPaths) : Promise.resolve([]),
