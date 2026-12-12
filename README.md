@@ -42,6 +42,16 @@ The app uses Kotlin, Jetpack Compose, and Room. Install JDK 21 and Android SDK 3
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
+For performance testing, use the optimized developer APK. It inherits the Play build’s R8 and resource shrinking settings and keeps the developer codes and companion previews. The debug and developer variants share the same app ID and signing configuration. Use the same developer keystore to update an existing installation.
+
+```sh
+mkdir -p app/src/developer
+cp app/src/debug/google-services.json app/src/developer/google-services.json
+./gradlew :app:assembleDeveloper
+```
+
+The APK is in `app/build/outputs/apk/developer/app-developer.apk`. Use `assembleDebug` for debugger access.
+
 ## Android builds in GitHub Actions
 
 The **Android Play and Developer Builds** workflow runs when a push to `main` raises `versionCode` in `app/build.gradle.kts`. You can also run it from the **Actions** tab. Both downloads are attached to the workflow run and its GitHub Release. The developer APK is published first as a prerelease. After the signed Play bundle passes verification, it is attached and the release is marked complete. A signing failure leaves the developer APK available in the prerelease.
@@ -49,7 +59,7 @@ The **Android Play and Developer Builds** workflow runs when a push to `main` ra
 | Download | Application ID | Use |
 | --- | --- | --- |
 | Play bundle (`.aab`) | `com.byrj.potato` | Upload to Play Console. Freya is available during her event window. |
-| Developer APK (`.apk`) | `com.byrj.potato.dev` | Install alongside the Play app to test Ella and Aurelia using the developer promo codes. |
+| Developer APK (`.apk`) | `com.byrj.potato.dev` | Test performance and unlock preview companions using developer promo codes. Installs alongside the Play app. |
 
 Set `FIREBASE_DEV_CONFIG_BASE64` and `FIREBASE_PLAY_CONFIG_BASE64` to the base64-encoded Firebase Android configurations for the two packages. Both must match the Firebase project in `worker/wrangler.toml`.
 

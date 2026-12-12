@@ -654,7 +654,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     }
 
     fun redeemCode(code: String) {
-        if (!BuildConfig.DEBUG) return
+        if (!BuildConfig.DEVELOPER_FEATURES) return
         viewModelScope.launch {
             when (val result = repository.redeemCode(code)) {
                 is com.example.data.repository.RedeemCodeResult.CoinsGranted -> {

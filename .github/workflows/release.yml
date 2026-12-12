@@ -140,8 +140,9 @@ jobs:
             exit 1
           fi
           umask 077
-          mkdir -p app/src/debug app/src/release
+          mkdir -p app/src/debug app/src/developer app/src/release
           printf '%s' "$FIREBASE_DEV_CONFIG_BASE64" | tr -d '[:space:]' | base64 --decode > app/src/debug/google-services.json
+          cp app/src/debug/google-services.json app/src/developer/google-services.json
           printf '%s' "$FIREBASE_PLAY_CONFIG_BASE64" | tr -d '[:space:]' | base64 --decode > app/src/release/google-services.json
 
       - name: Verify Android and Worker Firebase configuration
@@ -166,20 +167,23 @@ jobs:
           PYTHON
 
       - name: Build and test developer APK
-        run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon
+        run: bash ./gradlew :app:assembleDeveloper :app:testDebugUnitTest --no-daemon
 
       - name: Verify developer APK
         shell: bash
         run: |
-          apk=app/build/outputs/apk/debug/app-debug.apk
+          apk=app/build/outputs/apk/developer/app-developer.apk
+          test -s app/build/outputs/mapping/developer/mapping.txt
+          grep -Fq 'DEVELOPER_FEATURES = true;' app/build/generated/source/buildConfig/developer/com/example/BuildConfig.java
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$apk"
           badging=$("$ANDROID_HOME/build-tools/36.0.0/aapt2" dump badging "$apk")
+          [[ "$badging" != *"application-debuggable"* ]]
           [[ "$badging" == "package: name='com.byrj.potato.dev' "* ]]
 
       - uses: actions/upload-artifact@v4
         with:
           name: potato-math-developer-${{ needs.version.outputs.code }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/developer/app-developer.apk
           if-no-files-found: error
 
       - name: Stage developer release
@@ -190,7 +194,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           echo "version=$version" >> "$GITHUB_OUTPUT"
           mkdir -p release-assets
-          cp app/build/outputs/apk/debug/app-debug.apk "release-assets/Potato-Math-$version-developer.apk"
+          cp app/build/outputs/apk/developer/app-developer.apk "release-assets/Potato-Math-$version-developer.apk"
 
       - name: Attach developer APK to GitHub Release
         uses: softprops/action-gh-release@v2
@@ -228,6 +232,7 @@ jobs:
       - name: Verify signed Play bundle
         shell: bash
         run: |
+          grep -Fq 'DEVELOPER_FEATURES = false;' app/build/generated/source/buildConfig/release/com/example/BuildConfig.java
           verification=$(jarsigner -verify app/build/outputs/bundle/release/app-release.aab)
           grep -Fx 'jar verified.' <<< "$verification"
 
@@ -256,4 +261,4 @@ jobs:
 
       - name: Remove local build configuration
         if: always()
-        run: rm -f debug.keystore app/src/debug/google-services.json app/src/release/google-services.json
+        run: rm -f debug.keystore app/src/developer/google-services.json app/src/debug/google-services.json app/src/release/google-services.json

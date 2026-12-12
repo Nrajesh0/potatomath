@@ -2066,7 +2066,7 @@ class NumSparkRepository(
      * - "GETLIMITED3": unhides & unlocks Limited Character #3 (Ella) and all her collectibles/themes/quips/sounds.
      */
     suspend fun redeemCode(rawCode: String): RedeemCodeResult {
-        if (!BuildConfig.DEBUG) {
+        if (!BuildConfig.DEVELOPER_FEATURES) {
             return RedeemCodeResult.Failed("Invalid code.")
         }
         ensureInitialized()

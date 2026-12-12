@@ -11,10 +11,11 @@ android {
 
   defaultConfig {
     applicationId = "com.byrj.potato"
+    buildConfigField("boolean", "DEVELOPER_FEATURES", "false")
     minSdk = 24
     targetSdk = 36
-    versionCode = 19
-    versionName = "1.1.8"
+    versionCode = 20
+    versionName = "1.1.9"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -47,13 +48,23 @@ android {
       // AI Studio.
       signingConfig = signingConfigs.getByName("release")
     }
+    // Match Play optimizations without granting debugger access to a distributed APK.
+    create("developer") {
+      initWith(getByName("release"))
+      applicationIdSuffix = ".dev"
+      signingConfig = signingConfigs.getByName("debugConfig")
+      matchingFallbacks += "release"
+      buildConfigField("boolean", "DEVELOPER_FEATURES", "true")
+    }
     debug {
+      buildConfigField("boolean", "DEVELOPER_FEATURES", "true")
       applicationIdSuffix = ".dev"
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+  sourceSets.getByName("developer").res.srcDir("src/debug/res")
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11

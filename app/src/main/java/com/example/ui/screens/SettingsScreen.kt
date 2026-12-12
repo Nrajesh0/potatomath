@@ -605,7 +605,7 @@ fun SettingsScreen(
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
-                if (BuildConfig.DEBUG) {
+                if (BuildConfig.DEVELOPER_FEATURES) {
                     item {
                         SettingsValueRow(
                             icon = Icons.Rounded.CardGiftcard,
@@ -1114,7 +1114,7 @@ fun SettingsScreen(
                     }
 
                     SettingsSheet.REDEEM_CODE -> {
-                        if (BuildConfig.DEBUG) {
+                        if (BuildConfig.DEVELOPER_FEATURES) {
                             val submitCode = {
                                 val trimmed = codeDraft.trim()
                                 if (trimmed.isNotEmpty()) {

@@ -55,6 +55,7 @@ import org.junit.Test
  * settings theme overrides, and Quest star grading + 3-fail adaptive assist.
  */
 class NumSparkRepositoryTest {
+    private val developerPackage = BuildConfig.APPLICATION_ID == "com.byrj.potato.dev"
 
     private lateinit var dao: FakeNumSparkDao
     private lateinit var repo: NumSparkRepository
@@ -436,8 +437,8 @@ class NumSparkRepositoryTest {
     fun redeemCode_frenchFries_grantsCoinsAndNormalizesInput() = runBlocking {
         repo.ensureInitialized()
         val first = repo.redeemCode("  french fries ")
-        assertEquals(BuildConfig.DEBUG, first is RedeemCodeResult.CoinsGranted)
-        if (BuildConfig.DEBUG) {
+        assertEquals(developerPackage, first is RedeemCodeResult.CoinsGranted)
+        if (developerPackage) {
             assertEquals(99_999, dao.currentProfile().sparkCoins)
 
             val second = repo.redeemCode("FRENCHFRIES")
@@ -446,7 +447,7 @@ class NumSparkRepositoryTest {
         }
 
         val freyaResult = repo.redeemCode(GameCatalog.FROST_PROMO_CODE)
-        assertEquals(BuildConfig.DEBUG, freyaResult is RedeemCodeResult.MascotUnlocked)
+        assertEquals(developerPackage, freyaResult is RedeemCodeResult.MascotUnlocked)
     }
 
     @Test
@@ -649,7 +650,7 @@ class NumSparkRepositoryTest {
         )
         for ((code, mascotId, marker) in cases) {
             val result = repo.redeemCode(code)
-            assertEquals(BuildConfig.DEBUG, result is RedeemCodeResult.MascotUnlocked)
+            assertEquals(developerPackage, result is RedeemCodeResult.MascotUnlocked)
             val theme = GameCatalog.themeIdsForMascot(mascotId).first()
             dao.insertUnlockedRewards(
                 listOf(UnlockedRewardEntity(mascotId), UnlockedRewardEntity(marker), UnlockedRewardEntity(theme))
@@ -658,11 +659,11 @@ class NumSparkRepositoryTest {
                 dao.currentProfile().copy(equippedMascotId = mascotId, equippedThemeId = theme)
             )
             repo.ensureInitialized()
-            assertEquals(if (BuildConfig.DEBUG) mascotId else "mascot_pip", dao.currentProfile().equippedMascotId)
-            assertEquals(if (BuildConfig.DEBUG) theme else GameCatalog.DEFAULT_THEME_ID, dao.currentProfile().equippedThemeId)
+            assertEquals(if (developerPackage) mascotId else "mascot_pip", dao.currentProfile().equippedMascotId)
+            assertEquals(if (developerPackage) theme else GameCatalog.DEFAULT_THEME_ID, dao.currentProfile().equippedThemeId)
             val mascot = GameCatalog.mascots.first { it.id == mascotId }
             val today = repo.currentEpochDay()
-            assertEquals(BuildConfig.DEBUG, GameCatalog.isMascotVisibleInShop(mascot, true, today, today))
+            assertEquals(developerPackage, GameCatalog.isMascotVisibleInShop(mascot, true, today, today))
         }
     }
 
