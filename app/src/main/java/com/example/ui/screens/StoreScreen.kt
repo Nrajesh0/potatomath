@@ -823,6 +823,7 @@ fun StoreScreen(
             } else {
                 item {
                     ObsidianHeroCard(
+                        glowColor = palette.sky,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("store_packs_coming_soon_card")
@@ -836,36 +837,48 @@ fun StoreScreen(
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(14.dp))
-                                    .background(palette.primarySoft),
+                                    .background(palette.heroAccent.copy(alpha = 0.16f)),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Schedule,
                                     contentDescription = null,
-                                    tint = palette.primary,
+                                    tint = palette.heroAccent,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
                             Column(
                                 modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                UnifiedStatusPill(
-                                    text = "COMING SOON",
-                                    accentColor = palette.primary
-                                )
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = palette.heroAccent.copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, palette.heroAccent.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        text = "COMING SOON",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            letterSpacing = 0.8.sp
+                                        ),
+                                        color = palette.heroAccent,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                                 Text(
                                     text = "Starter Pack & Currency Vaults",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontFamily = BricolageFontFamily,
                                         fontWeight = FontWeight.ExtraBold
                                     ),
-                                    color = palette.heroText
+                                    color = palette.heroInk
                                 )
                                 Text(
                                     text = "50 Gems + 2,000 Coins bundle · Gem Pouches · Coin Treasury. All themes, mascots, and Streak Freezes in the Store remain unlockable right now with Coins and Gems earned through play.",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = palette.heroText.copy(alpha = 0.72f)
+                                    color = palette.heroMutedInk
                                 )
                             }
                         }
