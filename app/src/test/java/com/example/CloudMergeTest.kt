@@ -1,0 +1,53 @@
+package com.example
+
+import com.example.cloud.UserCloudBackup
+import com.example.cloud.leagueWeekKey
+import com.example.cloud.mergeMistake
+import com.example.cloud.mergeProfiles
+import com.example.data.local.MistakeRecordEntity
+import com.example.data.local.UserProfileEntity
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class CloudMergeTest {
+    @Test fun newerDayBeatsOlderHighScoreAndSameDayWinsCombine() {
+        val local = UserProfileEntity(dailyChallengeDay = 12, dailyChallengeBestScore = 800,
+            dailyChallengeMedal = "gold", dailyBotWinsIds = "a,b", dailyBotWinsEpochDay = 13,
+            currentStreak = 7, lastPlayedEpochDay = 12, weeklyGemBonusWeekKey = "99")
+        val remote = UserCloudBackup(dailyChallengeDay = 13, dailyChallengeBestScore = 5,
+            dailyChallengeMedal = "bronze", dailyBotWinsIds = "b,c", dailyBotWinsEpochDay = 13,
+            currentStreak = 1, lastPlayedEpochDay = 15, weeklyGemBonusWeekKey = "100",
+            earnedCoins = 300, earnedGems = 15)
+        val result = mergeProfiles(local, remote, "owner", emptyList())
+        assertEquals(5, result.dailyChallengeBestScore)
+        assertEquals("bronze", result.dailyChallengeMedal)
+        assertEquals("a,b,c", result.dailyBotWinsIds)
+        assertEquals(1, result.currentStreak)
+        assertEquals("100", result.weeklyGemBonusWeekKey)
+        assertEquals(400, result.sparkCoins)
+        assertEquals(15, result.sparkGems)
+        assertEquals(result, mergeProfiles(result, remote, "owner", emptyList()))
+    }
+
+    @Test fun newerMistakesResetMasteryInBothDirections() {
+        val old = MistakeRecordEntity("5 + 2", 7, mastered = true, redemptionStreak = 3, lastMissedMillis = 1)
+        val fresh = old.copy(mastered = false, redemptionStreak = 0, lastMissedMillis = 2)
+        assertEquals(fresh, mergeMistake(old, fresh))
+        assertEquals(fresh, mergeMistake(fresh, old))
+        assertEquals(old, mergeMistake(old.copy(mastered = false), old))
+        val removed = fresh.copy(missCount = 0, lastMissedMillis = 3)
+        assertEquals(removed, mergeMistake(fresh, removed))
+        assertEquals(removed, mergeMistake(removed, old))
+        assertEquals(removed, mergeMistake(fresh.copy(lastMissedMillis = 3), removed))
+        val repeated = fresh.copy(lastMissedMillis = 4)
+        assertEquals(repeated, mergeMistake(removed, repeated))
+    }
+
+    @Test fun utcMondayStartsNextLeague() {
+        val boundary = Instant.parse("2026-12-14T00:00:00Z").toEpochMilli()
+        val sunday = leagueWeekKey(boundary - 1).removePrefix("w_").toInt()
+        assertEquals("w_${sunday + 1}", leagueWeekKey(boundary))
+        assertEquals(leagueWeekKey(boundary), leagueWeekKey(boundary + 604799999L))
+    }
+}

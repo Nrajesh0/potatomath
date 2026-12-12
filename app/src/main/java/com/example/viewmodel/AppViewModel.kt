@@ -17,6 +17,7 @@ import com.example.data.model.ChapterChest
 import com.example.data.model.Difficulty
 import com.example.data.model.GameCatalog
 import com.example.data.model.MascotDefinition
+import com.example.data.model.MissedQuestionReview
 import com.example.data.model.OperationType
 import com.example.data.model.RewardCategory
 import com.example.data.model.RewardItem
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 
 data class QuickDrillConfig(
@@ -51,7 +53,19 @@ data class UnlockCelebrationEvent(
     val highlightBadges: List<String> = emptyList()
 )
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
+
+    private val activeDay = MutableStateFlow(repository.currentEpochDay())
+    val calendarDay = activeDay.asStateFlow()
+
+    suspend fun refreshCalendarDay() {
+        val today = repository.currentEpochDay()
+        if (activeDay.value != today) {
+            repository.ensureMissions()
+            activeDay.value = today
+        }
+    }
 
     val loadedProfile: StateFlow<UserProfileEntity?> = repository.profile.stateIn(
         scope = viewModelScope,
@@ -108,13 +122,13 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = emptySet()
     )
 
-    val dailyMissions: StateFlow<List<DailyMissionEntity>> = repository.observeDailyMissions().stateIn(
+    val dailyMissions: StateFlow<List<DailyMissionEntity>> = activeDay.flatMapLatest { repository.observeDailyMissions() }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
     )
 
-    val weeklyMissions: StateFlow<List<DailyMissionEntity>> = repository.observeWeeklyMissions().stateIn(
+    val weeklyMissions: StateFlow<List<DailyMissionEntity>> = activeDay.flatMapLatest { repository.observeWeeklyMissions() }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyList()
@@ -126,7 +140,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = emptyList()
     )
 
-    val heatmapActivity: StateFlow<Map<Long, Int>> = repository.observeHeatmapActivity(35).stateIn(
+    val heatmapActivity: StateFlow<Map<Long, Int>> = activeDay.flatMapLatest { repository.observeHeatmapActivity(35) }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = emptyMap()
@@ -144,7 +158,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = emptyList()
     )
 
-    val weeklyXp: StateFlow<Int> = repository.observeCurrentWeekXp().stateIn(
+    val weeklyXp: StateFlow<Int> = activeDay.flatMapLatest { repository.observeCurrentWeekXp() }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = 0
@@ -721,7 +735,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         reminderHour: Int,
         reminderMinute: Int
     ) {
-        _quickConfig.value = _quickConfig.value.copy(difficulty = Difficulty.EASY)
+        _quickConfig.value = _quickConfig.value.copy(difficulty = recommendedDifficulty)
         viewModelScope.launch {
             val firstTime = repository.completeOnboarding(
                 displayName = displayName,
@@ -819,6 +833,27 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
+    fun recordCustomDrill(
+        difficulty: Difficulty,
+        duration: Int,
+        correct: Int,
+        wrong: Int,
+        score: Int,
+        combo: Int,
+        attempts: List<com.example.data.repository.OperationAttemptRecord>,
+        misses: List<MissedQuestionReview>,
+        onResult: (com.example.data.model.SessionSummaryResult) -> Unit
+    ) {
+        viewModelScope.launch {
+            onResult(repository.recordCompletedSession(
+                mode = com.example.data.model.GameMode.SPEED_DRILL,
+                difficulty = difficulty, durationSeconds = duration, elapsedSeconds = duration,
+                correctCount = correct, wrongCount = wrong, score = score, maxCombo = combo,
+                peakTier = 2, attempts = attempts, missedQuestions = misses
+            ))
+        }
+    }
+
     fun recordArcadeSession(
         mode: com.example.data.model.GameMode,
         difficulty: Difficulty,
@@ -856,8 +891,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         gemsForToken: Int,
         serverSparkCoins: Int,
         serverSparkGems: Int,
-        serverPurchasedCoins: Int = 0,
-        serverPurchasedGems: Int = 0,
+        serverPurchasedCoins: Int,
+        serverPurchasedGems: Int,
         label: String,
         alreadyCreditedOnServer: Boolean
     ): Boolean {

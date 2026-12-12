@@ -13,8 +13,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.audio.SoundEffectEngine
-import com.example.cloud.CloudUiState
-import com.example.cloud.WeeklyLeaderboardEntry
 import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.ModeRecordSummary
@@ -77,12 +75,13 @@ fun StatsScreen(
     currentUserUid: String? = null,
     weeklyXp: Int = 0,
     weeklyLeaderboardEnabled: Boolean = false,
-    leaderboardState: CloudUiState<List<WeeklyLeaderboardEntry>> = CloudUiState.Loading,
-    onPublishLeaderboardScore: () -> Unit = {},
+    leagueAccount: com.example.viewmodel.CloudAccountViewModel? = null,
+    emailVerified: Boolean = false,
+    onStartRanked: () -> Unit = {},
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var activeSection by remember { mutableStateOf(StatsSection.OVERVIEW) }
+    var activeSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(StatsSection.OVERVIEW) }
     var selectedMetric by remember { mutableStateOf(StatsTrendMetric.SPEED) }
     var selectedFilter by remember { mutableStateOf(StatsRunFilter.ALL) }
     var showIndexBreakdown by remember { mutableStateOf(false) }
@@ -410,8 +409,9 @@ fun StatsScreen(
                             weeklyXp = weeklyXp,
                             currentUserUid = currentUserUid,
                             weeklyLeaderboardEnabled = weeklyLeaderboardEnabled,
-                            leaderboardState = leaderboardState,
-                            onPublishScore = onPublishLeaderboardScore,
+                            leagueAccount = leagueAccount,
+                            emailVerified = emailVerified,
+                            onStartRanked = onStartRanked,
                             onOpenAuth = onOpenAuth
                         )
                     }

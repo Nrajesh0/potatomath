@@ -77,6 +77,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
+import com.example.domain.ActiveGameClock
+import com.example.domain.formatGameTime
 import com.example.data.model.Difficulty
 import com.example.data.model.GameMode
 import com.example.data.model.OperationType
@@ -140,6 +142,7 @@ fun TrueFalseBlitzScreen(
     val rng = remember { Random.Default }
 
     var restartKey by remember { mutableIntStateOf(0) }
+    val clock = remember(restartKey) { ActiveGameClock() }
     val startingHighScore = remember(restartKey) { highScore }
     val attempts = remember(restartKey) { mutableListOf<OperationAttemptRecord>() }
     var cardId by remember(restartKey) { mutableIntStateOf(1) }
@@ -209,7 +212,7 @@ fun TrueFalseBlitzScreen(
     }
 
     var currentCard by remember(restartKey) { mutableStateOf(nextCard(0)) }
-    var cardShownAtMs by remember(restartKey) { mutableLongStateOf(System.currentTimeMillis()) }
+    var cardShownAtMs by remember(restartKey) { mutableLongStateOf(0L) }
     var lives by remember(restartKey) { mutableIntStateOf(3) }
     var score by remember(restartKey) { mutableIntStateOf(0) }
     var correctCount by remember(restartKey) { mutableIntStateOf(0) }
@@ -217,7 +220,6 @@ fun TrueFalseBlitzScreen(
     var combo by remember(restartKey) { mutableIntStateOf(0) }
     var maxCombo by remember(restartKey) { mutableIntStateOf(0) }
     var barFraction by remember(restartKey) { mutableFloatStateOf(1f) }
-    var elapsedSec by remember(restartKey) { mutableIntStateOf(0) }
     var feedbackColor by remember(restartKey) { mutableStateOf<Color?>(null) }
     var lastDeltaText by remember(restartKey) { mutableStateOf<String?>(null) }
     var reactionNonce by remember(restartKey) { mutableIntStateOf(0) }
@@ -235,7 +237,7 @@ fun TrueFalseBlitzScreen(
         if (score > 0) SoundEffectEngine.playVictory() else SoundEffectEngine.playWrong()
         onRecordSession(
             GameMode.ARCADE_TRUE_FALSE, difficulty,
-            elapsedSec.coerceAtLeast(10), elapsedSec.coerceAtLeast(5),
+            clock.seconds().coerceAtLeast(1), clock.seconds().coerceAtLeast(1),
             correctCount, wrongCount, score, maxCombo,
             (1 + correctCount / 8).coerceAtMost(4), attempts.toList()
         ) { summary = it }
@@ -245,7 +247,7 @@ fun TrueFalseBlitzScreen(
         if (isFinished || isPaused) return
         if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val ok = !timedOut && choseTrue == currentCard.isActuallyTrue
-        val now = System.currentTimeMillis()
+        val now = clock.elapsedMs()
         val responseMs = (now - cardShownAtMs).coerceIn(200L, 10_000L)
         attempts.add(OperationAttemptRecord(currentCard.operation, ok, responseMs))
         reactionNonce++
@@ -282,20 +284,16 @@ fun TrueFalseBlitzScreen(
     // Per-card draining reflex bar (pauses cleanly when isPaused == true!)
     LaunchedEffect(currentCard.id, isFinished, isPaused, restartKey) {
         if (isFinished || isPaused) return@LaunchedEffect
-        cardShownAtMs = System.currentTimeMillis()
         val limitMs = (4600L - correctCount * 55L).coerceAtLeast(2200L)
         while (barFraction > 0f && !isFinished && !isPaused) {
             delay(40L)
-            barFraction = (barFraction - 40f / limitMs.toFloat()).coerceIn(0f, 1f)
+            barFraction = (1f - (clock.elapsedMs() - cardShownAtMs).toFloat() / limitMs).coerceIn(0f, 1f)
         }
         if (!isFinished && !isPaused && barFraction <= 0f) submitChoice(null, timedOut = true)
     }
 
     LaunchedEffect(restartKey, isFinished, isPaused) {
-        while (!isFinished && !isPaused) {
-            delay(1000L)
-            elapsedSec++
-        }
+        clock.setPaused(isPaused)
     }
 
     LaunchedEffect(feedbackColor, reactionNonce) {
@@ -593,6 +591,7 @@ fun TargetMatrixScreen(
     val rng = remember { Random.Default }
 
     var restartKey by remember { mutableIntStateOf(0) }
+    val clock = remember(restartKey) { ActiveGameClock() }
     val startingHighScore = remember(restartKey) { highScore }
     val attempts = remember(restartKey) { mutableListOf<OperationAttemptRecord>() }
     var puzzleId by remember(restartKey) { mutableIntStateOf(1) }
@@ -618,7 +617,7 @@ fun TargetMatrixScreen(
         val ramp = (round / 4).coerceAtMost(4)
         var bestA = 6
         var bestB = 9
-        var bestTarget = 15
+        var bestTarget = if (isMul) bestA * bestB else bestA + bestB
         for (attempt in 0 until 40) {
             val rawPair = if (isMul) {
                 when (difficulty) {
@@ -668,7 +667,7 @@ fun TargetMatrixScreen(
     }
 
     var puzzle by remember(restartKey) { mutableStateOf(generatePuzzle(0)) }
-    var puzzleShownAtMs by remember(restartKey) { mutableLongStateOf(System.currentTimeMillis()) }
+    var puzzleShownAtMs by remember(restartKey) { mutableLongStateOf(0L) }
     var selectedIndices by remember(restartKey) { mutableStateOf<List<Int>>(emptyList()) }
     var remainingSec by remember(restartKey) { mutableIntStateOf(60) }
     var score by remember(restartKey) { mutableIntStateOf(0) }
@@ -686,10 +685,9 @@ fun TargetMatrixScreen(
     AutoPauseOnBackground(enabled = !isFinished && !isPaused) { isPaused = true }
 
     LaunchedEffect(restartKey, isFinished, isPaused) {
-        if (!isPaused && !isFinished) puzzleShownAtMs = System.currentTimeMillis()
+        clock.setPaused(isPaused)
         while (!isFinished && !isPaused && remainingSec > 0) {
-            delay(1000L)
-            remainingSec = (remainingSec - 1).coerceAtLeast(0)
+            remainingSec = (60 - clock.awaitNextSecond()).coerceAtLeast(0)
             if (remainingSec in 1..5) {
                 SoundEffectEngine.playCountdownTick(urgent = remainingSec <= 2)
             }
@@ -763,7 +761,7 @@ fun TargetMatrixScreen(
                     color = if (remainingSec <= 10) palette.coralSoft else palette.subtleSurface
                 ) {
                     Text(
-                        text = "0:${remainingSec.toString().padStart(2, '0')}",
+                        text = formatGameTime(remainingSec),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold
@@ -881,7 +879,7 @@ fun TargetMatrixScreen(
                                                     val v2 = p.grid[nextSel[1]]
                                                     val computed = if (p.isMultiply) v1 * v2 else v1 + v2
                                                     val op = if (p.isMultiply) OperationType.MUL else OperationType.ADD
-                                                    val now = System.currentTimeMillis()
+                                                    val now = clock.elapsedMs()
                                                     val responseMs = (now - puzzleShownAtMs).coerceIn(250L, 12_000L)
                                                     reactionNonce++
                                                     if (computed == p.target) {
@@ -1009,6 +1007,7 @@ fun OperatorRushScreen(
     val rng = remember { Random.Default }
 
     var restartKey by remember { mutableIntStateOf(0) }
+    val clock = remember(restartKey) { ActiveGameClock() }
     val startingHighScore = remember(restartKey) { highScore }
     val attempts = remember(restartKey) { mutableListOf<OperationAttemptRecord>() }
     var puzzleId by remember(restartKey) { mutableIntStateOf(1) }
@@ -1107,7 +1106,7 @@ fun OperatorRushScreen(
     }
 
     var puzzle by remember(restartKey) { mutableStateOf(nextOpPuzzle(0)) }
-    var puzzleShownAtMs by remember(restartKey) { mutableLongStateOf(System.currentTimeMillis()) }
+    var puzzleShownAtMs by remember(restartKey) { mutableLongStateOf(0L) }
     var remainingSec by remember(restartKey) { mutableIntStateOf(60) }
     var score by remember(restartKey) { mutableIntStateOf(0) }
     var correctCount by remember(restartKey) { mutableIntStateOf(0) }
@@ -1124,10 +1123,9 @@ fun OperatorRushScreen(
     AutoPauseOnBackground(enabled = !isFinished && !isPaused) { isPaused = true }
 
     LaunchedEffect(restartKey, isFinished, isPaused) {
-        if (!isPaused && !isFinished) puzzleShownAtMs = System.currentTimeMillis()
+        clock.setPaused(isPaused)
         while (!isFinished && !isPaused && remainingSec > 0) {
-            delay(1000L)
-            remainingSec = (remainingSec - 1).coerceAtLeast(0)
+            remainingSec = (60 - clock.awaitNextSecond()).coerceAtLeast(0)
             if (remainingSec in 1..5) {
                 SoundEffectEngine.playCountdownTick(urgent = remainingSec <= 2)
             }
@@ -1206,7 +1204,7 @@ fun OperatorRushScreen(
                     color = if (remainingSec <= 10) palette.coralSoft else palette.subtleSurface
                 ) {
                     Text(
-                        text = "0:${remainingSec.toString().padStart(2, '0')}",
+                        text = formatGameTime(remainingSec),
                         style = MaterialTheme.typography.titleMedium.copy(
                             fontFamily = JetBrainsMonoFontFamily,
                             fontWeight = FontWeight.Bold
@@ -1313,7 +1311,7 @@ fun OperatorRushScreen(
                     if (!isPaused && !isFinished) {
                         if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val ok = chosen == puzzle.answerOp
-                        val now = System.currentTimeMillis()
+                        val now = clock.elapsedMs()
                         val responseMs = (now - puzzleShownAtMs).coerceIn(200L, 10_000L)
                         attempts.add(OperationAttemptRecord(puzzle.answerOp, ok, responseMs))
                         reactionNonce++

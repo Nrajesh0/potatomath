@@ -46,7 +46,7 @@ fun signInWithEmailAccount(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(EMAIL_AUTH_TAG, "Email sign-in failed: ${e.message}", e)
+            Log.w(EMAIL_AUTH_TAG, "Email sign-in failed")
             onAuthError(mapEmailAuthError(e, isSignUp = false))
         }
     }
@@ -71,31 +71,26 @@ fun createAccountWithEmail(
     }
     scope.launch {
         try {
-            val result = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await()
             val cleanName = displayName?.trim()?.take(30).orEmpty()
-            if (cleanName.isNotBlank()) {
-                try {
-                    result.user?.updateProfile(
-                        userProfileChangeRequest { this.displayName = cleanName }
-                    )?.await()
-                } catch (profileErr: CancellationException) {
-                    throw profileErr
-                } catch (profileErr: Exception) {
-                    Log.w(EMAIL_AUTH_TAG, "Non-fatal displayName update failed: ${profileErr.message}")
-                }
-            }
-            try {
-                result.user?.sendEmailVerification()?.await()
-            } catch (verifyErr: CancellationException) {
-                throw verifyErr
-            } catch (verifyErr: Exception) {
-                Log.w(EMAIL_AUTH_TAG, "Non-fatal initial verification email failed: ${verifyErr.message}")
-            }
+            // The auth listener disposes the guest composition immediately on sign-up.
+            // Attach both follow-up tasks before awaiting the change of account.
+            Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password)
+                .addOnSuccessListener { result ->
+                    val user = result.user ?: return@addOnSuccessListener
+                    if (Firebase.auth.currentUser?.uid != user.uid) return@addOnSuccessListener
+                    user.sendEmailVerification().addOnFailureListener {
+                        Log.w(EMAIL_AUTH_TAG, "Initial verification email could not be sent.")
+                    }
+                    if (cleanName.isNotBlank()) {
+                        user.updateProfile(userProfileChangeRequest { this.displayName = cleanName })
+                            .addOnFailureListener { Log.w(EMAIL_AUTH_TAG, "Profile update failed.") }
+                    }
+                }.await()
             onAuthSuccess()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(EMAIL_AUTH_TAG, "Email sign-up failed: ${e.message}", e)
+            Log.w(EMAIL_AUTH_TAG, "Email sign-up failed")
             onAuthError(mapEmailAuthError(e, isSignUp = true))
         }
     }
@@ -121,7 +116,7 @@ fun sendEmailPasswordReset(
         } catch (_: FirebaseAuthInvalidUserException) {
             onSuccess("If an account uses this email, check your inbox or spam folder for the reset link.")
         } catch (e: Exception) {
-            Log.w(EMAIL_AUTH_TAG, "Password reset failed", e)
+            Log.w(EMAIL_AUTH_TAG, "Password reset failed")
             onError(mapEmailAuthError(e, isSignUp = false))
         }
     }
@@ -149,7 +144,7 @@ fun sendEmailVerificationLink(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(EMAIL_AUTH_TAG, "Email verification send failed: ${e.message}", e)
+            Log.w(EMAIL_AUTH_TAG, "Email verification send failed")
             onError(mapEmailAuthError(e, isSignUp = false))
         }
     }
@@ -168,12 +163,14 @@ fun refreshEmailVerificationStatus(
     scope.launch {
         try {
             user.reload().await()
-            val verified = Firebase.auth.currentUser?.isEmailVerified == true
+            if (Firebase.auth.currentUser?.uid != user.uid) return@launch
+            val verified = user.isEmailVerified
+            if (verified) user.getIdToken(true).await()
             onResult(verified)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(EMAIL_AUTH_TAG, "Email verification refresh failed: ${e.message}", e)
+            Log.w(EMAIL_AUTH_TAG, "Email verification refresh failed")
             onError(mapEmailAuthError(e, isSignUp = false))
         }
     }
@@ -199,11 +196,12 @@ fun reauthenticateWithEmailPassword(
         try {
             val credential = EmailAuthProvider.getCredential(email, password)
             user.reauthenticate(credential).await()
-            onSuccess()
+            user.getIdToken(true).await()
+            if (Firebase.auth.currentUser?.uid == user.uid) onSuccess()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(EMAIL_AUTH_TAG, "Email reauthentication failed: ${e.message}", e)
+            Log.w(EMAIL_AUTH_TAG, "Email reauthentication failed")
             onError(mapEmailAuthError(e, isSignUp = false))
         }
     }
@@ -216,7 +214,7 @@ internal fun mapEmailAuthError(error: Exception, isSignUp: Boolean): String {
         is FirebaseAuthUserCollisionException ->
             "An account with this email already exists. Try signing in instead."
         is FirebaseAuthInvalidUserException ->
-            "No account found with this email address."
+            "Incorrect email or password. Please double-check and try again."
         is FirebaseAuthInvalidCredentialsException -> {
             if (isSignUp) "Please check your email address format and try again."
             else "Incorrect email or password. Please double-check and try again."

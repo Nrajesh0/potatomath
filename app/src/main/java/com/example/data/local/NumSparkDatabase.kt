@@ -299,7 +299,20 @@ abstract class NumSparkDatabase : RoomDatabase() {
                 }
             }
 
+        // A retired slot must never be assigned to a new UID after primary account deletion.
+        private const val RETIRED_SLOT = "/retired"
+
+        private fun accountKey(uid: String) = MessageDigest.getInstance("SHA-256")
+            .digest(uid.toByteArray()).joinToString("") { "%02x".format(it) }
+
         suspend fun forAccount(context: Context, uid: String?): NumSparkDatabase {
+            require(uid == null || (uid.isNotBlank() && '/' !in uid))
+            // An existing account database takes priority over an unowned legacy slot.
+            val key = uid?.let(::accountKey)
+            if (key != null && context.getDatabasePath("numspark_${key}.db").exists()) {
+                val existing = accountDatabase(context, key)
+                if (existing.numSparkDao().getProfileOnce()?.ownerUid == uid) return existing
+            }
             val legacy = getInstance(context)
             val owner = legacy.withTransaction {
                 val dao = legacy.numSparkDao()
@@ -314,12 +327,12 @@ abstract class NumSparkDatabase : RoomDatabase() {
             if (uid.orEmpty() == owner) return legacy
             if (uid == null) return accountDatabase(context, "guest")
 
-            val uidHash = MessageDigest.getInstance("SHA-256").digest(uid.toByteArray())
-                .joinToString("") { "%02x".format(it) }
-            val account = accountDatabase(context, uidHash)
+            val account = accountDatabase(context, requireNotNull(key))
             account.withTransaction {
                 val dao = account.numSparkDao()
-                if (dao.getProfileOnce() == null) dao.upsertProfile(UserProfileEntity(ownerUid = uid))
+                val profile = dao.getProfileOnce() ?: UserProfileEntity()
+                check(profile.ownerUid.isBlank() || profile.ownerUid == uid)
+                if (profile.ownerUid.isBlank()) dao.upsertProfile(profile.copy(ownerUid = uid))
             }
             return account
         }
@@ -329,8 +342,11 @@ abstract class NumSparkDatabase : RoomDatabase() {
             return guest.withTransaction {
                 val dao = guest.numSparkDao()
                 val p = dao.getProfileOnce()
-                (p != null && (p.xp > 0 || p.totalSolved > 0)) ||
+                (p != null && (p.onboardingCompleted || p.xp > 0 || p.totalSolved > 0 || p.bestStreak > 0 || p.sparkCoins != 100 || p.sparkGems != 0)) ||
                     dao.getAllSessionsOnce().isNotEmpty() ||
+                    dao.getAllMistakesOnce().any { it.missCount > 0 } ||
+                    dao.getAllMemoryFactsOnce().isNotEmpty() ||
+                    dao.getAllQuestProgressOnce().isNotEmpty() ||
                     dao.getAllClaimedChestsOnce().isNotEmpty() ||
                     dao.getAllUnlockedRewardsOnce().count {
                         it.rewardId !in listOf("mascot_pip", "title_spark", "theme_default", "hat_none", "color_default", "fx_none")
@@ -355,29 +371,24 @@ abstract class NumSparkDatabase : RoomDatabase() {
             val legacyOwner = legacy.withTransaction {
                 legacy.numSparkDao().getProfileOnce()?.ownerUid.orEmpty()
             }
-            if (legacyOwner == deletedUid) {
-                if (eraseLocalData) {
-                    legacy.numSparkDao().resetForAccountSwitchAtomically("")
-                } else {
-                    legacy.numSparkDao().detachDeletedCloudProfileLocally()
-                }
-                return
-            }
-
-            val uidHash = MessageDigest.getInstance("SHA-256").digest(deletedUid.toByteArray())
-                .joinToString("") { "%02x".format(it) }
-            val account = accountDatabase(context, uidHash)
+            val primary = legacyOwner == deletedUid
+            val account = if (primary) legacy else accountDatabase(context, accountKey(deletedUid))
+            if (account.numSparkDao().getProfileOnce()?.ownerUid != deletedUid) return
+            val clearedOwner = if (primary) RETIRED_SLOT else ""
             val guest = accountDatabase(context, "guest")
 
             if (eraseLocalData) {
-                account.numSparkDao().resetForAccountSwitchAtomically("")
+                guest.withTransaction {
+                    if (guest.numSparkDao().getProfileOnce() == null) guest.numSparkDao().upsertProfile(UserProfileEntity())
+                }
+                account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
                 return
             }
 
             val guestAlreadyHasSave = hasSavedGuestProgress(context)
             if (guestAlreadyHasSave && !overwriteExistingGuest) {
                 // Keep unrelated offline guest progress untouched in its own slot.
-                account.numSparkDao().resetForAccountSwitchAtomically("")
+                account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
                 return
             }
 
@@ -425,7 +436,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
             guest.withTransaction {
                 val guestDao = guest.numSparkDao()
                 val expectedGuest = guestDao.getProfileOnce() ?: UserProfileEntity()
-                guestDao.replaceAllDataAtomically(
+                check(guestDao.replaceAllDataAtomically(
                     profile = snapshot.profile,
                     sessions = snapshot.sessions,
                     questProgress = snapshot.quests,
@@ -439,9 +450,9 @@ abstract class NumSparkDatabase : RoomDatabase() {
                     currencyEvents = snapshot.currencyEvents,
                     claimedRewardKeys = snapshot.claimedRewardKeys,
                     expectedProfile = expectedGuest
-                )
+                ))
             }
-            account.numSparkDao().resetForAccountSwitchAtomically("")
+            account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
         }
 
         @VisibleForTesting

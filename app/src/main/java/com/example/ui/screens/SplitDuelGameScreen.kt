@@ -66,6 +66,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
+import com.example.domain.ActiveGameClock
+import com.example.domain.formatGameTime
 import com.example.data.model.Difficulty
 import com.example.data.model.OperationType
 import com.example.domain.MathQuestionGenerator
@@ -176,7 +178,8 @@ fun SplitDuelGameScreen(
     var p1Flash by remember { mutableStateOf<Boolean?>(null) }
     var p2Flash by remember { mutableStateOf<Boolean?>(null) }
     var remainingSec by remember { mutableIntStateOf(60) }
-    var tickNow by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val clock = remember { ActiveGameClock() }
+    var tickNow by remember { mutableLongStateOf(0L) }
 
     val p1Accent = palette.sky
     val p1Deep = palette.skyDeep
@@ -186,6 +189,8 @@ fun SplitDuelGameScreen(
     val p2Soft = palette.coralSoft
 
     fun startMatch() {
+        clock.reset()
+        tickNow = 0L
         generator.resetHistory()
         roundId = 1
         round = generateSplitRound(1, difficulty, generator, rng)
@@ -220,15 +225,17 @@ fun SplitDuelGameScreen(
     LaunchedEffect(lifecycleOwner, stage, format) {
         if (stage == SplitDuelStage.PLAYING && format.timerSec > 0) {
             lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (stage == SplitDuelStage.PLAYING && remainingSec > 0) {
-                    delay(1000L)
-                    remainingSec = (remainingSec - 1).coerceAtLeast(0)
-                    if (remainingSec in 1..5) {
-                        SoundEffectEngine.playCountdownTick(urgent = remainingSec <= 2)
+                clock.setPaused(false)
+                try {
+                    while (stage == SplitDuelStage.PLAYING && remainingSec > 0) {
+                        remainingSec = (format.timerSec - clock.awaitNextSecond()).coerceAtLeast(0)
+                        if (remainingSec in 1..5) {
+                            SoundEffectEngine.playCountdownTick(urgent = remainingSec <= 2)
+                        }
+                        if (remainingSec == 0) finishMatch()
                     }
-                    if (remainingSec == 0) {
-                        finishMatch()
-                    }
+                } finally {
+                    clock.setPaused(true)
                 }
             }
         }
@@ -238,7 +245,7 @@ fun SplitDuelGameScreen(
     LaunchedEffect(stage, p1LockUntil, p2LockUntil) {
         if (stage != SplitDuelStage.PLAYING) return@LaunchedEffect
         while (true) {
-            val now = System.currentTimeMillis()
+            val now = System.nanoTime() / 1_000_000L
             tickNow = now
             val nextExpiry = listOf(p1LockUntil, p2LockUntil).filter { it > now }.minOrNull() ?: break
             delay((nextExpiry - now).coerceIn(40L, 250L))
@@ -260,7 +267,7 @@ fun SplitDuelGameScreen(
 
     fun handleAnswer(isPlayerOne: Boolean, choice: Int) {
         if (stage != SplitDuelStage.PLAYING) return
-        val now = System.currentTimeMillis()
+        val now = System.nanoTime() / 1_000_000L
         if (isPlayerOne && now < p1LockUntil) return
         if (!isPlayerOne && now < p2LockUntil) return
 
@@ -570,7 +577,7 @@ fun SplitDuelGameScreen(
                             ) {
                                 Surface(shape = RoundedCornerShape(10.dp), color = palette.subtleSurface) {
                                     Text(
-                                        text = if (format.timerSec > 0) "0:${remainingSec.toString().padStart(2, '0')}"
+                                        text = if (format.timerSec > 0) formatGameTime(remainingSec)
                                         else "GOAL ${format.targetPoints}",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = JetBrainsMonoFontFamily,

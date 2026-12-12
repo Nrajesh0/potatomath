@@ -155,7 +155,7 @@ service cloud.firestore {
         data.lastWrongAnswer is string && data.lastWrongAnswer.size() <= 64 &&
         data.hint is string && data.hint.size() <= 240 &&
         data.operation is string && data.operation.size() <= 32 &&
-        data.missCount is int && data.missCount >= 1 &&
+        data.missCount is int && data.missCount >= 0 &&
         data.redemptionStreak is int && data.redemptionStreak >= 0 && data.redemptionStreak <= 10 &&
         data.mastered is bool &&
         data.lastMissedMillis is int && data.lastMissedMillis >= 0 &&
@@ -516,10 +516,10 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Weekly leaderboard is readable by signed-in players, written/deleted exclusively by Cloud Functions
+    // Weekly leaderboard is readable by signed-in players, written/deleted exclusively by the Worker
     match /weekly_leaderboard/{entryId} {
       allow get: if isSignedIn() && isValidId(entryId);
-      allow list: if isSignedIn() && existing().weekKey is string && existing().weekKey.size() <= 24;
+      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 50;
       allow create, update, delete: if false;
     }
   }

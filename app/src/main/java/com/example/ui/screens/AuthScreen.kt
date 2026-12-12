@@ -231,7 +231,7 @@ fun AuthScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Your progress, companions, and weekly league rank sync automatically.",
+                            text = "Your progress and companions sync with this account.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -580,6 +580,10 @@ fun AuthScreen(
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "The first account on this device takes over your original offline save. After sign-out, guest progress stays separate.",
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
@@ -1080,7 +1084,7 @@ fun AuthScreen(
             },
             text = {
                 Text(
-                    text = "Your cloud progress stays safely locked to your account. Signing out switches this device to a separate guest profile until you sign back in."
+                    text = "Your local save stays on this device. Sync before signing out if you need it on another device. Guest play stays separate when you sign back in."
                 )
             },
             confirmButton = {
@@ -1147,7 +1151,7 @@ fun AuthScreen(
                                         "Device progress will be reset to a fresh start."
                                     }
                                 } else if (hasSavedGuestProgress) {
-                                    "Off: keeps your existing offline Guest save untouched."
+                                    "This account’s local save will be erased unless you choose to replace the guest save below."
                                 } else {
                                     "Off: local progress stays on this phone as your offline Guest save."
                                 },
@@ -1180,7 +1184,7 @@ fun AuthScreen(
                                     text = if (replaceExistingGuestOnDelete) {
                                         "Overwrites the offline Guest save with this account's offline progress."
                                     } else {
-                                        "Recommended off: keeps your earlier offline Guest progress safe."
+                                        "Keep the existing guest save and erase this account’s local copy."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

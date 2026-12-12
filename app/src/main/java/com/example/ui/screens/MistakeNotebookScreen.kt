@@ -137,7 +137,8 @@ fun MistakeNotebookScreen(
         }
     }
 
-    LaunchedEffect(feedbackCorrect, drillIdx) {
+    LaunchedEffect(screenMode, feedbackCorrect, drillIdx) {
+        if (screenMode != MistakeScreenMode.DRILL) return@LaunchedEffect
         val fb = feedbackCorrect ?: return@LaunchedEffect
         delay(if (fb) 520L else 1350L)
         if (drillIdx + 1 < drillQueue.size) {
@@ -272,7 +273,7 @@ fun MistakeNotebookScreen(
                                         color = palette.heroInk
                                     )
                                     Text(
-                                        text = "${masteredMistakes.size} redeemed · Solve any mistake 2× to master (+${GameCatalog.MISTAKE_MASTERY_COINS}c)",
+                                        text = "${masteredMistakes.size} redeemed · Solve any mistake 2× to master (+${GameCatalog.MISTAKE_MASTERY_COINS}c first time)",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.heroMutedInk
                                     )
@@ -583,6 +584,12 @@ fun MistakeNotebookScreen(
                         Spacer(Modifier.height(16.dp))
 
                         CleanSpeedNumpad(
+                            onToggleSign = if (targetStr.startsWith("-")) ({
+                                if (feedbackCorrect == null) {
+                                    typedInput = if (typedInput.startsWith("-")) typedInput.drop(1) else "-$typedInput"
+                                    if (profile.autoSubmitEnabled && typedInput == targetStr) evaluateAttempt(item, true)
+                                }
+                            }) else null,
                             onDigit = { d ->
                                 if (feedbackCorrect != null || typedInput.length >= 6) return@CleanSpeedNumpad
                                 val next = typedInput + d
@@ -602,7 +609,7 @@ fun MistakeNotebookScreen(
                             },
                             onClear = { if (feedbackCorrect == null) typedInput = "" },
                             onSubmit = {
-                                if (feedbackCorrect == null && typedInput.isNotEmpty()) {
+                                if (feedbackCorrect == null && typedInput.toIntOrNull() != null) {
                                     evaluateAttempt(item, typedInput == targetStr)
                                 }
                             },

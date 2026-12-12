@@ -72,6 +72,67 @@ class NumSparkRepositoryTest {
     // -------------------------------------------------------------------------
 
     @Test
+    fun partialStudyAndDeletionTriggerBackupAndHideRemovedMistakes() = runBlocking {
+        repo.ensureInitialized()
+        val start = dao.getProfileOnce()!!.localRevision
+        repo.recordMemoryFactAttempt("square_4", "squares", true, 800L)
+        assertTrue(dao.getProfileOnce()!!.localRevision > start)
+        dao.upsertMistake(MistakeRecordEntity("8 + 9", 17, lastWrongAnswer = "16"))
+        val before = dao.getProfileOnce()!!.localRevision
+        assertFalse(repo.recordMistakeRedemptionAttempt("8 + 9", true))
+        assertTrue(dao.getProfileOnce()!!.localRevision > before)
+        repo.deleteMistakeRecord("8 + 9")
+        assertTrue(repo.mistakes.first().isEmpty())
+        assertEquals(0, dao.getMistakeOnce("8 + 9")!!.missCount)
+        assertFalse(repo.recordMistakeRedemptionAttempt("8 + 9", true))
+    }
+
+    @Test
+    fun incompleteMissionSetsAreRepairedWithoutOverwritingClaimedProgress() = runBlocking {
+        repo.ensureInitialized()
+        val daily = repo.observeDailyMissions().first().first().copy(claimed = true, currentCount = 40)
+        val weekly = repo.observeWeeklyMissions().first().first().copy(currentCount = 12)
+        dao.clearAllDailyMissions()
+        dao.upsertDailyMissions(listOf(daily, weekly))
+        repo.ensureMissions()
+        assertEquals(3, repo.observeDailyMissions().first().size)
+        assertEquals(3, repo.observeWeeklyMissions().first().size)
+        assertTrue(daily in repo.observeDailyMissions().first())
+        assertTrue(weekly in repo.observeWeeklyMissions().first())
+    }
+
+    @Test
+    fun incompleteDuelCannotEarnWinOrFirstWinReward() = runBlocking {
+        val result = repo.recordCompletedSession(
+            GameMode.BOT_DUEL, Difficulty.EASY, 60, 2, 1, 0, 12, 1, 1, emptyList(),
+            botId = GameCatalog.bots.first().id, botScore = 0
+        )
+        assertFalse(result.wonBotMatch)
+        assertFalse(result.isFirstDailyBotWin)
+        assertTrue(repo.pendingCurrencyEvents().none { it.sourceType.startsWith("BOT_") })
+    }
+
+    @Test
+    fun notebookKeepsEveryMissAndGrantsMasteryOnlyOnce() = runBlocking {
+        val errors = (1..9).map {
+            com.example.data.model.MissedQuestionReview("$it − 10", it - 10, "0", "", OperationType.SUB)
+        }
+        suspend fun runDrill() = repo.recordCompletedSession(
+            GameMode.SPEED_DRILL, Difficulty.HARD, 60, 60, 0, 9, 0, 0, 1, emptyList(),
+            missedQuestions = errors
+        )
+        val expr = errors.last().expression
+        repeat(2) {
+            runDrill()
+            assertEquals(9, repo.mistakes.first().size)
+            assertFalse(repo.recordMistakeRedemptionAttempt(expr, true))
+            assertTrue(repo.recordMistakeRedemptionAttempt(expr, true))
+        }
+        assertEquals(2, dao.getMistakeOnce(expr)?.missCount)
+        assertEquals(1, repo.pendingCurrencyEvents().count { it.sourceType == "MISTAKE_MASTERY" })
+    }
+
+    @Test
     fun streak_firstSessionAndSameDayRepeat_remainsOne() = runBlocking {
         repo.ensureInitialized()
         val first = repo.recordCompletedSession(
@@ -937,7 +998,9 @@ class NumSparkRepositoryTest {
             coinsForToken = 0,
             gemsForToken = 80,
             serverSparkCoins = 100,
-            serverSparkGems = 80
+            serverSparkGems = 80,
+            serverPurchasedCoins = 0,
+            serverPurchasedGems = 80
         )
         assertTrue("First application of verified token must credit", first)
         assertEquals(250, dao.currentProfile().sparkCoins)
@@ -951,7 +1014,9 @@ class NumSparkRepositoryTest {
             coinsForToken = 0,
             gemsForToken = 80,
             serverSparkCoins = 100,
-            serverSparkGems = 80
+            serverSparkGems = 80,
+            serverPurchasedCoins = 0,
+            serverPurchasedGems = 80
         )
         assertFalse("Duplicate tokenHash must be ignored", retry)
         assertEquals(95, dao.currentProfile().sparkGems)
@@ -963,7 +1028,9 @@ class NumSparkRepositoryTest {
             coinsForToken = 5000,
             gemsForToken = 0,
             serverSparkCoins = 6000,
-            serverSparkGems = 80
+            serverSparkGems = 80,
+            serverPurchasedCoins = 5000,
+            serverPurchasedGems = 80
         )
         assertTrue(secondToken)
         assertEquals(6000, dao.currentProfile().sparkCoins)
@@ -1221,6 +1288,33 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun playCreditDoesNotUndoAPendingOfflineSpend() = runBlocking {
+        repo.ensureInitialized()
+        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 1100, earnedCoins = 1000))
+        assertTrue(repo.buyStreakFreeze().first)
+        val afterSpend = dao.currentProfile().sparkCoins
+        assertTrue(repo.applyVerifiedPlayPurchase("coins", "pack_coins_treasury", 5000, 0, 6100, 0, 5000, 0))
+        assertEquals(afterSpend + 5000, dao.currentProfile().sparkCoins)
+    }
+
+    @Test
+    fun refundPreservesOtherDeviceCreditsAndRejectsLateVerification() = runBlocking {
+        repo.ensureInitialized()
+        val sku = "pack_gems_starter"
+        suspend fun verify() = repo.applyVerifiedPlayPurchase("local", sku, 0, 80, 100, 300, 0, 300)
+        assertTrue(verify())
+        assertTrue(repo.applyRefundedPlayPurchase("local", sku))
+        assertEquals(220, dao.currentProfile().sparkGems)
+        assertFalse(dao.isPurchaseTokenCredited("local"))
+        assertFalse(verify())
+        assertEquals("REFUNDED", dao.getCreditedPurchaseOnce("local")?.purchaseState)
+        repo.recordPendingPlayPurchase("canceled", sku)
+        assertTrue(repo.applyRefundedPlayPurchase("canceled", sku))
+        assertEquals(220, dao.currentProfile().purchasedGemsSynced)
+        assertEquals(220, dao.currentProfile().sparkGems)
+    }
+
+    @Test
     fun reconcileServerWallet_preservesConcurrentLocalPendingEvents() = runBlocking {
         repo.ensureInitialized()
         repo.grantTrainingBonus(coins = 100, xp = 10)
@@ -1432,6 +1526,7 @@ class NumSparkRepositoryTest {
         val divergedCloud = matchingCloud.copy(xp = 1500L, level = 10L)
 
         assertTrue(isSameProgressSnapshot(local, matchingCloud))
+        assertTrue(isSameProgressSnapshot(local, matchingCloud.copy(sparkCoins = 1020L, sparkGems = 30L)))
         assertFalse(isSameProgressSnapshot(local, divergedCloud))
     }
 
@@ -1737,7 +1832,7 @@ private class FakeNumSparkDao : NumSparkDao {
             .take(80)
 
     override suspend fun isPurchaseTokenCredited(tokenHash: String): Boolean =
-        creditedPurchasesFlow.value.containsKey(tokenHash)
+        creditedPurchasesFlow.value[tokenHash]?.purchaseState == "VERIFIED"
 
     override suspend fun getCreditedPurchaseOnce(tokenHash: String): CreditedPurchaseEntity? =
         creditedPurchasesFlow.value[tokenHash]
@@ -1766,6 +1861,9 @@ private class FakeNumSparkDao : NumSparkDao {
 
     override suspend fun getAllCurrencyEventsOnce(): List<CurrencyChangeEventEntity> =
         currencyEventsFlow.value.values.sortedBy { it.createdAtMillis }
+
+    override suspend fun hasMasteryReward(expression: String): Boolean =
+        currencyEventsFlow.value.values.any { it.sourceType == "MISTAKE_MASTERY" && it.sourceId == expression }
 
     override suspend fun getPendingCurrencyEventsOnce(): List<CurrencyChangeEventEntity> =
         currencyEventsFlow.value.values.filter { it.syncStatus == "PENDING" }.sortedBy { it.createdAtMillis }

@@ -69,8 +69,8 @@ class NumSparkRepository(
         gemsForToken: Int,
         serverSparkCoins: Int,
         serverSparkGems: Int,
-        serverPurchasedCoins: Int = 0,
-        serverPurchasedGems: Int = 0
+        serverPurchasedCoins: Int,
+        serverPurchasedGems: Int
     ): Boolean {
         if (tokenHash.isBlank()) return false
         val safeCoins = coinsForToken.coerceAtLeast(0)
@@ -394,7 +394,7 @@ class NumSparkRepository(
     val operationStats: Flow<List<OperationStatEntity>> = dao.observeOperationStats()
     val memoryFacts: Flow<Map<String, MemoryFactEntity>> =
         dao.observeMemoryFacts().map { list -> list.associateBy { it.factKey } }
-    val mistakes: Flow<List<MistakeRecordEntity>> = dao.observeMistakes()
+    val mistakes: Flow<List<MistakeRecordEntity>> = dao.observeMistakes().map { rows -> rows.filter { it.missCount > 0 } }
 
     fun observeDailyMissions(): Flow<List<DailyMissionEntity>> =
         dao.observeMissions(currentEpochDay(), "DAILY")
@@ -646,10 +646,10 @@ class NumSparkRepository(
         return true
     }
 
-    suspend fun ensureMissions() {
+    suspend fun ensureMissions() = walletMutation {
         val today = currentEpochDay()
         val existingDaily = dao.getMissionsOnce(today, "DAILY")
-        if (existingDaily.isEmpty()) {
+        if (existingDaily.size < 3) {
             val daily = listOf(
                 DailyMissionEntity(
                     missionKey = "D_${today}_1_solve",
@@ -666,7 +666,7 @@ class NumSparkRepository(
                     epochDay = today,
                     periodType = "DAILY",
                     missionType = "HIGH_ACCURACY",
-                    title = "Finish a run with 88%+ accuracy",
+                    title = "Answer 5+ questions with 88%+ accuracy in one run",
                     targetCount = 1,
                     rewardCoins = 50,
                     rewardXp = 80
@@ -682,12 +682,12 @@ class NumSparkRepository(
                     rewardXp = 90
                 )
             )
-            dao.upsertDailyMissions(daily)
+            dao.upsertDailyMissions(daily.filterNot { item -> existingDaily.any { it.missionKey == item.missionKey } })
         }
 
         val week = currentEpochWeek()
         val existingWeekly = dao.getMissionsOnce(week, "WEEKLY")
-        if (existingWeekly.isEmpty()) {
+        if (existingWeekly.size < 3) {
             val weekly = listOf(
                 DailyMissionEntity(
                     missionKey = "W_${week}_1_solve",
@@ -704,7 +704,7 @@ class NumSparkRepository(
                     epochDay = week,
                     periodType = "WEEKLY",
                     missionType = "WEEKLY_GAMES",
-                    title = "Complete 5 Arcade or Bot Duel games",
+                    title = "Play 5 Arcade or Bot games with 3+ answers each",
                     targetCount = 5,
                     rewardCoins = 210,
                     rewardXp = 360
@@ -720,7 +720,7 @@ class NumSparkRepository(
                     rewardXp = 420
                 )
             )
-            dao.upsertDailyMissions(weekly)
+            dao.upsertDailyMissions(weekly.filterNot { item -> existingWeekly.any { it.missionKey == item.missionKey } })
         }
     }
 
@@ -934,7 +934,7 @@ class NumSparkRepository(
         if (mode == GameMode.BOT_DUEL && botId != null) {
             val bot = GameCatalog.getBotById(botId)
             botName = bot.name
-            wonBot = score > botScore || (score == botScore && accuracy >= 90)
+            wonBot = elapsedSeconds >= durationSeconds && (score > botScore || (score == botScore && accuracy >= 90))
             val expected = 1.0 / (1.0 + 10.0.pow((bot.elo - profile.botElo) / 400.0))
             val actual = if (wonBot) 1.0 else 0.0
             eloDelta = (32.0 * (actual - expected)).roundToInt()
@@ -2190,7 +2190,7 @@ class NumSparkRepository(
         deckId: String,
         isCorrect: Boolean,
         responseMs: Long
-    ) {
+    ): Unit = walletMutation {
         val now = System.currentTimeMillis()
         val clampedMs = responseMs.coerceIn(200L, 15_000L)
         val prev = dao.getMemoryFactOnce(factKey)
@@ -2229,13 +2229,14 @@ class NumSparkRepository(
                 lastPracticedMillis = now
             )
         )
+        dao.getProfileOnce()?.let { dao.upsertLocalProfileMutation(it) }
     }
 
     suspend fun recordMistakeRedemptionAttempt(
         expression: String,
         isCorrect: Boolean
     ): Boolean = walletMutation {
-        val existing = dao.getMistakeOnce(expression) ?: return@walletMutation false
+        val existing = dao.getMistakeOnce(expression)?.takeIf { it.missCount > 0 } ?: return@walletMutation false
         val nextStreak = if (isCorrect) existing.redemptionStreak + 1 else 0
         val newlyMastered = isCorrect && !existing.mastered && nextStreak >= 2
         dao.upsertMistake(
@@ -2245,7 +2246,10 @@ class NumSparkRepository(
                 lastMissedMillis = if (isCorrect) existing.lastMissedMillis else System.currentTimeMillis()
             )
         )
-        if (newlyMastered) {
+        // The Worker credits mastery only once per expression, even after a later miss.
+        if (newlyMastered && claimSingleKey("mastery:$expression") &&
+            !dao.hasMasteryReward(expression)
+        ) {
             grantTrainingBonus(
                 coins = GameCatalog.MISTAKE_MASTERY_COINS,
                 xp = 20,
@@ -2254,11 +2258,17 @@ class NumSparkRepository(
                 masteredExpression = expression
             )
         }
+        dao.getProfileOnce()?.let { dao.upsertLocalProfileMutation(it) }
         return@walletMutation newlyMastered
     }
 
-    suspend fun deleteMistakeRecord(expression: String) {
-        dao.deleteMistake(expression)
+    suspend fun deleteMistakeRecord(expression: String) = walletMutation {
+        val record = dao.getMistakeOnce(expression) ?: return@walletMutation
+        // Zero misses marks a deletion. Keep mastery evidence for outstanding offline rewards.
+        dao.upsertMistake(record.copy(missCount = 0, lastWrongAnswer = "",
+            lastMissedMillis = maxOf(System.currentTimeMillis(), record.lastMissedMillis)))
+        dao.getProfileOnce()?.let { dao.upsertLocalProfileMutation(it) }
+        Unit
     }
 
     suspend fun grantTrainingBonus(

@@ -160,7 +160,8 @@ fun GamePlayScreen(
     var mascotTrickNonce by remember { mutableIntStateOf(0) }
 
     BackHandler {
-        if (state.isFinished) {
+        if (state.isFinished && state.summary == null) return@BackHandler
+        if (state.isFinished || state.rankedStatus == RankedRunStatus.CONNECTING) {
             onExit()
         } else {
             val nextPause = !state.isPaused
@@ -173,6 +174,12 @@ fun GamePlayScreen(
         viewModel.setPaused(true)
     }
 
+    if (state.rankedStatus == RankedRunStatus.CONNECTING || state.isFinished && state.summary == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Text(if (state.isFinished) "Saving results…" else "Loading ranked sprint…")
+        }
+        return
+    }
     val summary = state.summary
     LaunchedEffect(summary?.questNodeId, summary?.questCleared) {
         if (summary != null && summary.mode == GameMode.QUEST && summary.questCleared && summary.questNodeId != null) {
@@ -340,13 +347,13 @@ fun GamePlayScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
                             }
-                            if (state.rankedStatus == RankedRunStatus.RANKED || state.rankedStatus == RankedRunStatus.CONNECTING) {
+                            if (state.rankedStatus == RankedRunStatus.RANKED || state.rankedStatus == RankedRunStatus.SUBMISSION_FAILED) {
                                 Surface(
                                     shape = RoundedCornerShape(10.dp),
                                     color = if (state.rankedStatus == RankedRunStatus.RANKED) palette.emeraldSoft else palette.subtleSurface
                                 ) {
                                     Text(
-                                        text = if (state.rankedStatus == RankedRunStatus.RANKED) "Ranked" else "Sync...",
+                                        text = if (state.rankedStatus == RankedRunStatus.RANKED) "Ranked" else "Practice",
                                         color = if (state.rankedStatus == RankedRunStatus.RANKED) palette.emeraldDeep else MaterialTheme.colorScheme.onSurfaceVariant,
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -616,8 +623,9 @@ fun GamePlayScreen(
                 onPlayAgain()
             },
             onQuit = {
-                viewModel.setPaused(false)
-                if (state.totalAnswered > 0) viewModel.finishEarly() else onExit()
+                // A duel only awards a win after both players have had the full clock.
+                if (state.mode == GameMode.BOT_DUEL || state.totalAnswered == 0) onExit()
+                else viewModel.finishEarly()
             }
         )
     }
@@ -1190,8 +1198,8 @@ private fun SessionSummaryView(
             }
         }
         summary.streakFreezeUsed -> "Streak Freeze saved your daily streak"
-        rankedStatus == RankedRunStatus.SUBMITTED -> "Leaderboard score verified & ranked"
-        rankedStatus == RankedRunStatus.SUBMISSION_FAILED -> "Offline or connection issue — saved locally only"
+        rankedStatus == RankedRunStatus.SUBMITTED -> "Ranked sprint verified · correct answers earn league XP"
+        rankedStatus == RankedRunStatus.SUBMISSION_FAILED -> "Ranking unconfirmed · saved locally"
         else -> null
     }
 
@@ -1450,7 +1458,7 @@ private fun SessionSummaryView(
                         exit = shrinkVertically(tween(160)) + fadeOut(tween(120))
                     ) {
                         Column(modifier = Modifier.padding(top = 14.dp)) {
-                            summary.missedQuestions.forEachIndexed { idx, item ->
+                            summary.missedQuestions.take(6).forEachIndexed { idx, item ->
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -1484,7 +1492,7 @@ private fun SessionSummaryView(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                if (idx < summary.missedQuestions.lastIndex) {
+                                if (idx < minOf(5, summary.missedQuestions.lastIndex)) {
                                     HorizontalDivider(
                                         color = palette.border.copy(alpha = 0.55f),
                                         modifier = Modifier.padding(vertical = 10.dp)

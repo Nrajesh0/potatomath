@@ -332,6 +332,10 @@ test("Owner missions, op_stats, memory_facts, and mistakes subcollections work; 
       })
   );
 
+  const deletedMistake = aliceDb.doc(`users/${ALICE_UID}/mistakes/m_abc123`);
+  await assertSucceeds(deletedMistake.update({missCount: 0, lastWrongAnswer: "", updatedAt: ts}));
+  await assertFails(deletedMistake.update({missCount: -1, updatedAt: ts}));
+
   // Seed server-only collections
   await testEnv.withSecurityRulesDisabled(async (ctx) => {
     const adminDb = ctx.firestore();
@@ -492,4 +496,22 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
     })
   );
   await assertFails(aliceDb.collection("weekly_leaderboard").doc(entryId).delete());
+});
+
+test("league queries are bounded and challenge, settlement and prize writes are server only", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const board = alice.collection("weekly_leaderboard").where("weekKey", "==", WEEK_KEY)
+    .where("division", "==", "Gold").orderBy("weeklyXp", "desc").orderBy("bestQpm", "desc");
+  await assertSucceeds(board.limit(50).get());
+  await assertFails(board.limit(51).get());
+  await assertFails(board.get());
+  const prize = `users/${ALICE_UID}/currency_events/league_${WEEK_KEY}`;
+  await assertSucceeds(alice.doc(prize).get());
+  await assertFails(bob.doc(prize).get());
+  await assertFails(alice.doc(prize).set({ coinsDelta: 300 }));
+  for (const path of [`users/${ALICE_UID}/leaderboard_challenges/active`, `league_settlements/${WEEK_KEY}_Gold`]) {
+    await assertFails(alice.doc(path).get());
+    await assertFails(alice.doc(path).set({ weeklyXp: 100 }));
+  }
 });

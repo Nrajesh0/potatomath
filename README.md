@@ -13,7 +13,7 @@ Potato Math is an Android app for students preparing for banking, government rec
 
 ## Play a round
 
-The **Quest Campaign** has 20 chapters and 170 stages. You earn stars, unlock chests, and work up from basic arithmetic to longer rounds that demand both speed and accuracy. Stages include boss rounds and can offer help after repeated attempts.
+The **Quest Campaign** has 12 playable chapters and 98 stages. You earn stars, unlock chests, and work up from basic arithmetic to longer rounds that demand both speed and accuracy. Stages include boss rounds and can offer help after repeated attempts.
 
 | Game | How it works |
 | --- | --- |
@@ -34,9 +34,9 @@ The **Quest Campaign** has 20 chapters and 170 stages. You earn stars, unlock ch
 
 ## Android, privacy, and source
 
-Potato Math runs on Android 7.0 and later. The application ID is `com.byrj.potato`. Core practice and games work offline, with no account or ads. Progress stays on your device, and Settings lets you save or restore a local JSON backup. [Privacy policy](PRIVACY_POLICY.md) · [Terms of service](TERMS_OF_SERVICE.md)
+Potato Math runs on Android 7.0 and later. The application ID is `com.byrj.potato`. Core practice and games work offline, with no account or ads. Your progress is saved on your device. Sign in with Google or email for cloud backup and optional Google Play purchases. [Privacy policy](PRIVACY_POLICY.md) · [Terms of service](TERMS_OF_SERVICE.md)
 
-The app uses Kotlin, Jetpack Compose, and Room. With JDK 21 and Android SDK 36.1 installed, run this from the repository root.
+The app uses Kotlin, Jetpack Compose, and Room. Install JDK 21 and Android SDK 36.1. Place the Firebase configuration for `com.byrj.potato.dev` in `app/src/debug/google-services.json`, then run the following command from the repository root.
 
 ```sh
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
@@ -50,6 +50,12 @@ The **Android Play and Developer Builds** workflow runs when a push to `main` ra
 | --- | --- | --- |
 | Play bundle (`.aab`) | `com.byrj.potato` | Upload to Play Console. Freya is available during her event window. |
 | Developer APK (`.apk`) | `com.byrj.potato.dev` | Install alongside the Play app to test Ella and Aurelia using the developer promo codes. |
+
+Set `FIREBASE_DEV_CONFIG_BASE64` and `FIREBASE_PLAY_CONFIG_BASE64` to the base64-encoded Firebase Android configurations for the two packages. Both must match the Firebase project in `worker/wrangler.toml`.
+
+Cloud requests use the Cloudflare Worker in `worker/`. Run `npm ci && npm run build && npm test` in that directory to check it locally. GitHub Actions runs a dry run. Publishing the Android app does not deploy the Worker or Firestore rules.
+
+See the [account and weekly league launch checks](worker/LAUNCH.md) before shipping. Deploy updated Firestore rules before this client so notebook deletions can sync. The league stays in preview until enabled.
 
 For the Play bundle, add `KEYSTORE_BASE64`, `STORE_PASSWORD`, and `KEY_PASSWORD` to the repository's Actions secrets. Set `KEY_ALIAS` if the Play upload key uses an alias other than `upload`. Upload the signed bundle from the workflow run in Play Console.
 

@@ -1,5 +1,8 @@
 package com.example.ui.components
 
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.saveable.rememberSaveable
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
@@ -73,7 +76,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.cloud.CloudUiState
-import com.example.cloud.WeeklyLeaderboardEntry
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.GameCatalog
 import com.example.data.model.OperationType
@@ -1220,8 +1222,9 @@ fun StatsLeaderboardSection(
     weeklyXp: Int = 0,
     currentUserUid: String? = null,
     weeklyLeaderboardEnabled: Boolean = false,
-    leaderboardState: CloudUiState<List<WeeklyLeaderboardEntry>> = CloudUiState.Loading,
-    onPublishScore: () -> Unit = {},
+    leagueAccount: com.example.viewmodel.CloudAccountViewModel? = null,
+    emailVerified: Boolean = false,
+    onStartRanked: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1312,7 +1315,7 @@ fun StatsLeaderboardSection(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Live weekly divisions, verified speed runs, and Sunday league prizes are launching soon. Everything you play offline is already counted locally!",
+                            text = "Live weekly divisions, verified speed runs, and weekly prizes are launching soon. Everything you play offline is already counted locally!",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.heroMutedInk,
                             textAlign = TextAlign.Center,
@@ -1380,19 +1383,19 @@ fun StatsLeaderboardSection(
                         icon = Icons.Rounded.EmojiEvents,
                         tint = palette.amberDeep,
                         title = "Weekly Skill Divisions",
-                        subtitle = "Match against players with a similar QPM pace every Monday."
+                        subtitle = "Your best ranked pace each week determines your division."
                     )
                     LeaderboardPreviewRow(
                         icon = Icons.Rounded.Speed,
                         tint = palette.skyDeep,
                         title = "Verified Ranked Challenges",
-                        subtitle = "Anti-cheat timed sprints keep every weekly board fair."
+                        subtitle = "The server scores one-minute mixed sprints."
                     )
                     LeaderboardPreviewRow(
                         icon = Icons.Rounded.Diamond,
                         tint = palette.emeraldDeep,
-                        title = "Sunday League Rewards",
-                        subtitle = "Top finishers unlock bonus Coins and Gems each week."
+                        title = "Weekly league rewards",
+                        subtitle = "The top three in each division earn coins and gems after Sunday ends in UTC."
                     )
                 }
             }
@@ -1400,7 +1403,7 @@ fun StatsLeaderboardSection(
         return
     }
 
-    if (currentUserUid == null) {
+    if (currentUserUid == null || leagueAccount == null || !emailVerified) {
         CleanCard(
             contentPadding = PaddingValues(horizontal = 24.dp, vertical = 32.dp),
             modifier = modifier
@@ -1452,7 +1455,7 @@ fun StatsLeaderboardSection(
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "Sign in with Google to compete on live weekly XP & QPM rankings.",
+                        text = if (currentUserUid == null) "Sign in with Google or email to compete." else "Verify your email in Account to compete.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
@@ -1463,7 +1466,7 @@ fun StatsLeaderboardSection(
                 Spacer(Modifier.height(2.dp))
 
                 ChunkyButton(
-                    text = "Sign In with Google",
+                    text = "Open Account",
                     containerColor = palette.emerald,
                     contentColor = palette.contentColorFor(palette.emerald),
                     height = 44.dp,
@@ -1483,78 +1486,29 @@ fun StatsLeaderboardSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        ObsidianHeroCard(
-            glowColor = palette.heroAccent,
-            contentPadding = PaddingValues(18.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("stats_online_leagues_card")
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    MascotAvatar2D(
-                        mascotId = profile.equippedMascotId,
-                        mood = PipMood.CHEER,
-                        hatId = profile.equippedHatId,
-                        colorId = profile.equippedColorId,
-                        fxId = profile.equippedFxId,
-                        size = 46.dp,
-                        animated = true
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "WEEKLY GLOBAL LEAGUE",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.0.sp
-                            ),
-                            color = palette.heroAccent
-                        )
-                        Text(
-                            text = "${profile.displayName} · $weeklyXp Weekly XP",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontFamily = BricolageFontFamily,
-                                fontWeight = FontWeight.ExtraBold
-                            ),
-                            color = palette.heroInk,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = String.format(Locale.US, "Peak %.1f QPM · ELO %d", profile.bestQpm, profile.botElo),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.heroMutedInk
-                        )
-                    }
-                }
-
-                Spacer(Modifier.width(10.dp))
-
-                ChunkyButton(
-                    text = "Sync",
-                    leadingIcon = Icons.Rounded.Refresh,
-                    containerColor = palette.heroAccent,
-                    contentColor = palette.onHeroAccent,
-                    height = 38.dp,
-                    horizontalPadding = 12.dp,
-                    onClick = {
-                        SoundEffectEngine.playTap()
-                        onPublishScore()
-                    },
-                    testTag = "leaderboard_publish_btn"
-                )
-            }
+        var division by rememberSaveable { mutableStateOf("All") }
+        var retry by remember { mutableStateOf(0) }
+        val leaderboardState = androidx.compose.runtime.key(leagueAccount, division, retry) {
+            remember { leagueAccount.standings(division.takeUnless { it == "All" }) }
+                .collectAsStateWithLifecycle(initialValue = CloudUiState.Loading).value
         }
-
+        Text("Weekly league · Top 50", style = MaterialTheme.typography.titleLarge)
+        Text("Your best correct answers per minute set your division. Bronze 1–19 · Silver 20–39 · Gold 40+. Rank by total ranked XP, then best pace.")
+        Text("Earn 7 XP per correct answer and 2 per step in your longest streak. Get 25 extra XP for 90% accuracy on 8+ attempts.")
+        Text("After Sunday ends (UTC), each division’s top three win coins + gems. 1st 300 + 15 · 2nd 200 + 10 · 3rd 100 + 5. Sync to collect.")
+        Text("One try per question. Pausing ends ranking. Playing shares your nickname, avatar and results with other players.")
+        ChunkyButton(
+            text = "Play ranked sprint · 60s",
+            onClick = onStartRanked,
+            testTag = "leaderboard_start_btn"
+        )
+        SegmentedControl(
+            options = listOf("All", "Bronze", "Silver", "Gold"),
+            selected = division,
+            labelFor = { it },
+            tagFor = { "league_$it" },
+            onSelect = { division = it }
+        )
         when (leaderboardState) {
             is CloudUiState.Idle,
             is CloudUiState.Loading -> {
@@ -1590,7 +1544,7 @@ fun StatsLeaderboardSection(
                         ChunkyButton(
                             text = "Retry",
                             height = 40.dp,
-                            onClick = onPublishScore,
+                            onClick = { retry++ },
                             testTag = "leaderboard_retry_btn"
                         )
                     }
@@ -1598,7 +1552,12 @@ fun StatsLeaderboardSection(
             }
 
             is CloudUiState.Success -> {
-                val entries = leaderboardState.data
+                val board = leaderboardState.data
+                board.lastPrize?.let { Text(it, color = palette.emeraldDeep) }
+                board.ownEntry?.let {
+                    Text("You · ${it.division} · ${it.weeklyXp} XP · ${it.bestQpm.toInt()} QPM", fontWeight = FontWeight.Bold)
+                }
+                val entries = board.entries
                 if (entries.isEmpty()) {
                     CleanCard(contentPadding = PaddingValues(24.dp)) {
                         Column(
@@ -1619,12 +1578,6 @@ fun StatsLeaderboardSection(
                                     fontWeight = FontWeight.Bold
                                 ),
                                 color = MaterialTheme.colorScheme.onSurface
-                            )
-                            ChunkyButton(
-                                text = "Post My Score",
-                                height = 40.dp,
-                                onClick = onPublishScore,
-                                testTag = "leaderboard_post_first_btn"
                             )
                         }
                     }
@@ -1706,7 +1659,7 @@ fun StatsLeaderboardSection(
                                         }
                                     }
                                     Text(
-                                        text = String.format(Locale.US, "%.1f QPM · %d ELO", entry.bestQpm, entry.botElo),
+                                        text = "${entry.division} · ${entry.bestQpm.toInt()} QPM",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

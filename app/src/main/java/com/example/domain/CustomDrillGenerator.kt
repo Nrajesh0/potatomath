@@ -20,7 +20,11 @@ data class CustomDrillConfig(
     val maxB: Int = 12,
     val allowNegatives: Boolean = false,
     val durationSeconds: Int = 120
-)
+) {
+    internal val possiblePercentages by lazy { CustomDrillGenerator.percentageChoices(this) }
+    val hasValidRanges: Boolean
+        get() = OperationType.PERCENT !in operations || possiblePercentages.isNotEmpty()
+}
 
 data class CustomDrillPreset(
     val id: String,
@@ -307,10 +311,7 @@ object CustomDrillGenerator {
             }
 
             OperationType.SQUARES -> {
-                val n = rng.nextInt(
-                    loA.coerceAtLeast(2),
-                    hiA.coerceAtMost(99).coerceAtLeast(loA.coerceAtLeast(2)) + 1
-                )
+                val n = rng.nextInt(loA, hiA + 1)
                 val ans = n * n
                 GeneratedCandidate(
                     question = MathQuestion(
@@ -326,18 +327,11 @@ object CustomDrillGenerator {
             }
 
             OperationType.PERCENT -> {
-                // Wider clean percentage list (multiples of 5 + strategic mental %s)
-                val allPcts = listOf(
-                    4, 5, 8, 10, 12, 15, 16, 20, 24, 25, 30, 32, 35, 40,
-                    45, 50, 55, 60, 64, 65, 70, 75, 80, 85, 90, 95
-                )
-                val cleanPcts = allPcts
-                    .filter { it in loA..hiA.coerceAtLeast(loA) }
-                    .ifEmpty { listOf(10, 15, 20, 25, 30, 40, 50, 75) }
-                val pct = cleanPcts.random(rng)
+                require(config.hasValidRanges) { "Choose ranges with a whole-number percentage result." }
+                val pct = config.possiblePercentages.random(rng)
                 val step = 100 / gcd(pct, 100)
                 val minMult = ((loB + step - 1) / step).coerceAtLeast(1)
-                val maxMult = (hiB / step).coerceAtLeast(minMult + 2)
+                val maxMult = hiB / step
                 val base = rng.nextInt(minMult, maxMult + 1) * step
                 val ans = (pct * base) / 100
                 val tenPctLabel = if (base % 10 == 0) "${base / 10}" else "${base / 10.0}"
@@ -365,6 +359,17 @@ object CustomDrillGenerator {
         }
     }
 
+    internal fun percentageChoices(config: CustomDrillConfig): List<Int> {
+        val lo = minOf(config.minB, config.maxB).coerceAtLeast(1)
+        val hi = maxOf(config.minB, config.maxB).coerceAtLeast(lo)
+        val rates = minOf(config.minA, config.maxA).coerceAtLeast(1)..maxOf(config.minA, config.maxA)
+        val exact = rates.filter { pct ->
+            val step = 100 / gcd(pct, 100)
+            (lo + step - 1) / step <= hi / step
+        }
+        return exact.filter { it % 5 == 0 || it % 4 == 0 }.ifEmpty { exact }
+    }
+
     private fun gcd(a: Int, b: Int): Int {
         var x = abs(a)
         var y = abs(b)
@@ -377,6 +382,7 @@ object CustomDrillGenerator {
     }
 
     fun generatePreview(config: CustomDrillConfig, count: Int = 3): List<String> {
+        if (!config.hasValidRanges) return emptyList()
         val previewSession = CustomDrillSession(Random(config.hashCode() * 31 + 7))
         return List(count) { previewSession.nextQuestion(config).expression }
     }

@@ -172,11 +172,9 @@ fun SettingsScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            DailyReminderScheduler.scheduleDailyReminder(context, profile.reminderHour, profile.reminderMinute)
             onUpdateReminderSettings(true, profile.reminderHour, profile.reminderMinute)
             reminderNotice = null
         } else {
-            DailyReminderScheduler.cancelDailyReminder(context)
             onUpdateReminderSettings(false, profile.reminderHour, profile.reminderMinute)
             reminderNotice = "Notification permission denied — enable in Android Settings."
         }
@@ -187,7 +185,6 @@ fun SettingsScreen(
         TimePickerDialog(
             context,
             { _, pickedHour, pickedMinute ->
-                DailyReminderScheduler.scheduleDailyReminder(context, pickedHour, pickedMinute)
                 onUpdateReminderSettings(true, pickedHour, pickedMinute)
             },
             profile.reminderHour,
@@ -535,27 +532,16 @@ fun SettingsScreen(
                                         Manifest.permission.POST_NOTIFICATIONS
                                     ) == PackageManager.PERMISSION_GRANTED
                                     if (granted) {
-                                        DailyReminderScheduler.scheduleDailyReminder(
-                                            context,
-                                            profile.reminderHour,
-                                            profile.reminderMinute
-                                        )
                                         onUpdateReminderSettings(true, profile.reminderHour, profile.reminderMinute)
                                         reminderNotice = null
                                     } else {
                                         notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                                     }
                                 } else {
-                                    DailyReminderScheduler.scheduleDailyReminder(
-                                        context,
-                                        profile.reminderHour,
-                                        profile.reminderMinute
-                                    )
                                     onUpdateReminderSettings(true, profile.reminderHour, profile.reminderMinute)
                                     reminderNotice = null
                                 }
                             } else {
-                                DailyReminderScheduler.cancelDailyReminder(context)
                                 onUpdateReminderSettings(false, profile.reminderHour, profile.reminderMinute)
                                 reminderNotice = null
                             }

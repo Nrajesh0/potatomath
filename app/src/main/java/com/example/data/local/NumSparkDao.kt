@@ -154,7 +154,7 @@ interface NumSparkDao {
     @Query("SELECT * FROM session_history WHERE epochDay BETWEEN :startEpochDay AND :endEpochDay ORDER BY timestampMillis DESC LIMIT 80")
     suspend fun getSessionsForWeekOnce(startEpochDay: Long, endEpochDay: Long): List<SessionHistoryEntity>
 
-    @Query("SELECT EXISTS(SELECT 1 FROM credited_purchases WHERE tokenHash = :tokenHash)")
+    @Query("SELECT EXISTS(SELECT 1 FROM credited_purchases WHERE tokenHash = :tokenHash AND purchaseState = 'VERIFIED')")
     suspend fun isPurchaseTokenCredited(tokenHash: String): Boolean
 
     @Query("SELECT * FROM credited_purchases WHERE tokenHash = :tokenHash")
@@ -171,6 +171,9 @@ interface NumSparkDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCreditedPurchases(purchases: List<CreditedPurchaseEntity>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM currency_events WHERE sourceType = 'MISTAKE_MASTERY' AND sourceId = :expression)")
+    suspend fun hasMasteryReward(expression: String): Boolean
 
     @Query("SELECT * FROM currency_events ORDER BY createdAtMillis ASC")
     fun observeCurrencyEvents(): Flow<List<CurrencyChangeEventEntity>>
@@ -242,11 +245,11 @@ interface NumSparkDao {
         purchase: CreditedPurchaseEntity,
         serverSparkCoins: Int,
         serverSparkGems: Int,
-        serverPurchasedCoins: Int = 0,
-        serverPurchasedGems: Int = 0
+        serverPurchasedCoins: Int,
+        serverPurchasedGems: Int
     ): Boolean {
         val existing = getCreditedPurchaseOnce(purchase.tokenHash)
-        if (existing != null && existing.purchaseState == "VERIFIED") {
+        if (existing != null && existing.purchaseState != "PENDING") {
             return false
         }
         val now = System.currentTimeMillis()
@@ -256,11 +259,9 @@ interface NumSparkDao {
                 verifiedAtMillis = if (purchase.verifiedAtMillis > 0L) purchase.verifiedAtMillis else now
             )
         )
-        val allVerified = getAllCreditedPurchasesOnce().filter { it.purchaseState == "VERIFIED" }
-        val localVerifiedCoins = allVerified.sumOf { it.coinsCredited.coerceAtLeast(0) }
-        val localVerifiedGems = allVerified.sumOf { it.gemsCredited.coerceAtLeast(0) }
-        val effectivePurchasedCoins = maxOf(localVerifiedCoins, serverPurchasedCoins).coerceAtLeast(0)
-        val effectivePurchasedGems = maxOf(localVerifiedGems, serverPurchasedGems).coerceAtLeast(0)
+        // Local receipt history can be incomplete or awaiting a refund update.
+        val effectivePurchasedCoins = serverPurchasedCoins.coerceAtLeast(0)
+        val effectivePurchasedGems = serverPurchasedGems.coerceAtLeast(0)
 
         val p = getProfileOnce() ?: UserProfileEntity()
         val impliedEarnedCoins = if (
@@ -280,8 +281,10 @@ interface NumSparkDao {
 
         val walletCoins = (100 + effectivePurchasedCoins + impliedEarnedCoins - p.spentCoins).coerceAtLeast(0)
         val walletGems = (effectivePurchasedGems + impliedEarnedGems - p.spentGems).coerceAtLeast(0)
-        val nextCoins = maxOf(walletCoins, serverSparkCoins.coerceAtLeast(0))
-        val nextGems = maxOf(walletGems, serverSparkGems.coerceAtLeast(0))
+        // Play verification does not include spends still waiting for wallet sync.
+        val pendingSpends = getPendingCurrencyEventsOnce().filter { it.direction == "SPEND" }
+        val nextCoins = maxOf(walletCoins, serverSparkCoins - pendingSpends.sumOf { it.coinsDelta })
+        val nextGems = maxOf(walletGems, serverSparkGems - pendingSpends.sumOf { it.gemsDelta })
 
         upsertProfile(
             p.copy(
@@ -319,11 +322,11 @@ interface NumSparkDao {
         )
         upsertCreditedPurchase(refundedRow)
 
-        val verified = getAllCreditedPurchasesOnce().filter { it.purchaseState == "VERIFIED" }
-        val verifiedCoins = verified.sumOf { it.coinsCredited.coerceAtLeast(0) }
-        val verifiedGems = verified.sumOf { it.gemsCredited.coerceAtLeast(0) }
-
+        // Restores include account totals, but may have no local receipts for other devices.
         val p = getProfileOnce() ?: return true
+        if (existing?.purchaseState != "VERIFIED") return true
+        val verifiedCoins = (p.purchasedCoinsSynced - existing.coinsCredited).coerceAtLeast(0)
+        val verifiedGems = (p.purchasedGemsSynced - existing.gemsCredited).coerceAtLeast(0)
         val rawCoins = 100 + verifiedCoins + p.earnedCoins - p.spentCoins
         val rawGems = verifiedGems + p.earnedGems - p.spentGems
         val deficitCoins = (-rawCoins).coerceAtLeast(0)
@@ -334,8 +337,8 @@ interface NumSparkDao {
                 purchasedGemsSynced = verifiedGems,
                 sparkCoins = rawCoins.coerceAtLeast(0),
                 sparkGems = rawGems.coerceAtLeast(0),
-                heldCoins = p.heldCoins + deficitCoins,
-                heldGems = p.heldGems + deficitGems,
+                heldCoins = p.heldCoins + minOf(deficitCoins, existing.coinsCredited),
+                heldGems = p.heldGems + minOf(deficitGems, existing.gemsCredited),
                 heldReason = if (deficitCoins > 0 || deficitGems > 0) {
                     "A refunded Google Play purchase exceeded your remaining balance."
                 } else {
@@ -363,8 +366,20 @@ interface NumSparkDao {
         serverHeldCoins: Int,
         serverHeldGems: Int,
         serverHeldReason: String,
-        hasOverspendConflict: Boolean
+        hasOverspendConflict: Boolean,
+        refundedHashes: List<String> = emptyList(),
+        partialAdjustments: List<CreditedPurchaseEntity> = emptyList()
     ): Boolean {
+        refundedHashes.forEach { applyRefundedPlayPurchaseAtomically(it, "") }
+        partialAdjustments.forEach { row ->
+            val old = getCreditedPurchaseOnce(row.tokenHash)
+            if (old?.purchaseState == "VERIFIED" && old.productId == row.productId) {
+                upsertCreditedPurchase(old.copy(
+                    coinsCredited = minOf(old.coinsCredited, row.coinsCredited),
+                    gemsCredited = minOf(old.gemsCredited, row.gemsCredited)
+                ))
+            }
+        }
         val allEvents = getAllCurrencyEventsOnce()
         val updatedEvents = mutableListOf<CurrencyChangeEventEntity>()
         allEvents.forEach { ev ->
@@ -439,7 +454,11 @@ interface NumSparkDao {
         serverEarnedCoins: Int,
         serverSpentCoins: Int,
         serverEarnedGems: Int,
-        serverSpentGems: Int
+        serverSpentGems: Int,
+        stillConflicted: Boolean = false,
+        serverHeldCoins: Int? = null,
+        serverHeldGems: Int? = null,
+        serverHeldReason: String? = null
     ) {
         val events = getAllCurrencyEventsOnce()
         val reverted = events.filter { it.eventId in revertedEventIds }.map { it.copy(syncStatus = "REVERTED") }
@@ -481,7 +500,10 @@ interface NumSparkDao {
                 equippedFxId = if (p.equippedFxId in revokedRewardIds) "fx_none" else p.equippedFxId,
                 equippedThemeId = if (p.equippedThemeId in revokedRewardIds) "theme_default" else p.equippedThemeId,
                 equippedTitleId = if (p.equippedTitleId in revokedRewardIds) "title_spark" else p.equippedTitleId,
-                pendingSpendConflict = false,
+                pendingSpendConflict = stillConflicted,
+                heldCoins = serverHeldCoins ?: p.heldCoins,
+                heldGems = serverHeldGems ?: p.heldGems,
+                heldReason = serverHeldReason ?: p.heldReason,
                 localRevision = p.localRevision + 1L
             )
         )

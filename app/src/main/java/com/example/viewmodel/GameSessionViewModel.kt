@@ -19,6 +19,7 @@ import com.example.data.model.QuestTipKind
 import com.example.data.model.SessionSummaryResult
 import com.example.data.repository.NumSparkRepository
 import com.example.data.repository.OperationAttemptRecord
+import com.example.domain.ActiveGameClock
 import com.example.domain.MathQuestionGenerator
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -104,14 +105,16 @@ class GameSessionViewModel(
     private var tierBannerJob: Job? = null
     private var feedbackResetJob: Job? = null
     private var challengeFetchJob: Job? = null
-    private var questionShownAtMs: Long = System.currentTimeMillis()
+    private val clock = ActiveGameClock()
+    private var sessionNumber = 0L
+    private var questionShownAtMs = 0L
     private val attemptRecords = mutableListOf<OperationAttemptRecord>()
     private val missedReviews = mutableListOf<MissedQuestionReview>()
     private val serverQuestionQueue = ArrayDeque<MathQuestion>()
     private val submittedChallengeAnswers = mutableListOf<SubmittedChallengeAnswer>()
     private var activeChallengeId: String? = null
     private var activeChallengeWeekKey: String = ""
-    private var challengeIssuedLocalMs: Long = System.currentTimeMillis()
+    private var challengeIssuedLocalMs: Long = System.nanoTime() / 1_000_000L
     private var lastRecordedAnswerOffsetMs: Long = 0L
     private var lastWrongTyped: String? = null
     private var hasRecordedSession = false
@@ -127,7 +130,7 @@ class GameSessionViewModel(
         botId: String? = null
     ) {
         cancelJobs()
-        challengeFetchJob?.cancel()
+        sessionNumber++
         attemptRecords.clear()
         missedReviews.clear()
         serverQuestionQueue.clear()
@@ -182,7 +185,8 @@ class GameSessionViewModel(
             squareRange = questNode?.squareRange,
             drillFocus = questNode?.drillFocus
         )
-        questionShownAtMs = System.currentTimeMillis()
+        clock.reset()
+        questionShownAtMs = 0L
 
         _uiState.value = GameSessionUiState(
             mode = mode,
@@ -235,19 +239,20 @@ class GameSessionViewModel(
             SoundEffectEngine.playSprintStart()
         }
 
+        val lbRepo = leaderboardRepository
+        val ranked = lbRepo != null && lbRepo.isSignedIn()
         if (mode == GameMode.SURVIVAL) {
             startSurvivalQuestionTimer()
-            startElapsedCounter()
-        } else {
-            startCountdownTimer()
+            startSessionTimer(countdown = false)
+        } else if (!ranked) {
+            startSessionTimer(countdown = true)
         }
 
         if (mode == GameMode.BOT_DUEL && botOpponent != null) {
             startBotSimulation(botOpponent)
         }
 
-        val lbRepo = leaderboardRepository
-        if (lbRepo != null && lbRepo.isSignedIn()) {
+        if (lbRepo != null && ranked) {
             _uiState.update { it.copy(rankedStatus = RankedRunStatus.CONNECTING) }
             challengeFetchJob = viewModelScope.launch {
                 val challengeRes = withTimeoutOrNull(3500L) {
@@ -263,34 +268,22 @@ class GameSessionViewModel(
                     )
                 }
                 val challenge = challengeRes?.getOrNull()
-                if (challenge == null) {
-                    if (!_uiState.value.isFinished) {
-                        _uiState.update { it.copy(rankedStatus = RankedRunStatus.OFFLINE_PRACTICE) }
-                    }
-                    return@launch
-                }
                 if (_uiState.value.isFinished) return@launch
-                activeChallengeId = challenge.challengeId
-                activeChallengeWeekKey = challenge.weekKey
-                challengeIssuedLocalMs = System.currentTimeMillis()
-                lastRecordedAnswerOffsetMs = 0L
-                serverQuestionQueue.clear()
-                serverQuestionQueue.addAll(challenge.questions)
-
-                // Seamlessly switch question #1 to a server-issued prompt if user hasn't typed yet
-                val snap = _uiState.value
-                if (snap.correctCount == 0 && snap.wrongCount == 0 && snap.typedInput.isEmpty() && serverQuestionQueue.isNotEmpty()) {
-                    val serverFirst = serverQuestionQueue.removeFirst()
-                    questionShownAtMs = System.currentTimeMillis()
-                    _uiState.update {
-                        it.copy(
-                            currentQuestion = serverFirst,
-                            rankedStatus = RankedRunStatus.RANKED
-                        )
-                    }
+                clock.reset()
+                clock.setPaused(_uiState.value.isPaused)
+                if (challenge == null || _uiState.value.isPaused) {
+                    _uiState.update { it.copy(rankedStatus = RankedRunStatus.SUBMISSION_FAILED) }
                 } else {
-                    _uiState.update { it.copy(rankedStatus = RankedRunStatus.RANKED) }
+                    activeChallengeId = challenge.challengeId
+                    activeChallengeWeekKey = challenge.weekKey
+                    challengeIssuedLocalMs = System.nanoTime() / 1_000_000L
+                    lastRecordedAnswerOffsetMs = 0L
+                    serverQuestionQueue.clear()
+                    serverQuestionQueue.addAll(challenge.questions)
+                    val first = serverQuestionQueue.removeFirst()
+                    _uiState.update { it.copy(currentQuestion = first, rankedStatus = RankedRunStatus.RANKED) }
                 }
+                startSessionTimer(countdown = true)
             }
         } else {
             _uiState.update { it.copy(rankedStatus = RankedRunStatus.OFFLINE_PRACTICE) }
@@ -330,6 +323,7 @@ class GameSessionViewModel(
             (nowMs - challengeIssuedLocalMs).coerceAtLeast(150L),
             lastRecordedAnswerOffsetMs + 160L
         )
+        if (offsetMs > 60_000L) return
         lastRecordedAnswerOffsetMs = offsetMs
         submittedChallengeAnswers.add(
             SubmittedChallengeAnswer(
@@ -342,9 +336,11 @@ class GameSessionViewModel(
 
     fun setPaused(paused: Boolean) {
         if (_uiState.value.isFinished) return
-        if (!paused) {
-            questionShownAtMs = System.currentTimeMillis()
+        if (paused && activeChallengeId != null) {
+            activeChallengeId = null
+            _uiState.update { it.copy(rankedStatus = RankedRunStatus.SUBMISSION_FAILED) }
         }
+        clock.setPaused(paused)
         isPausedFlow.value = paused
         _uiState.update { it.copy(isPaused = paused) }
     }
@@ -362,7 +358,7 @@ class GameSessionViewModel(
 
     fun onDigitPressed(digit: String) {
         val state = _uiState.value
-        if (state.isFinished || state.isPaused) return
+        if (state.isFinished || state.rankedStatus == RankedRunStatus.CONNECTING || state.isPaused) return
         if (state.typedInput.length >= 6) return
         SoundEffectEngine.playTap()
 
@@ -389,21 +385,21 @@ class GameSessionViewModel(
 
     fun onBackspace() {
         val state = _uiState.value
-        if (state.isFinished || state.isPaused || state.typedInput.isEmpty()) return
+        if (state.isFinished || state.rankedStatus == RankedRunStatus.CONNECTING || state.isPaused || state.typedInput.isEmpty()) return
         SoundEffectEngine.playTap()
         _uiState.update { it.copy(typedInput = it.typedInput.dropLast(1)) }
     }
 
     fun onClear() {
         val state = _uiState.value
-        if (state.isFinished || state.isPaused) return
+        if (state.isFinished || state.rankedStatus == RankedRunStatus.CONNECTING || state.isPaused) return
         SoundEffectEngine.playTap()
         _uiState.update { it.copy(typedInput = "") }
     }
 
     fun onManualSubmit() {
         val state = _uiState.value
-        if (state.isFinished || state.isPaused || state.typedInput.isEmpty()) return
+        if (state.isFinished || state.rankedStatus == RankedRunStatus.CONNECTING || state.isPaused || state.typedInput.isEmpty()) return
         val parsed = state.typedInput.toIntOrNull()
         val ok = parsed == state.currentQuestion.correctAnswer
         if (!ok) lastWrongTyped = state.typedInput
@@ -413,8 +409,8 @@ class GameSessionViewModel(
     private fun handleAnswerEvaluation(isCorrect: Boolean, timedOut: Boolean = false) {
         val state = _uiState.value
         if (state.isFinished) return
-        val now = System.currentTimeMillis()
-        val responseMs = (now - questionShownAtMs).coerceAtLeast(150L)
+        val now = System.nanoTime() / 1_000_000L
+        val responseMs = (clock.elapsedMs() - questionShownAtMs).coerceAtLeast(150L)
         val allowReview = state.mode != GameMode.DAILY_CHALLENGE
 
         if (isCorrect) {
@@ -478,7 +474,7 @@ class GameSessionViewModel(
                 allowReview = allowReview,
                 questNode = state.questNode
             )
-            questionShownAtMs = System.currentTimeMillis()
+            questionShownAtMs = clock.elapsedMs()
 
             when {
                 leveledUpTier -> SoundEffectEngine.playTierUp()
@@ -534,7 +530,7 @@ class GameSessionViewModel(
             }
         } else {
             // 3-CHANCE SYSTEM: Give up to 3 tries on the same question without counting multiple wrongs!
-            val nextTries = if (timedOut) 0 else state.triesRemaining - 1
+            val nextTries = if (timedOut || activeChallengeId != null) 0 else state.triesRemaining - 1
             if (nextTries > 0) {
                 SoundEffectEngine.playRetrySoft()
                 val triesLabel = "$nextTries ${if (nextTries == 1) "try" else "tries"} left"
@@ -642,7 +638,7 @@ class GameSessionViewModel(
                 allowReview = allowReview,
                 questNode = state.questNode
             )
-            questionShownAtMs = System.currentTimeMillis()
+            questionShownAtMs = clock.elapsedMs()
 
             val postMissTierProgress = generator.computeTierProgress(
                 correctCount = state.correctCount,
@@ -687,53 +683,36 @@ class GameSessionViewModel(
     }
 
     /**
-     * Suspends for [durationMs] of active (unpaused) gameplay time. When paused, suspends with
+     * Waits until the active session reaches [deadlineMs]. When paused, suspends with
      * zero CPU wakeups on [isPausedFlow] instead of polling on a tight timer loop.
      */
-    private suspend fun awaitUnpausedDelay(durationMs: Long) {
-        var remaining = durationMs
-        while (remaining > 0L && !_uiState.value.isFinished) {
-            if (isPausedFlow.value) {
-                isPausedFlow.first { !it }
-                if (_uiState.value.isFinished) return
-            }
-            val startedAt = System.currentTimeMillis()
-            val slice = remaining.coerceAtMost(1000L)
-            delay(slice)
-            if (!isPausedFlow.value) {
-                remaining -= (System.currentTimeMillis() - startedAt).coerceIn(1L, slice)
-            }
+    private suspend fun awaitActiveTime(deadlineMs: Long) {
+        while (!_uiState.value.isFinished) {
+            isPausedFlow.first { !it }
+            val remaining = deadlineMs - clock.elapsedMs()
+            if (remaining <= 0) return
+            delay(remaining)
         }
     }
 
-    private fun startCountdownTimer() {
-        timerJob?.cancel()
-        timerJob = viewModelScope.launch {
-            while (!_uiState.value.isFinished && _uiState.value.remainingSeconds > 0) {
-                awaitUnpausedDelay(1000L)
-                if (_uiState.value.isFinished) break
-                val nextRem = (_uiState.value.remainingSeconds - 1).coerceAtLeast(0)
-                if (nextRem in 1..5) {
-                    SoundEffectEngine.playCountdownTick(urgent = nextRem <= 2)
-                }
-                _uiState.update {
-                    it.copy(
-                        remainingSeconds = nextRem,
-                        elapsedSeconds = it.elapsedSeconds + 1
-                    )
-                }
-            }
-            if (!_uiState.value.isFinished) finishSession()
-        }
-    }
-
-    private fun startElapsedCounter() {
+    private fun startSessionTimer(countdown: Boolean) {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
             while (!_uiState.value.isFinished) {
-                awaitUnpausedDelay(1000L)
+                val previous = _uiState.value
+                awaitActiveTime((previous.elapsedSeconds + 1L) * 1000L)
                 if (_uiState.value.isFinished) break
-                _uiState.update { it.copy(elapsedSeconds = it.elapsedSeconds + 1) }
+                val elapsed = clock.seconds()
+                if (!countdown) {
+                    _uiState.update { it.copy(elapsedSeconds = elapsed) }
+                    continue
+                }
+                val remaining = (previous.totalDurationSeconds - elapsed).coerceAtLeast(0)
+                if (remaining in 1..5) SoundEffectEngine.playCountdownTick(urgent = remaining <= 2)
+                _uiState.update {
+                    it.copy(remainingSeconds = remaining, elapsedSeconds = it.totalDurationSeconds - remaining)
+                }
+                if (remaining == 0) finishSession()
             }
         }
     }
@@ -748,16 +727,11 @@ class GameSessionViewModel(
             else -> 5200L
         }
         survivalJob = viewModelScope.launch {
-            val stepMs = 100L
+            val start = clock.elapsedMs()
             var elapsed = 0L
             while (elapsed < limitMs && !_uiState.value.isFinished) {
-                if (isPausedFlow.value) {
-                    isPausedFlow.first { !it }
-                    if (_uiState.value.isFinished) break
-                }
-                delay(stepMs)
-                if (isPausedFlow.value) continue
-                elapsed += stepMs
+                awaitActiveTime(start + minOf(limitMs, elapsed + 100L))
+                elapsed = clock.elapsedMs() - start
                 val frac = (1f - elapsed.toFloat() / limitMs.toFloat()).coerceIn(0f, 1f)
                 _uiState.update { it.copy(survivalQuestionProgress = frac) }
             }
@@ -837,7 +811,7 @@ class GameSessionViewModel(
                 val jitter = (rng.nextDouble() * 2.0 - 1.0) * bot.varianceSeconds
                 val waitSec = ((bot.avgSecondsPerQuestion * speedFactor) + jitter).coerceAtLeast(0.75)
                 val waitMs = (waitSec * 1000).toLong()
-                awaitUnpausedDelay(waitMs)
+                awaitActiveTime(clock.elapsedMs() + waitMs)
                 if (_uiState.value.isFinished) break
 
                 burstStep++
@@ -873,6 +847,7 @@ class GameSessionViewModel(
     }
 
     fun finishEarly() {
+        if (_uiState.value.mode == GameMode.BOT_DUEL) return
         finishSession()
     }
 
@@ -882,6 +857,9 @@ class GameSessionViewModel(
         cancelJobs()
         challengeFetchJob?.cancel()
         val s = _uiState.value
+        val completedSession = sessionNumber
+        val attempts = attemptRecords.toList()
+        val mistakes = missedReviews.toList()
         val challengeIdToSubmit = activeChallengeId
         val weekKeyToSubmit = activeChallengeWeekKey
         val answersToSubmit = submittedChallengeAnswers.toList()
@@ -891,20 +869,21 @@ class GameSessionViewModel(
             val result = repository.recordCompletedSession(
                 mode = s.mode,
                 difficulty = s.difficulty,
-                durationSeconds = if (s.mode == GameMode.SURVIVAL) s.elapsedSeconds else s.totalDurationSeconds,
+                durationSeconds = s.elapsedSeconds.coerceAtLeast(1),
                 elapsedSeconds = s.elapsedSeconds.coerceAtLeast(1),
                 correctCount = s.correctCount,
                 wrongCount = s.wrongCount,
                 score = s.score,
                 maxCombo = s.maxCombo,
                 peakTier = s.peakTier,
-                attempts = attemptRecords.toList(),
+                attempts = attempts,
                 questNodeId = s.questNode?.id,
                 questAssistApplied = s.questNode?.assistActive == true,
                 botId = s.botOpponent?.id,
                 botScore = s.botScore,
-                missedQuestions = missedReviews.take(6)
+                missedQuestions = mistakes
             )
+            if (sessionNumber != completedSession) return@launch
             val isLoss = (s.mode == GameMode.QUEST && !result.questCleared) ||
                 (s.mode == GameMode.BOT_DUEL && !result.wonBotMatch)
             if (isLoss) {
@@ -912,15 +891,16 @@ class GameSessionViewModel(
             } else {
                 SoundEffectEngine.playVictory()
             }
-            _uiState.update { it.copy(summary = result) }
+
 
             val lbRepo = leaderboardRepository
-            if (lbRepo != null && lbRepo.isSignedIn() && !challengeIdToSubmit.isNullOrBlank() && answersToSubmit.isNotEmpty()) {
+            if (lbRepo != null && lbRepo.isSignedIn() && s.elapsedSeconds >= 60 && !challengeIdToSubmit.isNullOrBlank() && answersToSubmit.isNotEmpty()) {
                 val publishResult = lbRepo.submitChallengeAndPublishLeaderboard(
                     challengeId = challengeIdToSubmit,
                     weekKey = weekKeyToSubmit,
                     answers = answersToSubmit
                 )
+                if (sessionNumber != completedSession) return@launch
                 _uiState.update {
                     it.copy(
                         rankedStatus = if (publishResult.isSuccess) {
@@ -931,6 +911,8 @@ class GameSessionViewModel(
                     )
                 }
             }
+            _uiState.update { it.copy(summary = result,
+                rankedStatus = if (it.rankedStatus == RankedRunStatus.RANKED) RankedRunStatus.SUBMISSION_FAILED else it.rankedStatus) }
         }
     }
 

@@ -1,20 +1,16 @@
+import { settleHolds } from "./walletHolds";
+import { issueSprint, submitSprint, settlePreviousWeek } from "./league";
 import {
-  ALLOWED_GAME_MODES,
-  ALLOWED_OPERATIONS,
   DAILY_MEDAL_BONUSES,
-  DIFFICULTY_BASE_XP,
   IncomingCurrencyEvent,
   PACK_REWARDS,
   RECENT_AUTH_MAX_AGE_SECONDS,
   SESSION_EVIDENCE_SOURCES,
-  StoredChallengeQuestion,
   evaluateIncomingEvent,
   evidencePaths,
-  generateServerQuestion,
   limitOfflineTransfer,
   parseMetadataJson,
   safeFirestoreDocId,
-  serverUtcWeekNumber,
   sha256Hex,
   validateActivity,
   verifiedPackCredit,
@@ -40,6 +36,7 @@ import {
 import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
 export interface Env {
+  WEEKLY_LEAGUE_ENABLED?: string;
   FIREBASE_PROJECT_ID: string;
   FIRESTORE_DATABASE_ID: string;
   PLAY_PACKAGE_NAME: string;
@@ -51,12 +48,6 @@ const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/androidpublisher",
   "https://www.googleapis.com/auth/identitytoolkit",
 ];
-
-interface SubmittedChallengeAnswer {
-  qid?: unknown;
-  answer?: unknown;
-  answeredAtOffsetMs?: unknown;
-}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -163,12 +154,24 @@ function revokePlayPurchaseInTx(
   let heldReason = String(uData?.heldReason ?? "");
   let sparkCoins = Math.max(0, Math.floor(Number(uData?.sparkCoins ?? 100)));
   let sparkGems = Math.max(0, Math.floor(Number(uData?.sparkGems ?? 0)));
-  let pendingSpendConflict = Boolean(uData?.pendingSpendConflict ?? false);
 
+
+  // Canceled can arrive before a slower PURCHASED response. Leave a terminal
+  // token so that no in-flight request can credit it after that cancellation.
   let refundedNow = false;
+  if (!tokenSnap.exists && params.totalRefundedQuantity === undefined) {
+    tx.create(globalTokenPath, {
+      userId: uid, productId, refunded: true, quantity: 1, refundedQuantity: 1,
+      coinsAdded: 0, gemsAdded: 0, refundReason: reason, refundedAt: SERVER_TIMESTAMP,
+    });
+    refundedNow = true;
+  }
   if (tokenSnap.exists) {
     const tokenData = tokenSnap.data()!;
-    if (tokenData.userId === uid && tokenData.refunded !== true) {
+    if (tokenData.userId !== uid || tokenData.productId !== productId) {
+      throw new ApiError("permission-denied", "Receipt does not match the account and product.");
+    }
+    if (tokenData.refunded !== true) {
       const quantity = Math.max(1, Number(tokenData.quantity ?? 1));
       const previousQuantity = Math.min(quantity, Math.max(0, Number(tokenData.refundedQuantity ?? 0)));
       const refundedQuantity = Math.min(
@@ -197,14 +200,10 @@ function revokePlayPurchaseInTx(
 
       const rawCoins = 100 + purchasedCoins + earnedCoins - spentCoins;
       const rawGems = purchasedGems + earnedGems - spentGems;
-      if (rawCoins < 0) {
-        heldCoins += Math.max(0, -rawCoins - Math.max(0, -previousRawCoins));
-        pendingSpendConflict = true;
-      }
-      if (rawGems < 0) {
-        heldGems += Math.max(0, -rawGems - Math.max(0, -previousRawGems));
-        pendingSpendConflict = true;
-      }
+      const holds = settleHolds(uData, rawCoins, rawGems,
+        Math.max(0, -rawCoins - Math.max(0, -previousRawCoins)),
+        Math.max(0, -rawGems - Math.max(0, -previousRawGems)));
+      ({ heldCoins, heldGems } = holds);
       sparkCoins = Math.max(0, rawCoins);
       sparkGems = Math.max(0, rawGems);
       heldReason =
@@ -234,10 +233,8 @@ function revokePlayPurchaseInTx(
           sparkGems,
           purchasedCoins,
           purchasedGems,
-          heldCoins,
-          heldGems,
+          ...holds,
           heldReason: heldReason.slice(0, 300),
-          pendingSpendConflict,
           updatedAt: SERVER_TIMESTAMP,
         });
       }
@@ -262,16 +259,18 @@ function revokePlayPurchaseInTx(
 }
 
 async function recordPendingPurchase(db: FirestoreRestClient, userPath: string, path: string, data: DocData) {
-  await db.runTransaction(async (tx) => {
-    const user = await tx.get(userPath);
+  return db.runTransaction(async (tx) => {
+    const [user, finalToken] = await tx.getAll(userPath, `play_purchase_tokens/${data.tokenHash}`);
     if (user.data()?.deletingAccount === true) {
       throw new ApiError("failed-precondition", "Account deletion is in progress.");
     }
+    if (finalToken.exists) return false;
     tx.set(path, data);
+    return true;
   });
 }
 
-async function handleVerifyPlayPurchase(
+export async function handleVerifyPlayPurchase(
   env: Env,
   db: FirestoreRestClient,
   getToken: () => Promise<string>,
@@ -292,14 +291,16 @@ async function handleVerifyPlayPurchase(
   const userReceiptPath = `users/${uid}/receipts/${tokenHash}`;
   const pendingPath = `users/${uid}/pending_purchases/${tokenHash}`;
 
-  const preCheckToken = await db.getDoc(globalTokenPath);
+  const [preCheckToken, preUser] = await db.batchGet([globalTokenPath, userPath]);
+  if (preUser.data()?.deletingAccount === true) {
+    throw new ApiError("failed-precondition", "Account deletion is in progress.");
+  }
   if (preCheckToken.exists) {
     const tokenData = preCheckToken.data()!;
-    if (tokenData.userId !== uid) {
+    if (tokenData.userId !== uid || tokenData.productId !== productId) {
       throw new ApiError("permission-denied", "This Google Play purchase is already redeemed under another account.");
     }
-    const userSnap = await db.getDoc(userPath);
-    const uData = userSnap.data();
+    const uData = preUser.data();
     const refunded = tokenData.refunded === true;
     return {
       verified: !refunded,
@@ -334,7 +335,7 @@ async function handleVerifyPlayPurchase(
 
   const playState = Number(verification.purchaseState ?? -1);
   if (playState === 2) {
-    await recordPendingPurchase(db, userPath, pendingPath, {
+    const pending = await recordPendingPurchase(db, userPath, pendingPath, {
       userId: uid,
       tokenHash,
       productId,
@@ -343,6 +344,7 @@ async function handleVerifyPlayPurchase(
       state: "PENDING",
       updatedAt: SERVER_TIMESTAMP,
     });
+    if (!pending) throw new ApiError("failed-precondition", "Payment status changed. Refresh purchases.");
     const userSnap = await db.getDoc(userPath);
     const uData = userSnap.data();
     return {
@@ -421,9 +423,12 @@ async function handleVerifyPlayPurchase(
       pendingPath
     );
 
+    if (userSnap.data()?.deletingAccount === true) {
+      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
     if (tokenSnap.exists) {
       const existingData = tokenSnap.data()!;
-      if (existingData.userId !== uid) {
+      if (existingData.userId !== uid || existingData.productId !== productId) {
         throw new ApiError(
           "permission-denied",
           "This Google Play purchase is already redeemed under another account."
@@ -432,6 +437,7 @@ async function handleVerifyPlayPurchase(
       if (pendingSnap.exists) tx.delete(pendingPath);
       const uData = userSnap.data();
       return {
+        verifiedQuantity: Number(existingData.quantity ?? 1) - Number(existingData.refundedQuantity ?? 0),
         alreadyCredited: existingData.refunded !== true,
         refunded: existingData.refunded === true,
         coinsAdded: 0,
@@ -496,6 +502,8 @@ async function handleVerifyPlayPurchase(
       userId: uid,
       sparkCoins: newSparkCoins,
       sparkGems: newSparkGems,
+      ...settleHolds(uData, 100 + nextPurchasedCoins + prevEarnedCoins - prevSpentCoins,
+        nextPurchasedGems + prevEarnedGems - prevSpentGems),
       purchasedCoins: nextPurchasedCoins,
       purchasedGems: nextPurchasedGems,
       earnedCoins: prevEarnedCoins,
@@ -522,6 +530,7 @@ async function handleVerifyPlayPurchase(
     tx.set(userPath, userUpdatePayload, { merge: true });
 
     return {
+      verifiedQuantity: payment.remaining,
       alreadyCredited: false,
       refunded: payment.record.refunded,
       coinsAdded,
@@ -547,7 +556,6 @@ async function handleVerifyPlayPurchase(
     pending: false,
     tokenHash,
     productId,
-    verifiedQuantity: payment.remaining,
     ...txResult,
   };
 }
@@ -611,9 +619,7 @@ async function handleReconcilePlayPurchases(
       const pendingPath = `${userPath}/pending_purchases/${tokenHash}`;
 
       if (playState === 2) {
-        pendingCount++;
-        pendingProductIds.push(candidate.productId);
-        await recordPendingPurchase(db, userPath, pendingPath, {
+        const pending = await recordPendingPurchase(db, userPath, pendingPath, {
           userId: uid,
           tokenHash,
           productId: candidate.productId,
@@ -622,6 +628,10 @@ async function handleReconcilePlayPurchases(
           state: "PENDING",
           updatedAt: SERVER_TIMESTAMP,
         });
+        if (pending) {
+          pendingCount++;
+          pendingProductIds.push(candidate.productId);
+        }
       } else if (playState === 1) {
         const rev = await db.runTransaction(async (tx) => {
           const [userSnap, tokenSnap, receiptSnap, pendSnap] = await tx.getAll(
@@ -730,6 +740,8 @@ async function handleReconcilePlayPurchases(
               userId: uid,
               sparkCoins: newSparkCoins,
               sparkGems: newSparkGems,
+              ...settleHolds(uData, 100 + nextPurchasedCoins + prevEarnedCoins - prevSpentCoins,
+                nextPurchasedGems + prevEarnedGems - prevSpentGems),
               purchasedCoins: nextPurchasedCoins,
               purchasedGems: nextPurchasedGems,
               earnedCoins: prevEarnedCoins,
@@ -743,7 +755,7 @@ async function handleReconcilePlayPurchases(
           return payment.remaining > 0;
         });
         if (creditedNow) newlyCreditedCount++;
-        if (!payment.record.refunded && verification.consumptionState !== 1) {
+        if (creditedNow && verification.consumptionState !== 1) {
           await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
             `${PLAY_DELIVERY_JOBS}/${tokenHash}`, candidate.productId, candidate.purchaseToken).catch(() => {
             console.warn("Google Play purchase delivery queued for retry");
@@ -779,13 +791,17 @@ async function handleReconcilePlayPurchases(
   };
 }
 
-async function handleSyncCloudWallet(
+export async function handleSyncCloudWallet(
   db: FirestoreRestClient,
   uid: string,
   data: DocData
 ) {
   await enforceRateLimit(db, uid, "syncCloudWallet", 15, 60_000);
 
+  if ((data.events !== undefined && (!Array.isArray(data.events) || data.events.length > 150)) ||
+      (data.revertEventIds !== undefined && (!Array.isArray(data.revertEventIds) || data.revertEventIds.length > 100))) {
+    throw new ApiError("invalid-argument", "Invalid wallet batch size.");
+  }
   const rawEvents = Array.isArray(data.events)
     ? (data.events as Array<Record<string, unknown>>).slice(0, 150)
     : [];
@@ -796,6 +812,9 @@ async function handleSyncCloudWallet(
         .slice(0, 100)
     : [];
 
+  if (Array.isArray(data.revertEventIds) && rawRevertIds.length !== data.revertEventIds.length) {
+    throw new ApiError("invalid-argument", "Invalid spending selection.");
+  }
   if (rawEvents.length > 0 && rawRevertIds.length > 0) {
     throw new ApiError("invalid-argument", "Sync rewards and resolve spending in separate requests.");
   }
@@ -813,13 +832,14 @@ async function handleSyncCloudWallet(
 
     if (
       !/^[a-zA-Z0-9_:\-]{4,128}$/.test(eventId) ||
+      eventId.startsWith("league_") || sourceType === "LEAGUE_PRIZE" ||
       (direction !== "EARN" && direction !== "SPEND") ||
       !/^[A-Z_]{1,48}$/.test(sourceType) ||
       sourceId.length > 128 ||
-      !Number.isFinite(coinsDelta) ||
-      !Number.isFinite(gemsDelta)
+      ![coinsDelta, gemsDelta, epochDay, createdAtMillis].every(Number.isSafeInteger) ||
+      parsedEvents.some(event => event.eventId === eventId)
     ) {
-      continue;
+      throw new ApiError("invalid-argument", "Invalid or duplicate wallet event.");
     }
 
     const sourceIdHash = sourceType === "MISTAKE_MASTERY" ? await sha256Hex(sourceId) : undefined;
@@ -850,6 +870,9 @@ async function handleSyncCloudWallet(
     const profile = profileSnapshot.data();
     if (profile?.deletingAccount === true) {
       throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    }
+    if (data.backupVersion !== undefined && profile?.syncVersion !== data.backupVersion) {
+      throw new ApiError("failed-precondition", "Backup changed before wallet verification. Sync again.");
     }
     const snapshotId = String(profile?.backupSnapshotId ?? "");
     const backupPath = /^[a-zA-Z0-9_-]{1,128}$/.test(snapshotId)
@@ -1031,6 +1054,8 @@ async function handleSyncCloudWallet(
     for (const revId of rawRevertIds) {
       const docId = await safeFirestoreDocId(revId);
       if (!uData?.pendingSpendConflict || revertedInTx.has(docId)) continue;
+      // A concurrent payment or prize may have settled this conflict since the dialog opened.
+      if (spentCoins <= 100 + purchasedCoins + earnedCoins && spentGems <= purchasedGems + earnedGems) break;
       revertedInTx.add(docId);
       const revPath = `${userPath}/currency_events/${docId}`;
       const revSnap = snapByPath.get(revPath);
@@ -1046,6 +1071,8 @@ async function handleSyncCloudWallet(
 
       const cDelta = Math.max(0, Math.floor(Number(revData.coinsDelta ?? 0)));
       const gDelta = Math.max(0, Math.floor(Number(revData.gemsDelta ?? 0)));
+      if (!(cDelta > 0 && spentCoins > 100 + purchasedCoins + earnedCoins) &&
+          !(gDelta > 0 && spentGems > purchasedGems + earnedGems)) continue;
       spentCoins = Math.max(0, spentCoins - cDelta);
       spentGems = Math.max(0, spentGems - gDelta);
       activeSpendMap.delete(docId);
@@ -1085,6 +1112,9 @@ async function handleSyncCloudWallet(
 
       if (existingEvSnap?.exists) {
         const st = String(existingEvSnap.data()?.syncStatus ?? "ACCEPTED");
+        if (st === "REVERTED") {
+          throw new ApiError("failed-precondition", "This spend has already been reversed. Refresh the cloud backup.");
+        }
         if (st === "HELD") heldEventIds.push(ev.eventId);
         else acceptedEventIds.push(ev.eventId);
         continue;
@@ -1315,6 +1345,9 @@ async function handleSyncCloudWallet(
     const nextSparkCoins = Math.max(0, maxSpendableCoins - spentCoins);
     const nextSparkGems = Math.max(0, maxSpendableGems - spentGems);
 
+    const holds = settleHolds({ ...uData, heldCoins, heldGems, heldReason },
+      maxSpendableCoins - spentCoins, maxSpendableGems - spentGems);
+    ({ heldCoins, heldGems, heldReason } = holds);
     if (overspendConflict && !heldReason) {
       heldReason = "Two devices spent more currency than owned. Choose which recent unlock(s) to keep.";
     }
@@ -1333,6 +1366,8 @@ async function handleSyncCloudWallet(
       heldGems,
       heldReason: heldReason.slice(0, 300),
       pendingSpendConflict: overspendConflict,
+      refundDebtCoins: holds.refundDebtCoins,
+      refundDebtGems: holds.refundDebtGems,
       offlineTransferDay: transferDay,
       offlineTransferCoins: transferredCoins,
       offlineTransferGems: transferredGems,
@@ -1344,6 +1379,12 @@ async function handleSyncCloudWallet(
     if (streakFreezeRefundCount > 0) userPatch.streakFreezes = streakFreezes;
     if (prestigeStarRefundCount > 0) userPatch.prestigeStars = prestigeStars;
 
+    // A rollback removes cloud inventory. Invalidate stale device uploads as
+    // well as the active staged snapshot's pointer version in the same commit.
+    if (revertedEventIds.length > 0) {
+      userPatch.syncVersion = Number(uData?.syncVersion ?? 1) + 1;
+      if (uData?.backupSnapshotId) userPatch.backupSnapshotVersion = userPatch.syncVersion;
+    }
     if (userSnap?.exists) {
       tx.update(userPath, userPatch);
     } else {
@@ -1365,6 +1406,7 @@ async function handleSyncCloudWallet(
 
     const conflictingEvents = overspendConflict
       ? Array.from(activeSpendMap.values())
+          .filter(e => (overspendCoins > 0 && e.coinsDelta > 0) || (overspendGems > 0 && e.gemsDelta > 0))
           .sort((a, b) => b.createdAtMillis - a.createdAtMillis)
           .slice(0, 30)
       : [];
@@ -1391,467 +1433,6 @@ async function handleSyncCloudWallet(
       streakFreezeRefundCount,
       prestigeStarRefundCount,
       conflictingEvents,
-    };
-  });
-}
-
-async function handleStartLeaderboardChallenge(
-  db: FirestoreRestClient,
-  uid: string,
-  data: DocData
-) {
-  await enforceRateLimit(db, uid, "startLeaderboardChallenge", 10, 60_000);
-  const mode = String(data.mode ?? "").trim();
-  const difficulty = String(data.difficulty ?? "").trim();
-  const durationSeconds = Number(data.durationSeconds ?? 120);
-  const operationFilter = String(data.operationFilter ?? "MIXED").trim();
-  const requestedWeekKey = String(data.weekKey ?? "").trim();
-
-  if (
-    !ALLOWED_GAME_MODES.has(mode) ||
-    !(difficulty in DIFFICULTY_BASE_XP) ||
-    !ALLOWED_OPERATIONS.has(operationFilter) ||
-    !Number.isInteger(durationSeconds) ||
-    durationSeconds < 0 ||
-    durationSeconds > 600
-  ) {
-    throw new ApiError("invalid-argument", "Invalid challenge parameters.");
-  }
-
-  const currentUtcWeek = serverUtcWeekNumber();
-  const weekMatch = /^w_(\d+)$/.exec(requestedWeekKey);
-  const resolvedWeekKey =
-    weekMatch && Math.abs(Number(weekMatch[1]) - currentUtcWeek) <= 1
-      ? requestedWeekKey
-      : `w_${currentUtcWeek}`;
-
-  const toOptionalInt = (v: unknown): number | undefined => {
-    const n = Number(v);
-    return Number.isInteger(n) ? n : undefined;
-  };
-  const genOptions = {
-    tableMin: toOptionalInt(data.tableMin),
-    tableMax: toOptionalInt(data.tableMax),
-    cubeMin: toOptionalInt(data.cubeMin),
-    cubeMax: toOptionalInt(data.cubeMax),
-    squareMin: toOptionalInt(data.squareMin),
-    squareMax: toOptionalInt(data.squareMax),
-    drillFocus: data.drillFocus ? String(data.drillFocus).trim() : undefined,
-  };
-
-  const questionCount = durationSeconds >= 180 || mode === "SURVIVAL" ? 220 : 150;
-  const questions: StoredChallengeQuestion[] = [];
-  for (let i = 0; i < questionCount; i++) {
-    const tier = Math.min(4, 1 + Math.floor(i / 18));
-    questions.push(generateServerQuestion(i + 1, difficulty, operationFilter, tier, genOptions));
-  }
-
-  const issuedAtMs = Date.now();
-  const maxRunSeconds = mode === "SURVIVAL" ? 600 : Math.max(durationSeconds, 30);
-  const expiresAtMs = issuedAtMs + maxRunSeconds * 1000 + 180_000;
-  const challengeId = `lc_${crypto.randomUUID().replace(/-/g, "")}`;
-
-  await db.runTransaction(async (tx) => {
-    const user = await tx.get(`users/${uid}`);
-    if (user.data()?.deletingAccount === true) {
-      throw new ApiError("failed-precondition", "Account deletion is in progress.");
-    }
-    tx.create(`users/${uid}/leaderboard_challenges/${challengeId}`, {
-      userId: uid,
-      weekKey: resolvedWeekKey,
-      mode,
-      difficulty,
-      durationSeconds,
-      operationFilter,
-      issuedAtMs,
-      expiresAtMs,
-      consumed: false,
-      questions,
-      createdAt: SERVER_TIMESTAMP,
-    });
-  });
-
-  return {
-    challengeId,
-    weekKey: resolvedWeekKey,
-    issuedAtMs,
-    expiresAtMs,
-    questions: questions.map(({ qid, prompt, op, tier, hint }) => ({
-      qid,
-      prompt,
-      op,
-      tier,
-      hint,
-    })),
-  };
-}
-
-async function handlePublishWeeklyLeaderboard(
-  db: FirestoreRestClient,
-  uid: string,
-  data: DocData
-) {
-  if (data.sessions !== undefined) {
-    throw new ApiError(
-      "invalid-argument",
-      "Raw client session summaries are not accepted; submit a server-issued challengeId."
-    );
-  }
-
-  await enforceRateLimit(db, uid, "publishWeeklyLeaderboard", 15, 60_000);
-
-  const rawWeekKey = String(data.weekKey ?? "").trim();
-  const weekMatch = /^w_(\d+)$/.exec(rawWeekKey);
-  if (!weekMatch) {
-    throw new ApiError("invalid-argument", "Invalid weekKey format.");
-  }
-
-  const requestedWeekNum = Number(weekMatch[1]);
-  const currentUtcWeek = serverUtcWeekNumber();
-  if (!Number.isInteger(requestedWeekNum) || Math.abs(requestedWeekNum - currentUtcWeek) > 1) {
-    throw new ApiError("failed-precondition", "Leaderboard submissions are only open for the active week.");
-  }
-
-  const rawChallengeId = data.challengeId ? String(data.challengeId).trim() : "";
-  const hasChallengeSubmission = rawChallengeId.length > 0;
-  if (hasChallengeSubmission && !/^[a-zA-Z0-9_-]{8,64}$/.test(rawChallengeId)) {
-    throw new ApiError("invalid-argument", "Invalid challengeId format.");
-  }
-
-  const userPath = `users/${uid}`;
-  const lbSessionsCol = `${userPath}/leaderboard_sessions`;
-  const lbPath = `weekly_leaderboard/${rawWeekKey}_${uid}`;
-
-  if (hasChallengeSubmission) {
-    const rawAnswers = Array.isArray(data.answers)
-      ? (data.answers as SubmittedChallengeAnswer[]).slice(0, 300)
-      : [];
-    if (rawAnswers.length < 1) {
-      throw new ApiError("invalid-argument", "Submitted challenge must include answered questions.");
-    }
-
-    const challengePath = `${userPath}/leaderboard_challenges/${rawChallengeId}`;
-    const sessionDocPath = `${lbSessionsCol}/ls_${rawChallengeId}`;
-
-    return await db.runTransaction(async (tx) => {
-      const [challengeSnap, sessionSnap, userSnap, existingLb] = await tx.getAll(
-        challengePath,
-        sessionDocPath,
-        userPath,
-        lbPath
-      );
-      if (userSnap.data()?.deletingAccount === true) {
-        throw new ApiError("failed-precondition", "Account deletion is in progress.");
-      }
-
-      if (!challengeSnap.exists) {
-        throw new ApiError("not-found", "Leaderboard challenge was not issued by the server.");
-      }
-      const challengeData = challengeSnap.data()!;
-      if (challengeData.userId !== uid || challengeData.weekKey !== rawWeekKey) {
-        throw new ApiError("permission-denied", "Challenge does not match active player or week.");
-      }
-      if (challengeData.consumed === true || sessionSnap.exists) {
-        throw new ApiError("already-exists", "This challenge session has already been recorded.");
-      }
-
-      const issuedAtMs = Number(challengeData.issuedAtMs ?? 0);
-      const expiresAtMs = Number(challengeData.expiresAtMs ?? 0);
-      const serverNowMs = Date.now();
-      const actualElapsedMs = serverNowMs - issuedAtMs;
-      if (actualElapsedMs < 5000) {
-        throw new ApiError(
-          "failed-precondition",
-          "Challenge submitted too quickly to represent real gameplay."
-        );
-      }
-      if (serverNowMs > expiresAtMs) {
-        throw new ApiError("deadline-exceeded", "Challenge submission window has expired.");
-      }
-
-      const storedQuestions = Array.isArray(challengeData.questions)
-        ? (challengeData.questions as StoredChallengeQuestion[])
-        : [];
-      const questionById = new Map<string, StoredChallengeQuestion>();
-      storedQuestions.forEach((q) => {
-        if (q?.qid) questionById.set(String(q.qid), q);
-      });
-
-      const seenQids = new Set<string>();
-      let prevOffsetMs = 0;
-      let correctCount = 0;
-      let wrongCount = 0;
-      let currentCombo = 0;
-      let maxCombo = 0;
-      let solvedSquare = false;
-
-      for (const ans of rawAnswers) {
-        const qid = String(ans.qid ?? "").trim();
-        const submittedVal = Number(ans.answer);
-        const offsetMs = Number(ans.answeredAtOffsetMs ?? -1);
-        const q = questionById.get(qid);
-        if (
-          !q ||
-          seenQids.has(qid) ||
-          !Number.isInteger(submittedVal) ||
-          !Number.isInteger(offsetMs) ||
-          offsetMs < prevOffsetMs + 150 ||
-          offsetMs > actualElapsedMs + 5000
-        ) {
-          continue;
-        }
-        seenQids.add(qid);
-        prevOffsetMs = offsetMs;
-        if (q.op === "SQUARES") solvedSquare = true;
-        if (submittedVal === q.expectedAnswer) {
-          correctCount++;
-          currentCombo++;
-          maxCombo = Math.max(maxCombo, currentCombo);
-        } else {
-          wrongCount++;
-          currentCombo = 0;
-        }
-      }
-
-      const totalAnswered = correctCount + wrongCount;
-      if (totalAnswered < 1) {
-        throw new ApiError("invalid-argument", "No valid timed answers were found in submission.");
-      }
-
-      const mode = String(challengeData.mode ?? "SPEED_DRILL");
-      const difficulty = String(challengeData.difficulty ?? "EASY");
-      const durationSeconds = Number(challengeData.durationSeconds ?? 120);
-      const effectiveSeconds = Math.max(
-        5,
-        Math.min(durationSeconds > 0 ? durationSeconds : 600, Math.round(actualElapsedMs / 1000))
-      );
-      const computedQpm = correctCount / (effectiveSeconds / 60);
-      if (computedQpm > 180) {
-        throw new ApiError("failed-precondition", "Answer rate exceeds human speed threshold.");
-      }
-
-      const userData = userSnap.exists ? userSnap.data() : undefined;
-      const baseXpPerCorrect = DIFFICULTY_BASE_XP[difficulty] ?? 4;
-      const accuracy = Math.round((correctCount / totalAnswered) * 100);
-      const accuracyBonus = accuracy >= 90 && totalAnswered >= 8 ? 25 : 0;
-      let xpRaw = correctCount * baseXpPerCorrect + maxCombo * 2 + accuracyBonus;
-
-      const equippedMascotId = String(userData?.equippedMascotId ?? "mascot_pip");
-      if (equippedMascotId === "mascot_pip" && mode === "SPEED_DRILL") {
-        xpRaw = Math.round(xpRaw * 1.1);
-      } else if (equippedMascotId === "mascot_kibo" && solvedSquare) {
-        xpRaw = Math.round(xpRaw * 1.2);
-      } else if (
-        equippedMascotId === "mascot_frost_queen" ||
-        equippedMascotId === "mascot_freya" ||
-        equippedMascotId === "mascot_cinderella" ||
-        equippedMascotId === "mascot_aurelia" ||
-        equippedMascotId === "mascot_wukong"
-      ) {
-        xpRaw = Math.round(xpRaw * 1.25);
-      }
-
-      const verifiedXp = Math.max(0, Math.min(2500, xpRaw));
-      const cleanQpm = Number(computedQpm.toFixed(2));
-
-      const rawCache =
-        typeof userData?.weeklyLeaderboardCache === "object" &&
-        userData.weeklyLeaderboardCache !== null
-          ? (userData.weeklyLeaderboardCache as Record<string, { xp?: unknown; bestQpm?: unknown }>)
-          : {};
-      const cachedWeek = rawCache[rawWeekKey];
-      const hasCachedWeek =
-        cachedWeek != null &&
-        Number.isFinite(Number(cachedWeek.xp)) &&
-        Number.isFinite(Number(cachedWeek.bestQpm));
-
-      let serverWeeklyXp = verifiedXp;
-      let serverBestQpm = cleanQpm;
-      if (hasCachedWeek) {
-        serverWeeklyXp += Math.max(0, Number(cachedWeek.xp));
-        serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(cachedWeek.bestQpm)));
-      } else {
-        const weekSessionsSnap = await tx.query(
-          lbSessionsCol,
-          [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
-          300
-        );
-        weekSessionsSnap.forEach((doc) => {
-          const d = doc.data() ?? {};
-          serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
-          serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
-        });
-      }
-      serverWeeklyXp = Math.min(2_000_000, Math.floor(serverWeeklyXp));
-      serverBestQpm = Number(Math.min(180, serverBestQpm).toFixed(2));
-
-      if (userSnap.exists) {
-        const nextCache: Record<string, { xp: number; bestQpm: number }> = {};
-        const weekEntries = Object.entries(rawCache)
-          .filter(([wk]) => wk !== rawWeekKey)
-          .slice(-2);
-        for (const [wk, val] of weekEntries) {
-          nextCache[wk] = {
-            xp: Math.max(0, Math.floor(Number(val?.xp ?? 0))),
-            bestQpm: Number(Math.min(180, Math.max(0, Number(val?.bestQpm ?? 0))).toFixed(2)),
-          };
-        }
-        nextCache[rawWeekKey] = { xp: serverWeeklyXp, bestQpm: serverBestQpm };
-        tx.update(userPath, { weeklyLeaderboardCache: nextCache });
-      }
-
-      const displayName = (String(userData?.displayName ?? "Speedster").trim() || "Speedster").slice(0, 30);
-      const equippedHatId = String(userData?.equippedHatId ?? "hat_none").slice(0, 64) || "hat_none";
-      const equippedColorId = String(userData?.equippedColorId ?? "color_default").slice(0, 64) || "color_default";
-      const prestigeStars = Math.max(0, Math.min(5000, Math.floor(Number(userData?.prestigeStars ?? 0))));
-      const botElo = Math.max(600, Math.min(5000, Math.floor(Number(userData?.botElo ?? 1000))));
-
-      tx.update(challengePath, {
-        consumed: true,
-        consumedAt: SERVER_TIMESTAMP,
-        correctCount,
-        wrongCount,
-        verifiedXp,
-        qpm: cleanQpm,
-      });
-
-      tx.create(sessionDocPath, {
-        userId: uid,
-        challengeId: rawChallengeId,
-        weekKey: rawWeekKey,
-        timestampMillis: serverNowMs,
-        mode,
-        difficulty,
-        correctCount,
-        wrongCount,
-        maxCombo,
-        xpEarned: verifiedXp,
-        qpm: cleanQpm,
-        recordedAt: SERVER_TIMESTAMP,
-      });
-
-      if (existingLb.exists) {
-        tx.update(lbPath, {
-          displayName,
-          equippedMascotId,
-          equippedHatId,
-          equippedColorId,
-          prestigeStars,
-          weeklyXp: serverWeeklyXp,
-          bestQpm: serverBestQpm,
-          botElo,
-          updatedAt: SERVER_TIMESTAMP,
-        });
-      } else {
-        tx.create(lbPath, {
-          userId: uid,
-          weekKey: rawWeekKey,
-          displayName,
-          equippedMascotId,
-          equippedHatId,
-          equippedColorId,
-          prestigeStars,
-          weeklyXp: serverWeeklyXp,
-          bestQpm: serverBestQpm,
-          botElo,
-          createdAt: SERVER_TIMESTAMP,
-          updatedAt: SERVER_TIMESTAMP,
-        });
-      }
-
-      return {
-        weekKey: rawWeekKey,
-        weeklyXp: serverWeeklyXp,
-        bestQpm: serverBestQpm,
-        sessionXpEarned: verifiedXp,
-      };
-    });
-  }
-
-  return db.runTransaction(async (tx) => {
-    const [userSnap, existingLb] = await tx.getAll(userPath, lbPath);
-    const userData = userSnap.exists ? userSnap.data() : undefined;
-    if (userData?.deletingAccount === true) {
-      throw new ApiError("failed-precondition", "Account deletion is in progress.");
-    }
-
-    const rawCache =
-      typeof userData?.weeklyLeaderboardCache === "object" && userData.weeklyLeaderboardCache !== null
-        ? (userData.weeklyLeaderboardCache as Record<string, { xp?: unknown; bestQpm?: unknown }>)
-        : {};
-    const cachedWeek = rawCache[rawWeekKey];
-    let serverWeeklyXp = 0;
-    let serverBestQpm = 0;
-
-    if (
-      cachedWeek != null &&
-      Number.isFinite(Number(cachedWeek.xp)) &&
-      Number.isFinite(Number(cachedWeek.bestQpm))
-    ) {
-      serverWeeklyXp = Math.max(0, Number(cachedWeek.xp));
-      serverBestQpm = Math.min(180, Number(cachedWeek.bestQpm));
-    } else {
-      const weekSessionsSnap = await tx.query(
-        lbSessionsCol,
-        [{ field: "weekKey", op: "EQUAL", value: rawWeekKey }],
-        300
-      );
-      weekSessionsSnap.forEach((doc) => {
-        const d = doc.data() ?? {};
-        serverWeeklyXp += Math.max(0, Number(d.xpEarned ?? 0));
-        serverBestQpm = Math.max(serverBestQpm, Math.min(180, Number(d.qpm ?? 0)));
-      });
-    }
-    serverWeeklyXp = Math.min(2_000_000, Math.floor(serverWeeklyXp));
-    serverBestQpm = Number(Math.min(180, serverBestQpm).toFixed(2));
-
-    const displayName =
-      (String(userData?.displayName ?? data.displayName ?? "Speedster").trim() || "Speedster").slice(0, 30);
-    const equippedMascotId =
-      String(userData?.equippedMascotId ?? data.equippedMascotId ?? "mascot_pip").slice(0, 64) || "mascot_pip";
-    const equippedHatId =
-      String(userData?.equippedHatId ?? data.equippedHatId ?? "hat_none").slice(0, 64) || "hat_none";
-    const equippedColorId =
-      String(userData?.equippedColorId ?? data.equippedColorId ?? "color_default").slice(0, 64) || "color_default";
-    const prestigeStars = Math.max(
-      0,
-      Math.min(5000, Math.floor(Number(userData?.prestigeStars ?? data.prestigeStars ?? 0)))
-    );
-    const botElo = Math.max(600, Math.min(5000, Math.floor(Number(userData?.botElo ?? data.botElo ?? 1000))));
-
-    if (existingLb.exists) {
-      tx.update(lbPath, {
-        displayName,
-        equippedMascotId,
-        equippedHatId,
-        equippedColorId,
-        prestigeStars,
-        weeklyXp: serverWeeklyXp,
-        bestQpm: serverBestQpm,
-        botElo,
-        updatedAt: SERVER_TIMESTAMP,
-      });
-    } else {
-      tx.create(lbPath, {
-        userId: uid,
-        weekKey: rawWeekKey,
-        displayName,
-        equippedMascotId,
-        equippedHatId,
-        equippedColorId,
-        prestigeStars,
-        weeklyXp: serverWeeklyXp,
-        bestQpm: serverBestQpm,
-        botElo,
-        createdAt: SERVER_TIMESTAMP,
-        updatedAt: SERVER_TIMESTAMP,
-      });
-    }
-
-    return {
-      weekKey: rawWeekKey,
-      weeklyXp: serverWeeklyXp,
-      bestQpm: serverBestQpm,
     };
   });
 }
@@ -2124,15 +1705,25 @@ export async function runReconcileVoidedPlayPurchases(
   const accessToken = await getToken();
   let processed = 0;
 
+  // Overlapping scheduled runs may both finish. Only the run that read the
+  // current cursor can advance it. Retried refunds are independently idempotent.
+  async function commitPosition(progress: DocData) {
+    await db.runTransaction(async tx => {
+      const latest = (await tx.get(checkpointPath)).data();
+      if (Number(latest?.revision ?? 0) !== Number(prevData.revision ?? 0)) return;
+      tx.set(checkpointPath, { ...progress, revision: Number(prevData.revision ?? 0) + 1 });
+    });
+  }
+
   async function savePosition(nextPage: string | undefined, nextOffset = 0) {
-    await db.setDoc(checkpointPath, {
+    await commitPosition({
       throughMillis: last,
       pendingStartMillis: start,
       pendingThroughMillis: through,
       pendingPageToken: nextPage ?? "",
       pendingItemOffset: nextOffset,
       updatedAt: SERVER_TIMESTAMP,
-    }, { merge: true });
+    });
   }
 
   for (let scannedPages = 0; scannedPages < 3; scannedPages++) {
@@ -2186,14 +1777,14 @@ export async function runReconcileVoidedPlayPurchases(
     page = response.tokenPagination?.nextPageToken || undefined;
     itemOffset = 0;
     if (!page) {
-      await db.setDoc(checkpointPath, {
+      await commitPosition({
         throughMillis: through,
         pendingStartMillis: 0,
         pendingThroughMillis: 0,
         pendingPageToken: "",
         pendingItemOffset: 0,
         updatedAt: SERVER_TIMESTAMP,
-      }, { merge: true });
+      });
       return;
     }
   }
@@ -2212,6 +1803,50 @@ async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Promise<voi
   await db.deleteDocs(oldEntries.map((doc) => doc.path));
 }
 
+const MAX_REQUEST_BYTES = 512 * 1024;
+const routes = new Set([
+  "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
+  "startLeaderboardChallenge", "publishWeeklyLeaderboard", "deleteUserAccountData",
+]);
+
+function tooLarge(): ApiError {
+  return new ApiError("resource-exhausted", "Request too large.", 413);
+}
+
+function isRecord(value: unknown): value is DocData {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+export async function readRequestData(request: Request): Promise<DocData> {
+  const reader = request.body?.getReader();
+  if (!reader) throw new ApiError("invalid-argument", "JSON body required.");
+  const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
+  let size = 0;
+  let text = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_REQUEST_BYTES) {
+        await reader.cancel().catch(() => {});
+        throw tooLarge();
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    const body: unknown = JSON.parse(text + decoder.decode());
+    if (isRecord(body)) {
+      const data = Object.hasOwn(body, "data") ? body.data : body;
+      if (isRecord(data)) return data;
+    }
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+  } finally {
+    reader.releaseLock();
+  }
+  throw new ApiError("invalid-argument", "Expected a JSON object.");
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
@@ -2226,29 +1861,19 @@ export default {
     }
 
     try {
+      if (!routes.has(route)) throw new ApiError("not-found", "Unknown endpoint.");
+      if (Number(request.headers.get("Content-Length")) > MAX_REQUEST_BYTES) throw tooLarge();
       const user = await verifyFirebaseIdToken(
         request.headers.get("Authorization"),
         env.FIREBASE_PROJECT_ID
       );
 
-      let rawBody: unknown = {};
-      const bodyText = await request.text();
-      if (bodyText.trim()) {
-        try {
-          rawBody = JSON.parse(bodyText);
-        } catch {
-          throw new ApiError("invalid-argument", "Invalid JSON body.");
-        }
-      }
-      const parsedBody =
-        typeof rawBody === "object" && rawBody !== null && !Array.isArray(rawBody)
-          ? (rawBody as DocData)
-          : {};
-      const data =
-        typeof parsedBody.data === "object" && parsedBody.data !== null && !Array.isArray(parsedBody.data)
-          ? (parsedBody.data as DocData)
-          : parsedBody;
+      const data = await readRequestData(request);
 
+      if (route === "startLeaderboardChallenge" || route === "publishWeeklyLeaderboard") {
+        if (env.WEEKLY_LEAGUE_ENABLED !== "true") throw new ApiError("failed-precondition", "Rankings are closed.");
+        if (!user.emailVerified) throw new ApiError("permission-denied", "Verify your email before ranking.");
+      }
       const { db, getToken } = createClients(env);
 
       let result: unknown;
@@ -2263,10 +1888,12 @@ export default {
           result = await handleSyncCloudWallet(db, user.uid, data);
           break;
         case "startLeaderboardChallenge":
-          result = await handleStartLeaderboardChallenge(db, user.uid, data);
+          await enforceRateLimit(db, user.uid, route, 5, 60_000);
+          result = await issueSprint(db, user.uid, data);
           break;
         case "publishWeeklyLeaderboard":
-          result = await handlePublishWeeklyLeaderboard(db, user.uid, data);
+          await enforceRateLimit(db, user.uid, route, 5, 60_000);
+          result = await submitSprint(db, user.uid, data);
           break;
         case "deleteUserAccountData":
           result = await handleDeleteUserAccountData(env, db, getToken, user.uid, user.authTime);
@@ -2277,17 +1904,19 @@ export default {
 
       return jsonResponse({ result });
     } catch (err) {
-      if (err instanceof ApiError) {
+      if (err instanceof ApiError && err.status < 500) {
         return jsonResponse({ error: { code: err.code, message: err.message } }, err.status);
       }
-      const msg = err instanceof Error ? err.message : "Internal server error.";
-      return jsonResponse({ error: { code: "internal", message: msg } }, 500);
+      console.error("Cloud request failed", route, err instanceof ApiError ? err.code : "internal");
+      return jsonResponse({ error: { code: "internal", message: "Cloud request failed. Please try again." } }, 500);
     }
   },
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const { db, getToken } = createClients(env);
-    if (controller.cron === "55 23 * * SUN") {
+    if (controller.cron === "10 * * * MON" && env.WEEKLY_LEAGUE_ENABLED === "true") {
+      ctx.waitUntil(settlePreviousWeek(db));
+    } else if (controller.cron === "55 23 * * SUN") {
       ctx.waitUntil(runArchiveWeeklyLeaderboard(db));
     } else if (controller.cron === "0 */6 * * *") {
       ctx.waitUntil(runReconcileVoidedPlayPurchases(env, db, getToken));

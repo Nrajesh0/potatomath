@@ -174,4 +174,59 @@ class AccountDatabaseLifecycleTest {
         assertEquals("Bob", guestAfterOverwrite.displayName)
         assertEquals(330, guestAfterOverwrite.xp)
     }
+
+    @Test
+    fun firstLoginClaimsOfflineSaveThenDeletingPrimaryPreservesGuestAndOtherUsers() = runBlocking {
+        suspend fun dao(uid: String?) = NumSparkDatabase.forAccount(context, uid).numSparkDao()
+        dao(null).upsertProfile(UserProfileEntity(xp = 420, onboardingCompleted = true))
+        assertEquals(420, dao("alice").getProfileOnce()!!.xp)
+        dao(null).upsertProfile(UserProfileEntity(xp = 91, onboardingCompleted = true))
+        assertEquals(0, dao("bob").getProfileOnce()!!.xp)
+        dao("bob").upsertProfile(UserProfileEntity(ownerUid = "bob", xp = 210, onboardingCompleted = true))
+        assertEquals(420, dao("alice").getProfileOnce()!!.xp)
+        NumSparkDatabase.handleDeletedCloudAccount(context, "alice", eraseLocalData = false)
+        NumSparkDatabase.clearCachedInstancesForTests()
+        assertEquals(91, dao(null).getProfileOnce()!!.xp)
+        assertEquals(210, dao("bob").getProfileOnce()!!.xp)
+        assertEquals(0, dao("charlie").getProfileOnce()!!.xp)
+        assertEquals(91, dao(null).getProfileOnce()!!.xp)
+    }
+
+    @Test
+    fun staleRestoreAfterAccountDeletionCannotReplaceTheGuestOrRetiredSlot() = runBlocking {
+        val dao = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        val expected = dao.getProfileOnce()!!.copy(xp = 70, onboardingCompleted = true)
+        dao.upsertProfile(expected)
+        NumSparkDatabase.handleDeletedCloudAccount(context, "alice", eraseLocalData = false)
+        assertFalse(dao.replaceAllDataAtomically(
+            profile = expected.copy(xp = 999), sessions = emptyList(), questProgress = emptyList(),
+            unlockedRewards = emptyList(), claimedChests = emptyList(), dailyMissions = emptyList(),
+            operationStats = emptyList(), memoryFacts = emptyList(), mistakes = emptyList(),
+            expectedProfile = expected
+        ))
+        assertEquals(70, NumSparkDatabase.forAccount(context, null).numSparkDao().getProfileOnce()!!.xp)
+        assertEquals(0, NumSparkDatabase.forAccount(context, "bob").numSparkDao().getProfileOnce()!!.xp)
+    }
+
+    @Test
+    fun receiptAdjustmentCannotIncreaseAPartialRefundOrReviveAFullyRefundedReceipt() = runBlocking {
+        val dao = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        val initial = com.example.data.local.CreditedPurchaseEntity("token","pack_gems_starter",0,240)
+        dao.applyVerifiedPlayPurchaseAtomically(initial, 100, 240, 0, 240)
+        suspend fun reconcile(quantity: Int, receipt: Int, full: Boolean = false) {
+            dao.reconcileServerWalletAtomically(
+                dao.getProfileOnce()!!.localRevision, emptySet(), emptySet(), 100, quantity, 0, quantity,
+                0, 0, 0, 0, 0, 0, "", false, if (full) listOf("token") else emptyList(),
+                listOf(initial.copy(gemsCredited = receipt))
+            )
+        }
+        reconcile(80,80)
+        reconcile(80,160)
+        assertEquals(80,dao.getCreditedPurchaseOnce("token")!!.gemsCredited)
+        reconcile(0,80,true)
+        reconcile(0,80)
+        assertEquals("REFUNDED",dao.getCreditedPurchaseOnce("token")!!.purchaseState)
+        assertEquals(0,dao.getProfileOnce()!!.sparkGems)
+        assertFalse(dao.applyVerifiedPlayPurchaseAtomically(initial,100,240,0,240))
+    }
 }

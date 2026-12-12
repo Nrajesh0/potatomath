@@ -1,0 +1,80 @@
+package com.example
+
+import com.example.cloud.AccountRequests
+import com.example.cloud.UserCloudBackup
+import com.example.cloud.applyCloudRevocations
+import com.example.cloud.inspectProgress
+import com.example.cloud.requireWalletAcknowledgements
+import com.example.data.local.CurrencyChangeEventEntity
+import com.example.data.local.UserProfileEntity
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.*
+import org.junit.Test
+
+class CloudConflictTest {
+    @Test fun signInChecksTheVersionOfTheSaveShownToThePlayer() {
+        val a = UserProfileEntity(ownerUid = "a", xp = 50, completedLessonIds = "1,2")
+        val cloud = UserCloudBackup(userId = "a", syncVersion = 6, xp = 50, completedLessonIds = "2,1")
+        assertEquals(0L, inspectProgress(a, null, false).version)
+        assertNull(inspectProgress(UserProfileEntity(), cloud, false).conflict)
+        assertNull(inspectProgress(a, cloud.copy(sparkCoins = 800), false).conflict)
+        val inspection = inspectProgress(a, cloud.copy(completedLessonIds = "1,3"), false)
+        assertEquals(6L, inspection.version)
+        assertEquals(a, inspection.conflict?.localProfile)
+        assertEquals(6L, inspection.conflict?.cloudBackup?.syncVersion)
+        assertNotNull(inspectProgress(a, cloud.copy(dailyChallengeDay = 15), false).conflict)
+        assertNotNull(inspectProgress(UserProfileEntity(), cloud, true).conflict)
+    }
+
+    @Test fun missingDuplicateAndForeignWalletAcknowledgementsAreRejected() {
+        val sent = listOf("one", "two")
+        requireWalletAcknowledgements(sent, listOf("two"), listOf("one"))
+        for (response in listOf(listOf("one"), listOf("one","one"), listOf("one","other"))) {
+            assertThrows(IllegalStateException::class.java) {
+                requireWalletAcknowledgements(sent, response, emptyList())
+            }
+        }
+        assertThrows(IllegalStateException::class.java) {
+            requireWalletAcknowledgements(sent, sent, listOf("two"))
+        }
+    }
+
+    @Test fun canceledWaitingSyncCannotRaceAnotherAccountOrLeaveQueueLocked() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        val actions = mutableListOf<String>()
+        val first = launch(start = CoroutineStart.UNDISPATCHED) {
+            AccountRequests.serial {
+                actions.add("payment")
+                gate.await()
+                actions.add("committed")
+            }
+        }
+        val stale = launch(start = CoroutineStart.UNDISPATCHED) {
+            AccountRequests.serial { actions.add("stale sync") }
+        }
+        val next = launch(start = CoroutineStart.UNDISPATCHED) {
+            AccountRequests.serial { actions.add("refund") }
+        }
+        assertEquals(listOf("payment"), actions)
+        stale.cancelAndJoin()
+        gate.complete(Unit)
+        first.join()
+        next.join()
+        assertEquals(listOf("payment","committed","refund"), actions)
+    }
+
+    @Test fun rollbackClearsEquippedItemAndPreservesNewOfflineSpend() {
+        val profile = UserProfileEntity(equippedHatId = "hat_red", prestigeStars = 4)
+        val remote = UserCloudBackup(prestigeStars = 2)
+        val reverted = CurrencyChangeEventEntity("old","SPEND","PRESTIGE_STAR_BUY", syncStatus = "REVERTED")
+        val fresh = reverted.copy(eventId = "fresh", syncStatus = "PENDING")
+        val result = applyCloudRevocations(profile, remote, listOf(reverted), listOf(fresh), setOf("hat_red"))
+        assertEquals("hat_none", result.equippedHatId)
+        assertEquals(3, result.prestigeStars)
+        assertEquals(result, applyCloudRevocations(result, remote, listOf(reverted), listOf(fresh), setOf("hat_red")))
+    }
+}

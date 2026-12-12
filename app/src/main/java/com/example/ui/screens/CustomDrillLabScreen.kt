@@ -70,9 +70,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
+import com.example.domain.ActiveGameClock
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.Difficulty
-import com.example.data.model.GameMode
 import com.example.data.model.MissedQuestionReview
 import com.example.data.model.OperationType
 import com.example.data.model.SessionSummaryResult
@@ -110,8 +110,8 @@ fun CustomDrillLabScreen(
     onToggleSound: () -> Unit,
     onToggleHaptics: () -> Unit,
     onRecordSession: (
-        GameMode, Difficulty, Int, Int, Int, Int, Int, Int, Int,
-        List<OperationAttemptRecord>, (SessionSummaryResult) -> Unit
+        Difficulty, Int, Int, Int, Int, Int,
+        List<OperationAttemptRecord>, List<MissedQuestionReview>, (SessionSummaryResult) -> Unit
     ) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -129,7 +129,8 @@ fun CustomDrillLabScreen(
     var runNonce by remember { mutableIntStateOf(0) }
     var remainingSec by remember { mutableIntStateOf(120) }
     var question by remember { mutableStateOf(drillSession.nextQuestion(config)) }
-    var questionStartMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val clock = remember { ActiveGameClock() }
+    var questionStartMs by remember { mutableLongStateOf(0L) }
     var typedInput by remember { mutableStateOf("") }
     var score by remember { mutableIntStateOf(0) }
     var correctCount by remember { mutableIntStateOf(0) }
@@ -148,7 +149,8 @@ fun CustomDrillLabScreen(
         drillSession.reset()
         remainingSec = config.durationSeconds
         question = drillSession.nextQuestion(config)
-        questionStartMs = System.currentTimeMillis()
+        clock.reset()
+        questionStartMs = 0L
         typedInput = ""
         score = 0
         correctCount = 0
@@ -175,11 +177,10 @@ fun CustomDrillLabScreen(
     }
 
     LaunchedEffect(stage, isPaused, runNonce) {
+        clock.setPaused(isPaused)
         if (stage == CustomLabStage.PLAYING && !isPaused) {
-            questionStartMs = System.currentTimeMillis()
             while (stage == CustomLabStage.PLAYING && !isPaused && remainingSec > 0) {
-                delay(1000L)
-                remainingSec = (remainingSec - 1).coerceAtLeast(0)
+                remainingSec = (config.durationSeconds - clock.awaitNextSecond()).coerceAtLeast(0)
                 if (remainingSec in 1..5) {
                     SoundEffectEngine.playCountdownTick(urgent = remainingSec <= 2)
                 }
@@ -192,19 +193,12 @@ fun CustomDrillLabScreen(
                     else -> Difficulty.EASY
                 }
                 stage = CustomLabStage.SUMMARY
+                val completedRun = runNonce
                 onRecordSession(
-                    GameMode.SPEED_DRILL,
-                    diffEstimate,
-                    config.durationSeconds,
-                    config.durationSeconds,
-                    correctCount,
-                    wrongCount,
-                    score,
-                    maxCombo,
-                    2,
-                    attempts.toList()
+                    diffEstimate, config.durationSeconds, correctCount, wrongCount, score, maxCombo,
+                    attempts.toList(), missed.toList()
                 ) { res ->
-                    summary = res.copy(missedQuestions = missed.take(6))
+                    if (completedRun == runNonce) summary = res
                 }
             }
         }
@@ -402,7 +396,7 @@ fun CustomDrillLabScreen(
                                     value = config.minA.toFloat()..config.maxA.toFloat(),
                                     onValueChange = { r ->
                                         activePresetId = "custom"
-                                        val lo = r.start.roundToInt().coerceIn(1, 145)
+                                        val lo = r.start.roundToInt().coerceIn(1, 149)
                                         val hi = r.endInclusive.roundToInt().coerceIn(lo + 1, 150)
                                         config = config.copy(title = "Custom Drill", minA = lo, maxA = hi)
                                     },
@@ -435,11 +429,11 @@ fun CustomDrillLabScreen(
                                     value = config.minB.toFloat()..config.maxB.toFloat(),
                                     onValueChange = { r ->
                                         activePresetId = "custom"
-                                        val lo = r.start.roundToInt().coerceIn(1, 95)
-                                        val hi = r.endInclusive.roundToInt().coerceIn(lo + 1, 100)
+                                        val lo = r.start.roundToInt().coerceIn(1, 399)
+                                        val hi = r.endInclusive.roundToInt().coerceIn(lo + 1, 400)
                                         config = config.copy(title = "Custom Drill", minB = lo, maxB = hi)
                                     },
-                                    valueRange = 1f..100f,
+                                    valueRange = 1f..400f,
                                     modifier = Modifier.testTag("slider_range_b")
                                 )
 
@@ -510,6 +504,10 @@ fun CustomDrillLabScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    if (!config.hasValidRanges) {
+                                        Text("No whole-number percentage fits. Widen either range or turn off %.",
+                                            color = palette.coralDeep)
+                                    }
                                     previews.forEach { sample ->
                                         Surface(
                                             shape = RoundedCornerShape(12.dp),
@@ -544,6 +542,7 @@ fun CustomDrillLabScreen(
                     ) {
                         ChunkyButton(
                             text = "Start ${config.title}",
+                            enabled = config.hasValidRanges,
                             leadingIcon = Icons.Rounded.PlayArrow,
                             onClick = {
                                 SoundEffectEngine.playTap()
@@ -564,9 +563,10 @@ fun CustomDrillLabScreen(
                 label = "custom_stage_border"
             )
 
-            fun submitAnswer(candidate: String, autoSubmit: Boolean) {
+            fun submitAnswer(candidate: String) {
+                if (isPaused || remainingSec == 0) return
                 val parsed = candidate.toIntOrNull() ?: return
-                val now = System.currentTimeMillis()
+                val now = clock.elapsedMs()
                 val elapsedMs = (now - questionStartMs).coerceIn(150L, 15_000L)
                 if (parsed == question.correctAnswer) {
                     attempts.add(OperationAttemptRecord(question.operation, true, elapsedMs))
@@ -581,7 +581,7 @@ fun CustomDrillLabScreen(
                     if (profile.hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     typedInput = ""
                     question = drillSession.nextQuestion(config)
-                    questionStartMs = System.currentTimeMillis()
+                    questionStartMs = clock.elapsedMs()
                 } else {
                     attempts.add(OperationAttemptRecord(question.operation, false, elapsedMs))
                     if (missed.none { it.expression == question.expression }) {
@@ -595,6 +595,7 @@ fun CustomDrillLabScreen(
                             )
                         )
                     }
+                    questionStartMs = now
                     wrongCount++
                     combo = 0
                     flashColor = palette.coral
@@ -737,7 +738,7 @@ fun CustomDrillLabScreen(
                                                     "-$typedInput"
                                                 }
                                                 if (profile.autoSubmitEnabled && typedInput == question.correctAnswer.toString()) {
-                                                    submitAnswer(typedInput, autoSubmit = true)
+                                                    submitAnswer(typedInput)
                                                 }
                                             },
                                             shape = RoundedCornerShape(13.dp),
@@ -792,12 +793,12 @@ fun CustomDrillLabScreen(
                                     val targetStr = question.correctAnswer.toString()
                                     val needSignFirst = question.correctAnswer < 0 && !next.startsWith("-")
                                     if (next == targetStr) {
-                                        submitAnswer(next, autoSubmit = true)
+                                        submitAnswer(next)
                                     } else if (!needSignFirst && next.length >= targetStr.length) {
-                                        submitAnswer(next, autoSubmit = true)
+                                        submitAnswer(next)
                                     } else if (needSignFirst && next.length >= targetStr.length) {
                                         // User typed full digits without minus on a negative answer
-                                        submitAnswer(next, autoSubmit = true)
+                                        submitAnswer(next)
                                     }
                                 }
                             }
@@ -812,7 +813,7 @@ fun CustomDrillLabScreen(
                             SoundEffectEngine.playTap()
                             typedInput = ""
                         },
-                        onSubmit = { submitAnswer(typedInput, autoSubmit = false) },
+                        onSubmit = { submitAnswer(typedInput) },
                         autoSubmitEnabled = profile.autoSubmitEnabled,
                         hapticsEnabled = profile.hapticsEnabled
                     )

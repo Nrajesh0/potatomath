@@ -18,7 +18,7 @@ If you choose to create an account or sign in (via Email/Password or Google Sign
 
 - **Account identifiers:** Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (`UID`).
 - **Cloud backup snapshot:** Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, mistakes, wallet ledger balances, claimed chests, and unlocked companions/themes so you can sync and restore your progress across devices.
-- **Public leaderboard profile (when participating):** If you play ranked Weekly Global League challenges, your display nickname, equipped companion/hat/coat, prestige stars, bot rating, weekly XP, and best QPM are visible to other signed-in Potato Math players on the weekly leaderboard.
+- **Public leaderboard profile (when participating):** If you play ranked Weekly Global League challenges, your display nickname, equipped companion/hat/coat, prestige stars, bot rating, division, weekly XP, and best QPM are visible to other signed-in Potato Math players on the weekly leaderboard.
 - **Remote configuration:** When online, the app may fetch non-personal feature flags (such as store banner text or seasonal preview availability) via Firebase Remote Config.
 
 If you stay offline, none of this information leaves your device.

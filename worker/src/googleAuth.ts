@@ -49,6 +49,7 @@ export interface ServiceAccountCredentials {
 export interface VerifiedUser {
   uid: string;
   authTime: number;
+  emailVerified: boolean;
 }
 
 interface JwkCache {
@@ -56,6 +57,7 @@ interface JwkCache {
   expiresAtMs: number;
 }
 
+let nextKeyRefreshMs = 0;
 let jwkCache: JwkCache | null = null;
 const tokenCache = new Map<string, { accessToken: string; expiresAtMs: number }>();
 
@@ -167,9 +169,11 @@ export async function getGoogleAccessToken(
 }
 
 async function fetchFirebaseJwks(forceRefresh = false): Promise<Map<string, JsonWebKey>> {
-  if (!forceRefresh && jwkCache && jwkCache.expiresAtMs > Date.now()) {
+  if (jwkCache && jwkCache.expiresAtMs > Date.now() && (!forceRefresh || Date.now() < nextKeyRefreshMs)) {
     return jwkCache.keysByKid;
   }
+  // Bound forced refreshes on unknown key IDs, while honoring normal key expiry.
+  nextKeyRefreshMs = Date.now() + 60_000;
   const res = await fetch(
     "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
   );
@@ -197,10 +201,11 @@ export async function verifyFirebaseIdToken(
   }
   const token = authHeader.slice("Bearer ".length).trim();
   const parts = token.split(".");
-  if (parts.length !== 3) {
+  if (token.length > 16384 || parts.length !== 3 || parts.some(part => !/^[A-Za-z0-9_-]+$/.test(part))) {
     throw new ApiError("unauthenticated", "Malformed authentication token.");
   }
 
+  let signature: Uint8Array;
   let header: { alg?: string; kid?: string };
   let payload: {
     aud?: string;
@@ -209,17 +214,33 @@ export async function verifyFirebaseIdToken(
     exp?: number;
     iat?: number;
     auth_time?: number;
+    email_verified?: boolean;
   };
   try {
-    const dec = new TextDecoder();
+    signature = base64UrlDecode(parts[2]);
+    const dec = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
     header = JSON.parse(dec.decode(base64UrlDecode(parts[0])));
     payload = JSON.parse(dec.decode(base64UrlDecode(parts[1])));
   } catch {
     throw new ApiError("unauthenticated", "Invalid authentication token encoding.");
   }
 
-  if (header.alg !== "RS256" || !header.kid) {
+  if (header?.alg !== "RS256" || typeof header.kid !== "string" || !header.kid || header.kid.length > 128) {
     throw new ApiError("unauthenticated", "Unsupported token algorithm.");
+  }
+
+  // Reject malformed claims before network I/O. Identity is only returned after signature verification.
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (
+    !projectId || payload?.aud !== projectId ||
+    payload.iss !== `https://securetoken.google.com/${projectId}` ||
+    typeof payload.sub !== "string" || !/^[A-Za-z0-9_-]{1,128}$/.test(payload.sub) ||
+    typeof payload.exp !== "number" || !Number.isSafeInteger(payload.exp) || payload.exp <= nowSec ||
+    typeof payload.iat !== "number" || !Number.isSafeInteger(payload.iat) || payload.iat > nowSec + 60 ||
+    typeof payload.auth_time !== "number" || !Number.isSafeInteger(payload.auth_time) ||
+    payload.auth_time <= 0 || payload.auth_time > payload.iat + 60 || payload.auth_time > nowSec + 60
+  ) {
+    throw new ApiError("unauthenticated", "Authentication token expired or invalid.");
   }
 
   let keys = await fetchFirebaseJwks(false);
@@ -243,30 +264,16 @@ export async function verifyFirebaseIdToken(
   const validSig = await crypto.subtle.verify(
     "RSASSA-PKCS1-v1_5",
     cryptoKey,
-    base64UrlDecode(parts[2]),
+    signature,
     enc.encode(`${parts[0]}.${parts[1]}`)
   );
   if (!validSig) {
     throw new ApiError("unauthenticated", "Invalid authentication signature.");
   }
 
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (
-    payload.aud !== projectId ||
-    payload.iss !== `https://securetoken.google.com/${projectId}` ||
-    typeof payload.sub !== "string" ||
-    payload.sub.length < 1 ||
-    payload.sub.length > 128 ||
-    typeof payload.exp !== "number" ||
-    payload.exp <= nowSec ||
-    typeof payload.iat !== "number" ||
-    payload.iat > nowSec + 60
-  ) {
-    throw new ApiError("unauthenticated", "Authentication token expired or invalid.");
-  }
-
   return {
     uid: payload.sub,
-    authTime: Number(payload.auth_time ?? 0),
+    authTime: payload.auth_time,
+    emailVerified: payload.email_verified === true,
   };
 }

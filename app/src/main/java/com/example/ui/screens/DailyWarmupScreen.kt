@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
+import com.example.domain.ActiveGameClock
 import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.UserProfileEntity
@@ -113,7 +114,7 @@ fun DailyWarmupScreen(
         MemoryCatalog.buildDrillQueue(null, memoryFacts, count = 24)
             .filter { it.numericAnswer != null }
     }
-    val activeMistakes = remember { mistakes.filter { !it.mastered } }
+    val activeMistakes = remember(mistakes) { mistakes.filter { !it.mastered } }
 
     var started by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
@@ -125,7 +126,8 @@ fun DailyWarmupScreen(
     var feedbackCorrect by remember { mutableStateOf<Boolean?>(null) }
     var totalCorrect by remember { mutableIntStateOf(0) }
     var totalAttempts by remember { mutableIntStateOf(0) }
-    var shownAtMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val clock = remember { ActiveGameClock() }
+    var shownAtMs by remember { mutableLongStateOf(0L) }
 
     fun nextPromptFor(s: WarmupStage): WarmupPrompt {
         return when (s) {
@@ -171,11 +173,14 @@ fun DailyWarmupScreen(
 
     val isLifecycleStarted = rememberIsLifecycleStarted()
 
+    fun earnedCoins() = if (totalCorrect == 0) 0 else (80 + totalCorrect).coerceAtMost(220)
+    fun earnedXp() = if (totalCorrect == 0) 0 else 100 + totalCorrect * 2
+
     LaunchedEffect(started, finished, stage, isLifecycleStarted) {
+        clock.setPaused(!isLifecycleStarted)
         if (!started || finished || !isLifecycleStarted) return@LaunchedEffect
         while (stageRemaining > 0 && started && !finished && isLifecycleStarted) {
-            delay(1000L)
-            stageRemaining--
+            stageRemaining = (stage.durationSec - clock.awaitNextSecond()).coerceAtLeast(0)
         }
         if (!started || finished || stageRemaining > 0) return@LaunchedEffect
         when (stage) {
@@ -186,7 +191,8 @@ fun DailyWarmupScreen(
                 typedInput = ""
                 feedbackCorrect = null
                 currentPrompt = nextPromptFor(WarmupStage.MISTAKES)
-                shownAtMs = System.currentTimeMillis()
+                clock.reset()
+                shownAtMs = 0L
             }
             WarmupStage.MISTAKES -> {
                 SoundEffectEngine.playTierUp()
@@ -195,12 +201,15 @@ fun DailyWarmupScreen(
                 typedInput = ""
                 feedbackCorrect = null
                 currentPrompt = nextPromptFor(WarmupStage.SPRINT)
-                shownAtMs = System.currentTimeMillis()
+                clock.reset()
+                shownAtMs = 0L
             }
             WarmupStage.SPRINT -> {
                 finished = true
-                SoundEffectEngine.playVictory()
-                onCompleteWarmup(80 + totalCorrect, 100 + totalCorrect * 2, totalCorrect)
+                if (totalCorrect > 0) {
+                    SoundEffectEngine.playVictory()
+                    onCompleteWarmup(earnedCoins(), earnedXp(), totalCorrect)
+                }
             }
         }
     }
@@ -212,12 +221,12 @@ fun DailyWarmupScreen(
             typedInput = ""
             feedbackCorrect = null
             currentPrompt = nextPromptFor(stage)
-            shownAtMs = System.currentTimeMillis()
+            shownAtMs = clock.elapsedMs()
         }
     }
 
     fun submitAttempt(isCorrect: Boolean) {
-        val ms = (System.currentTimeMillis() - shownAtMs).coerceIn(200L, 12_000L)
+        val ms = (clock.elapsedMs() - shownAtMs).coerceIn(200L, 12_000L)
         totalAttempts++
         if (isCorrect) {
             totalCorrect++
@@ -236,11 +245,11 @@ fun DailyWarmupScreen(
 
     if (finished) {
         val acc = if (totalAttempts == 0) 0 else ((totalCorrect * 100) / totalAttempts)
-        val earnedCoins = 80 + totalCorrect
-        val earnedXp = 100 + totalCorrect * 2
+        val earnedCoins = earnedCoins()
+        val earnedXp = earnedXp()
         UnifiedResultSummaryScaffold(
             kicker = "GUIDED ROUTINE · 3 PHASES",
-            headline = "Warm-Up Complete!",
+            headline = if (totalCorrect > 0) "Warm-Up Complete!" else "Try the warm-up again",
             heroGlow = palette.emerald,
             heroValue = "$totalCorrect",
             heroValueLabel = "SOLVED",
@@ -274,12 +283,13 @@ fun DailyWarmupScreen(
                 typedInput = ""
                 feedbackCorrect = null
                 currentPrompt = nextPromptFor(WarmupStage.MEMORY)
-                shownAtMs = System.currentTimeMillis()
+                clock.reset()
+                shownAtMs = 0L
                 finished = false
                 started = true
                 SoundEffectEngine.playSprintStart()
             },
-            showConfetti = true,
+            showConfetti = totalCorrect > 0,
             confettiKey = totalCorrect + 1,
             modifier = modifier
         )
@@ -343,7 +353,7 @@ fun DailyWarmupScreen(
                                 color = palette.heroInk
                             )
                             Text(
-                                text = "Automatically chains your weakest memory facts, mistake queue, and a fast mixed sprint — +80 bonus coins on completion.",
+                                text = "Practice recall, review mistakes, then sprint. Solve at least one question to earn 80 bonus coins plus one per solve, up to 220 coins.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.heroMutedInk
                             )
@@ -357,7 +367,8 @@ fun DailyWarmupScreen(
                                     stage = WarmupStage.MEMORY
                                     stageRemaining = WarmupStage.MEMORY.durationSec
                                     currentPrompt = nextPromptFor(WarmupStage.MEMORY)
-                                    shownAtMs = System.currentTimeMillis()
+                                    clock.reset()
+                                    shownAtMs = 0L
                                     started = true
                                     SoundEffectEngine.playSprintStart()
                                 },
@@ -523,6 +534,12 @@ fun DailyWarmupScreen(
                     }
 
                     CleanSpeedNumpad(
+                        onToggleSign = if (targetStr.startsWith("-")) ({
+                            if (feedbackCorrect == null) {
+                                typedInput = if (typedInput.startsWith("-")) typedInput.drop(1) else "-$typedInput"
+                                if (profile.autoSubmitEnabled && typedInput == targetStr) submitAttempt(true)
+                            }
+                        }) else null,
                         onDigit = { d ->
                             if (feedbackCorrect != null || typedInput.length >= 6) return@CleanSpeedNumpad
                             val next = typedInput + d
@@ -538,7 +555,7 @@ fun DailyWarmupScreen(
                         onBackspace = { if (feedbackCorrect == null && typedInput.isNotEmpty()) typedInput = typedInput.dropLast(1) },
                         onClear = { if (feedbackCorrect == null) typedInput = "" },
                         onSubmit = {
-                            if (feedbackCorrect == null && typedInput.isNotEmpty()) {
+                            if (feedbackCorrect == null && typedInput.toIntOrNull() != null) {
                                 submitAttempt(typedInput == targetStr)
                             }
                         },

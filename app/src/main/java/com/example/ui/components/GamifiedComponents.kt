@@ -2580,7 +2580,8 @@ fun CleanSpeedNumpad(
     autoSubmitEnabled: Boolean,
     hapticsEnabled: Boolean,
     modifier: Modifier = Modifier,
-    compact: Boolean = false
+    compact: Boolean = false,
+    onToggleSign: (() -> Unit)? = null
 ) {
     val palette = LocalNumSparkPalette.current
     val haptic = LocalHapticFeedback.current
@@ -2645,6 +2646,14 @@ fun CleanSpeedNumpad(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(gridGap)
             ) {
+                if (onToggleSign != null) {
+                    CleanKey(
+                        label = "±",
+                        height = keyHeight,
+                        modifier = Modifier.weight(1f).testTag("numpad_sign"),
+                        onClick = { buzz(); onToggleSign() }
+                    )
+                }
                 CleanKey(
                     label = "C",
                     height = keyHeight,

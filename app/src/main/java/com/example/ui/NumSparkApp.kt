@@ -1,5 +1,9 @@
 package com.example.ui
 
+import com.google.firebase.Firebase
+
+import com.google.firebase.auth.auth
+
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -89,6 +93,7 @@ import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -102,13 +107,12 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.audio.SoundEffectEngine
+import com.example.notifications.DailyReminderScheduler
 import com.example.billing.PlayBillingManager
 import com.example.cloud.CloudRestoreStrategy
 import com.example.cloud.CloudSyncRepository
-import com.example.cloud.CloudUiState
 import com.example.cloud.LeaderboardRepository
 import com.example.cloud.RemoteConfigManager
-import com.example.cloud.attemptAutoSignIn
 import com.example.cloud.createAccountWithEmail
 import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.reauthenticateWithEmailPassword
@@ -247,6 +251,15 @@ fun NumSparkApp(
     val requestedVaultCategory by appViewModel.requestedVaultCategory.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    loadedProfile?.let { saved ->
+        LaunchedEffect(saved.reminderEnabled, saved.reminderHour, saved.reminderMinute) {
+            if (saved.reminderEnabled) {
+                DailyReminderScheduler.scheduleDailyReminder(context, saved.reminderHour, saved.reminderMinute)
+            } else {
+                DailyReminderScheduler.cancelDailyReminder(context)
+            }
+        }
+    }
     val appScope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
     var isSigningIn by remember { mutableStateOf(false) }
@@ -258,13 +271,6 @@ fun NumSparkApp(
 
     LaunchedEffect(Unit) {
         remoteConfigManager.refreshFlags()
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            scope = appScope,
-            onAuthSuccess = {},
-            onUnauthenticated = {}
-        )
     }
 
     val cloudViewModel: CloudAccountViewModel? = if (currentUser != null) {
@@ -316,12 +322,6 @@ fun NumSparkApp(
         ?: remember { mutableStateOf(false) })
     val emailVerified by (cloudViewModel?.emailVerified?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(true) })
-    val weeklyLeaderboardState by if (remoteFlags.weeklyLeaderboardEnabled && cloudViewModel != null) {
-        cloudViewModel.weeklyLeaderboardState.collectAsStateWithLifecycle()
-    } else {
-        remember { mutableStateOf(CloudUiState.Idle) }
-    }
-
     LaunchedEffect(cloudViewModel) {
         cloudViewModel?.runInitialSignInSyncCheck()
         cloudViewModel?.refreshEmailVerification()
@@ -385,8 +385,9 @@ fun NumSparkApp(
 
     val requireSignInHandler = remember { mutableStateOf<() -> Unit>({}) }
 
-    val billingManager = remember(context) {
+    val billingManager = remember(context, currentUser?.uid) {
         PlayBillingManager(
+            accountUid = currentUser?.uid,
             context = context.applicationContext,
             onPersistVerifiedPurchase = { tokenHash, productId, coinsForToken, gemsForToken, serverSparkCoins, serverSparkGems, serverPurchasedCoins, serverPurchasedGems, label, alreadyCreditedOnServer ->
                 appViewModel.applyVerifiedPlayPurchase(
@@ -433,7 +434,25 @@ fun NumSparkApp(
         }
     }
 
+    val today by appViewModel.calendarDay.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(lifecycleOwner, appViewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                appViewModel.refreshCalendarDay()
+                // Recheck at local midnight and periodically for time zone changes.
+                val now = java.util.Calendar.getInstance()
+                val nextDay = (now.clone() as java.util.Calendar).apply {
+                    add(java.util.Calendar.DATE, 1)
+                    set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    set(java.util.Calendar.MINUTE, 0)
+                    set(java.util.Calendar.SECOND, 0)
+                    set(java.util.Calendar.MILLISECOND, 0)
+                }
+                delay((nextDay.timeInMillis - now.timeInMillis).coerceIn(100L, 60_000L))
+            }
+        }
+    }
     DisposableEffect(lifecycleOwner, currentUser?.uid, cloudViewModel, billingManager) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME && currentUser != null) {
@@ -758,7 +777,7 @@ fun NumSparkApp(
                                 claimedChestIds = claimedChests,
                                 completedLessonCount = completedLessons,
                                 totalLessonCount = ExamTricksCatalog.lessons.size,
-                                todayEpochDay = appViewModel.todayEpochDay,
+                                todayEpochDay = today,
                                 showStreakReward = !showAppTour && loadedProfile?.onboardingCompleted == true,
                                 onClaimStreakReward = appViewModel::claimDailyStreakReward,
                                 onOpenSettings = openSettings,
@@ -884,7 +903,7 @@ fun NumSparkApp(
                                 profile = profile,
                                 onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
                                 onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
-                                onRecordSession = appViewModel::recordArcadeSession,
+                                onRecordSession = appViewModel::recordCustomDrill,
                                 onBack = { navController.popBackStack() }
                             )
                         }
@@ -944,7 +963,7 @@ fun NumSparkApp(
                                 profile = profile,
                                 recentSessions = recentSessions,
                                 beatenBotNames = beatenBotNames,
-                                todayEpochDay = appViewModel.todayEpochDay,
+                                todayEpochDay = today,
                                 onChallengeBot = { bot ->
                                     launchGame(
                                         mode = GameMode.BOT_DUEL,
@@ -1072,7 +1091,7 @@ fun NumSparkApp(
                                 modeRecords = modeRecords,
                                 operationStats = operationStats,
                                 heatmapActivity = heatmapActivity,
-                                todayEpochDay = appViewModel.todayEpochDay,
+                                todayEpochDay = today,
                                 questProgress = questProgress,
                                 memoryFacts = memoryFacts,
                                 mistakes = mistakes,
@@ -1094,9 +1113,10 @@ fun NumSparkApp(
                                 currentUserUid = currentUser?.uid,
                                 weeklyXp = weeklyXp,
                                 weeklyLeaderboardEnabled = remoteFlags.weeklyLeaderboardEnabled,
-                                leaderboardState = weeklyLeaderboardState,
-                                onPublishLeaderboardScore = {
-                                    cloudViewModel?.publishLeaderboardScore(profile)
+                                leagueAccount = cloudViewModel,
+                                emailVerified = emailVerified == true,
+                                onStartRanked = {
+                                    launchGame(GameMode.SPEED_DRILL, Difficulty.MEDIUM, 60, OperationType.MIXED, "weekly_ranked")
                                 },
                                 onOpenSettings = openSettings
                             )
@@ -1108,7 +1128,7 @@ fun NumSparkApp(
                             VaultProfileScreen(
                                 profile = profile,
                                 unlockedRewardIds = unlockedRewards,
-                                todayEpochDay = appViewModel.todayEpochDay,
+                                todayEpochDay = today,
                                 requestedCategory = requestedVaultCategory,
                                 onConsumeRequestedCategory = appViewModel::consumeRequestedVaultCategory,
                                 canLaunchThemeGuide = canLaunchThemeGuide,
@@ -1128,7 +1148,7 @@ fun NumSparkApp(
                             StoreScreen(
                                 profile = profile,
                                 unlockedRewardIds = unlockedRewards,
-                                todayEpochDay = appViewModel.todayEpochDay,
+                                todayEpochDay = today,
                                 onBuyOrEquipMascot = appViewModel::buyOrEquipMascot,
                                 onBuyOrEquipReward = appViewModel::buyOrEquipReward,
                                 onBuyStreakFreeze = appViewModel::buyStreakFreeze,
@@ -1222,7 +1242,8 @@ fun NumSparkApp(
                                 lastSyncLabel = lastSyncLabel,
                                 hasSavedGuestProgress = hasSavedGuestProgress,
                                 weeklyLeaderboardEnabled = remoteFlags.weeklyLeaderboardEnabled,
-                                onGoogleSignIn = {
+                                onGoogleSignIn = onGoogleSignIn@{
+                                    if (isSigningIn || Firebase.auth.currentUser != null) return@onGoogleSignIn
                                     isSigningIn = true
                                     authError = null
                                     authNotice = null
@@ -1245,7 +1266,8 @@ fun NumSparkApp(
                                         }
                                     )
                                 },
-                                onEmailSignIn = { emailInput, passwordInput ->
+                                onEmailSignIn = onEmailSignIn@{ emailInput, passwordInput ->
+                                    if (isSigningIn || Firebase.auth.currentUser != null) return@onEmailSignIn
                                     isSigningIn = true
                                     authError = null
                                     authNotice = null
@@ -1265,7 +1287,8 @@ fun NumSparkApp(
                                         }
                                     )
                                 },
-                                onEmailSignUp = { emailInput, passwordInput ->
+                                onEmailSignUp = onEmailSignUp@{ emailInput, passwordInput ->
+                                    if (isSigningIn || Firebase.auth.currentUser != null) return@onEmailSignUp
                                     isSigningIn = true
                                     authError = null
                                     authNotice = null
@@ -1354,18 +1377,14 @@ fun NumSparkApp(
                                     cloudViewModel?.deleteAccountAndCloudData(
                                         eraseLocalData = eraseLocal,
                                         overwriteExistingGuest = replaceGuest,
-                                        onDeleted = { erasedLocal ->
+                                        onDeleted = { _ ->
                                             signOutGoogleAccount(
                                                 credentialManager = credentialManager,
                                                 scope = appScope,
                                                 onSignOutComplete = {
-                                                    appViewModel.showToast(
-                                                        if (erasedLocal) {
-                                                            "Cloud account and local progress deleted"
-                                                        } else {
-                                                            "Cloud account deleted — local progress kept on device"
-                                                        }
-                                                    )
+                                                    android.widget.Toast.makeText(context.applicationContext,
+                                                        "Deletion accepted. Cloud cleanup may continue in the background.",
+                                                        android.widget.Toast.LENGTH_LONG).show()
                                                 }
                                             )
                                         },
@@ -1412,7 +1431,7 @@ fun NumSparkApp(
                                 viewModelStoreOwner = entry,
                                 factory = GameSessionViewModel.Factory(
                                     repository = repository,
-                                    leaderboardRepository = if (remoteFlags.weeklyLeaderboardEnabled) {
+                                    leaderboardRepository = if (remoteFlags.weeklyLeaderboardEnabled && resolvedParam == "weekly_ranked" && currentUser != null) {
                                         leaderboardRepo
                                     } else {
                                         null
@@ -1528,7 +1547,7 @@ fun NumSparkApp(
 
             // Full-Screen Modern Mascot-Guided Onboarding Tour (shown only after Room emits profile)
             val currentLoaded = loadedProfile
-            if (currentLoaded != null && !currentLoaded.onboardingCompleted) {
+            if (currentLoaded != null && !currentLoaded.onboardingCompleted && !isCloudSyncing && pendingConflict == null) {
                 OnboardingTourScreen(
                     profile = currentLoaded,
                     onComplete = appViewModel::completeOnboarding
@@ -1567,7 +1586,7 @@ fun NumSparkApp(
             // Limited-Time Freya Launch Popup Banner (first 3 opens after update, hidden once owned)
             val frostDaysLeft = GameCatalog.limitedEventDaysRemaining(
                 firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-                todayEpochDay = appViewModel.todayEpochDay
+                todayEpochDay = today
             )
             val frostPromoVisible = showFrostPromoPopup &&
                 !aureliaPromoVisible &&
@@ -1817,19 +1836,15 @@ fun NumSparkApp(
 
                 val retryCloudDeletion = {
                     cloudViewModel?.retryDeleteAccountAfterReauth(
-                        onDeleted = { erasedLocal ->
+                        onDeleted = { _ ->
                             isReauthenticating = false
                             signOutGoogleAccount(
                                 credentialManager = credentialManager,
                                 scope = appScope,
                                 onSignOutComplete = {
-                                    appViewModel.showToast(
-                                        if (erasedLocal) {
-                                            "Cloud account and local progress deleted"
-                                        } else {
-                                            "Cloud account deleted — local progress kept on device"
-                                        }
-                                    )
+                                    android.widget.Toast.makeText(context.applicationContext,
+                                        "Deletion accepted. Cloud cleanup may continue in the background.",
+                                        android.widget.Toast.LENGTH_LONG).show()
                                 }
                             )
                         },

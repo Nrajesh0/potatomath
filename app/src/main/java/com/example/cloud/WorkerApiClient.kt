@@ -23,7 +23,8 @@ object WorkerApiClient {
         baseUrl: String,
         functionName: String,
         payload: Map<String, Any?> = emptyMap(),
-        auth: FirebaseAuth = Firebase.auth
+        auth: FirebaseAuth = Firebase.auth,
+        expectedUid: String? = auth.currentUser?.uid
     ): Map<String, Any?> {
         val cleanBase = baseUrl.trim().trimEnd('/')
         if (cleanBase.isBlank()) {
@@ -35,20 +36,43 @@ object WorkerApiClient {
         val user = auth.currentUser
             ?: throw WorkerApiException(code = "unauthenticated", message = "Sign in required.")
 
-        val initialToken = user.getIdToken(false).await()?.token
-            ?: throw WorkerApiException(code = "unauthenticated", message = "Missing authentication token.")
-
-        val firstAttempt = executePost(cleanBase, functionName, initialToken, payload)
-        if (firstAttempt.statusCode == 401) {
-            val refreshedToken = user.getIdToken(true).await()?.token
-            if (!refreshedToken.isNullOrBlank() && refreshedToken != initialToken) {
-                return parseSuccessOrThrow(executePost(cleanBase, functionName, refreshedToken, payload))
+        fun checkAccount() {
+            if (user.uid != expectedUid || auth.currentUser?.uid != expectedUid) {
+                throw WorkerApiException("unauthenticated", "Your account changed. Please try again.")
             }
         }
-        return parseSuccessOrThrow(firstAttempt)
+        checkAccount()
+        val initialToken = user.getIdToken(false).await()?.token
+            ?: throw WorkerApiException("unauthenticated", "Missing authentication token.")
+        checkAccount()
+        var response = executePost(cleanBase, functionName, initialToken, payload)
+        checkAccount()
+        if (response.statusCode == 401) {
+            val refreshedToken = user.getIdToken(true).await()?.token
+            checkAccount()
+            if (!refreshedToken.isNullOrBlank() && refreshedToken != initialToken) {
+                response = executePost(cleanBase, functionName, refreshedToken, payload)
+                checkAccount()
+            }
+        }
+        return parseSuccessOrThrow(response)
     }
 
-    private data class HttpResult(
+    internal fun readResponse(stream: java.io.InputStream): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        while (true) {
+            val size = stream.read(buffer)
+            if (size < 0) break
+            if (out.size() + size > 512 * 1024) {
+                throw WorkerApiException("internal", "Cloud response too large.")
+            }
+            out.write(buffer, 0, size)
+        }
+        return out.toString("UTF-8")
+    }
+
+    internal data class HttpResult(
         val statusCode: Int,
         val body: String
     )
@@ -60,7 +84,9 @@ object WorkerApiClient {
         payload: Map<String, Any?>
     ): HttpResult = withContext(Dispatchers.IO) {
         val url = URL("$cleanBase/$functionName")
+        if (url.protocol != "https") throw WorkerApiException("unavailable", "Secure connection required.")
         val conn = (url.openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = "POST"
             connectTimeout = 15_000
             readTimeout = 30_000
@@ -78,7 +104,7 @@ object WorkerApiClient {
             }
             val status = conn.responseCode
             val stream = if (status in 200..299) conn.inputStream else conn.errorStream
-            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            val text = stream?.use(::readResponse).orEmpty()
             HttpResult(statusCode = status, body = text)
         } catch (e: IOException) {
             throw WorkerApiException(
@@ -90,14 +116,15 @@ object WorkerApiClient {
         }
     }
 
-    private fun parseSuccessOrThrow(res: HttpResult): Map<String, Any?> {
+    internal fun parseSuccessOrThrow(res: HttpResult): Map<String, Any?> {
         val root = try {
             if (res.body.isBlank()) JSONObject() else JSONObject(res.body)
         } catch (_: Exception) {
             JSONObject()
         }
         if (res.statusCode in 200..299) {
-            val resultObj = root.optJSONObject("result") ?: root
+            val resultObj = root.optJSONObject("result")?.takeUnless { root.has("error") }
+                ?: throw WorkerApiException("internal", "Invalid cloud response. Please try again.")
             return jsonObjectToMap(resultObj)
         }
         val errObj = root.optJSONObject("error")

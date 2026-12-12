@@ -34,10 +34,9 @@ export async function getPlayProductPurchase(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) {
-    const body = await res.text();
     throw new ApiError(
       res.status === 404 ? "not-found" : "failed-precondition",
-      `Google Play verification failed (${res.status}): ${body.slice(0, 200)}`
+      `Google Play verification failed (${res.status}).`
     );
   }
   return (await res.json()) as PlayProductPurchase;

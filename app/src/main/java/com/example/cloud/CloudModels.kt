@@ -480,7 +480,7 @@ data class CloudMistakeRecord(
         "lastWrongAnswer" to lastWrongAnswer.take(64),
         "hint" to hint.take(240),
         "operation" to operation.take(32),
-        "missCount" to missCount.coerceAtLeast(1L),
+        "missCount" to missCount.coerceAtLeast(0L),
         "redemptionStreak" to redemptionStreak.coerceIn(0L, 10L),
         "mastered" to mastered,
         "lastMissedMillis" to lastMissedMillis.coerceAtLeast(0L),
@@ -490,7 +490,7 @@ data class CloudMistakeRecord(
 
     fun toUpdateMap(): Map<String, Any> = linkedMapOf(
         "lastWrongAnswer" to lastWrongAnswer.take(64),
-        "missCount" to missCount.coerceAtLeast(1L),
+        "missCount" to missCount.coerceAtLeast(0L),
         "redemptionStreak" to redemptionStreak.coerceIn(0L, 10L),
         "mastered" to mastered,
         "lastMissedMillis" to lastMissedMillis.coerceAtLeast(0L),
@@ -501,6 +501,7 @@ data class CloudMistakeRecord(
 @Keep
 @IgnoreExtraProperties
 data class WeeklyLeaderboardEntry(
+    val division: String = "",
     @DocumentId val id: String = "",
     val userId: String = "",
     val weekKey: String = "",

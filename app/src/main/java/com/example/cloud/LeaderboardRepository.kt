@@ -3,7 +3,7 @@ package com.example.cloud
 import android.content.Context
 import com.example.R
 import com.example.data.local.NumSparkDao
-import com.example.data.local.UserProfileEntity
+import kotlinx.coroutines.flow.combine
 import com.example.data.model.Difficulty
 import com.example.data.model.GameMode
 import com.example.data.model.MathQuestion
@@ -25,7 +25,16 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
-import java.util.TimeZone
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flatMapLatest
+
+internal fun leagueWeekKey(nowMs: Long) = "w_${(nowMs / 86_400_000L + 3) / 7}"
+
+data class LeagueStandings(
+    val entries: List<WeeklyLeaderboardEntry>,
+    val ownEntry: WeeklyLeaderboardEntry?,
+    val lastPrize: String?
+)
 
 data class ServerLeaderboardChallenge(
     val challengeId: String,
@@ -53,29 +62,42 @@ class LeaderboardRepository(
         workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url)
     )
 
-    fun isSignedIn(): Boolean = !auth.currentUser?.uid.isNullOrBlank()
+    private val owner = auth.currentUser?.uid
+    fun isSignedIn() = owner != null && owner == auth.currentUser?.uid
+    fun currentWeekKey() = leagueWeekKey(System.currentTimeMillis())
 
-    fun currentWeekKey(): String {
-        val now = System.currentTimeMillis()
-        val tzOffset = TimeZone.getDefault().getOffset(now)
-        val epochDay = (now + tzOffset) / 86_400_000L
-        return "w_${(epochDay + 3L) / 7L}"
-    }
-
-    fun weekDayRange(weekKey: String): Pair<Long, Long> {
-        val weekNum = weekKey.removePrefix("w_").toLongOrNull() ?: 0L
-        val startEpochDay = weekNum * 7L - 3L
-        return startEpochDay to (startEpochDay + 6L)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun standings(division: String?) = flow {
+        while (true) {
+            val now = System.currentTimeMillis()
+            emit(leagueWeekKey(now))
+            delay(604800000L - (now + 259200000L) % 604800000L)
+        }
+    }.flatMapLatest { week ->
+        val uid = requireUserId()
+        val previous = week.removePrefix("w_").toLong() - 1
+        combine(
+            observeWeeklyLeaderboard(week, division),
+            db.collection("weekly_leaderboard").document("${week}_$uid").snapshots(),
+            db.document("users/$uid/currency_events/league_w_$previous").snapshots()
+        ) { entries, own, prize ->
+            val notice = if (prize.getString("sourceType") == "LEAGUE_PRIZE") {
+                "Last week · ${prize.getString("division")} #${prize.getLong("rank")} · " +
+                    "+${prize.getLong("coinsDelta")} coins · +${prize.getLong("gemsDelta")} gems"
+            } else null
+            LeagueStandings(entries, own.toObject(WeeklyLeaderboardEntry::class.java), notice)
+        }
     }
 
     private fun requireUserId(): String {
         val uid = auth.currentUser?.uid
-        check(!uid.isNullOrBlank()) { "User must be signed in before accessing leaderboard." }
+        check(!uid.isNullOrBlank() && uid == owner) { "User must be signed in before accessing leaderboard." }
         return uid
     }
 
     fun observeWeeklyLeaderboard(
-        weekKey: String = currentWeekKey(),
+        weekKey: String,
+        division: String?,
         limitCount: Long = 50L
     ): Flow<List<WeeklyLeaderboardEntry>> = flow {
         val uid = requireUserId()
@@ -83,7 +105,9 @@ class LeaderboardRepository(
         emitAll(
             db.collection(collectionPath)
                 .whereEqualTo("weekKey", weekKey)
+                .let { if (division == null) it else it.whereEqualTo("division", division) }
                 .orderBy("weeklyXp", Query.Direction.DESCENDING)
+                .orderBy("bestQpm", Query.Direction.DESCENDING)
                 .limit(limitCount)
                 .snapshots()
                 .map { snapshot ->
@@ -119,6 +143,7 @@ class LeaderboardRepository(
         return try {
             requireUserId()
             val payload = hashMapOf<String, Any>(
+                "leagueVersion" to 1,
                 "mode" to mode.name,
                 "difficulty" to difficulty.name,
                 "durationSeconds" to durationSeconds.coerceIn(0, 600),
@@ -145,7 +170,7 @@ class LeaderboardRepository(
                 baseUrl = workerBaseUrl,
                 functionName = "startLeaderboardChallenge",
                 payload = payload,
-                auth = auth
+                auth = auth, expectedUid = owner
             )
             val challengeId = (data["challengeId"] as? String).orEmpty()
             val weekKey = (data["weekKey"] as? String).orEmpty().ifBlank { currentWeekKey() }
@@ -173,7 +198,7 @@ class LeaderboardRepository(
                     serverQid = qid
                 )
             }
-            if (challengeId.isBlank() || mappedQuestions.isEmpty()) {
+            if (challengeId.isBlank() || mappedQuestions.isEmpty() || mappedQuestions.size != rawQuestions.size) {
                 return Result.failure(IllegalStateException("Empty server challenge."))
             }
             Result.success(
@@ -212,12 +237,13 @@ class LeaderboardRepository(
                     )
                 }
             )
-            WorkerApiClient.callFunction(
+            val result = WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
                 functionName = "publishWeeklyLeaderboard",
                 payload = payload,
-                auth = auth
+                auth = auth, expectedUid = owner
             )
+            check((result["sessionXpEarned"] as? Number)?.toLong() != null)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -227,34 +253,4 @@ class LeaderboardRepository(
         }
     }
 
-    suspend fun publishCurrentUserScore(
-        profile: UserProfileEntity,
-        weekKey: String = currentWeekKey()
-    ): Result<Unit> {
-        return try {
-            requireUserId()
-            // Metadata refresh only; XP & QPM are computed strictly from server-graded challenges.
-            val payload = hashMapOf(
-                "weekKey" to weekKey,
-                "displayName" to profile.displayName.trim().ifBlank { "Speedster" }.take(30),
-                "equippedMascotId" to profile.equippedMascotId,
-                "equippedHatId" to profile.equippedHatId,
-                "equippedColorId" to profile.equippedColorId,
-                "prestigeStars" to profile.prestigeStars.coerceIn(0, 5000),
-                "botElo" to profile.botElo.coerceIn(600, 5000)
-            )
-            WorkerApiClient.callFunction(
-                baseUrl = workerBaseUrl,
-                functionName = "publishWeeklyLeaderboard",
-                payload = payload,
-                auth = auth
-            )
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, com.example.cloud.OperationType.WRITE, "functions/publishWeeklyLeaderboard")
-            Result.failure(e)
-        }
-    }
 }

@@ -141,8 +141,29 @@ jobs:
           fi
           umask 077
           mkdir -p app/src/debug app/src/release
-          printf '%s' "$FIREBASE_DEV_CONFIG_BASE64" | base64 --decode > app/src/debug/google-services.json
-          printf '%s' "$FIREBASE_PLAY_CONFIG_BASE64" | base64 --decode > app/src/release/google-services.json
+          printf '%s' "$FIREBASE_DEV_CONFIG_BASE64" | tr -d '[:space:]' | base64 --decode > app/src/debug/google-services.json
+          printf '%s' "$FIREBASE_PLAY_CONFIG_BASE64" | tr -d '[:space:]' | base64 --decode > app/src/release/google-services.json
+
+      - name: Verify Android and Worker Firebase configuration
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import tomllib
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          config = tomllib.loads(Path("worker/wrangler.toml").read_text())["vars"]
+          resources = ElementTree.parse("app/src/main/res/values/firebase_applet_config.xml")
+          if resources.findtext("./string[@name='firestore_database_id']") != config["FIRESTORE_DATABASE_ID"]:
+              raise SystemExit("Android and the Worker point to different Firestore databases.")
+          for variant, suffix in [("debug", ".dev"), ("release", "")]:
+              data = json.loads(Path(f"app/src/{variant}/google-services.json").read_text())
+              if data["project_info"]["project_id"] != config["FIREBASE_PROJECT_ID"]:
+                  raise SystemExit(f"Wrong Firebase project for {variant}.")
+              packages = {c["client_info"]["android_client_info"]["package_name"] for c in data["client"]}
+              if config["PLAY_PACKAGE_NAME"] + suffix not in packages:
+                  raise SystemExit(f"Missing Android package for {variant}.")
+          PYTHON
 
       - name: Build and test developer APK
         run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon

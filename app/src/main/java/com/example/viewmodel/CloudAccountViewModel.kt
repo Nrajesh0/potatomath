@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cloud.AccountRequests
 import com.example.cloud.CloudConflictSnapshot
 import com.example.cloud.CloudRestoreStrategy
 import com.example.cloud.CloudSyncRepository
@@ -12,20 +13,17 @@ import com.example.cloud.HeldCurrencyNotice
 import com.example.cloud.LeaderboardRepository
 import com.example.cloud.PlayReconcileSummary
 import com.example.cloud.ReauthRequiredForDeleteException
-import com.example.cloud.WeeklyLeaderboardEntry
-import com.example.data.local.UserProfileEntity
+import com.example.cloud.LeagueStandings
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -76,11 +74,12 @@ class CloudAccountViewModel(
     val emailVerified: StateFlow<Boolean?> = _emailVerified.asStateFlow()
 
     private var initialCheckDone = false
+    private var purchaseReconcileJob: Job? = null
     private var activeSyncJob: Job? = null
 
-    val weeklyLeaderboardState: StateFlow<CloudUiState<List<WeeklyLeaderboardEntry>>> =
-        leaderboardRepository.observeWeeklyLeaderboard()
-            .map<List<WeeklyLeaderboardEntry>, CloudUiState<List<WeeklyLeaderboardEntry>>> { entries ->
+    fun standings(division: String?) =
+        leaderboardRepository.standings(division)
+            .map<LeagueStandings, CloudUiState<LeagueStandings>> { entries ->
                 CloudUiState.Success(entries)
             }
             .catch { error ->
@@ -90,17 +89,10 @@ class CloudAccountViewModel(
                 if (firestoreError == null && error is CancellationException) throw error
                 emit(
                     CloudUiState.Error(
-                        firestoreError?.localizedMessage
-                            ?: error.localizedMessage
-                            ?: "Unable to load weekly leaderboard right now."
+                        "Unable to load standings. Check your connection and retry."
                     )
                 )
             }
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5000),
-                initialValue = CloudUiState.Loading
-            )
 
     fun refreshEmailVerification() {
         val user = Firebase.auth.currentUser ?: return
@@ -112,7 +104,9 @@ class CloudAccountViewModel(
         viewModelScope.launch {
             try {
                 user.reload().await()
-                _emailVerified.value = Firebase.auth.currentUser?.isEmailVerified ?: false
+                if (Firebase.auth.currentUser?.uid != currentUserId) return@launch
+                if (user.isEmailVerified && _emailVerified.value != true) user.getIdToken(true).await()
+                _emailVerified.value = user.isEmailVerified
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -121,16 +115,28 @@ class CloudAccountViewModel(
         }
     }
 
-    fun runInitialSignInSyncCheck() {
-        if (initialCheckDone || _isDeletingAccount.value) return
-        activeSyncJob?.cancel()
+    private fun launchSync(block: suspend () -> Unit) {
+        if (_isDeletingAccount.value || _isSyncing.value) return
+        _isSyncing.value = true
         activeSyncJob = viewModelScope.launch {
-            _isSyncing.value = true
+            try {
+                AccountRequests.serial {
+                    if (Firebase.auth.currentUser?.uid == currentUserId && !_isDeletingAccount.value) block()
+                }
+            } finally {
+                _resolvingConflictStrategy.value = null
+                if (!_isDeletingAccount.value) _isSyncing.value = false
+            }
+        }
+    }
+
+    fun runInitialSignInSyncCheck() {
+        if (initialCheckDone || _pendingConflict.value != null || _isDeletingAccount.value) return
+        launchSync {
             val previousOwner = syncRepository.getLocalOwnerMismatchUid(currentUserId)
             if (previousOwner != null) {
                 _pendingAccountSwitch.value = previousOwner
-                _isSyncing.value = false
-                return@launch
+                return@launchSync
             }
             proceedWithInitialCloudCheck()
         }
@@ -138,50 +144,44 @@ class CloudAccountViewModel(
 
     private suspend fun proceedWithInitialCloudCheck() {
         if (_isDeletingAccount.value) {
-            _isSyncing.value = false
             return
         }
-        val conflictResult = syncRepository.detectSignInConflict()
+        val conflictResult = syncRepository.inspectSignIn()
         if (conflictResult.isFailure) {
-            _isSyncing.value = false
             _syncMessage.value = conflictResult.exceptionOrNull()?.localizedMessage
                 ?: "Could not verify cloud backup right now. Sync paused to protect your data."
             return
         }
-        val conflict = conflictResult.getOrNull()
+        val inspection = conflictResult.getOrThrow()
+        val conflict = inspection.conflict
         if (conflict != null) {
             _pendingConflict.value = conflict
-            _isSyncing.value = false
             return
         }
 
-        val cloudBackupResult = syncRepository.checkCloudBackup()
-        if (cloudBackupResult.isFailure) {
-            _isSyncing.value = false
-            _syncMessage.value = cloudBackupResult.exceptionOrNull()?.localizedMessage
-                ?: "Cloud check failed. Please retry sync later."
-            return
-        }
-
-        val cloudExists = cloudBackupResult.getOrNull() != null
-        val res = if (cloudExists) {
-            syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+        val res = if (inspection.version > 0L) {
+            syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH, inspection.version)
         } else {
             syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
         }
-        _isSyncing.value = false
         initialCheckDone = res.isSuccess
         handleSyncResult(res, silent = false)
     }
 
     fun resolveConflict(strategy: CloudRestoreStrategy) {
+        val choice = _pendingConflict.value ?: return
         if (_isDeletingAccount.value || _resolvingConflictStrategy.value != null) return
-        activeSyncJob?.cancel()
-        activeSyncJob = viewModelScope.launch {
+        launchSync {
             _resolvingConflictStrategy.value = strategy
             _conflictResolveError.value = null
-            _isSyncing.value = true
-            val res = syncRepository.syncWithStrategy(strategy)
+            val res = syncRepository.syncWithStrategy(strategy, choice.cloudBackup.syncVersion, choice.localProfile)
+            if (generateSequence(res.exceptionOrNull()) { it.cause }.any { it is com.example.cloud.CloudSyncVersionConflictException }) {
+                _resolvingConflictStrategy.value = null
+                _pendingConflict.value = null
+                initialCheckDone = false
+                proceedWithInitialCloudCheck()
+                return@launchSync
+            }
             if (res.isSuccess) {
                 _pendingConflict.value = null
                 _conflictResolveError.value = null
@@ -191,7 +191,6 @@ class CloudAccountViewModel(
                     ?: "Sync failed. Check your internet connection and tap an option to retry."
             }
             _resolvingConflictStrategy.value = null
-            _isSyncing.value = false
             handleSyncResult(res, silent = false, explicitPrefix = when (strategy) {
                 CloudRestoreStrategy.MERGE_BOTH -> "Merged device & cloud progress"
                 CloudRestoreStrategy.USE_CLOUD -> "Restored cloud backup"
@@ -205,37 +204,33 @@ class CloudAccountViewModel(
         if (_pendingAccountSwitch.value != null || _pendingConflict.value != null || _overspendConflict.value.isNotEmpty()) {
             return
         }
-        activeSyncJob = viewModelScope.launch {
-            _isSyncing.value = true
+        launchSync {
             val mismatch = syncRepository.getLocalOwnerMismatchUid(currentUserId)
             if (mismatch != null) {
                 _pendingAccountSwitch.value = mismatch
-                _isSyncing.value = false
-                return@launch
+                return@launchSync
             }
             if (!initialCheckDone) {
                 proceedWithInitialCloudCheck()
-                return@launch
+                return@launchSync
             }
             val res = if (silent) {
                 syncRepository.pushIncrementalBackupIfInSync()
             } else {
                 syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
             }
-            _isSyncing.value = false
             handleSyncResult(res, silent = silent)
         }
     }
 
     fun resolveOverspend(revertEventIds: List<String>) {
-        if (revertEventIds.isEmpty()) return
-        activeSyncJob?.cancel()
-        activeSyncJob = viewModelScope.launch {
-            _isSyncing.value = true
+        if (revertEventIds.isEmpty() || _pendingConflict.value != null ||
+            revertEventIds.any { id -> _overspendConflict.value.none { it.eventId == id } }) return
+        launchSync {
             val res = syncRepository.resolveOverspendConflict(revertEventIds)
-            _isSyncing.value = false
             res.onSuccess { summary ->
                 _lastSyncSummary.value = summary
+                if (summary.heldGems == 0 && summary.heldCoins == 0) _heldCurrencyNotice.value = null
                 _overspendConflict.value = if (summary.overspendConflict) summary.conflictingSpends else emptyList()
                 if (!summary.overspendConflict) {
                     _syncMessage.value = "Wallet reconciled across devices!"
@@ -250,11 +245,12 @@ class CloudAccountViewModel(
         activePlayPurchases: List<Pair<String, String>>,
         onReconciled: (PlayReconcileSummary) -> Unit = {}
     ) {
-        if (_isDeletingAccount.value) return
-        viewModelScope.launch {
-            syncRepository.reconcilePlayPurchases(activePlayPurchases)
+        if (_isDeletingAccount.value || purchaseReconcileJob?.isActive == true) return
+        purchaseReconcileJob = viewModelScope.launch {
+            AccountRequests.serial { syncRepository.reconcilePlayPurchases(activePlayPurchases) }
                 .onSuccess { summary ->
-                    if (summary.heldCoins > 0 || summary.heldGems > 0) {
+                    if (summary.heldCoins == 0 && summary.heldGems == 0) _heldCurrencyNotice.value = null
+                    else {
                         _heldCurrencyNotice.value = HeldCurrencyNotice(
                             heldCoins = summary.heldCoins,
                             heldGems = summary.heldGems,
@@ -275,7 +271,8 @@ class CloudAccountViewModel(
     ) {
         res.onSuccess { summary ->
             _lastSyncSummary.value = summary
-            if (summary.heldCoins > 0 || summary.heldGems > 0) {
+            if (summary.heldCoins == 0 && summary.heldGems == 0) _heldCurrencyNotice.value = null
+            else {
                 _heldCurrencyNotice.value = HeldCurrencyNotice(
                     heldCoins = summary.heldCoins,
                     heldGems = summary.heldGems,
@@ -303,19 +300,6 @@ class CloudAccountViewModel(
         }
     }
 
-    fun publishLeaderboardScore(profile: UserProfileEntity) {
-        if (_isDeletingAccount.value) return
-        viewModelScope.launch {
-            leaderboardRepository.publishCurrentUserScore(profile)
-                .onSuccess {
-                    _syncMessage.value = "Leaderboard score updated!"
-                }
-                .onFailure { err ->
-                    _syncMessage.value = err.localizedMessage ?: "Could not publish score"
-                }
-        }
-    }
-
     private var pendingDeleteEraseLocal: Boolean = false
     private var pendingDeleteOverwriteGuest: Boolean = false
 
@@ -325,17 +309,19 @@ class CloudAccountViewModel(
         onDeleted: (Boolean) -> Unit,
         onError: (String) -> Unit
     ) {
+        if (_isDeletingAccount.value || Firebase.auth.currentUser?.uid != currentUserId) return
+        _isDeletingAccount.value = true
         viewModelScope.launch {
             pendingDeleteEraseLocal = eraseLocalData
             pendingDeleteOverwriteGuest = overwriteExistingGuest
-            _isDeletingAccount.value = true
             _requiresReauthForDelete.value = false
             activeSyncJob?.cancel()
+            purchaseReconcileJob?.cancel()
             _isSyncing.value = true
-            val res = syncRepository.deleteCloudAccountAndData(
-                eraseLocalData = eraseLocalData,
-                overwriteExistingGuest = overwriteExistingGuest
-            )
+            val res = AccountRequests.serial {
+                syncRepository.deleteCloudAccountAndData(eraseLocalData, overwriteExistingGuest)
+            }
+            if (Firebase.auth.currentUser?.uid != currentUserId) return@launch
             _isSyncing.value = false
             res.onSuccess {
                 onDeleted(eraseLocalData)

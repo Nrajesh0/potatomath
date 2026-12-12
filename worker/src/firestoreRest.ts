@@ -176,9 +176,10 @@ export class FirestoreTx {
   async query(
     collectionPath: string,
     filters: QueryFilter[],
-    limit: number
+    limit: number,
+    descending: string[] = []
   ): Promise<FirestoreDocSnapshot[]> {
-    return this.client.queryCollection(collectionPath, filters, limit, this.transactionId);
+    return this.client.queryCollection(collectionPath, filters, limit, this.transactionId, descending);
   }
 
   create(relPath: string, data: DocData): void {
@@ -253,9 +254,9 @@ export class FirestoreRestClient {
     if (!res.ok) {
       const errObj = (parsed as { error?: { status?: string; message?: string } })?.error;
       const status = errObj?.status ?? "";
-      const message = errObj?.message ?? `Firestore HTTP ${res.status}`;
+      const message = "Database request failed.";
       if (status === "ABORTED") {
-        throw new ApiError("already-exists", message, 409);
+        throw new ApiError("already-exists", "Database transaction aborted.", 409);
       }
       if (status === "ALREADY_EXISTS") {
         throw new ApiError("already-exists", message, 409);
@@ -315,7 +316,8 @@ export class FirestoreRestClient {
     collectionPath: string,
     filters: QueryFilter[],
     limit: number,
-    transactionId?: string
+    transactionId?: string,
+    descending: string[] = []
   ): Promise<FirestoreDocSnapshot[]> {
     const parts = collectionPath.replace(/^\/+/, "").split("/");
     const collectionId = parts[parts.length - 1];
@@ -334,6 +336,9 @@ export class FirestoreRestClient {
       from: [{ collectionId }],
       limit,
     };
+    if (descending.length) {
+      structuredQuery.orderBy = descending.map(fieldPath => ({ field: { fieldPath }, direction: "DESCENDING" }));
+    }
     if (fieldFilters.length === 1) {
       structuredQuery.where = fieldFilters[0];
     } else if (fieldFilters.length > 1) {

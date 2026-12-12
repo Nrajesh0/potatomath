@@ -12,6 +12,7 @@ await esbuild.build({
   entryPoints: [
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/catalog.ts"),
+    path.join(__dirname, "../src/league.ts"),
     path.join(__dirname, "../src/firestoreRest.ts"),
     path.join(__dirname, "../src/playDelivery.ts"),
   ],
@@ -217,8 +218,9 @@ function memoryFirestore(initial) {
       const tx = {
         get: async (path) => snapshot(path),
         getAll: async (...paths) => paths.map(snapshot),
+        query: (...args) => this.queryCollection(...args),
         create: (path, data) => writes.push(() => docs.set(path, data)),
-        set: (path, data) => writes.push(() => docs.set(path, data)),
+        set: (path, data, options) => writes.push(() => docs.set(path, options?.merge ? {...docs.get(path), ...data} : data)),
         update: (path, data) => writes.push(() => docs.set(path, { ...docs.get(path), ...data })),
         delete: (path) => writes.push(() => docs.delete(path)),
       };
@@ -294,4 +296,292 @@ test("deletion can finish after Auth is removed and the profile cleanup commit f
   assert.equal(completed.deleted, true);
   assert.deepEqual(db.docs.get("users/u"), { deletingAccount: true });
   assert.ok(db.docs.get(jobPath).purgeAfterMillis > Date.now());
+});
+
+test("request decoding rejects malformed envelopes and limits streamed bytes", async () => {
+  const read = body => workerMod.readRequestData(new Request("https://example.com/", { method: "POST", body }));
+  assert.deepEqual(await read('{"data":{"events":[]}}'), { events: [] });
+  assert.deepEqual(await read("{}"), {});
+  for (const invalid of ["", "null", "[]", '{"data":null}', '{"data":[]}']) {
+    await assert.rejects(read(invalid), { status: 400 });
+  }
+  await assert.rejects(read(" ".repeat(512 * 1024) + "{}"), { status: 413 });
+});
+
+test("authentication verifies a signed token locally and keeps provider details private", async t => {
+  const env = { FIREBASE_PROJECT_ID: "test-project", GOOGLE_SERVICE_ACCOUNT_JSON: "" };
+  const keys = await crypto.subtle.generateKey({
+    name: "RSASSA-PKCS1-v1_5", modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256",
+  }, true, ["sign", "verify"]);
+  const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
+  const mock = t.mock.method(globalThis, "fetch", async () => Response.json({ keys: [{ ...jwk, kid: "test" }] }));
+  const now = Math.floor(Date.now() / 1000);
+  const claims = { sub: "sample", aud: "test-project", iss: "https://securetoken.google.com/test-project",
+    iat: now, auth_time: now, exp: now + 3600 };
+  const encode = obj => Buffer.from(JSON.stringify(obj)).toString("base64url");
+  const request = async (payload, kid = "test", route = "syncCloudWallet") => {
+    const input = encode({ alg: "RS256", kid }) + "." + encode(payload);
+    const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, Buffer.from(input));
+    return workerMod.default.fetch(new Request("https://example.com/" + route, {
+      method: "POST", body: "{}", headers: { Authorization: "Bearer " + input + "." + Buffer.from(signature).toString("base64url") },
+    }), env);
+  };
+  assert.equal((await request(claims, "test", "unknown")).status, 404);
+  for (const payload of [null, { ...claims, auth_time: "invalid" }, { ...claims, aud: "other" }, { ...claims, exp: now - 1 }]) {
+    assert.equal((await request(payload)).status, 401);
+  }
+  assert.equal(mock.mock.callCount(), 0);
+  const closed = await request({...claims, email_verified:true}, "test", "startLeaderboardChallenge");
+  assert.equal((await closed.json()).error.code, "failed-precondition");
+  env.WEEKLY_LEAGUE_ENABLED = "true";
+  const unverified = await request(claims, "test", "publishWeeklyLeaderboard");
+  assert.equal((await unverified.json()).error.code, "permission-denied");
+  const result = await request(claims);
+  assert.equal(result.status, 500);
+  assert.doesNotMatch(await result.text(), /SECRET|GOOGLE_SERVICE_ACCOUNT_JSON/i);
+  assert.equal((await request(claims, "other")).status, 401);
+  assert.equal(mock.mock.callCount(), 1);
+});
+
+const league = await import(path.join(outDir, "league.js"));
+
+test("league grades an ordered prefix and derives XP and divisions", () => {
+  assert.deepEqual([19, 20, 39, 40].map(league.divisionFor), ["Bronze", "Silver", "Silver", "Gold"]);
+  const questions = Array.from({length: 10}, (_, i) => ({qid: String(i), expectedAnswer: i}));
+  const answers = questions.map(({qid, expectedAnswer}, i) =>
+    ({qid, answer: expectedAnswer, answeredAtOffsetMs: (i + 1) * 6000}));
+  answers[4].answer = -1;
+  assert.deepEqual(league.gradeSprint(questions, answers), {qpm: 9, xp: 98});
+  assert.throws(() => league.gradeSprint(questions, []));
+  assert.throws(() => league.gradeSprint(questions, answers.slice(1)));
+  for (const patch of [{answeredAtOffsetMs: 60001}, {answeredAtOffsetMs: 54001}, {qid: "0"}, {answer: 1.5}]) {
+    assert.throws(() => league.gradeSprint(questions, [...answers.slice(0, 9), {...answers[9], ...patch}]));
+  }
+});
+
+function leagueFixture() {
+  const docs = new Map();
+  const get = path => ({path, id: path.split("/").at(-1), exists: docs.has(path), data: () => docs.get(path)});
+  const tx = {
+    get, getAll: (...paths) => paths.map(get),
+    set: (path, value) => docs.set(path, value),
+    create: (path, value) => { assert(!docs.has(path)); docs.set(path, value); },
+    update: (path, value) => docs.set(path, {...docs.get(path), ...value}),
+    query: (collection, filters, limit, fields) => {
+      assert.deepEqual(fields, ["weeklyXp", "bestQpm"]);
+      return [...docs.keys()].filter(k => k.startsWith(collection + "/"))
+        .map(get).filter(s => filters.every(f => s.data()[f.field] === f.value))
+        .sort((a,b) => b.data().weeklyXp - a.data().weeklyXp || b.data().bestQpm - a.data().bestQpm ||
+          b.id.localeCompare(a.id)).slice(0, limit);
+    },
+  };
+  return {docs, getDoc: get, runTransaction: fn => fn(tx)};
+}
+
+const ranked = {leagueVersion:1,mode:"SPEED_DRILL",difficulty:"MEDIUM",durationSeconds:60,operationFilter:"MIXED"};
+test("ranked run stays in its issue week, rejects another player and credits once", async t => {
+  const db = leagueFixture();
+  let now = Date.parse("2026-12-13T23:59:30Z");
+  t.mock.method(Date, "now", () => now);
+  db.docs.set("users/a", {displayName:"Ada", earnedCoins:10, purchasedCoins:100, spentCoins:30});
+  db.docs.set("users/b", {});
+  await assert.rejects(league.issueSprint(db,"a",{...ranked, durationSeconds:5}));
+  const run = await league.issueSprint(db,"a",ranked);
+  assert.equal(run.questions.length,180);
+  assert(!("expectedAnswer" in run.questions[0]));
+  const answers = db.docs.get("users/a/leaderboard_challenges/active").questions.slice(0,20)
+    .map(({qid, expectedAnswer},i)=>({qid,answer:expectedAnswer,answeredAtOffsetMs:(i+1)*1000}));
+  const payload = {challengeId:run.challengeId, weekKey:run.weekKey, answers, weeklyXp:123456};
+  await assert.rejects(league.submitSprint(db,"a",payload));
+  now += 60000;
+  await assert.rejects(league.submitSprint(db,"b",payload));
+  await assert.rejects(league.submitSprint(db,"a",{...payload,weekKey:"w_9999"}));
+  const result = await league.submitSprint(db,"a",payload);
+  assert.equal(result.weeklyXp,205);
+  assert.equal(result.division,"Silver");
+  assert.deepEqual(await league.submitSprint(db,"a",payload), result);
+  await league.settlePreviousWeek(db);
+  assert.equal(db.docs.get("users/a").earnedCoins,10);
+  now += 600000;
+  await league.settlePreviousWeek(db);
+  await league.settlePreviousWeek(db);
+  assert.equal(db.docs.get("users/a").sparkCoins,480);
+  assert.equal(db.docs.get("users/a").sparkGems,15);
+  assert.equal(db.docs.get("users/a/currency_events/league_"+run.weekKey).rank,1);
+  const stale = await league.issueSprint(db,"a",ranked);
+  now += 91000;
+  await assert.rejects(league.submitSprint(db,"a",{...stale,answers}));
+});
+
+test("only the top three per division receive the correct prize, breaking ties by pace", async () => {
+  const db = leagueFixture();
+  const now = Date.parse("2026-12-14T00:10:00Z");
+  const weekKey = "w_" + (catalog.serverUtcWeekNumber(now) - 1);
+  for (const division of ["Bronze","Silver","Gold"]) {
+    for (const i of [1,2,3,4]) {
+      const userId = division + i;
+      db.docs.set("users/"+userId,{});
+      db.docs.set("weekly_leaderboard/"+weekKey+"_"+userId,
+        {weekKey, userId, division, weeklyXp:100, bestQpm:i});
+    }
+  }
+  await league.settlePreviousWeek(db, now);
+  for (const division of ["Bronze","Silver","Gold"]) {
+    assert.deepEqual([1,2,3,4].map(i=>db.docs.get("users/"+division+i).earnedGems),[undefined,5,10,15]);
+  }
+});
+
+test("new challenges supersede old runs and promotions carry XP without duplicate rankings", async t => {
+  const db = leagueFixture();
+  let now = Date.parse("2026-12-09T15:00:00Z");
+  t.mock.method(Date, "now", () => now);
+  db.docs.set("users/player", {});
+  await assert.rejects(league.issueSprint(db,"player",{...ranked,leagueVersion:undefined}));
+  const run = async count => {
+    const {weekKey,challengeId} = await league.issueSprint(db,"player",ranked);
+    const answers = db.docs.get("users/player/leaderboard_challenges/active").questions.slice(0,count)
+      .map(({qid,expectedAnswer},i)=>({qid, answer:expectedAnswer, answeredAtOffsetMs:1000*(i+1)}));
+    now += 60_000;
+    return {weekKey,challengeId,answers};
+  };
+  const stale = await run(10);
+  const first = await run(12);
+  await assert.rejects(league.submitSprint(db,"player",stale));
+  const bronze = await league.submitSprint(db,"player",first);
+  assert.equal(bronze.division,"Bronze");
+  const path = "weekly_leaderboard/"+first.weekKey+"_player";
+  // Simulate the REST client's decoded Firestore timestamp.
+  db.docs.get(path).createdAt = now;
+  const gold = await league.submitSprint(db,"player",await run(40));
+  assert.equal(gold.division,"Gold");
+  assert.equal(gold.weeklyXp,bronze.weeklyXp+385);
+  assert(db.docs.get(path).createdAt instanceof Date);
+  const slower = await league.submitSprint(db,"player",await run(1));
+  assert.equal(slower.division,"Gold");
+  assert.equal(slower.bestQpm,40);
+  assert.equal([...db.docs.keys()].filter(k => k.startsWith("weekly_leaderboard/")).length,1);
+  db.docs.get("users/player").deletingAccount = true;
+  await assert.rejects(league.issueSprint(db,"player",ranked));
+  await league.settlePreviousWeek(db, Date.parse("2026-12-14T00:10:00Z"));
+  assert.equal(db.docs.get("users/player").sparkGems,undefined);
+});
+
+const playEnv = {PLAY_PACKAGE_NAME: "com.byrj.potato"};
+const verifySample = (db, token = "sample", uid = "alice", productId = "pack_gems_starter") =>
+  workerMod.handleVerifyPlayPurchase(playEnv, db, async () => "test", uid, {purchaseToken:token,productId});
+const playResponse = (purchaseState, extra = {}) =>
+  Response.json({obfuscatedExternalAccountId:"alice", consumptionState:1, purchaseState, ...extra});
+
+test("a delayed purchase confirmation cannot credit an already canceled token", async t => {
+  const db = memoryFirestore({"users/alice":{sparkGems:25, earnedGems:25}});
+  let first = true;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (!first) return playResponse(1);
+    first = false;
+    assert.equal((await verifySample(db)).refunded, true);
+    return playResponse(0);
+  });
+  assert.equal((await verifySample(db)).refunded,true);
+  assert.equal((await verifySample(db)).verified,false);
+  assert.equal(db.docs.get("users/alice").sparkGems,25);
+  assert(![...db.docs.keys()].some(k=>k.includes("/receipts/")));
+});
+
+test("late pending response, retry, wrong product and wrong account cannot disturb a settled order", async t => {
+  const db = memoryFirestore({"users/alice":{sparkGems:0}});
+  let first = true;
+  t.mock.method(globalThis, "fetch", async () => {
+    if (!first) return playResponse(0);
+    first = false;
+    assert.equal((await verifySample(db)).verified,true);
+    return playResponse(2);
+  });
+  await assert.rejects(verifySample(db), {code:"failed-precondition"});
+  assert(![...db.docs.keys()].some(k=>k.includes("/pending_purchases/")));
+  assert.equal((await verifySample(db)).alreadyCredited,true);
+  await assert.rejects(verifySample(db,"sample","bob"), {code:"permission-denied"});
+  await assert.rejects(verifySample(db,"sample","alice","pack_gems_scholar"), {code:"permission-denied"});
+  assert.equal(db.docs.get("users/alice").purchasedGems,80);
+});
+
+test("account deletion during Play verification prevents credit and delivery", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  t.mock.method(globalThis, "fetch", async () => {
+    db.docs.set("users/alice",{deletingAccount:true});
+    return playResponse(0, {consumptionState:0});
+  });
+  await assert.rejects(verifySample(db),{code:"failed-precondition"});
+  assert(![...db.docs.keys()].some(k=>k.startsWith("play_")));
+});
+
+test("partial then full refund and duplicate scans debit only the initial credit", async t => {
+  const db = memoryFirestore({"users/alice":{purchasedGems:50, sparkGems:50}});
+  let remaining = 3;
+  const now = Date.now()-10000;
+  t.mock.method(globalThis, "fetch", async url => String(url).includes("voidedpurchases")
+    ? Response.json({voidedPurchases:[{purchaseToken:"sample",voidedQuantity:1,voidedTimeMillis:now-remaining}]})
+    : playResponse(0, {quantity:3, refundableQuantity:remaining}));
+  await verifySample(db);
+  for (remaining of [2,2,1,0,0]) {
+    await workerMod.runReconcileVoidedPlayPurchases(playEnv,db,async ()=>"test");
+    assert.equal(db.docs.get("users/alice").purchasedGems,50+80*remaining);
+  }
+  assert.equal((await verifySample(db)).refunded,true);
+});
+
+test("wallet rollback invalidates the previous staged backup and cannot be applied twice", async () => {
+  const db = memoryFirestore({
+    "users/alice":{userId:"alice",syncVersion:4,backupSnapshotId:"staged",backupSnapshotVersion:4,
+      pendingSpendConflict:true,spentGems:10,unlockedRewardIds:["hat_red"]},
+    "users/alice/currency_events/spend_123":{direction:"SPEND",syncStatus:"ACCEPTED",sourceType:"REWARD_PURCHASE",
+      sourceId:"hat_red",gemsDelta:10,eventId:"spend_123"},
+  });
+  const request = () => workerMod.handleSyncCloudWallet(db,"alice",{revertEventIds:["spend_123","spend_123"]});
+  assert.deepEqual((await request()).revertedEventIds,["spend_123"]);
+  assert.deepEqual((await request()).revertedEventIds,[]);
+  assert.equal(db.docs.get("users/alice").syncVersion,5);
+  assert.equal(db.docs.get("users/alice").backupSnapshotVersion,5);
+  await assert.rejects(workerMod.handleSyncCloudWallet(db,"alice",{backupVersion:4,events:[]}),{code:"failed-precondition"});
+});
+
+test("a slow refund poll cannot overwrite a newer checkpoint", async t => {
+  const path = "billing_jobs/voided_play_purchases";
+  const db = memoryFirestore({});
+  t.mock.method(globalThis, "fetch", async () => {
+    db.docs.set(path,{revision:1,pendingPageToken:"later"});
+    return Response.json({});
+  });
+  await workerMod.runReconcileVoidedPlayPurchases(playEnv,db,async ()=>"test");
+  assert.equal(db.docs.get(path).pendingPageToken,"later");
+});
+
+test("repaying refund debt clears only that hold and an old dialog cannot revoke extra items", async t => {
+  const db = memoryFirestore({
+    "users/alice": {heldGems:5, spentGems:60, purchasedGems:80, sparkGems:20, unlockedRewardIds:["hat"]},
+    "users/alice/currency_events/spend_123":{eventId:"spend_123",direction:"SPEND",sourceType:"REWARD_PURCHASE",
+      sourceId:"hat",gemsDelta:60,syncStatus:"ACCEPTED"},
+    ["play_purchase_tokens/"+await catalog.sha256Hex("old")]:{userId:"alice",productId:"pack_gems_starter",quantity:1,gemsAdded:80},
+  });
+  t.mock.method(globalThis,"fetch",async url => String(url).includes("voidedpurchases")
+    ? Response.json({voidedPurchases:[{purchaseToken:"old",voidedTimeMillis:Date.now()-10}]}) : playResponse(0));
+  await workerMod.runReconcileVoidedPlayPurchases(playEnv,db,async()=>"test");
+  assert.equal(db.docs.get("users/alice").heldGems,65);
+  await verifySample(db,"new");
+  assert.equal(db.docs.get("users/alice").heldGems,5);
+  assert.equal(db.docs.get("users/alice").pendingSpendConflict,false);
+  const reply = await workerMod.handleSyncCloudWallet(db,"alice",{revertEventIds:["spend_123"]});
+  assert.deepEqual(reply.revertedEventIds,[]);
+  assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,["hat"]);
+});
+
+test("wallet rejects ambiguous batches without writing an incomplete ledger", async () => {
+  const db = memoryFirestore({"users/alice":{sparkCoins:100}});
+  const item = {eventId:"event_one",sourceType:"SESSION",direction:"EARN"};
+  for (const data of [{events:[item,item]}, {events:[item,null]}, {events:Array(151).fill(item)},
+                      {events:[item],revertEventIds:["spend_123"]}, {revertEventIds:["bad"]}]) {
+    await assert.rejects(workerMod.handleSyncCloudWallet(db,"alice",data),{code:"invalid-argument"});
+  }
+  assert.equal(db.docs.get("users/alice").sparkCoins,100);
+  assert(![...db.docs.keys()].some(k=>k.includes("/currency_events/")));
 });

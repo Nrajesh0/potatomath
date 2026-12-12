@@ -177,8 +177,7 @@ fun OnboardingTourScreen(
     ) { granted ->
         if (granted) {
             reminderEnabled = true
-            DailyReminderScheduler.scheduleDailyReminder(context, reminderHour, reminderMinute)
-            notificationStatusNote = "Scheduled for ${DailyReminderScheduler.formatTimeLabel(reminderHour, reminderMinute)}"
+            notificationStatusNote = "Selected ${DailyReminderScheduler.formatTimeLabel(reminderHour, reminderMinute)}"
             SoundEffectEngine.playVictory()
             mascotReaction++
         } else {
@@ -198,8 +197,7 @@ fun OnboardingTourScreen(
             ) == PackageManager.PERMISSION_GRANTED
             if (hasPerm) {
                 reminderEnabled = true
-                DailyReminderScheduler.scheduleDailyReminder(context, hour, minute)
-                notificationStatusNote = "Scheduled for ${DailyReminderScheduler.formatTimeLabel(hour, minute)}"
+                notificationStatusNote = "Selected ${DailyReminderScheduler.formatTimeLabel(hour, minute)}"
                 SoundEffectEngine.playVictory()
                 mascotReaction++
             } else {
@@ -207,8 +205,7 @@ fun OnboardingTourScreen(
             }
         } else {
             reminderEnabled = true
-            DailyReminderScheduler.scheduleDailyReminder(context, hour, minute)
-            notificationStatusNote = "Scheduled for ${DailyReminderScheduler.formatTimeLabel(hour, minute)}"
+            notificationStatusNote = "Selected ${DailyReminderScheduler.formatTimeLabel(hour, minute)}"
             SoundEffectEngine.playVictory()
             mascotReaction++
         }
@@ -471,14 +468,12 @@ fun OnboardingTourScreen(
                             reminderHour = h
                             reminderMinute = m
                             if (reminderEnabled) {
-                                DailyReminderScheduler.scheduleDailyReminder(context, h, m)
-                                notificationStatusNote = "Scheduled for ${DailyReminderScheduler.formatTimeLabel(h, m)}"
+                                notificationStatusNote = "Selected ${DailyReminderScheduler.formatTimeLabel(h, m)}"
                             }
                         },
                         onEnableReminder = { requestOrEnableReminder(reminderHour, reminderMinute) },
                         onDisableReminder = {
                             reminderEnabled = false
-                            DailyReminderScheduler.cancelDailyReminder(context)
                             notificationStatusNote = "Reminders paused"
                             SoundEffectEngine.playTap()
                         }
