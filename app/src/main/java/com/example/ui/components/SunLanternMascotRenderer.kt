@@ -63,6 +63,168 @@ private val SUN_LOTUS_HALO_UNIT_BRUSH = Brush.radialGradient(
     radius = 1f
 )
 
+/**
+ * Per-mascot Draw-phase cache for Aurelia storing coat-derived and size-keyed Brushes
+ * so 60-120fps animations avoid native Skia shader recreation every frame.
+ */
+internal class SunLanternBrushCache(val coat: MascotCoatColors) {
+    private val gownPrimary = coat.body
+    private val gownDeep = coat.shade
+    private val lilacLight = if (coat.belly == Color(0xFFFEF3C7)) Color(0xFFFFFBEB) else Color(0xFFF7F0FF)
+    private val sunGold = Color(0xFFFBBF24)
+    private val sunAmber = Color(0xFFF59E0B)
+    private val sunCream = Color(0xFFFFFBEB)
+    private val roseStripe = if (coat.accent != sunGold && coat.accent != Color(0xFFFDE047)) {
+        Color(0xFFF9A8D4)
+    } else {
+        coat.accent
+    }
+    private val wrapLight = if (coat.belly == Color(0xFFF3E8FF)) Color(0xFFFFEDD5) else lilacLight
+    private val petalTrim = if (roseStripe == sunGold) Color(0xFFFB7185) else roseStripe
+    private val hairHighlight = Color(0xFFFFF9C4)
+
+    private var cachedW = -1f
+    private var cachedH = -1f
+
+    lateinit var groundBrush: Brush
+    lateinit var auraBrush: Brush
+    lateinit var backHairCrownBrush: Brush
+    lateinit var backHairFallBrush: Brush
+    lateinit var hairSheenBrush: Brush
+    lateinit var shoeBrush: Brush
+    lateinit var underSkirtBrush: Brush
+    lateinit var outerPetalBrush: Brush
+    lateinit var centerPetalBrush: Brush
+    lateinit var skirtSheenBrush: Brush
+    lateinit var bodiceBrush: Brush
+    lateinit var obiBrush: Brush
+    lateinit var bellSleeveBrush: Brush
+    lateinit var lotusGlowBrush: Brush
+    lateinit var handBrush: Brush
+    lateinit var faceBrush: Brush
+    lateinit var faceCandleBrush: Brush
+    lateinit var irisBrush: Brush
+    lateinit var bangsBrush: Brush
+
+    fun ensureSize(w: Float, h: Float) {
+        if (w == cachedW && h == cachedH) return
+        cachedW = w
+        cachedH = h
+
+        val safeW = w.coerceAtLeast(1f)
+        val safeH = h.coerceAtLeast(1f)
+        val headR = safeW * 0.194f
+        val headCenterY = safeH * 0.288f
+        val headTop = headCenterY - headR
+        val shoulderY = headCenterY + headR * 0.90f + safeH * 0.032f
+        val waistY = shoulderY + safeH * 0.125f
+        val hemY = safeH * 0.875f
+
+        groundBrush = Brush.radialGradient(
+            colors = listOf(sunGold.copy(alpha = 0.36f), gownPrimary.copy(alpha = 0.24f), Color.Transparent),
+            center = Offset.Zero,
+            radius = (safeW * 0.38f).coerceAtLeast(1f)
+        )
+        auraBrush = Brush.radialGradient(
+            colors = listOf(sunGold.copy(alpha = 0.34f), gownPrimary.copy(alpha = 0.18f), Color.Transparent),
+            center = Offset.Zero,
+            radius = (safeW * 0.48f).coerceAtLeast(1f)
+        )
+        backHairCrownBrush = Brush.radialGradient(
+            colors = SUN_HAIR_COLORS,
+            center = Offset(-headR * 0.14f, -headR * 0.18f),
+            radius = (headR * 1.38f).coerceAtLeast(1f)
+        )
+        backHairFallBrush = Brush.verticalGradient(
+            colors = SUN_HAIR_COLORS,
+            startY = headCenterY,
+            endY = hemY - safeH * 0.025f
+        )
+        hairSheenBrush = Brush.verticalGradient(
+            colors = listOf(Color.Transparent, hairHighlight.copy(alpha = 0.28f), Color.Transparent),
+            startY = -safeH * 0.08f,
+            endY = safeH * 0.08f
+        )
+        shoeBrush = Brush.verticalGradient(
+            colors = listOf(sunGold, sunAmber, gownDeep),
+            startY = -safeH * 0.016f,
+            endY = safeH * 0.022f
+        )
+        underSkirtBrush = Brush.verticalGradient(
+            colors = listOf(wrapLight, Color(0xFFFEF3C7), petalTrim.copy(alpha = 0.72f)),
+            startY = waistY,
+            endY = hemY + safeH * 0.04f
+        )
+        outerPetalBrush = Brush.verticalGradient(
+            colors = listOf(gownPrimary, gownPrimary, gownDeep),
+            startY = waistY,
+            endY = hemY
+        )
+        centerPetalBrush = Brush.verticalGradient(
+            colors = listOf(petalTrim.copy(alpha = 0.92f), gownPrimary, gownDeep.copy(alpha = 0.94f)),
+            startY = waistY,
+            endY = hemY + safeH * 0.02f
+        )
+        skirtSheenBrush = Brush.radialGradient(
+            colors = listOf(sunCream.copy(alpha = 0.28f), Color.Transparent),
+            center = Offset.Zero,
+            radius = (safeW * 0.145f).coerceAtLeast(1f)
+        )
+        bodiceBrush = Brush.verticalGradient(
+            colors = listOf(gownPrimary, gownDeep),
+            startY = shoulderY,
+            endY = waistY + safeH * 0.01f
+        )
+        val waistHalfW = safeW * 0.075f
+        obiBrush = Brush.horizontalGradient(
+            colors = listOf(sunAmber, sunGold, Color(0xFFFFF7AD), sunGold, sunAmber),
+            startX = safeW * 0.5f - waistHalfW * 1.12f,
+            endX = safeW * 0.5f + waistHalfW * 1.12f
+        )
+        bellSleeveBrush = Brush.verticalGradient(
+            colors = listOf(gownPrimary, petalTrim.copy(alpha = 0.86f), wrapLight.copy(alpha = 0.90f)),
+            startY = shoulderY,
+            endY = shoulderY + safeH * 0.116f
+        )
+        lotusGlowBrush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFFFBEB).copy(alpha = 0.65f),
+                sunGold.copy(alpha = 0.38f),
+                sunAmber.copy(alpha = 0.15f),
+                Color.Transparent
+            ),
+            center = Offset.Zero,
+            radius = (safeW * 0.165f).coerceAtLeast(1f)
+        )
+        handBrush = Brush.radialGradient(
+            colors = SUN_SKIN_HAND_COLORS,
+            center = Offset(0f, -safeH * 0.005f),
+            radius = (safeW * 0.035f).coerceAtLeast(1f)
+        )
+        faceBrush = Brush.radialGradient(
+            colors = SUN_SKIN_FACE_COLORS,
+            center = Offset(safeW * 0.5f, headCenterY - headR * 0.06f),
+            radius = (headR * 1.12f).coerceAtLeast(1f)
+        )
+        faceCandleBrush = Brush.radialGradient(
+            colors = listOf(sunGold.copy(alpha = 0.22f), Color.Transparent),
+            center = Offset.Zero,
+            radius = (headR * 0.85f).coerceAtLeast(1f)
+        )
+        val eyeR = safeW * 0.046f
+        irisBrush = Brush.verticalGradient(
+            colors = SUN_IRIS_COLORS,
+            startY = -eyeR * 0.88f,
+            endY = eyeR * 0.88f
+        )
+        bangsBrush = Brush.verticalGradient(
+            colors = SUN_HAIR_COLORS,
+            startY = headTop - headR * 0.25f,
+            endY = headCenterY + headR * 0.16f
+        )
+    }
+}
+
 internal fun DrawScope.drawSunLanternMascot(
     coat: MascotCoatColors,
     mood: PipMood,
@@ -80,8 +242,10 @@ internal fun DrawScope.drawSunLanternMascot(
     activeTrickIndex: Int = -1,
     burstProgress: Float = 1f,
     w: Float,
-    h: Float
+    h: Float,
+    sunCache: SunLanternBrushCache? = null
 ) {
+    val cache = sunCache?.also { it.ensureSize(w, h) }
     val isHappy = mood == PipMood.CHEER || mood == PipMood.VICTORY || mood == PipMood.FEVER
     val isFever = mood == PipMood.FEVER
     val trickMod = if (activeTrickIndex >= 0) activeTrickIndex % 8 else -1
@@ -128,19 +292,30 @@ internal fun DrawScope.drawSunLanternMascot(
     // Ground water-ripple reflection and sun-crest backdrop
     val shScale = (1f - jumpVal * 0.18f).coerceIn(0.55f, 1f)
     val groundY = h * 0.915f
-    drawOval(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                sunGold.copy(alpha = 0.36f * lanternFlicker),
-                gownPrimary.copy(alpha = 0.24f),
-                Color.Transparent
+    if (cache != null) {
+        translate(left = cx, top = groundY) {
+            drawOval(
+                brush = cache.groundBrush,
+                topLeft = Offset(-w * 0.36f * shScale, -h * 0.042f * shScale),
+                size = Size(w * 0.72f * shScale, h * 0.084f * shScale),
+                alpha = lanternFlicker.coerceIn(0f, 1f)
+            )
+        }
+    } else {
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    sunGold.copy(alpha = 0.36f * lanternFlicker),
+                    gownPrimary.copy(alpha = 0.24f),
+                    Color.Transparent
+                ),
+                center = Offset(cx, groundY),
+                radius = w * 0.38f * shScale
             ),
-            center = Offset(cx, groundY),
-            radius = w * 0.38f * shScale
-        ),
-        topLeft = Offset(cx - w * 0.36f * shScale, groundY - h * 0.042f * shScale),
-        size = Size(w * 0.72f * shScale, h * 0.084f * shScale)
-    )
+            topLeft = Offset(cx - w * 0.36f * shScale, groundY - h * 0.042f * shScale),
+            size = Size(w * 0.72f * shScale, h * 0.084f * shScale)
+        )
+    }
     val lagoonSplashBoost = if (trickMod == 1) trickPulse * 0.35f else 0f
     drawOval(
         color = sunGold.copy(alpha = (0.34f + extraPose * 0.22f + lagoonSplashBoost) * lanternFlicker),
@@ -163,19 +338,31 @@ internal fun DrawScope.drawSunLanternMascot(
     val crestBoost = if (trickMod == 6 || trickMod == 7) trickPulse else 0f
     val auraCenter = Offset(cx, h * 0.46f + dy)
     val auraR = w * (0.45f + poseEnergy * 0.07f + crestBoost * 0.08f)
-    drawCircle(
-        brush = Brush.radialGradient(
-            colors = listOf(
-                sunGold.copy(alpha = (0.24f + poseEnergy * 0.18f + crestBoost * 0.20f) * lanternFlicker),
-                gownPrimary.copy(alpha = 0.15f + crestBoost * 0.10f),
-                Color.Transparent
+    if (cache != null) {
+        val auraAlpha = ((0.72f + poseEnergy * 0.18f + crestBoost * 0.18f) * lanternFlicker).coerceIn(0f, 1f)
+        translate(left = auraCenter.x, top = auraCenter.y) {
+            drawCircle(
+                brush = cache.auraBrush,
+                radius = auraR,
+                center = Offset.Zero,
+                alpha = auraAlpha
+            )
+        }
+    } else {
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    sunGold.copy(alpha = (0.24f + poseEnergy * 0.18f + crestBoost * 0.20f) * lanternFlicker),
+                    gownPrimary.copy(alpha = 0.15f + crestBoost * 0.10f),
+                    Color.Transparent
+                ),
+                center = auraCenter,
+                radius = auraR
             ),
-            center = auraCenter,
-            radius = auraR
-        ),
-        radius = auraR,
-        center = auraCenter
-    )
+            radius = auraR,
+            center = auraCenter
+        )
+    }
     drawSunCrestMandala(
         center = Offset(cx, h * 0.42f + dy),
         radius = w * (0.33f + extraPose * 0.05f + crestBoost * 0.12f),
@@ -216,15 +403,25 @@ internal fun DrawScope.drawSunLanternMascot(
         val flowerPalette = SUN_FLOWER_PALETTE
 
         // Back hair crown and silhouette behind the gown
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = SUN_HAIR_COLORS,
-                center = Offset(cx - headR * 0.14f, headCenterY - headR * 0.22f),
-                radius = headR * 1.38f
-            ),
-            radius = headR * 1.18f,
-            center = Offset(cx, headCenterY - headR * 0.04f)
-        )
+        if (cache != null) {
+            translate(left = cx, top = headCenterY - headR * 0.04f) {
+                drawCircle(
+                    brush = cache.backHairCrownBrush,
+                    radius = headR * 1.18f,
+                    center = Offset.Zero
+                )
+            }
+        } else {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = SUN_HAIR_COLORS,
+                    center = Offset(cx - headR * 0.14f, headCenterY - headR * 0.22f),
+                    radius = headR * 1.38f
+                ),
+                radius = headR * 1.18f,
+                center = Offset(cx, headCenterY - headR * 0.04f)
+            )
+        }
         drawCircle(
             color = hairDeep.copy(alpha = 0.42f),
             radius = headR * 1.18f,
@@ -264,7 +461,7 @@ internal fun DrawScope.drawSunLanternMascot(
         }
         drawPath(
             path = backHairPath,
-            brush = Brush.verticalGradient(
+            brush = cache?.backHairFallBrush ?: Brush.verticalGradient(
                 colors = SUN_HAIR_COLORS,
                 startY = headCenterY,
                 endY = maneBottomY + h * 0.03f
@@ -272,15 +469,25 @@ internal fun DrawScope.drawSunLanternMascot(
         )
         // Subtle idle traveling Sundrop sheen band flowing through her long golden waterfall hair
         val idleHairSheenY = shoulderY + (maneBottomY - shoulderY) * ((0.5f + 0.5f * sin(fxPhase * 0.95f)))
-        drawOval(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, hairHighlight.copy(alpha = 0.28f), Color.Transparent),
-                startY = idleHairSheenY - h * 0.08f,
-                endY = idleHairSheenY + h * 0.08f
-            ),
-            topLeft = Offset(cx - maneSpread * 0.92f, idleHairSheenY - h * 0.08f),
-            size = Size(maneSpread * 1.84f, h * 0.16f)
-        )
+        if (cache != null) {
+            translate(left = cx, top = idleHairSheenY) {
+                drawOval(
+                    brush = cache.hairSheenBrush,
+                    topLeft = Offset(-maneSpread * 0.92f, -h * 0.08f),
+                    size = Size(maneSpread * 1.84f, h * 0.16f)
+                )
+            }
+        } else {
+            drawOval(
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color.Transparent, hairHighlight.copy(alpha = 0.28f), Color.Transparent),
+                    startY = idleHairSheenY - h * 0.08f,
+                    endY = idleHairSheenY + h * 0.08f
+                ),
+                topLeft = Offset(cx - maneSpread * 0.92f, idleHairSheenY - h * 0.08f),
+                size = Size(maneSpread * 1.84f, h * 0.16f)
+            )
+        }
         drawPath(
             path = backHairPath,
             color = hairDeep.copy(alpha = 0.44f),
@@ -309,15 +516,25 @@ internal fun DrawScope.drawSunLanternMascot(
         val shoeY = hemY + h * 0.020f
         for (dir in SUN_DIRS) {
             val sx = cx + dir * w * 0.038f
-            drawOval(
-                brush = Brush.verticalGradient(
-                    colors = listOf(sunGold, sunAmber, gownDeep),
-                    startY = shoeY - h * 0.016f,
-                    endY = shoeY + h * 0.022f
-                ),
-                topLeft = Offset(sx - w * 0.030f, shoeY - h * 0.015f),
-                size = Size(w * 0.060f, h * 0.036f)
-            )
+            if (cache != null) {
+                translate(left = sx, top = shoeY) {
+                    drawOval(
+                        brush = cache.shoeBrush,
+                        topLeft = Offset(-w * 0.030f, -h * 0.015f),
+                        size = Size(w * 0.060f, h * 0.036f)
+                    )
+                }
+            } else {
+                drawOval(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(sunGold, sunAmber, gownDeep),
+                        startY = shoeY - h * 0.016f,
+                        endY = shoeY + h * 0.022f
+                    ),
+                    topLeft = Offset(sx - w * 0.030f, shoeY - h * 0.015f),
+                    size = Size(w * 0.060f, h * 0.036f)
+                )
+            }
             drawOval(
                 color = gownDeep.copy(alpha = 0.85f),
                 topLeft = Offset(sx - w * 0.030f, shoeY - h * 0.015f),
@@ -356,7 +573,7 @@ internal fun DrawScope.drawSunLanternMascot(
         }
         drawPath(
             path = underSkirtPath,
-            brush = Brush.verticalGradient(
+            brush = cache?.underSkirtBrush ?: Brush.verticalGradient(
                 colors = listOf(wrapLight, Color(0xFFFEF3C7), petalTrim.copy(alpha = 0.72f)),
                 startY = waistY,
                 endY = hemY + h * 0.04f
@@ -392,7 +609,7 @@ internal fun DrawScope.drawSunLanternMascot(
             }
             drawPath(
                 path = petalPath,
-                brush = Brush.verticalGradient(
+                brush = cache?.outerPetalBrush ?: Brush.verticalGradient(
                     colors = listOf(gownPrimary, gownPrimary, gownDeep),
                     startY = waistY,
                     endY = hemY
@@ -432,7 +649,7 @@ internal fun DrawScope.drawSunLanternMascot(
         }
         drawPath(
             path = centerPetalPath,
-            brush = Brush.verticalGradient(
+            brush = cache?.centerPetalBrush ?: Brush.verticalGradient(
                 colors = listOf(petalTrim.copy(alpha = 0.92f), gownPrimary, gownDeep.copy(alpha = 0.94f)),
                 startY = waistY,
                 endY = hemY + h * 0.02f
@@ -448,15 +665,25 @@ internal fun DrawScope.drawSunLanternMascot(
         val sheenProgress = (0.5f + 0.5f * sin(fxPhase * 0.85f))
         val sheenCenterX = cx - skirtW * 0.44f + sheenProgress * skirtW * 0.88f + skirtSway
         val sheenY = waistY + (hemY - waistY) * (0.28f + sheenProgress * 0.42f)
-        drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(sunCream.copy(alpha = 0.28f), Color.Transparent),
-                center = Offset(sheenCenterX, sheenY),
-                radius = skirtW * 0.48f
-            ),
-            topLeft = Offset(sheenCenterX - skirtW * 0.38f, sheenY - (hemY - waistY) * 0.20f),
-            size = Size(skirtW * 0.76f, (hemY - waistY) * 0.40f)
-        )
+        if (cache != null) {
+            translate(left = sheenCenterX, top = sheenY) {
+                drawOval(
+                    brush = cache.skirtSheenBrush,
+                    topLeft = Offset(-skirtW * 0.38f, -(hemY - waistY) * 0.20f),
+                    size = Size(skirtW * 0.76f, (hemY - waistY) * 0.40f)
+                )
+            }
+        } else {
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(sunCream.copy(alpha = 0.28f), Color.Transparent),
+                    center = Offset(sheenCenterX, sheenY),
+                    radius = skirtW * 0.48f
+                ),
+                topLeft = Offset(sheenCenterX - skirtW * 0.38f, sheenY - (hemY - waistY) * 0.20f),
+                size = Size(skirtW * 0.76f, (hemY - waistY) * 0.40f)
+            )
+        }
 
         // Embroidered golden sun-lotus emblem blooming near the center apron tip
         drawBloomingSunLotus(
@@ -493,7 +720,7 @@ internal fun DrawScope.drawSunLanternMascot(
         }
         drawPath(
             path = bodicePath,
-            brush = Brush.verticalGradient(
+            brush = cache?.bodiceBrush ?: Brush.verticalGradient(
                 colors = listOf(gownPrimary, gownDeep),
                 startY = shoulderY,
                 endY = waistY + h * 0.01f
@@ -542,7 +769,7 @@ internal fun DrawScope.drawSunLanternMascot(
         }
         drawPath(
             path = obiPath,
-            brush = Brush.horizontalGradient(
+            brush = cache?.obiBrush ?: Brush.horizontalGradient(
                 colors = listOf(sunAmber, sunGold, Color(0xFFFFF7AD), sunGold, sunAmber),
                 startX = cx - waistHalfW * 1.12f,
                 endX = cx + waistHalfW * 1.12f
@@ -598,7 +825,7 @@ internal fun DrawScope.drawSunLanternMascot(
             }
             drawPath(
                 path = bellPath,
-                brush = Brush.verticalGradient(
+                brush = cache?.bellSleeveBrush ?: Brush.verticalGradient(
                     colors = listOf(gownPrimary, petalTrim.copy(alpha = 0.86f), wrapLight.copy(alpha = 0.90f)),
                     startY = shoulderY,
                     endY = shoulderY + h * 0.116f
@@ -760,20 +987,31 @@ internal fun DrawScope.drawSunLanternMascot(
         }
 
         // Warm golden solar pollen glow radiating softly from her cupped Sun-Lotus onto her bodice and cheeks
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(0xFFFFFBEB).copy(alpha = (0.60f + trickPulse * 0.16f) * lanternFlicker),
-                    sunGold.copy(alpha = (0.34f + trickPulse * 0.14f) * lanternFlicker),
-                    sunAmber.copy(alpha = 0.14f * lanternFlicker),
-                    Color.Transparent
+        if (cache != null) {
+            translate(left = lotusCenter.x, top = lotusCenter.y) {
+                drawCircle(
+                    brush = cache.lotusGlowBrush,
+                    radius = lotusRadius * 2.05f,
+                    center = Offset.Zero,
+                    alpha = ((0.92f + trickPulse * 0.12f) * lanternFlicker).coerceIn(0f, 1f)
+                )
+            }
+        } else {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFFBEB).copy(alpha = (0.60f + trickPulse * 0.16f) * lanternFlicker),
+                        sunGold.copy(alpha = (0.34f + trickPulse * 0.14f) * lanternFlicker),
+                        sunAmber.copy(alpha = 0.14f * lanternFlicker),
+                        Color.Transparent
+                    ),
+                    center = lotusCenter,
+                    radius = lotusRadius * 2.05f
                 ),
-                center = lotusCenter,
-                radius = lotusRadius * 2.05f
-            ),
-            radius = lotusRadius * 2.05f,
-            center = lotusCenter
-        )
+                radius = lotusRadius * 2.05f,
+                center = lotusCenter
+            )
+        }
 
         // Hero Blooming Golden Sun-Lotus Flower pulsing alive above her cupped palms!
         val lotusOpen = (0.76f + 0.16f * sin(fxPhase * 1.8f) + poseEnergy * 0.14f + trickPulse * 0.18f).coerceIn(0.65f, 1.15f)
@@ -812,15 +1050,25 @@ internal fun DrawScope.drawSunLanternMascot(
         for (dir in SUN_DIRS) {
             val handCx = lotusCenter.x + dir * lotusRadius * 0.44f
             val handCy = lotusCenter.y + lotusRadius * 0.48f + handRaiseY
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = SUN_SKIN_HAND_COLORS,
-                    center = Offset(handCx - dir * w * 0.006f, handCy - h * 0.005f),
-                    radius = w * 0.035f
-                ),
-                topLeft = Offset(handCx - w * 0.026f, handCy - h * 0.014f),
-                size = Size(w * 0.052f, h * 0.028f)
-            )
+            if (cache != null) {
+                translate(left = handCx, top = handCy) {
+                    drawOval(
+                        brush = cache.handBrush,
+                        topLeft = Offset(-w * 0.026f, -h * 0.014f),
+                        size = Size(w * 0.052f, h * 0.028f)
+                    )
+                }
+            } else {
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = SUN_SKIN_HAND_COLORS,
+                        center = Offset(handCx - dir * w * 0.006f, handCy - h * 0.005f),
+                        radius = w * 0.035f
+                    ),
+                    topLeft = Offset(handCx - w * 0.026f, handCy - h * 0.014f),
+                    size = Size(w * 0.052f, h * 0.028f)
+                )
+            }
             drawOval(
                 color = Color(0xFFD69E88).copy(alpha = 0.78f),
                 topLeft = Offset(handCx - w * 0.026f, handCy - h * 0.014f),
@@ -859,25 +1107,36 @@ internal fun DrawScope.drawSunLanternMascot(
             }
             drawPath(
                 path = facePath,
-                brush = Brush.radialGradient(
+                brush = cache?.faceBrush ?: Brush.radialGradient(
                     colors = SUN_SKIN_FACE_COLORS,
                     center = Offset(cx, headCenterY - headR * 0.06f),
                     radius = headR * 1.12f
                 )
             )
             // Subtle warm lantern candlelight bounce softly warming her lower cheeks and chin
-            drawOval(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        sunGold.copy(alpha = (0.16f + trickPulse * 0.12f) * lanternFlicker),
-                        Color.Transparent
+            if (cache != null) {
+                translate(left = cx, top = headCenterY + headR * 0.72f) {
+                    drawOval(
+                        brush = cache.faceCandleBrush,
+                        topLeft = Offset(-headR * 0.72f, -headR * 0.56f),
+                        size = Size(headR * 1.44f, headR * 0.76f),
+                        alpha = ((0.74f + trickPulse * 0.26f) * lanternFlicker).coerceIn(0f, 1f)
+                    )
+                }
+            } else {
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            sunGold.copy(alpha = (0.16f + trickPulse * 0.12f) * lanternFlicker),
+                            Color.Transparent
+                        ),
+                        center = Offset(cx, headCenterY + headR * 0.72f),
+                        radius = headR * 0.85f
                     ),
-                    center = Offset(cx, headCenterY + headR * 0.72f),
-                    radius = headR * 0.85f
-                ),
-                topLeft = Offset(cx - headR * 0.72f, headCenterY + headR * 0.16f),
-                size = Size(headR * 1.44f, headR * 0.76f)
-            )
+                    topLeft = Offset(cx - headR * 0.72f, headCenterY + headR * 0.16f),
+                    size = Size(headR * 1.44f, headR * 0.76f)
+                )
+            }
             drawPath(
                 path = facePath,
                 color = Color(0xFFD8B4A6).copy(alpha = 0.72f),
@@ -984,15 +1243,25 @@ internal fun DrawScope.drawSunLanternMascot(
                         )
                         // Bright, cheerful spring-emerald iris gradient
                         val irisCenter = Offset(center.x + gazeX, center.y + gazeY)
-                        drawCircle(
-                            brush = Brush.verticalGradient(
-                                colors = SUN_IRIS_COLORS,
-                                startY = irisCenter.y - eyeR * 0.88f,
-                                endY = irisCenter.y + eyeR * 0.88f
-                            ),
-                            radius = eyeR * 0.86f,
-                            center = irisCenter
-                        )
+                        if (cache != null) {
+                            translate(left = irisCenter.x, top = irisCenter.y) {
+                                drawCircle(
+                                    brush = cache.irisBrush,
+                                    radius = eyeR * 0.86f,
+                                    center = Offset.Zero
+                                )
+                            }
+                        } else {
+                            drawCircle(
+                                brush = Brush.verticalGradient(
+                                    colors = SUN_IRIS_COLORS,
+                                    startY = irisCenter.y - eyeR * 0.88f,
+                                    endY = irisCenter.y + eyeR * 0.88f
+                                ),
+                                radius = eyeR * 0.86f,
+                                center = irisCenter
+                            )
+                        }
                         if (isFever) {
                             drawStarSpark(irisCenter, eyeR * 0.76f, Color.White)
                         } else {
@@ -1142,7 +1411,7 @@ internal fun DrawScope.drawSunLanternMascot(
             }
             drawPath(
                 path = bangsPath,
-                brush = Brush.verticalGradient(
+                brush = cache?.bangsBrush ?: Brush.verticalGradient(
                     colors = SUN_HAIR_COLORS,
                     startY = headTop - headR * 0.25f,
                     endY = headCenterY + headR * 0.16f

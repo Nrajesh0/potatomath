@@ -51,8 +51,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.ripple
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.PowerManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -61,6 +67,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -107,6 +115,32 @@ internal val LocalThemeStoryPhase = staticCompositionLocalOf<State<Float>> {
     DefaultThemeStoryPhaseState
 }
 
+@Composable
+internal fun rememberIsBatterySaverActive(): Boolean {
+    val context = LocalContext.current
+    val powerManager = remember(context) {
+        context.applicationContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
+    }
+    var isPowerSave by remember(powerManager) {
+        mutableStateOf(powerManager?.isPowerSaveMode == true)
+    }
+    DisposableEffect(context, powerManager) {
+        if (powerManager == null) return@DisposableEffect onDispose {}
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                isPowerSave = powerManager.isPowerSaveMode
+            }
+        }
+        val filter = IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        isPowerSave = powerManager.isPowerSaveMode
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    return isPowerSave
+}
+
 /**
  * Screen canvas wrapper projecting a soft radial aura behind the top of each tab
  * so surface cards feel grounded.
@@ -120,7 +154,12 @@ fun AtmosphericScreenCanvas(
 ) {
     val palette = LocalNumSparkPalette.current
     val isLifecycleStarted = rememberIsLifecycleStarted()
-    val storyPhaseState: State<Float> = if (palette.atmosphere != AppThemeAtmosphere.NONE && isLifecycleStarted) {
+    val isBatterySaver = rememberIsBatterySaverActive()
+    val storyPhaseState: State<Float> = if (
+        palette.atmosphere != AppThemeAtmosphere.NONE &&
+        isLifecycleStarted &&
+        !isBatterySaver
+    ) {
         val infinite = rememberInfiniteTransition(label = "ui_atmosphere")
         infinite.animateFloat(
             initialValue = 0f,

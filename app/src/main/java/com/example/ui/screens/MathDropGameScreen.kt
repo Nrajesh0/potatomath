@@ -43,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -583,48 +584,60 @@ fun MathDropGameScreen(
                     val fieldH = maxHeight
                     val laneW = fieldW / 3f
 
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        // Subscribe Canvas draw phase to particle updates only when particles exist
-                        val tick = particleDrawTick
-                        if (tick < 0) return@Canvas
-                        val w = size.width
-                        val h = size.height
-                        drawLine(laneDividerColor, Offset(w / 3f, 0f), Offset(w / 3f, h * 0.89f), 1.5f)
-                        drawLine(laneDividerColor, Offset(w * 2f / 3f, 0f), Offset(w * 2f / 3f, h * 0.89f), 1.5f)
-
-                        if (isFrozen) {
-                            drawRect(
-                                brush = Brush.verticalGradient(
-                                    listOf(palette.sky.copy(alpha = if (palette.isDark) 0.18f else 0.14f), Color.Transparent)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .drawWithCache {
+                                val w = size.width
+                                val h = size.height
+                                val freezeBrush = Brush.verticalGradient(
+                                    listOf(
+                                        palette.sky.copy(alpha = if (palette.isDark) 0.18f else 0.14f),
+                                        Color.Transparent
+                                    )
                                 )
-                            )
-                        }
+                                val dangerBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        palette.coral.copy(alpha = if (palette.isDark) 0.25f else 0.16f)
+                                    ),
+                                    startY = h * 0.76f,
+                                    endY = h * 0.90f
+                                )
+                                onDrawBehind {
+                                    // Subscribe draw phase to particle updates only when particles exist
+                                    val tick = particleDrawTick
+                                    if (tick < 0) return@onDrawBehind
+                                    drawLine(laneDividerColor, Offset(w / 3f, 0f), Offset(w / 3f, h * 0.89f), 1.5f)
+                                    drawLine(laneDividerColor, Offset(w * 2f / 3f, 0f), Offset(w * 2f / 3f, h * 0.89f), 1.5f)
 
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colors = listOf(Color.Transparent, palette.coral.copy(alpha = if (palette.isDark) 0.25f else 0.16f)),
-                                startY = h * 0.76f,
-                                endY = h * 0.90f
-                            ),
-                            topLeft = Offset(0f, h * 0.76f),
-                            size = androidx.compose.ui.geometry.Size(w, h * 0.14f)
-                        )
-                        drawLine(
-                            color = palette.coral,
-                            start = Offset(0f, h * 0.89f),
-                            end = Offset(w, h * 0.89f),
-                            strokeWidth = 4.5f
-                        )
+                                    if (isFrozen) {
+                                        drawRect(brush = freezeBrush)
+                                    }
 
-                        for (i in 0 until particles.size) {
-                            val p = particles[i]
-                            drawCircle(
-                                color = p.color.copy(alpha = p.life.coerceIn(0f, 1f)),
-                                radius = (7.5f * p.life).coerceAtLeast(2f) * density,
-                                center = Offset(p.xFrac * w, p.yFrac * h)
-                            )
-                        }
-                    }
+                                    drawRect(
+                                        brush = dangerBrush,
+                                        topLeft = Offset(0f, h * 0.76f),
+                                        size = androidx.compose.ui.geometry.Size(w, h * 0.14f)
+                                    )
+                                    drawLine(
+                                        color = palette.coral,
+                                        start = Offset(0f, h * 0.89f),
+                                        end = Offset(w, h * 0.89f),
+                                        strokeWidth = 4.5f
+                                    )
+
+                                    for (i in 0 until particles.size) {
+                                        val p = particles[i]
+                                        drawCircle(
+                                            color = p.color.copy(alpha = p.life.coerceIn(0f, 1f)),
+                                            radius = (7.5f * p.life).coerceAtLeast(2f) * density,
+                                            center = Offset(p.xFrac * w, p.yFrac * h)
+                                        )
+                                    }
+                                }
+                            }
+                    )
 
                     // Falling Equation Tiles (keyed + GPU-translated so yFraction is only read inside graphicsLayer!)
                     blocks.forEach { block ->

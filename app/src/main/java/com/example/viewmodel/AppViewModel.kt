@@ -26,8 +26,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 data class QuickDrillConfig(
@@ -73,11 +74,13 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = null
     )
 
-    val profile: StateFlow<UserProfileEntity> = repository.profile.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5000),
-        initialValue = UserProfileEntity()
-    )
+    val profile: StateFlow<UserProfileEntity> = loadedProfile
+        .map { it ?: UserProfileEntity() }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = UserProfileEntity()
+        )
 
     val recentSessions: StateFlow<List<SessionHistoryEntity>> = repository.recentSessions.stateIn(
         scope = viewModelScope,

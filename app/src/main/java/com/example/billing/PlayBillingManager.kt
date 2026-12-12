@@ -249,6 +249,38 @@ class PlayBillingManager(
         }
     }
 
+    suspend fun refreshAndGetOwnedInAppPurchases(): List<Pair<String, String>> {
+        val uid = activeAccount() ?: return emptyList()
+        if (!billingClient.isReady) return emptyList()
+        val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.INAPP)
+            .build()
+        return suspendCancellableCoroutine { cont ->
+            billingClient.queryPurchasesAsync(params) { result, purchases ->
+                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
+                    if (activeAccount() != uid) {
+                        if (cont.isActive) cont.resume(emptyList())
+                        return@queryPurchasesAsync
+                    }
+                    val owned = purchases.filter { it.belongsTo(uid) }
+                    val livePendingIds = owned
+                        .filter { it.purchaseState == Purchase.PurchaseState.PENDING }
+                        .mapNotNull { it.products.firstOrNull() }
+                        .toSet()
+                    _uiState.value = _uiState.value.copy(pendingProductIds = livePendingIds)
+                    owned.forEach { handlePurchase(it) }
+                    val mapped = owned.mapNotNull { p ->
+                        val pid = p.products.firstOrNull() ?: return@mapNotNull null
+                        pid to p.purchaseToken
+                    }
+                    if (cont.isActive) cont.resume(mapped)
+                } else {
+                    if (cont.isActive) cont.resume(emptyList())
+                }
+            }
+        }
+    }
+
     suspend fun getOwnedInAppPurchases(): List<Pair<String, String>> {
         val uid = activeAccount() ?: return emptyList()
         if (!billingClient.isReady) return emptyList()

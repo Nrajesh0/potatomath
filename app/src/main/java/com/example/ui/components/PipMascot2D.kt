@@ -170,6 +170,9 @@ fun MascotAvatar2D(
     val wukongCache = remember(needsWukongCache, coat) {
         if (needsWukongCache) WukongBrushCache(coat) else null
     }
+    val sunCache = remember(mascotId, coat) {
+        if (mascotId == "mascot_aurelia") SunLanternBrushCache(coat) else null
+    }
     val isLifecycleStarted = if (animated) rememberIsLifecycleStarted() else false
     val shouldAnimate = animated && isLifecycleStarted
 
@@ -233,7 +236,6 @@ fun MascotAvatar2D(
         fxPhaseState = remember { mutableFloatStateOf(0.6f) }
     }
 
-    var isBlinking by remember(mascotId) { mutableStateOf(false) }
     val blinkAnim = remember(mascotId) { Animatable(0f) }
     var wukongIdleExpr by remember(mascotId) { mutableStateOf(0) }
     val wukongExprBlend = remember(mascotId) { Animatable(0f) }
@@ -250,7 +252,6 @@ fun MascotAvatar2D(
         trickMoodOverride = null
         isTrickActive = false
         activeTrickIndex = -1
-        isBlinking = false
         wukongIdleExpr = 0
         blinkAnim.snapTo(0f)
         wukongExprBlend.snapTo(0f)
@@ -259,7 +260,6 @@ fun MascotAvatar2D(
 
     // Natural blinking that NEVER gets stuck closed if mood changes mid-blink
     LaunchedEffect(activeMood, mascotId, shouldAnimate) {
-        isBlinking = false
         blinkAnim.snapTo(0f)
         val allowBlink = activeMood == PipMood.IDLE ||
             activeMood == PipMood.FOCUSED ||
@@ -285,31 +285,24 @@ fun MascotAvatar2D(
                     // Skip overlapping blink if Wukong is mid-wink or smiling crescent eyes
                     if (wukongIdleExpr != 1 && wukongIdleExpr != 3) {
                         blinkAnim.animateTo(1f, tween(80, easing = FastOutSlowInEasing))
-                        isBlinking = true
                         delay(110L)
-                        isBlinking = false
                         blinkAnim.animateTo(0f, tween(110, easing = FastOutSlowInEasing))
                         // Playful natural double-blink every 3rd cycle
                         if (cycle % 3 == 2 && wukongIdleExpr != 1 && wukongIdleExpr != 3) {
                             delay(135L)
                             blinkAnim.animateTo(1f, tween(68, easing = FastOutSlowInEasing))
-                            isBlinking = true
                             delay(85L)
-                            isBlinking = false
                             blinkAnim.animateTo(0f, tween(95, easing = FastOutSlowInEasing))
                         }
                     }
                     cycle++
                 } else {
-                    isBlinking = true
                     blinkAnim.snapTo(1f)
                     delay(125L)
-                    isBlinking = false
                     blinkAnim.snapTo(0f)
                 }
             }
         } finally {
-            isBlinking = false
             blinkAnim.snapTo(0f)
         }
     }
@@ -419,6 +412,7 @@ fun MascotAvatar2D(
         val scaleX = rig.scaleXAnim.value
         val scaleY = rig.scaleYAnim.value
         val extraPose = rig.extraPoseAnim.value
+        val isBlinking = blinkAnim.value > 0.5f
         val isTrickExcited = isTrickActive || rig.burstProgress.value < 0.98f
 
         // Background FX (Aurora / Orbit back layer)
@@ -484,7 +478,8 @@ fun MascotAvatar2D(
                     activeTrickIndex = if (isTrickActive) activeTrickIndex else -1,
                     burstProgress = rig.burstProgress.value,
                     w = w,
-                    h = h
+                    h = h,
+                    sunCache = sunCache
                 )
             }
             "mascot_wukong" -> {

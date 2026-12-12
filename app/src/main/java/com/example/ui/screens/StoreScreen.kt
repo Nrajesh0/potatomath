@@ -163,6 +163,14 @@ fun StoreScreen(
             CoatFilter.CHAMPION -> allCollectorCoats.filter { it.exclusiveMascotId !in limitedMascotIds }
         }
     }
+    val limitedThemePairs = remember(allLimitedThemes) { allLimitedThemes.chunked(2) }
+    val featuredCoatPairs = remember(allCollectorCoats, limitedMascotIds) {
+        allCollectorCoats
+            .sortedByDescending { it.exclusiveMascotId in limitedMascotIds }
+            .take(4)
+            .chunked(2)
+    }
+    val filteredCollectorCoatPairs = remember(filteredCollectorCoats) { filteredCollectorCoats.chunked(2) }
 
     val storeCurrencyPacks = remember { StorePackCatalog.packs }
     val isLoadingPrices = billingState.isConnecting || billingState.isLoadingOffers
@@ -286,7 +294,10 @@ fun StoreScreen(
                         )
                     }
 
-                    items(allLimitedThemes.chunked(2)) { pair ->
+                    items(
+                        items = limitedThemePairs,
+                        key = { pair -> "featured_theme_${pair.joinToString("_") { it.id }}" }
+                    ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -346,10 +357,10 @@ fun StoreScreen(
                         )
                     }
 
-                    val featuredCoats = allCollectorCoats
-                        .sortedByDescending { it.exclusiveMascotId in limitedMascotIds }
-                        .take(4)
-                    items(featuredCoats.chunked(2)) { pair ->
+                    items(
+                        items = featuredCoatPairs,
+                        key = { pair -> "featured_coat_${pair.joinToString("_") { it.id }}" }
+                    ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -379,7 +390,10 @@ fun StoreScreen(
                         )
                     }
 
-                    items(allLimitedThemes.chunked(2)) { pair ->
+                    items(
+                        items = limitedThemePairs,
+                        key = { pair -> "themes_tab_${pair.joinToString("_") { it.id }}" }
+                    ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -455,7 +469,10 @@ fun StoreScreen(
                         }
                     }
 
-                    items(filteredCollectorCoats.chunked(2)) { pair ->
+                    items(
+                        items = filteredCollectorCoatPairs,
+                        key = { pair -> "coats_tab_${selectedCoatFilter.name}_${pair.joinToString("_") { it.id }}" }
+                    ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -688,7 +705,10 @@ fun StoreScreen(
                     }
                 }
 
-                items(standardPacks.chunked(2)) { pair ->
+                items(
+                    items = standardPacks.chunked(2),
+                    key = { pair -> "pack_row_${pair.joinToString("_") { it.productId }}" }
+                ) { pair ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

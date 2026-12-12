@@ -76,6 +76,8 @@ class CloudAccountViewModel(
     private var initialCheckDone = false
     private var purchaseReconcileJob: Job? = null
     private var activeSyncJob: Job? = null
+    private var lastEmailReloadAtMs = 0L
+    private var lastPurchaseReconcileAtMs = 0L
 
     fun standings(division: String?) =
         leaderboardRepository.standings(division)
@@ -94,13 +96,22 @@ class CloudAccountViewModel(
                 )
             }
 
-    fun refreshEmailVerification() {
+    fun refreshEmailVerification(force: Boolean = false) {
         val user = Firebase.auth.currentUser ?: return
         val usesPassword = user.providerData.any { it.providerId == "password" }
         if (!usesPassword) {
             _emailVerified.value = true
             return
         }
+        // Once verified, email verification cannot revert — skip network reload on every resume.
+        if (!force && user.isEmailVerified && _emailVerified.value == true) {
+            return
+        }
+        val nowMs = System.nanoTime() / 1_000_000L
+        if (!force && lastEmailReloadAtMs > 0L && (nowMs - lastEmailReloadAtMs) < 15_000L) {
+            return
+        }
+        lastEmailReloadAtMs = nowMs
         viewModelScope.launch {
             try {
                 user.reload().await()
@@ -243,12 +254,23 @@ class CloudAccountViewModel(
 
     fun reconcilePurchasesAndRefresh(
         activePlayPurchases: List<Pair<String, String>>,
+        force: Boolean = true,
         onReconciled: (PlayReconcileSummary) -> Unit = {}
     ) {
         if (_isDeletingAccount.value || purchaseReconcileJob?.isActive == true) return
+        val nowMs = System.nanoTime() / 1_000_000L
+        if (
+            !force &&
+            activePlayPurchases.isEmpty() &&
+            lastPurchaseReconcileAtMs > 0L &&
+            (nowMs - lastPurchaseReconcileAtMs) < 15 * 60_000L
+        ) {
+            return
+        }
         purchaseReconcileJob = viewModelScope.launch {
             AccountRequests.serial { syncRepository.reconcilePlayPurchases(activePlayPurchases) }
                 .onSuccess { summary ->
+                    lastPurchaseReconcileAtMs = System.nanoTime() / 1_000_000L
                     if (summary.heldCoins == 0 && summary.heldGems == 0) _heldCurrencyNotice.value = null
                     else {
                         _heldCurrencyNotice.value = HeldCurrencyNotice(

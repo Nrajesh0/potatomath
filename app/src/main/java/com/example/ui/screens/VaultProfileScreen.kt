@@ -168,50 +168,76 @@ fun VaultProfileScreen(
     val rawMascotAccent = Color(activeMascot.accentHex)
     val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     val equippedTitle = GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
-    val visibleMascots = GameCatalog.mascots.filter { mascot ->
-        GameCatalog.isMascotVisibleInShop(
-            mascot = mascot,
-            isOwned = unlockedRewardIds.contains(mascot.id),
-            firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-            todayEpochDay = todayEpochDay
-        )
-    }
-    val aureliaShowcaseMascots = visibleMascots.filter {
-        it.id == GameCatalog.AURELIA_MASCOT_ID &&
-            (!unlockedRewardIds.contains(it.id) || !GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
-    }
-    val promoLimitedMascots = visibleMascots.filter {
-        it.isLimitedTime && !it.isTrial &&
-            it.id != GameCatalog.AURELIA_MASCOT_ID &&
-            it.id != GameCatalog.CINDERELLA_MASCOT_ID &&
-            it.id != GameCatalog.WUKONG_MASCOT_ID &&
-            !unlockedRewardIds.contains(it.id)
-    }
-    val cinderellaShowcaseMascots = visibleMascots.filter {
-        !it.isTrial &&
-            it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
-            !unlockedRewardIds.contains(it.id)
-    }
-    val wukongShowcaseMascots = visibleMascots.filter {
-        !it.isTrial &&
-            it.id == GameCatalog.WUKONG_MASCOT_ID &&
-            !unlockedRewardIds.contains(it.id)
-    }
-    val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
-        .map { it.id }
-        .toSet()
-    val gridMascots = visibleMascots.filterNot { it.id in showcaseMascotIds }
-    val filteredRewards = GameCatalog.rewards.filter { reward ->
-        reward.category == selectedCategory &&
-            (selectedCategory != RewardCategory.COLOR ||
-                reward.id == "color_default" ||
-                reward.exclusiveMascotId == profile.equippedMascotId) &&
-            GameCatalog.isRewardVisibleInShop(
-                item = reward,
-                unlockedRewardIds = unlockedRewardIds,
+    val visibleMascots = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+        GameCatalog.mascots.filter { mascot ->
+            GameCatalog.isMascotVisibleInShop(
+                mascot = mascot,
+                isOwned = unlockedRewardIds.contains(mascot.id),
                 firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
                 todayEpochDay = todayEpochDay
             )
+        }
+    }
+    val aureliaShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
+        visibleMascots.filter {
+            it.id == GameCatalog.AURELIA_MASCOT_ID &&
+                (!unlockedRewardIds.contains(it.id) || !GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
+        }
+    }
+    val promoLimitedMascots = remember(visibleMascots, unlockedRewardIds) {
+        visibleMascots.filter {
+            it.isLimitedTime && !it.isTrial &&
+                it.id != GameCatalog.AURELIA_MASCOT_ID &&
+                it.id != GameCatalog.CINDERELLA_MASCOT_ID &&
+                it.id != GameCatalog.WUKONG_MASCOT_ID &&
+                !unlockedRewardIds.contains(it.id)
+        }
+    }
+    val cinderellaShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
+        visibleMascots.filter {
+            !it.isTrial &&
+                it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
+                !unlockedRewardIds.contains(it.id)
+        }
+    }
+    val wukongShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
+        visibleMascots.filter {
+            !it.isTrial &&
+                it.id == GameCatalog.WUKONG_MASCOT_ID &&
+                !unlockedRewardIds.contains(it.id)
+        }
+    }
+    val gridMascotPairs = remember(
+        visibleMascots,
+        aureliaShowcaseMascots,
+        promoLimitedMascots,
+        cinderellaShowcaseMascots,
+        wukongShowcaseMascots
+    ) {
+        val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
+            .map { it.id }
+            .toSet()
+        visibleMascots.filterNot { it.id in showcaseMascotIds }.chunked(2)
+    }
+    val filteredRewardPairs = remember(
+        selectedCategory,
+        profile.equippedMascotId,
+        unlockedRewardIds,
+        profile.frostEventFirstSeenEpochDay,
+        todayEpochDay
+    ) {
+        GameCatalog.rewards.filter { reward ->
+            reward.category == selectedCategory &&
+                (selectedCategory != RewardCategory.COLOR ||
+                    reward.id == "color_default" ||
+                    reward.exclusiveMascotId == profile.equippedMascotId) &&
+                GameCatalog.isRewardVisibleInShop(
+                    item = reward,
+                    unlockedRewardIds = unlockedRewardIds,
+                    firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
+                    todayEpochDay = todayEpochDay
+                )
+        }.chunked(2)
     }
 
     var ambientSeed by remember { mutableIntStateOf(profile.totalSolved % 5) }
@@ -662,7 +688,10 @@ fun VaultProfileScreen(
                     }
                 }
 
-                items(gridMascots.chunked(2)) { pair ->
+                items(
+                    items = gridMascotPairs,
+                    key = { pair -> "mascot_row_${pair.joinToString("_") { it.id }}" }
+                ) { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -975,7 +1004,10 @@ fun VaultProfileScreen(
                 }
 
                 // 2-COLUMN VISUAL COLLECTIBLE GRID: HATS, EFFECTS, THEMES, COATS, TITLES
-                items(filteredRewards.chunked(2)) { pair ->
+                items(
+                    items = filteredRewardPairs,
+                    key = { pair -> "reward_row_${selectedCategory.name}_${pair.joinToString("_") { it.id }}" }
+                ) { pair ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)

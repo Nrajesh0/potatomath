@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -68,6 +69,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -190,12 +192,12 @@ fun LimitedAureliaPromoDialog(
             activeLanterns.remove(entry)
         }
 
-        val orbitPhase: Float
-        val glowPhase: Float
-        val sheenPhase: Float
+        val orbitPhaseState: State<Float>
+        val glowPhaseState: State<Float>
+        val sheenPhaseState: State<Float>
         if (isStarted) {
             val infinite = rememberInfiniteTransition(label = "aurelia_festival_ambient")
-            val orbitState by infinite.animateFloat(
+            orbitPhaseState = infinite.animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -204,7 +206,7 @@ fun LimitedAureliaPromoDialog(
                 ),
                 label = "aurelia_orbit"
             )
-            val glowState by infinite.animateFloat(
+            glowPhaseState = infinite.animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -213,7 +215,7 @@ fun LimitedAureliaPromoDialog(
                 ),
                 label = "aurelia_glow"
             )
-            val sheenState by infinite.animateFloat(
+            sheenPhaseState = infinite.animateFloat(
                 initialValue = -0.35f,
                 targetValue = 1.35f,
                 animationSpec = infiniteRepeatable(
@@ -222,13 +224,10 @@ fun LimitedAureliaPromoDialog(
                 ),
                 label = "aurelia_cta_sheen"
             )
-            orbitPhase = orbitState
-            glowPhase = glowState
-            sheenPhase = sheenState
         } else {
-            orbitPhase = remember { mutableFloatStateOf(0.18f) }.floatValue
-            glowPhase = remember { mutableFloatStateOf(0.5f) }.floatValue
-            sheenPhase = remember { mutableFloatStateOf(0.5f) }.floatValue
+            orbitPhaseState = remember { mutableFloatStateOf(0.18f) }
+            glowPhaseState = remember { mutableFloatStateOf(0.5f) }
+            sheenPhaseState = remember { mutableFloatStateOf(0.5f) }
         }
 
         val headerBadgeText = if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES) {
@@ -281,9 +280,13 @@ fun LimitedAureliaPromoDialog(
             contentAlignment = Alignment.Center
         ) {
             // FULL-SCREEN MULTI-DEPTH SKY LANTERN HARBOR & MOONLIT CASTLE SILHOUETTES
+            val starX = remember { floatArrayOf(0.08f, 0.16f, 0.28f, 0.41f, 0.57f, 0.72f, 0.84f, 0.93f, 0.12f, 0.88f, 0.34f, 0.64f) }
+            val starY = remember { floatArrayOf(0.08f, 0.17f, 0.06f, 0.11f, 0.07f, 0.15f, 0.09f, 0.22f, 0.32f, 0.36f, 0.25f, 0.28f) }
+            val farX = remember { floatArrayOf(0.07f, 0.16f, 0.27f, 0.39f, 0.62f, 0.74f, 0.85f, 0.93f, 0.11f, 0.89f, 0.48f, 0.55f) }
+            val farOff = remember { floatArrayOf(0.08f, 0.52f, 0.24f, 0.78f, 0.15f, 0.62f, 0.36f, 0.88f, 0.43f, 0.71f, 0.31f, 0.94f) }
             Canvas(modifier = Modifier.fillMaxSize()) {
-                val starX = floatArrayOf(0.08f, 0.16f, 0.28f, 0.41f, 0.57f, 0.72f, 0.84f, 0.93f, 0.12f, 0.88f, 0.34f, 0.64f)
-                val starY = floatArrayOf(0.08f, 0.17f, 0.06f, 0.11f, 0.07f, 0.15f, 0.09f, 0.22f, 0.32f, 0.36f, 0.25f, 0.28f)
+                val orbitPhase = orbitPhaseState.value
+                val glowPhase = glowPhaseState.value
                 for (i in starX.indices) {
                     val twinkle = 0.35f + 0.65f * ((sin((orbitPhase * 6.283 + i * 1.4)) + 1.0) * 0.5).toFloat()
                     drawCircle(
@@ -294,8 +297,6 @@ fun LimitedAureliaPromoDialog(
                 }
 
                 // Far depth layer: glowing lanterns drifting through the entire dark night sky
-                val farX = floatArrayOf(0.07f, 0.16f, 0.27f, 0.39f, 0.62f, 0.74f, 0.85f, 0.93f, 0.11f, 0.89f, 0.48f, 0.55f)
-                val farOff = floatArrayOf(0.08f, 0.52f, 0.24f, 0.78f, 0.15f, 0.62f, 0.36f, 0.88f, 0.43f, 0.71f, 0.31f, 0.94f)
                 for (i in farX.indices) {
                     val p = (orbitPhase * 1.45f + farOff[i]) % 1f
                     val lx = size.width * farX[i] + sin((p * 2 * PI + i).toDouble()).toFloat() * 10.dp.toPx()
@@ -429,7 +430,12 @@ fun LimitedAureliaPromoDialog(
                                 }
                         ) {
                             // Ethereal Sunburst + Rising Sky Lanterns + Interactive Wish Lanterns
+                            val nearX = remember { floatArrayOf(0.14f, 0.86f, 0.24f, 0.76f, 0.10f, 0.90f) }
+                            val nearOff = remember { floatArrayOf(0.12f, 0.38f, 0.65f, 0.84f, 0.48f, 0.05f) }
+                            val nearScales = remember { floatArrayOf(1.12f, 1.04f, 0.82f, 0.90f, 0.72f, 0.76f) }
                             Canvas(modifier = Modifier.matchParentSize()) {
+                                val orbitPhase = orbitPhaseState.value
+                                val glowPhase = glowPhaseState.value
                                 val heroCenter = Offset(size.width * 0.5f, size.height * 0.305f)
                                 val balconyY = size.height * 0.495f
 
@@ -475,9 +481,6 @@ fun LimitedAureliaPromoDialog(
                                 )
 
                                 // Ambient drifting lanterns inside the arch sky
-                                val nearX = floatArrayOf(0.14f, 0.86f, 0.24f, 0.76f, 0.10f, 0.90f)
-                                val nearOff = floatArrayOf(0.12f, 0.38f, 0.65f, 0.84f, 0.48f, 0.05f)
-                                val nearScales = floatArrayOf(1.12f, 1.04f, 0.82f, 0.90f, 0.72f, 0.76f)
                                 for (i in nearX.indices) {
                                     val p = (orbitPhase * 2.1f + nearOff[i]) % 1f
                                     val lx = size.width * nearX[i] + sin((p * 2 * PI + i * 1.1).toDouble()).toFloat() * 7.dp.toPx()
@@ -813,20 +816,25 @@ fun LimitedAureliaPromoDialog(
                                                         Color(0xFFFBBF24)
                                                     )
                                                 )
+                                                val sheenBand = Brush.linearGradient(
+                                                    colors = listOf(
+                                                        Color.Transparent,
+                                                        Color.White.copy(alpha = 0.45f),
+                                                        Color.Transparent
+                                                    ),
+                                                    start = Offset(-size.width * 0.22f, 0f),
+                                                    end = Offset(size.width * 0.12f, size.height)
+                                                )
                                                 onDrawBehind {
                                                     drawRect(brush = baseGold)
-                                                    val sweepX = size.width * sheenPhase
-                                                    drawRect(
-                                                        brush = Brush.linearGradient(
-                                                            colors = listOf(
-                                                                Color.Transparent,
-                                                                Color.White.copy(alpha = 0.45f),
-                                                                Color.Transparent
-                                                            ),
-                                                            start = Offset(sweepX - size.width * 0.22f, 0f),
-                                                            end = Offset(sweepX + size.width * 0.12f, size.height)
+                                                    val sweepX = size.width * sheenPhaseState.value
+                                                    translate(left = sweepX) {
+                                                        drawRect(
+                                                            brush = sheenBand,
+                                                            topLeft = Offset(-size.width * 0.24f, 0f),
+                                                            size = Size(size.width * 0.40f, size.height)
                                                         )
-                                                    )
+                                                    }
                                                 }
                                             }
                                             .padding(horizontal = 16.dp),

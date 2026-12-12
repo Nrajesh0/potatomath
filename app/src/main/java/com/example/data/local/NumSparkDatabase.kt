@@ -25,7 +25,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CurrencyChangeEventEntity::class,
         ClaimedRewardKeyEntity::class
     ],
-    version = 21,
+    version = 22,
     exportSchema = false
 )
 abstract class NumSparkDatabase : RoomDatabase() {
@@ -269,6 +269,16 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_session_history_timestamp` ON `session_history` (`timestampMillis`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_session_history_epoch_day` ON `session_history` (`epochDay`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_session_history_mode` ON `session_history` (`mode`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_daily_missions_day_period` ON `daily_missions` (`epochDay`, `periodType`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `idx_currency_events_sync_status` ON `currency_events` (`syncStatus`)")
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_7_8,
             MIGRATION_8_9,
@@ -283,7 +293,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             MIGRATION_17_18,
             MIGRATION_18_19,
             MIGRATION_19_20,
-            MIGRATION_20_21
+            MIGRATION_20_21,
+            MIGRATION_21_22
         )
 
         private val accountDatabases = mutableMapOf<String, NumSparkDatabase>()

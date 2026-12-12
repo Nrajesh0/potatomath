@@ -68,7 +68,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -77,6 +79,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -248,15 +251,17 @@ fun OnboardingTourScreen(
     )
 
     val isStarted = rememberIsLifecycleStarted()
-    val glowPulse = if (isStarted) {
+    val glowPulseState: State<Float> = if (isStarted) {
         val infinite = rememberInfiniteTransition(label = "tour_glow")
         infinite.animateFloat(
             initialValue = 0.10f,
             targetValue = 0.22f,
             animationSpec = infiniteRepeatable(tween(2800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
             label = "glow_pulse"
-        ).value
-    } else 0.14f
+        )
+    } else {
+        remember { mutableFloatStateOf(0.14f) }
+    }
 
     val activeMascotMood = when {
         calDone -> PipMood.VICTORY
@@ -312,15 +317,18 @@ fun OnboardingTourScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(380.dp)
-                .background(
-                    Brush.verticalGradient(
+                .drawWithCache {
+                    val baseGlow = Brush.verticalGradient(
                         colors = listOf(
-                            palette.emerald.copy(alpha = glowPulse),
-                            palette.sky.copy(alpha = glowPulse * 0.42f),
+                            palette.emerald,
+                            palette.sky.copy(alpha = 0.42f),
                             Color.Transparent
                         )
                     )
-                )
+                    onDrawBehind {
+                        drawRect(brush = baseGlow, alpha = glowPulseState.value)
+                    }
+                }
         )
 
         Column(

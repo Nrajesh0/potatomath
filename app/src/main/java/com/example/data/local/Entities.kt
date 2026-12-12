@@ -1,6 +1,7 @@
 package com.example.data.local
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
 @Entity(tableName = "user_profile")
@@ -82,7 +83,14 @@ data class UserProfileEntity(
     val pendingSpendConflict: Boolean = false
 )
 
-@Entity(tableName = "session_history")
+@Entity(
+    tableName = "session_history",
+    indices = [
+        Index(name = "idx_session_history_timestamp", value = ["timestampMillis"]),
+        Index(name = "idx_session_history_epoch_day", value = ["epochDay"]),
+        Index(name = "idx_session_history_mode", value = ["mode"])
+    ]
+)
 data class SessionHistoryEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val timestampMillis: Long = System.currentTimeMillis(),
@@ -128,7 +136,12 @@ data class ClaimedChestEntity(
     val claimedAtMillis: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "daily_missions")
+@Entity(
+    tableName = "daily_missions",
+    indices = [
+        Index(name = "idx_daily_missions_day_period", value = ["epochDay", "periodType"])
+    ]
+)
 data class DailyMissionEntity(
     @PrimaryKey val missionKey: String,
     val epochDay: Long,
@@ -188,7 +201,12 @@ data class CreditedPurchaseEntity(
     val refundedAtMillis: Long = 0L
 )
 
-@Entity(tableName = "currency_events")
+@Entity(
+    tableName = "currency_events",
+    indices = [
+        Index(name = "idx_currency_events_sync_status", value = ["syncStatus"])
+    ]
+)
 data class CurrencyChangeEventEntity(
     @PrimaryKey val eventId: String,
     val direction: String, // "EARN" or "SPEND"

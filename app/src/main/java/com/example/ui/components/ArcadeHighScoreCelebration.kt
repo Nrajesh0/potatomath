@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -115,25 +116,33 @@ fun ArcadeHighScoreCelebrationOverlay(
     val scoreRoll = remember { Animatable(previousHighScore.toFloat().coerceAtLeast(0f)) }
     var reactionNonce by remember { mutableIntStateOf(0) }
 
-    val infinite = rememberInfiniteTransition(label = "record_rays_loop")
-    val raySpinState = infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 14_000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "record_ray_spin"
-    )
-    val glowPulseState = infinite.animateFloat(
-        initialValue = 0.85f,
-        targetValue = 1.15f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "record_glow_pulse"
-    )
+    val isStarted = rememberIsLifecycleStarted()
+    val raySpinState: androidx.compose.runtime.State<Float>
+    val glowPulseState: androidx.compose.runtime.State<Float>
+    if (isStarted) {
+        val infinite = rememberInfiniteTransition(label = "record_rays_loop")
+        raySpinState = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 14_000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "record_ray_spin"
+        )
+        glowPulseState = infinite.animateFloat(
+            initialValue = 0.85f,
+            targetValue = 1.15f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1200, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "record_glow_pulse"
+        )
+    } else {
+        raySpinState = remember { androidx.compose.runtime.mutableFloatStateOf(0f) }
+        glowPulseState = remember { androidx.compose.runtime.mutableFloatStateOf(1f) }
+    }
 
     val particles = remember(newScore) {
         val rng = Random(newScore * 31 + previousHighScore + 7)
@@ -219,114 +228,121 @@ fun ArcadeHighScoreCelebrationOverlay(
         contentAlignment = Alignment.Center
     ) {
         // Full-screen animated golden starburst rays, shockwave rings & firework shower
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = size.width
-            val h = size.height
-            if (w <= 0f || h <= 0f) return@Canvas
-
-            val center = Offset(w * 0.5f, h * 0.40f)
-            val maxDim = maxOf(w, h)
-            val spinDeg = raySpinState.value
-            val glowPulse = glowPulseState.value
-            val shock = shockwave.value
-            val burst = fireworkProgress.value
-
-            // 1. Ambient golden radial halo
-            val haloR = (w * 0.58f) * glowPulse
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        palette.amber.copy(alpha = 0.34f),
-                        palette.amber.copy(alpha = 0.10f),
-                        Color.Transparent
-                    ),
-                    center = center,
-                    radius = haloR.coerceAtLeast(1f)
-                ),
-                radius = haloR,
-                center = center
-            )
-
-            // 2. Rotating golden sunrays
-            val rayCount = 12
-            val rayLen = maxDim * 0.75f
-            for (r in 0 until rayCount) {
-                val baseAngle = Math.toRadians((spinDeg + r * (360f / rayCount)).toDouble())
-                val spread = Math.toRadians(9.5)
-                val p1 = Offset(
-                    center.x + (cos(baseAngle - spread) * rayLen).toFloat(),
-                    center.y + (sin(baseAngle - spread) * rayLen).toFloat()
-                )
-                val p2 = Offset(
-                    center.x + (cos(baseAngle + spread) * rayLen).toFloat(),
-                    center.y + (sin(baseAngle + spread) * rayLen).toFloat()
-                )
-                val rayPath = Path().apply {
-                    moveTo(center.x, center.y)
-                    lineTo(p1.x, p1.y)
-                    lineTo(p2.x, p2.y)
-                    close()
-                }
-                drawPath(
-                    path = rayPath,
-                    color = palette.amber.copy(alpha = if (r % 2 == 0) 0.11f else 0.06f)
-                )
-            }
-
-            // 3. Expanding twin shockwave rings
-            if (shock < 0.99f) {
-                val alpha1 = (1f - shock).coerceIn(0f, 1f)
-                drawCircle(
-                    color = palette.amber.copy(alpha = alpha1 * 0.72f),
-                    radius = 28.dp.toPx() + shock * (w * 0.62f),
-                    center = center,
-                    style = Stroke(width = (5.5f * alpha1).coerceAtLeast(1f).dp.toPx())
-                )
-                val shock2 = (shock - 0.16f).coerceIn(0f, 1f)
-                if (shock2 > 0f) {
-                    val alpha2 = (1f - shock2).coerceIn(0f, 1f)
-                    drawCircle(
-                        color = palette.emerald.copy(alpha = alpha2 * 0.55f),
-                        radius = 20.dp.toPx() + shock2 * (w * 0.50f),
+        val scratchPath = remember { Path() }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val w = size.width
+                    val h = size.height
+                    val center = Offset(w * 0.5f, h * 0.40f)
+                    val maxHaloR = (w * 0.58f * 1.15f).coerceAtLeast(1f)
+                    val haloBrush = Brush.radialGradient(
+                        colors = listOf(
+                            palette.amber.copy(alpha = 0.34f),
+                            palette.amber.copy(alpha = 0.10f),
+                            Color.Transparent
+                        ),
                         center = center,
-                        style = Stroke(width = (3.5f * alpha2).coerceAtLeast(0.8f).dp.toPx())
+                        radius = maxHaloR
                     )
-                }
-            }
+                    onDrawBehind {
+                        if (w <= 0f || h <= 0f) return@onDrawBehind
 
-            // 4. Golden firework & star confetti burst
-            if (burst > 0.01f && burst < 0.99f) {
-                val spreadDist = w * 0.56f
-                for (p in particles) {
-                    val localT = ((burst - p.delayFrac) / (1f - p.delayFrac)).coerceIn(0f, 1f)
-                    if (localT <= 0f) continue
-                    val fade = (1f - localT).coerceIn(0f, 1f)
-                    val travel = localT * p.speed * spreadDist
-                    val gravityY = localT * localT * 96.dp.toPx()
-                    val px = center.x + cos(p.angleRad) * travel
-                    val py = center.y + sin(p.angleRad) * travel + gravityY
-                    val col = particleColors[p.colorIndex].copy(alpha = fade * 0.95f)
-                    val rad = (p.sizeDp * (0.45f + fade * 0.65f)).dp.toPx()
-                    if (p.isStar) {
-                        // Crisp 4-point diamond star sparkle
-                        val starPath = Path().apply {
-                            moveTo(px, py - rad * 1.4f)
-                            lineTo(px + rad * 0.45f, py - rad * 0.45f)
-                            lineTo(px + rad * 1.4f, py)
-                            lineTo(px + rad * 0.45f, py + rad * 0.45f)
-                            lineTo(px, py + rad * 1.4f)
-                            lineTo(px - rad * 0.45f, py + rad * 0.45f)
-                            lineTo(px - rad * 1.4f, py)
-                            lineTo(px - rad * 0.45f, py - rad * 0.45f)
-                            close()
+                        val maxDim = maxOf(w, h)
+                        val spinDeg = raySpinState.value
+                        val glowPulse = glowPulseState.value
+                        val shock = shockwave.value
+                        val burst = fireworkProgress.value
+
+                        // 1. Ambient golden radial halo
+                        val haloR = (w * 0.58f) * glowPulse
+                        drawCircle(
+                            brush = haloBrush,
+                            radius = haloR,
+                            center = center
+                        )
+
+                        // 2. Rotating golden sunrays
+                        val rayCount = 12
+                        val rayLen = maxDim * 0.75f
+                        for (r in 0 until rayCount) {
+                            val baseAngle = Math.toRadians((spinDeg + r * (360f / rayCount)).toDouble())
+                            val spread = Math.toRadians(9.5)
+                            val p1 = Offset(
+                                center.x + (cos(baseAngle - spread) * rayLen).toFloat(),
+                                center.y + (sin(baseAngle - spread) * rayLen).toFloat()
+                            )
+                            val p2 = Offset(
+                                center.x + (cos(baseAngle + spread) * rayLen).toFloat(),
+                                center.y + (sin(baseAngle + spread) * rayLen).toFloat()
+                            )
+                            scratchPath.rewind()
+                            scratchPath.moveTo(center.x, center.y)
+                            scratchPath.lineTo(p1.x, p1.y)
+                            scratchPath.lineTo(p2.x, p2.y)
+                            scratchPath.close()
+                            drawPath(
+                                path = scratchPath,
+                                color = palette.amber.copy(alpha = if (r % 2 == 0) 0.11f else 0.06f)
+                            )
                         }
-                        drawPath(starPath, col)
-                    } else {
-                        drawCircle(color = col, radius = rad, center = Offset(px, py))
+
+                        // 3. Expanding twin shockwave rings
+                        if (shock < 0.99f) {
+                            val alpha1 = (1f - shock).coerceIn(0f, 1f)
+                            drawCircle(
+                                color = palette.amber.copy(alpha = alpha1 * 0.72f),
+                                radius = 28.dp.toPx() + shock * (w * 0.62f),
+                                center = center,
+                                style = Stroke(width = (5.5f * alpha1).coerceAtLeast(1f).dp.toPx())
+                            )
+                            val shock2 = (shock - 0.16f).coerceIn(0f, 1f)
+                            if (shock2 > 0f) {
+                                val alpha2 = (1f - shock2).coerceIn(0f, 1f)
+                                drawCircle(
+                                    color = palette.emerald.copy(alpha = alpha2 * 0.55f),
+                                    radius = 20.dp.toPx() + shock2 * (w * 0.50f),
+                                    center = center,
+                                    style = Stroke(width = (3.5f * alpha2).coerceAtLeast(0.8f).dp.toPx())
+                                )
+                            }
+                        }
+
+                        // 4. Golden firework & star confetti burst
+                        if (burst > 0.01f && burst < 0.99f) {
+                            val spreadDist = w * 0.56f
+                            for (p in particles) {
+                                val localT = ((burst - p.delayFrac) / (1f - p.delayFrac)).coerceIn(0f, 1f)
+                                if (localT <= 0f) continue
+                                val fade = (1f - localT).coerceIn(0f, 1f)
+                                val travel = localT * p.speed * spreadDist
+                                val gravityY = localT * localT * 96.dp.toPx()
+                                val px = center.x + cos(p.angleRad) * travel
+                                val py = center.y + sin(p.angleRad) * travel + gravityY
+                                val col = particleColors[p.colorIndex].copy(alpha = fade * 0.95f)
+                                val rad = (p.sizeDp * (0.45f + fade * 0.65f)).dp.toPx()
+                                if (p.isStar) {
+                                    // Crisp 4-point diamond star sparkle
+                                    scratchPath.rewind()
+                                    scratchPath.moveTo(px, py - rad * 1.4f)
+                                    scratchPath.lineTo(px + rad * 0.45f, py - rad * 0.45f)
+                                    scratchPath.lineTo(px + rad * 1.4f, py)
+                                    scratchPath.lineTo(px + rad * 0.45f, py + rad * 0.45f)
+                                    scratchPath.lineTo(px, py + rad * 1.4f)
+                                    scratchPath.lineTo(px - rad * 0.45f, py + rad * 0.45f)
+                                    scratchPath.lineTo(px - rad * 1.4f, py)
+                                    scratchPath.lineTo(px - rad * 0.45f, py - rad * 0.45f)
+                                    scratchPath.close()
+                                    drawPath(scratchPath, col)
+                                } else {
+                                    drawCircle(color = col, radius = rad, center = Offset(px, py))
+                                }
+                            }
+                        }
                     }
                 }
-            }
-        }
+        )
 
         // Foreground celebration trophy card + rolling odometer score
         Column(

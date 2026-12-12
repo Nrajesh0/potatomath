@@ -9,7 +9,10 @@ import com.example.data.model.GameCatalog
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -51,9 +54,28 @@ object SoundEffectEngine {
     private const val MAX_FALLBACK_VOICES = 4
     private const val MAX_LOADED_PACKS = 2
 
-    private val initExecutor = Executors.newSingleThreadExecutor()
-    private val packLoadExecutor = Executors.newSingleThreadExecutor()
-    private val fallbackExecutor = Executors.newFixedThreadPool(MAX_FALLBACK_VOICES)
+    private fun createIdleTimeoutPool(namePrefix: String, maxThreads: Int): ThreadPoolExecutor {
+        val threadNum = AtomicInteger(1)
+        val factory = ThreadFactory { runnable ->
+            Thread(runnable, "$namePrefix-${threadNum.getAndIncrement()}").apply {
+                isDaemon = true
+            }
+        }
+        return ThreadPoolExecutor(
+            maxThreads,
+            maxThreads,
+            30L,
+            TimeUnit.SECONDS,
+            LinkedBlockingQueue(),
+            factory
+        ).apply {
+            allowCoreThreadTimeOut(true)
+        }
+    }
+
+    private val initExecutor = createIdleTimeoutPool("sfx-init", 1)
+    private val packLoadExecutor = createIdleTimeoutPool("sfx-pack", 1)
+    private val fallbackExecutor = createIdleTimeoutPool("sfx-fallback", MAX_FALLBACK_VOICES)
     private val activeFallbackVoices = AtomicInteger(0)
     private val lastTapAtMs = AtomicLong(0L)
     private val tapCounter = AtomicInteger(0)
@@ -84,8 +106,12 @@ object SoundEffectEngine {
     private val clipIds = ConcurrentHashMap<String, Int>()
     private val loadedSampleIds = ConcurrentHashMap.newKeySet<Int>()
     private val loadedPacks = ConcurrentHashMap.newKeySet<String>()
+    private val loadedMascots = ConcurrentHashMap.newKeySet<String>()
     private val loadedPackOrder = kotlin.collections.ArrayDeque<String>()
     private val packOrderLock = Any()
+
+    @Volatile
+    private var preferredMascotId: String = "mascot_pip"
 
     private const val COMBO_STEPS = 8
 
@@ -181,29 +207,48 @@ object SoundEffectEngine {
                 val active = currentPack
                 preloadPackInternal(pool, dir, active)
 
-                // 2. Preload expressive Mascot Voices & Unlock Fanfares
-                val hiddenIds = buildSet {
-                    if (!GameCatalog.isAureliaEventActive) {
-                        add(GameCatalog.AURELIA_MASCOT_ID)
-                    }
-                    if (!GameCatalog.isCinderellaEventActive) {
-                        add(GameCatalog.CINDERELLA_MASCOT_ID)
-                    }
-                    if (!GameCatalog.isWukongEventActive) {
-                        add(GameCatalog.WUKONG_MASCOT_ID)
-                    }
-                }
-                for (id in mascotIds) {
-                    if (id in hiddenIds) continue
-                    val maxVariant = if (isFourVariantPrincess(id)) 3 else 2
-                    for (variant in 0..maxVariant) {
-                        preloadClip(pool, dir, "voice_${id}_$variant") { synthMascotVoice(id, variant) }
-                    }
-                    preloadClip(pool, dir, "unlock_$id") { synthMascotUnlockFanfare(id) }
-                }
+                // 2. Preload only the active mascot's voices on cold start to avoid
+                // synthesizing ~35-40 unused mascot clips and inflating SoundPool heap.
+                // Other mascots lazy-load on demand when equipped or previewed.
+                preloadMascotInternal(pool, dir, preferredMascotId)
             } catch (_: Throwable) {
                 initialized.set(false)
             }
+        }
+    }
+
+    fun preloadMascotVoices(mascotId: String) {
+        val resolvedId = resolveAllowedMascotId(mascotId)
+        preferredMascotId = resolvedId
+        if (loadedMascots.contains(resolvedId)) return
+        val pool = soundPool ?: return
+        val dir = appCacheDir ?: return
+        packLoadExecutor.execute {
+            preloadMascotInternal(pool, dir, resolvedId)
+        }
+    }
+
+    private fun resolveAllowedMascotId(mascotId: String?): String {
+        val effectiveInput = when {
+            !GameCatalog.isAureliaEventActive && mascotId == GameCatalog.AURELIA_MASCOT_ID -> "mascot_pip"
+            !GameCatalog.isCinderellaEventActive && mascotId == GameCatalog.CINDERELLA_MASCOT_ID -> "mascot_pip"
+            !GameCatalog.isWukongEventActive && mascotId == GameCatalog.WUKONG_MASCOT_ID -> "mascot_pip"
+            else -> mascotId
+        }
+        return if (effectiveInput != null && effectiveInput in mascotIds) effectiveInput else "mascot_pip"
+    }
+
+    private fun preloadMascotInternal(pool: SoundPool, dir: File, mascotId: String) {
+        val resolvedId = resolveAllowedMascotId(mascotId)
+        if (!loadedMascots.add(resolvedId)) return
+        try {
+            val maxVariant = if (isFourVariantPrincess(resolvedId)) 3 else 2
+            for (variant in 0..maxVariant) {
+                preloadClip(pool, dir, "voice_${resolvedId}_$variant") { synthMascotVoice(resolvedId, variant) }
+            }
+            preloadClip(pool, dir, "unlock_$resolvedId") { synthMascotUnlockFanfare(resolvedId) }
+        } catch (_: Throwable) {
+            loadedMascots.remove(resolvedId)
         }
     }
 
@@ -487,13 +532,10 @@ object SoundEffectEngine {
     /** Plays a formant-synthesized vocal clip for [mascotId]. */
     fun playMascotJoy(variant: Int = 0, mascotId: String? = null) {
         if (!enabled || !mascotVoicesEnabled) return
-        val effectiveInput = when {
-            !GameCatalog.isAureliaEventActive && mascotId == GameCatalog.AURELIA_MASCOT_ID -> "mascot_pip"
-            !GameCatalog.isCinderellaEventActive && mascotId == GameCatalog.CINDERELLA_MASCOT_ID -> "mascot_pip"
-            !GameCatalog.isWukongEventActive && mascotId == GameCatalog.WUKONG_MASCOT_ID -> "mascot_pip"
-            else -> mascotId
+        val resolvedId = resolveAllowedMascotId(mascotId)
+        if (!loadedMascots.contains(resolvedId)) {
+            preloadMascotVoices(resolvedId)
         }
-        val resolvedId = if (effectiveInput != null && effectiveInput in mascotIds) effectiveInput else "mascot_pip"
         val variantCount = if (isFourVariantPrincess(resolvedId)) 4 else 3
         val v = Math.floorMod(variant, variantCount)
         playClip(key = "voice_${resolvedId}_$v", priority = 5) { synthMascotVoice(resolvedId, v) }
@@ -501,13 +543,10 @@ object SoundEffectEngine {
 
     fun playMascotUnlockFanfare(mascotId: String) {
         if (!enabled) return
-        val effectiveInput = when {
-            !GameCatalog.isAureliaEventActive && mascotId == GameCatalog.AURELIA_MASCOT_ID -> "mascot_pip"
-            !GameCatalog.isCinderellaEventActive && mascotId == GameCatalog.CINDERELLA_MASCOT_ID -> "mascot_pip"
-            !GameCatalog.isWukongEventActive && mascotId == GameCatalog.WUKONG_MASCOT_ID -> "mascot_pip"
-            else -> mascotId
+        val resolvedId = resolveAllowedMascotId(mascotId)
+        if (!loadedMascots.contains(resolvedId)) {
+            preloadMascotVoices(resolvedId)
         }
-        val resolvedId = if (effectiveInput in mascotIds) effectiveInput else "mascot_pip"
         playClip(key = "unlock_$resolvedId", priority = 6) { synthMascotUnlockFanfare(resolvedId) }
     }
 
@@ -619,7 +658,12 @@ object SoundEffectEngine {
                         track.play()
                         track.write(pcm, 0, pcm.size)
                         val durationMs = (pcm.size * 1000L) / SAMPLE_RATE
-                        Thread.sleep((durationMs + 28L).coerceAtMost(2400L))
+                        var remainingMs = (durationMs + 28L).coerceAtMost(2400L)
+                        while (remainingMs > 0L && isForeground && enabled) {
+                            val step = remainingMs.coerceAtMost(50L)
+                            Thread.sleep(step)
+                            remainingMs -= step
+                        }
                     } finally {
                         try {
                             track.stop()

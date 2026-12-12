@@ -4,9 +4,14 @@ import com.google.firebase.Firebase
 
 import com.google.firebase.auth.auth
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -423,9 +428,8 @@ fun NumSparkApp(
 
     LaunchedEffect(billingState.isBillingReady, currentUser?.uid, cloudViewModel) {
         if (billingState.isBillingReady && currentUser != null && cloudViewModel != null) {
-            billingManager.refreshPurchases()
-            val owned = billingManager.getOwnedInAppPurchases()
-            cloudViewModel.reconcilePurchasesAndRefresh(owned) { summary ->
+            val owned = billingManager.refreshAndGetOwnedInAppPurchases()
+            cloudViewModel.reconcilePurchasesAndRefresh(owned, force = false) { summary ->
                 billingManager.updatePendingFromReconcile(
                     summary.pendingProductIds.toSet(),
                     summary.refundedTokenHashes.size
@@ -440,7 +444,7 @@ fun NumSparkApp(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 appViewModel.refreshCalendarDay()
-                // Recheck at local midnight and periodically for time zone changes.
+                // Sleep once until local midnight instead of polling every 60s.
                 val now = java.util.Calendar.getInstance()
                 val nextDay = (now.clone() as java.util.Calendar).apply {
                     add(java.util.Calendar.DATE, 1)
@@ -449,22 +453,44 @@ fun NumSparkApp(
                     set(java.util.Calendar.SECOND, 0)
                     set(java.util.Calendar.MILLISECOND, 0)
                 }
-                delay((nextDay.timeInMillis - now.timeInMillis).coerceIn(100L, 60_000L))
+                delay((nextDay.timeInMillis - now.timeInMillis).coerceAtLeast(1_000L))
             }
+        }
+    }
+    DisposableEffect(context, appViewModel) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                appScope.launch { appViewModel.refreshCalendarDay() }
+            }
+        }
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_DATE_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            addAction(Intent.ACTION_TIME_CHANGED)
+        }
+        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
     DisposableEffect(lifecycleOwner, currentUser?.uid, cloudViewModel, billingManager) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && currentUser != null) {
-                cloudViewModel?.refreshEmailVerification()
-                billingManager.refreshPurchases()
-                appScope.launch {
-                    val owned = billingManager.getOwnedInAppPurchases()
-                    cloudViewModel?.reconcilePurchasesAndRefresh(owned) { summary ->
-                        billingManager.updatePendingFromReconcile(
-                            summary.pendingProductIds.toSet(),
-                            summary.refundedTokenHashes.size
-                        )
+            if (event == Lifecycle.Event.ON_RESUME) {
+                appScope.launch { appViewModel.refreshCalendarDay() }
+                if (currentUser != null) {
+                    cloudViewModel?.refreshEmailVerification(force = false)
+                    appScope.launch {
+                        val owned = billingManager.refreshAndGetOwnedInAppPurchases()
+                        val hasPending = billingManager.uiState.value.pendingProductIds.isNotEmpty()
+                        cloudViewModel?.reconcilePurchasesAndRefresh(
+                            activePlayPurchases = owned,
+                            force = hasPending
+                        ) { summary ->
+                            billingManager.updatePendingFromReconcile(
+                                summary.pendingProductIds.toSet(),
+                                summary.refundedTokenHashes.size
+                            )
+                        }
                     }
                 }
             }
@@ -516,12 +542,14 @@ fun NumSparkApp(
         profile.soundEnabled,
         profile.sfxVolume,
         profile.mascotVoicesEnabled,
-        profile.soundPackId
+        profile.soundPackId,
+        profile.equippedMascotId
     ) {
         SoundEffectEngine.enabled = profile.soundEnabled
         SoundEffectEngine.sfxVolume = profile.sfxVolume
         SoundEffectEngine.mascotVoicesEnabled = profile.mascotVoicesEnabled
         SoundEffectEngine.setSoundPack(profile.soundPackId)
+        SoundEffectEngine.preloadMascotVoices(profile.equippedMascotId)
     }
 
     val bestScoreByMode = remember(modeRecords) {

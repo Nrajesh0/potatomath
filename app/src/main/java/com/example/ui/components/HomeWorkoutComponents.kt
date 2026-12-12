@@ -47,17 +47,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -119,30 +122,38 @@ fun StreakDailyPulseCard(
         else -> "Claim +${todayReward.coins}c"
     }
 
-    // 2026 Fluid Motion Drivers
-    val infinite = rememberInfiniteTransition(label = "streak_card_motion")
-    val flamePulse by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "streak_flame_pulse"
-    )
-    val shimmerSweep by infinite.animateFloat(
-        initialValue = -0.35f,
-        targetValue = 1.35f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, delayMillis = 600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "streak_shimmer"
-    )
+    // 2026 Fluid Motion Drivers (lifecycle-gated & read only in draw/graphicsLayer phases)
+    val shouldAnimate = rememberIsLifecycleStarted() && !claimedToday
+    val flamePulseState: State<Float>
+    val shimmerSweepState: State<Float>
+    if (shouldAnimate) {
+        val infinite = rememberInfiniteTransition(label = "streak_card_motion")
+        flamePulseState = infinite.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1900, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "streak_flame_pulse"
+        )
+        shimmerSweepState = infinite.animateFloat(
+            initialValue = -0.35f,
+            targetValue = 1.35f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, delayMillis = 600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "streak_shimmer"
+        )
+    } else {
+        flamePulseState = remember { mutableFloatStateOf(0.35f) }
+        shimmerSweepState = remember { mutableFloatStateOf(-0.35f) }
+    }
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val pressScale by animateFloatAsState(
+    val pressScaleState = animateFloatAsState(
         targetValue = if (isPressed && !claimedToday) 0.975f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium),
         label = "streak_press_scale"
@@ -167,8 +178,9 @@ fun StreakDailyPulseCard(
         modifier = modifier
             .fillMaxWidth()
             .graphicsLayer {
-                scaleX = pressScale
-                scaleY = pressScale
+                val s = pressScaleState.value
+                scaleX = s
+                scaleY = s
             }
             .clip(cardShape)
             .then(
@@ -188,38 +200,48 @@ fun StreakDailyPulseCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .drawBehind {
-                    // Ambient radial ember/crystal aura behind the flame
+                .drawWithCache {
                     val auraCenter = Offset(size.width * 0.12f, size.height * 0.35f)
-                    val auraRadius = size.width * (0.34f + flamePulse * 0.05f)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                accentGlow.copy(alpha = 0.20f + flamePulse * 0.08f),
-                                Color.Transparent
-                            ),
-                            center = auraCenter,
-                            radius = auraRadius
+                    val baseAuraRadius = (size.width * 0.39f).coerceAtLeast(1f)
+                    val auraBrush = Brush.radialGradient(
+                        colors = listOf(
+                            accentGlow.copy(alpha = 0.28f),
+                            Color.Transparent
                         ),
                         center = auraCenter,
-                        radius = auraRadius
+                        radius = baseAuraRadius
                     )
-
-                    // Subtle 2026 liquid glass shimmer sweep while reward is unclaimed
-                    if (!claimedToday) {
-                        val sweepCenterX = size.width * shimmerSweep
-                        val sweepWidth = size.width * 0.28f
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.065f),
-                                    Color.Transparent
-                                ),
-                                startX = sweepCenterX - sweepWidth,
-                                endX = sweepCenterX + sweepWidth
-                            )
+                    val sweepHalfW = (size.width * 0.28f).coerceAtLeast(1f)
+                    val shimmerBrush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = 0.065f),
+                            Color.Transparent
+                        ),
+                        startX = -sweepHalfW,
+                        endX = sweepHalfW
+                    )
+                    onDrawBehind {
+                        val flamePulse = flamePulseState.value
+                        // Ambient radial ember/crystal aura behind the flame
+                        drawCircle(
+                            brush = auraBrush,
+                            center = auraCenter,
+                            radius = size.width * (0.34f + flamePulse * 0.05f),
+                            alpha = (0.72f + flamePulse * 0.28f).coerceIn(0f, 1f)
                         )
+
+                        // Subtle 2026 liquid glass shimmer sweep while reward is unclaimed
+                        if (!claimedToday) {
+                            val sweepCenterX = size.width * shimmerSweepState.value
+                            translate(left = sweepCenterX) {
+                                drawRect(
+                                    brush = shimmerBrush,
+                                    topLeft = Offset(-sweepHalfW, 0f),
+                                    size = androidx.compose.ui.geometry.Size(sweepHalfW * 2f, size.height)
+                                )
+                            }
+                        }
                     }
                 }
                 .padding(horizontal = 16.dp, vertical = 14.dp)
@@ -249,6 +271,7 @@ fun StreakDailyPulseCard(
                                 modifier = Modifier
                                     .size(38.dp)
                                     .graphicsLayer {
+                                        val flamePulse = flamePulseState.value
                                         val s = 0.94f + flamePulse * 0.16f
                                         scaleX = s
                                         scaleY = s
@@ -271,6 +294,7 @@ fun StreakDailyPulseCard(
                                         modifier = Modifier
                                             .size(20.dp)
                                             .graphicsLayer {
+                                                val flamePulse = flamePulseState.value
                                                 val s = 1.0f + flamePulse * 0.10f
                                                 scaleX = s
                                                 scaleY = s
@@ -323,7 +347,7 @@ fun StreakDailyPulseCard(
                         modifier = Modifier
                             .graphicsLayer {
                                 if (!claimedToday) {
-                                    val s = 1f + flamePulse * 0.03f
+                                    val s = 1f + flamePulseState.value * 0.03f
                                     scaleX = s
                                     scaleY = s
                                 }
@@ -426,7 +450,7 @@ fun StreakDailyPulseCard(
                                     .size(if (isCurrent) 30.dp else 26.dp)
                                     .graphicsLayer {
                                         if (isCurrent) {
-                                            val s = 1f + flamePulse * 0.08f
+                                            val s = 1f + flamePulseState.value * 0.08f
                                             scaleX = s
                                             scaleY = s
                                         }

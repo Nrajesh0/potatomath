@@ -51,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -115,11 +116,11 @@ fun LimitedFrostPromoDialog(
             castPulse.animateTo(1f, tween(620, easing = FastOutSlowInEasing))
         }
 
-        val orbitPhase: Float
-        val auroraPhase: Float
+        val orbitPhaseState: State<Float>
+        val auroraPhaseState: State<Float>
         if (isStarted) {
             val infinite = rememberInfiniteTransition(label = "frost_splash_ambient")
-            val orbitState by infinite.animateFloat(
+            orbitPhaseState = infinite.animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -128,7 +129,7 @@ fun LimitedFrostPromoDialog(
                 ),
                 label = "frost_sigil_orbit"
             )
-            val auroraState by infinite.animateFloat(
+            auroraPhaseState = infinite.animateFloat(
                 initialValue = 0f,
                 targetValue = 1f,
                 animationSpec = infiniteRepeatable(
@@ -137,11 +138,9 @@ fun LimitedFrostPromoDialog(
                 ),
                 label = "frost_aurora_glow"
             )
-            orbitPhase = orbitState
-            auroraPhase = auroraState
         } else {
-            orbitPhase = remember { mutableFloatStateOf(0.15f) }.floatValue
-            auroraPhase = remember { mutableFloatStateOf(0.5f) }.floatValue
+            orbitPhaseState = remember { mutableFloatStateOf(0.15f) }
+            auroraPhaseState = remember { mutableFloatStateOf(0.5f) }
         }
 
         Box(
@@ -325,7 +324,12 @@ fun LimitedFrostPromoDialog(
                                 }
                         ) {
                             // Animated Crystalline Summoning Sigil, Perspective Rune Pedestal & Rising Ice Shards
+                            val shardScratchPath = remember { Path() }
+                            val shardX = remember { floatArrayOf(0.14f, 0.24f, 0.77f, 0.86f, 0.20f, 0.82f) }
+                            val shardOffsets = remember { floatArrayOf(0.05f, 0.42f, 0.22f, 0.68f, 0.81f, 0.50f) }
                             Canvas(modifier = Modifier.matchParentSize()) {
+                                val orbitPhase = orbitPhaseState.value
+                                val auroraPhase = auroraPhaseState.value
                                 val heroCenter = Offset(size.width * 0.5f, size.height * 0.34f)
                                 val pedestalCenter = Offset(size.width * 0.5f, size.height * 0.50f)
 
@@ -384,8 +388,6 @@ fun LimitedFrostPromoDialog(
                                 )
 
                                 // Gently rising luminous diamond ice shards around the stage
-                                val shardX = floatArrayOf(0.14f, 0.24f, 0.77f, 0.86f, 0.20f, 0.82f)
-                                val shardOffsets = floatArrayOf(0.05f, 0.42f, 0.22f, 0.68f, 0.81f, 0.50f)
                                 for (i in shardX.indices) {
                                     val p = (orbitPhase * 2f + shardOffsets[i]) % 1f
                                     val sx = size.width * shardX[i] + sin((p * 2 * PI + i).toDouble()).toFloat() * 7.dp.toPx()
@@ -396,15 +398,14 @@ fun LimitedFrostPromoDialog(
                                         else -> 1f
                                     }.coerceIn(0f, 1f)
                                     val r = (3.2f + (i % 2) * 1.8f).dp.toPx()
-                                    val diamond = Path().apply {
-                                        moveTo(sx, sy - r * 1.45f)
-                                        lineTo(sx + r * 0.85f, sy)
-                                        lineTo(sx, sy + r * 1.45f)
-                                        lineTo(sx - r * 0.85f, sy)
-                                        close()
-                                    }
+                                    shardScratchPath.rewind()
+                                    shardScratchPath.moveTo(sx, sy - r * 1.45f)
+                                    shardScratchPath.lineTo(sx + r * 0.85f, sy)
+                                    shardScratchPath.lineTo(sx, sy + r * 1.45f)
+                                    shardScratchPath.lineTo(sx - r * 0.85f, sy)
+                                    shardScratchPath.close()
                                     drawPath(
-                                        path = diamond,
+                                        path = shardScratchPath,
                                         color = if (i % 2 == 0) {
                                             Color(0xFFBAE6FD).copy(alpha = 0.72f * alpha)
                                         } else {
