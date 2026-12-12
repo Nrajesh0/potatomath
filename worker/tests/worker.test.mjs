@@ -198,7 +198,7 @@ test("FirestoreRestClient executes transaction begin, batchGet, and commit", asy
 function memoryFirestore(initial) {
   const docs = new Map(Object.entries(initial));
   const snapshot = (path) => ({
-    id: path.split("/").at(-1), path, exists: docs.has(path), data: () => docs.get(path),
+    id: path.split("/").at(-1), parentId: path.split("/").at(-2) ?? "", path, exists: docs.has(path), data: () => docs.get(path),
   });
   return {
     docs,
@@ -769,8 +769,8 @@ test("overspend conflict query returns the newest active spends first", async ()
   }
   const db = memoryFirestore(initial);
   const reply = await workerMod.handleSyncCloudWallet(db, "alice", { events: [] });
-  assert.equal(reply.hasOverspendConflict, true);
-  assert.equal(reply.conflictingSpends.length, 30);
-  assert.equal(reply.conflictingSpends[0].eventId, "spend_35");
-  assert.equal(reply.conflictingSpends.at(-1).eventId, "spend_06");
+  assert.equal(reply.overspendConflict, true);
+  assert.equal(reply.conflictingEvents.length, 30);
+  assert.equal(reply.conflictingEvents[0].eventId, "spend_35");
+  assert.equal(reply.conflictingEvents.at(-1).eventId, "spend_06");
 });
