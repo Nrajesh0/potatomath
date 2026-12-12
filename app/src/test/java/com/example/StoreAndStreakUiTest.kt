@@ -102,7 +102,7 @@ class StoreAndStreakUiTest {
         val productId = "pack_bundle_starter"
         val buyTag = "store_buy_pack_$productId"
         val signedIn = mutableStateOf(true)
-        val flags = mutableStateOf(RemoteFeatureFlags())
+        val flags = mutableStateOf(RemoteFeatureFlags(storeCurrencyPacksEnabled = true))
         val billing = mutableStateOf(BillingUiState(isBillingReady = true, offers = mapOf(
             productId to StoreProductOffer(productId, "₹99.00", true)
         )))
@@ -139,7 +139,7 @@ class StoreAndStreakUiTest {
             list.performScrollToNode(hasTestTag(buyTag))
             compose.onNodeWithTag(buyTag).assertTextContains("Unavailable").assertIsNotEnabled()
             compose.runOnIdle { flags.value = RemoteFeatureFlags(storeCurrencyPacksEnabled = false) }
-            list.performScrollToNode(hasText("Purchases are temporarily unavailable."))
+            list.performScrollToNode(hasTestTag("store_packs_coming_soon_card"))
             compose.onNodeWithTag(buyTag).assertDoesNotExist()
         }
     }

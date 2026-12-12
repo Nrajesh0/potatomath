@@ -1584,9 +1584,9 @@ class NumSparkRepositoryTest {
     }
 
     @Test
-    fun remoteFeatureFlags_enableStorePacksAndKeepLeaderboardOptIn() {
+    fun remoteFeatureFlags_keepStorePacksAndLeaderboardOptIn() {
         val defaults = RemoteFeatureFlags()
-        assertTrue(defaults.storeCurrencyPacksEnabled)
+        assertFalse(defaults.storeCurrencyPacksEnabled)
         assertFalse(defaults.weeklyLeaderboardEnabled)
     }
 

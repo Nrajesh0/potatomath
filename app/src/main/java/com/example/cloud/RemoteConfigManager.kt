@@ -15,7 +15,7 @@ data class RemoteFeatureFlags(
     val storeBannerTagline: String = "Signature themes & boosts",
     val bonusCoinsMultiplier: Double = 1.0,
     val seasonTwoPreviewEnabled: Boolean = false,
-    val storeCurrencyPacksEnabled: Boolean = true,
+    val storeCurrencyPacksEnabled: Boolean = false,
     val weeklyLeaderboardEnabled: Boolean = false
 )
 

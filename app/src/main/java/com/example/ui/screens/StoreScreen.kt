@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.Diamond
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MonetizationOn
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -482,7 +483,7 @@ fun StoreScreen(
                 SectionHeader(
                     title = "Gem & Coin Packs",
                     subtitle = when {
-                        !remoteFlags.storeCurrencyPacksEnabled -> "Purchases are temporarily unavailable."
+                        !remoteFlags.storeCurrencyPacksEnabled -> "Starter bundles & currency packs launching soon"
                         isLoadingPrices -> "Loading prices from Google Play…"
                         billingState.statusNotice != null -> billingState.statusNotice
                         !isSignedIn -> "Sign in to buy packs with Google Play."
@@ -816,6 +817,57 @@ fun StoreScreen(
                         }
                         if (pair.size == 1) {
                             Spacer(Modifier.weight(1f))
+                        }
+                    }
+                }
+            } else {
+                item {
+                    ObsidianHeroCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("store_packs_coming_soon_card")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(palette.primarySoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = null,
+                                    tint = palette.primary,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                UnifiedStatusPill(
+                                    text = "COMING SOON",
+                                    accentColor = palette.primary
+                                )
+                                Text(
+                                    text = "Starter Pack & Currency Vaults",
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        fontFamily = BricolageFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = palette.heroText
+                                )
+                                Text(
+                                    text = "50 Gems + 2,000 Coins bundle · Gem Pouches · Coin Treasury. All themes, mascots, and Streak Freezes in the Store remain unlockable right now with Coins and Gems earned through play.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.heroText.copy(alpha = 0.72f)
+                                )
+                            }
                         }
                     }
                 }
