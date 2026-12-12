@@ -1,0 +1,213 @@
+// Run separately through firebase emulators:exec --only firestore --project demo-potato-audit.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const host = process.env.FIRESTORE_EMULATOR_HOST;
+assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emulator");
+const project = "demo-potato-audit";
+const { outputFiles } = await build({
+  stdin: {
+    contents: 'export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
+  },
+  platform: "neutral", bundle: true, format: "esm", write: false,
+});
+const worker = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
+const actualFetch = globalThis.fetch;
+function fixture(t, uid) {
+  const authDeletes = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    if (url === "https://identitytoolkit.googleapis.com/v1/projects/" + project + "/accounts:delete") {
+      authDeletes.push(JSON.parse(init.body).localId);
+      return Response.json({});
+    }
+    const target = new URL(url);
+    assert.equal(target.origin, "https://firestore.googleapis.com");
+    assert.ok(target.pathname.startsWith("/v1/projects/" + project + "/"));
+    return actualFetch("http://" + host + target.pathname + target.search, { ...init, redirect: "error" });
+  });
+  const db = new worker.FirestoreRestClient(project, "(default)", async () => "owner");
+  return { db, authDeletes, user: "users/" + uid };
+}
+
+test("wallet commit with a lost reply, a second device update and a retry credits once", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  await db.createDoc(user, { userId: uid, syncVersion: 1, sparkCoins: 100, onboardingCompleted: true });
+  const events = [{ eventId: "welcome_1", sourceType: "ONBOARDING_WELCOME", direction: "EARN",
+    coinsDelta: 60, epochDay: Math.floor(Date.now() / 86400000), createdAtMillis: Date.now() }];
+  const sync = backupVersion => worker.handleSyncCloudWallet(db, uid, { backupVersion, events });
+  await sync(1);
+  await db.updateDoc(user, { syncVersion: 2, xp: 700 });
+  await assert.rejects(sync(1), { code: "failed-precondition" });
+  const replay = await sync(2);
+  assert.deepEqual(replay.acceptedEventIds, ["welcome_1"]);
+  assert.equal(replay.sparkCoins, 160);
+  assert.equal((await db.getDoc(user)).data().xp, 700);
+  assert.equal((await db.queryCollection(user + "/currency_events", [], 5)).length, 1);
+});
+
+test("deletion removes nested backup data and leaderboard row while retaining the lock and peer", async t => {
+  const uid = crypto.randomUUID();
+  const { db, authDeletes, user } = fixture(t, uid);
+  const peer = user + "_b";
+  const job = "account_deletion_jobs/" + uid;
+  const snapshot = user + "/backup_snapshots/save";
+  const paths = [snapshot, snapshot + "/sessions/s1", user + "/quests/q1", "weekly_leaderboard/w_" + uid];
+  await db.createDoc(user, { displayName: "A" });
+  await db.createDoc(peer, { displayName: "B" });
+  for (const path of paths) await db.createDoc(path, { userId: uid });
+  const accepted = await worker.handleDeleteUserAccountData(db, uid, Math.floor(Date.now() / 1000));
+  assert.equal(accepted.continuationRequired, true);
+  assert.equal((await db.getDoc(user)).data().deletingAccount, true);
+  assert.equal((await db.getDoc(job)).data().nextAttemptMillis, 0);
+  assert.deepEqual(authDeletes, []);
+  const advance = () => worker.advanceAccountDeletion({ FIREBASE_PROJECT_ID: project }, db, async () => "demo", uid);
+  for (let pass = 0; pass < 4; pass++) if ((await advance()).deleted) break;
+  assert.deepEqual(authDeletes, [uid]);
+  assert.deepEqual((await db.getDoc(user)).data(), { deletingAccount: true });
+  assert.ok((await db.getDoc(job)).data().purgeAfterMillis > Date.now());
+  for (const row of await db.batchGet(paths)) assert.equal(row.exists, false, row.path);
+  assert.deepEqual((await db.getDoc(peer)).data(), { displayName: "B" });
+});
+
+test("account cleanup removes a session even when its snapshot parent is missing", async t => {
+  const uid = crypto.randomUUID();
+  const { db, authDeletes, user } = fixture(t, uid);
+  const job = "account_deletion_jobs/" + uid;
+  const orphan = user + "/backup_snapshots/missing/sessions/s1";
+  await db.createDoc(user, { deletingAccount: true });
+  await db.createDoc(job, { nextAttemptMillis: 0 });
+  await db.createDoc(orphan, { userId: uid, score: 10 });
+  assert.equal((await db.getDoc(orphan)).exists, true);
+  for (let pass = 0; pass < 4; pass++) {
+    const result = await worker.advanceAccountDeletion({ FIREBASE_PROJECT_ID: project }, db, async () => "demo", uid);
+    if (result.deleted) break;
+  }
+  assert.deepEqual(authDeletes, [uid]);
+  // Advance the scheduled purge without waiting 65 minutes or changing the system clock.
+  assert.ok((await db.getDoc(job)).data().purgeAfterMillis > Date.now());
+  await db.updateDoc(job, { nextAttemptMillis: 0, purgeAfterMillis: Date.now() - 1 });
+  await worker.advanceAccountDeletion({ FIREBASE_PROJECT_ID: project }, db, async () => "demo", uid);
+  assert.equal((await db.getDoc(user)).exists, false);
+  assert.equal((await db.getDoc(job)).exists, false);
+  assert.equal((await db.getDoc(orphan)).exists, false, "Session retained after account deletion");
+});
+
+test("tester credits require an approved UID and replay only once", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  await db.createDoc(user, { userId: uid, syncVersion: 1, sparkCoins: 100 });
+  const grant = (eventId, allowed) => worker.handleSyncCloudWallet(db, uid, { events: [{
+    eventId, sourceType: "TESTER_COINS", direction: "EARN", coinsDelta: 99899,
+    epochDay: Math.floor(Date.now() / 86400000), createdAtMillis: Date.now()
+  }] }, allowed);
+  assert.equal((await grant("blocked", uid + "_peer")).sparkCoins, 100);
+  assert.equal((await grant("approved", uid)).sparkCoins, 99999);
+  assert.equal((await grant("approved", uid)).sparkCoins, 99999);
+});
+
+test("two phones spend the same balance, return one item and retry without a second refund", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  await db.createDoc(user, { userId: uid, syncVersion: 1, sparkCoins: 1000,
+    earnedCoins: 900, spentCoins: 0, streakFreezes: 2 });
+  const spend = eventId => worker.handleSyncCloudWallet(db, uid, { events: [{
+    eventId, sourceType: "STREAK_FREEZE_BUY", direction: "SPEND", coinsDelta: 650,
+    epochDay: Math.floor(Date.now() / 86400000), createdAtMillis: Date.now()
+  }] });
+  assert.equal((await spend("phone_one")).sparkCoins, 350);
+  const conflict = await spend("phone_two");
+  assert.equal(conflict.overspendConflict, true);
+  assert.equal(conflict.overspendCoins, 300);
+  assert.deepEqual(conflict.conflictingEvents.map(item => item.coinsDelta), [650, 650]);
+  const resolve = () => worker.handleSyncCloudWallet(db, uid, { revertEventIds: ["phone_two"] });
+  const resolved = await resolve();
+  assert.equal(resolved.overspendConflict, false);
+  assert.equal(resolved.sparkCoins, 350);
+  assert.equal((await resolve()).sparkCoins, 350);
+  assert.equal((await db.getDoc(user)).data().streakFreezes, 1);
+});
+
+test("confirmed takeover is atomic, replayable and invalidates the earlier phone", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  const now = Math.floor(Date.now()/1000);
+  const claim = (id, time, extra = {}) =>
+    worker.claimDevice(db, uid, time, {deviceKey:id.repeat(64), ...extra});
+  const guarded = async (id, time) => new worker.FirestoreRestClient(project, "(default)",
+    async () => "owner", await worker.deviceGuard(uid, time, id.repeat(64)));
+  const old = await guarded("a", now-10);
+  const a = await claim("a", now-10);
+  assert.equal(a.status,"active");
+  const b = await claim("b", now);
+  assert.equal(b.status,"confirm");
+  assert.equal(b.generation, a.generation);
+  await old.runTransaction(async tx => tx.set(user, {xp:50}));
+  assert.equal((await claim("b", now-10, {confirmGeneration:a.generation})).status,"reauth");
+  const transferred = await claim("b", now, {confirmGeneration:b.generation});
+  assert.equal(transferred.status,"active");
+  assert.deepEqual(await claim("b", now, {confirmGeneration:b.generation}), transferred);
+  assert.equal((await claim("c", now, {confirmGeneration:a.generation})).status, "confirm");
+  assert.equal((await claim("a", now-10, {resume:true})).status, "moved");
+  await assert.rejects(old.runTransaction(async tx => tx.update(user,{xp:99})), /no longer active/);
+  assert.equal((await db.getDoc(user)).data().xp,50);
+  const current = await guarded("b", now);
+  await current.runTransaction(async tx => tx.update(user,{xp:51}));
+  // A password check for deletion refreshes auth_time on the same phone.
+  const renewed = await claim("b", now+1, {resume:true});
+  assert.deepEqual(renewed, transferred);
+  await assert.rejects(current.runTransaction(async tx => tx.update(user,{xp:77})), /no longer active/);
+  const legacy = await guarded("c", now+1);
+  await assert.rejects(legacy.runTransaction(async tx => tx.update(user,{xp:77})), /no longer active/);
+  await db.updateDoc(user, {deletingAccount:true});
+  assert.equal((await claim("c",now)).status,"deleting");
+});
+
+test("stale consent and expired sign-ins cannot switch the account again", async t => {
+  const uid = crypto.randomUUID();
+  const {db} = fixture(t,uid);
+  const now = Math.floor(Date.now()/1000);
+  const claim = (id, time, confirmGeneration) =>
+    worker.claimDevice(db,uid,time,{deviceKey:id.repeat(64),confirmGeneration});
+  const first = await claim("a",now-900);
+  assert.equal((await claim("b",now-600,first.generation)).status,"reauth");
+  const second = await claim("b",now-1,first.generation);
+  const stale = await claim("c",now,first.generation);
+  assert.equal(stale.status,"confirm");
+  assert.equal(stale.generation,second.generation);
+  assert.equal((await claim("c",now,stale.generation)).status,"active");
+});
+
+test("shared standings keep identities and prize receipts private across viewers", async t => {
+  const a = crypto.randomUUID(), b = crypto.randomUUID();
+  const { db, user } = fixture(t, a);
+  const now = Date.UTC(2031, 4, 1);
+  const week = Math.floor((now / 86400000 + 3) / 7);
+  const weekKey = "w_" + week;
+  for (const [userId, bestQpm, runnerCode] of [[a, 18, "deadbeef"], [b, 15, "old name"]]) {
+    await db.createDoc("weekly_leaderboard/" + weekKey + "_" + userId, {
+      userId, weekKey, bestQpm, runnerCode, displayName: "secret", division: "Bronze", weeklyXp: 300
+    });
+  }
+  await db.createDoc(user + "/currency_events/league_w_" + (week - 1), {
+    sourceType:"LEAGUE_PRIZE", division:"Gold", rank:1, coinsDelta:300, gemsDelta:15
+  });
+  const read = t.mock.method(db, "queryCollection");
+  const [first, second] = await Promise.all([a,b].map(uid => worker.readStandings(db,uid,"Bronze",now)));
+  assert.equal(read.mock.callCount(),1);
+  assert.equal(read.mock.calls[0].arguments[2],50);
+  assert.deepEqual(first.entries.map(r => r.isMe),[true,false]);
+  assert.deepEqual(second.entries.map(r => r.isMe),[false,true]);
+  assert.equal(first.own.alias,"Runner DEADBEEF");
+  assert.equal(second.own.alias,"Runner");
+  assert.equal(first.prize.coins,300);
+  assert.equal(second.prize,null);
+  for (const text of [a,b,"secret","old name"]) assert(!JSON.stringify([first,second]).includes(text));
+  await worker.readStandings(db,a,"Bronze",now+60001);
+  assert.equal(read.mock.callCount(),2);
+  await assert.rejects(worker.readStandings(db,a,"invalid",now),{code:"invalid-argument"});
+  assert.deepEqual((await worker.readStandings(db,a,"Bronze",now+604800000)).entries,[]);
+});

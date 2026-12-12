@@ -174,6 +174,20 @@ fun GamePlayScreen(
         viewModel.setPaused(true)
     }
 
+    if (state.saveFailed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Couldn’t save this round") },
+            text = { Text("Your results and rewards haven’t been saved. Check your phone’s storage and try again before leaving.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = viewModel::retrySave) { Text("Try again") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = onExit) { Text("Leave without saving") }
+            }
+        )
+        return
+    }
     if (state.rankedStatus == RankedRunStatus.CONNECTING || state.isFinished && state.summary == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(if (state.isFinished) "Saving results…" else "Loading ranked sprint…")

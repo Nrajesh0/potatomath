@@ -44,7 +44,12 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.Role
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -122,7 +127,8 @@ fun AuthScreen(
     onClearAuthError: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
-    hasSavedGuestProgress: Boolean = false,
+    hasSavedGuestProgress: Boolean? = null,
+    onRetryGuestCheck: (() -> Unit)? = null,
     weeklyLeaderboardEnabled: Boolean = false,
     onDeleteCloudAccount: (eraseLocalData: Boolean, replaceExistingGuest: Boolean) -> Unit = { _, _ -> },
     onShowToast: (String) -> Unit = {},
@@ -141,9 +147,8 @@ fun AuthScreen(
     var passwordVisible by remember { mutableStateOf(false) }
     var localError by remember { mutableStateOf<String?>(null) }
     var showSignOutConfirm by remember { mutableStateOf(false) }
-    var showDeleteConfirm by remember { mutableStateOf(false) }
-    var eraseLocalProgressOnDelete by remember { mutableStateOf(false) }
-    var replaceExistingGuestOnDelete by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember(currentUser?.uid) { mutableStateOf(false) }
+    var keepAccountSave by remember(currentUser?.uid, hasSavedGuestProgress) { mutableStateOf<Boolean?>(null) }
     var showResetDialog by remember { mutableStateOf(false) }
     var resetEmail by remember { mutableStateOf("") }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
@@ -231,7 +236,7 @@ fun AuthScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = "Your progress and companions sync with this account.",
+                            text = "Manage your backup and sign-in details.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -286,7 +291,7 @@ fun AuthScreen(
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Text(
-                                        text = "CLOUD SYNC ACTIVE",
+                                        text = "SIGNED IN",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontWeight = FontWeight.Bold,
@@ -329,14 +334,14 @@ fun AuthScreen(
                                         color = palette.heroInk
                                     )
                                     Text(
-                                        text = lastSyncLabel ?: "Automatic cloud sync enabled",
+                                        text = lastSyncLabel ?: "Waiting for a confirmed backup",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.heroMutedInk
                                     )
                                 }
                                 Icon(
                                     imageVector = Icons.Rounded.CloudDone,
-                                    contentDescription = "Synced",
+                                    contentDescription = null,
                                     tint = palette.heroAccent,
                                     modifier = Modifier.size(22.dp)
                                 )
@@ -398,7 +403,7 @@ fun AuthScreen(
                                             text = if (isVerified) {
                                                 "${currentUser.email ?: "Email"} is verified for account recovery and cloud backup."
                                             } else {
-                                                "Check ${currentUser.email ?: "your inbox"} for a verification link so password reset and billing stay protected."
+                                                "Open the link sent to ${currentUser.email ?: "your inbox"}, then tap “I’ve verified”."
                                             },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -528,14 +533,18 @@ fun AuthScreen(
                                 )
                             }
 
-                            TextButton(
+                            if (onRetryGuestCheck != null) {
+                                Text("Couldn’t check Guest progress. Check again before deleting your account.")
+                                TextButton(onClick = onRetryGuestCheck, modifier = Modifier.testTag("auth_retry_guest_check")) {
+                                    Text("Check again")
+                                }
+                            } else TextButton(
                                 onClick = {
                                     SoundEffectEngine.playTap()
-                                    eraseLocalProgressOnDelete = false
-                                    replaceExistingGuestOnDelete = false
+                                    keepAccountSave = null
                                     showDeleteConfirm = true
                                 },
-                                enabled = !isDeletingAccount,
+                                enabled = !isDeletingAccount && !isSyncing && hasSavedGuestProgress != null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -549,7 +558,11 @@ fun AuthScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 Text(
-                                    text = if (isDeletingAccount) "Deleting Account..." else "Delete Cloud Account & Data",
+                                    text = when {
+                                        isDeletingAccount -> "Requesting deletion…"
+                                        hasSavedGuestProgress == null -> "Checking Guest save…"
+                                        else -> "Delete cloud account"
+                                    },
                                     style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                     color = palette.coralDeep
                                 )
@@ -564,7 +577,7 @@ fun AuthScreen(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (mode == AuthMode.LOGIN) "Welcome back" else "Create cloud profile",
+                            text = if (mode == AuthMode.LOGIN) "Welcome back" else "Create your account",
                             style = MaterialTheme.typography.headlineMedium.copy(
                                 fontFamily = BricolageFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
@@ -573,16 +586,17 @@ fun AuthScreen(
                             color = MaterialTheme.colorScheme.onBackground
                         )
                         Text(
-                            text = if (weeklyLeaderboardEnabled) {
-                                "Sign in with Email or Google to back up your streak, companions, and join the Weekly Global League."
+                            text = if (mode == AuthMode.LOGIN) {
+                                "Use the same email or Google account you used to back up your progress."
                             } else {
-                                "Sign in with Email or Google to back up your streak, quests, and companions across devices."
+                                "Back up your streak, quests and companions so you can pick up on another device."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "The first account on this device takes over your original offline save. After sign-out, guest progress stays separate.",
+                            text = "One device at a time. You’ll confirm before switching devices. If you have an original Guest save, you choose whether to link it." +
+                                if (com.example.BuildConfig.DEVELOPER_FEATURES) " Use a test account for developer codes. Preview items can sync to that account." else "",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
@@ -597,6 +611,8 @@ fun AuthScreen(
                         onSelect = { selected ->
                             SoundEffectEngine.playTap()
                             mode = selected
+                            passwordVisible = false
+                            confirmPassword = ""
                             localError = null
                             onClearAuthError()
                         }
@@ -647,7 +663,7 @@ fun AuthScreen(
                                             color = MaterialTheme.colorScheme.onSurface
                                         )
                                         Text(
-                                            text = "${profile.currentStreak}d streak · ${profile.xp} XP ready to sync",
+                                            text = "${profile.currentStreak}d streak · ${profile.xp} XP on this phone",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
@@ -945,11 +961,7 @@ fun AuthScreen(
                                     }
                                     Spacer(Modifier.width(10.dp))
                                     Text(
-                                        text = if (activeMode == AuthMode.LOGIN) {
-                                            "Continue with Google"
-                                        } else {
-                                            "Create Account with Google"
-                                        },
+                                        text = "Continue with Google",
                                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
@@ -1014,7 +1026,7 @@ fun AuthScreen(
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     AuthBenefitLine(
                                         icon = Icons.Rounded.CloudDone,
-                                        text = "Encrypted Firebase backup & cross-device restore",
+                                        text = "Sync your progress when you’re online",
                                         tint = palette.emeraldDeep
                                     )
                                     AuthBenefitLine(
@@ -1084,7 +1096,7 @@ fun AuthScreen(
             },
             text = {
                 Text(
-                    text = "Your local save stays on this device. Sync before signing out if you need it on another device. Guest play stays separate when you sign back in."
+                    text = "Your account save stays separate from Guest play. Sync before signing out to bring your latest progress to another device. You’ll confirm the switch when you sign in there."
                 )
             },
             confirmButton = {
@@ -1109,86 +1121,58 @@ fun AuthScreen(
         )
     }
 
-    if (showDeleteConfirm) {
+    if (showDeleteConfirm && currentUser != null && hasSavedGuestProgress != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
-            title = {
-                Text(
-                    text = "Delete Cloud Account?",
-                    fontFamily = BricolageFontFamily,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            },
+            title = { Text("Delete cloud account?", fontWeight = FontWeight.Bold) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(
-                        text = "This permanently deletes your cloud account, cloud backup, session records, and leaderboard rank from Firebase."
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable { eraseLocalProgressOnDelete = !eraseLocalProgressOnDelete }
-                            .padding(vertical = 4.dp)
-                            .testTag("auth_delete_erase_local_row")
-                    ) {
-                        Checkbox(
-                            checked = eraseLocalProgressOnDelete,
-                            onCheckedChange = { eraseLocalProgressOnDelete = it }
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = "Also erase local progress on this phone",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                            )
-                            Text(
-                                text = if (eraseLocalProgressOnDelete) {
-                                    if (hasSavedGuestProgress) {
-                                        "Clears this account's local copy; your existing offline Guest save stays untouched."
-                                    } else {
-                                        "Device progress will be reset to a fresh start."
-                                    }
-                                } else if (hasSavedGuestProgress) {
-                                    "This account’s local save will be erased unless you choose to replace the guest save below."
-                                } else {
-                                    "Off: local progress stays on this phone as your offline Guest save."
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                    if (!eraseLocalProgressOnDelete && hasSavedGuestProgress) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { replaceExistingGuestOnDelete = !replaceExistingGuestOnDelete }
-                                .padding(vertical = 4.dp)
-                                .testTag("auth_delete_replace_guest_row")
-                        ) {
-                            Checkbox(
-                                checked = replaceExistingGuestOnDelete,
-                                onCheckedChange = { replaceExistingGuestOnDelete = it }
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Text(
-                                    text = "Replace existing Guest save with this account's progress",
-                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                                )
-                                Text(
-                                    text = if (replaceExistingGuestOnDelete) {
-                                        "Overwrites the offline Guest save with this account's offline progress."
-                                    } else {
-                                        "Keep the existing guest save and erase this account’s local copy."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    currentUser.email?.let { Text(it, fontWeight = FontWeight.Bold) }
+                    Text("This permanently deletes your account, cloud backup, practice history and ranking. You can’t undo it. Copies on other devices may remain.")
+                    Text("Which progress should stay on this phone?", fontWeight = FontWeight.SemiBold)
+                    Column(Modifier.selectableGroup()) {
+                        for (keep in listOf(!hasSavedGuestProgress, hasSavedGuestProgress)) {
+                            val tag = when {
+                                !keep -> "auth_delete_erase_local_row"
+                                hasSavedGuestProgress -> "auth_delete_replace_guest_row"
+                                else -> "auth_delete_keep_local_row"
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .selectable(
+                                        selected = keepAccountSave == keep,
+                                        role = Role.RadioButton,
+                                        onClick = { keepAccountSave = keep }
+                                    )
+                                    .testTag(tag)
+                                    .padding(vertical = 12.dp, horizontal = 6.dp)
+                            ) {
+                                RadioButton(selected = keepAccountSave == keep, onClick = null)
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        when {
+                                            keep && hasSavedGuestProgress -> "Replace Guest progress"
+                                            keep -> "Keep playing as Guest"
+                                            hasSavedGuestProgress -> "Keep existing Guest progress"
+                                            else -> "Start fresh"
+                                        },
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Text(
+                                        when {
+                                            keep && hasSavedGuestProgress -> "Erase the current Guest save and use this account’s local progress instead."
+                                            keep -> "Save this account’s local progress offline on this phone."
+                                            else -> "Erase this account’s progress from this phone, including unsynced changes."
+                                        },
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
                             }
                         }
                     }
@@ -1196,24 +1180,20 @@ fun AuthScreen(
             },
             confirmButton = {
                 TextButton(
+                    enabled = keepAccountSave != null && !isDeletingAccount && !isSyncing,
+                    modifier = Modifier.testTag("auth_delete_confirm_button"),
                     onClick = {
-                        val eraseLocal = eraseLocalProgressOnDelete
-                        val replaceGuest = !eraseLocal && replaceExistingGuestOnDelete
+                        val keep = keepAccountSave ?: return@TextButton
                         showDeleteConfirm = false
-                        onDeleteCloudAccount(eraseLocal, replaceGuest)
+                        onDeleteCloudAccount(!keep, keep && hasSavedGuestProgress)
                     }
                 ) {
-                    Text(
-                        text = "Delete Forever",
-                        color = palette.coralDeep,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("Delete forever", color = if (keepAccountSave != null) palette.coralDeep else Color.Unspecified,
+                        fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showDeleteConfirm = false }) {
-                    Text("Cancel")
-                }
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
             }
         )
     }
@@ -1231,7 +1211,7 @@ fun AuthScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(
-                        text = "Enter your account email and we will send a Firebase password reset link."
+                        text = "Enter the email you used to sign up. If it has a password, check your inbox for a reset link."
                     )
                     OutlinedTextField(
                         value = resetEmail,

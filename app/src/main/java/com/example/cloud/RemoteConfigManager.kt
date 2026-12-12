@@ -1,6 +1,7 @@
 package com.example.cloud
 
 import android.util.Log
+import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.remoteConfig
@@ -19,15 +20,46 @@ data class RemoteFeatureFlags(
     val weeklyLeaderboardEnabled: Boolean = false
 )
 
+// Versioned controls leave older clients on their existing preview defaults.
+private const val CHECKOUT_KEY = "play_checkout_v2_enabled"
+private const val LEAGUE_KEY = "weekly_league_v2_enabled"
+internal const val FLAG_REFRESH_MS = 15 * 60 * 1000L
+
+internal fun RemoteFeatureFlags.forRelease(
+    playPackage: Boolean,
+    fetchedAt: Long,
+    now: Long
+): RemoteFeatureFlags {
+    val fresh = fetchedAt > 0 && now - fetchedAt in 0L..FLAG_REFRESH_MS
+    return copy(
+        storeCurrencyPacksEnabled = playPackage && fresh && storeCurrencyPacksEnabled,
+        weeklyLeaderboardEnabled = fresh && weeklyLeaderboardEnabled
+    )
+}
+
 class RemoteConfigManager {
     private val _flags = MutableStateFlow(RemoteFeatureFlags())
     val flags: StateFlow<RemoteFeatureFlags> = _flags.asStateFlow()
 
+    private var fetchedAt = 0L
+
+    fun activeFlags() = flags.value.forRelease(
+        playPackage = BuildConfig.APPLICATION_ID == "com.byrj.potato",
+        fetchedAt = fetchedAt,
+        now = System.currentTimeMillis()
+    )
+
+    fun closeLaunchControls() {
+        fetchedAt = 0L
+        _flags.value = _flags.value.copy(storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false)
+    }
+
     suspend fun refreshFlags() {
+        _flags.value = activeFlags()
         try {
             val remoteConfig = Firebase.remoteConfig
             val settings = remoteConfigSettings {
-                minimumFetchIntervalInSeconds = 3600L
+                minimumFetchIntervalInSeconds = FLAG_REFRESH_MS / 1000L
             }
             remoteConfig.setConfigSettingsAsync(settings).await()
             remoteConfig.setDefaultsAsync(
@@ -35,18 +67,23 @@ class RemoteConfigManager {
                     "store_banner_tagline" to "Signature themes & boosts",
                     "bonus_coins_multiplier" to 1.0,
                     "season_two_preview_enabled" to false,
-                    "store_currency_packs_enabled" to RemoteFeatureFlags().storeCurrencyPacksEnabled,
-                    "weekly_leaderboard_enabled" to false
+                    CHECKOUT_KEY to RemoteFeatureFlags().storeCurrencyPacksEnabled,
+                    LEAGUE_KEY to false
                 )
             ).await()
-            _flags.value = readFlags(remoteConfig)
-            if (remoteConfig.fetchAndActivate().await()) {
-                _flags.value = readFlags(remoteConfig)
-            }
+            // A successful fetch can return false when the values have not changed.
+            remoteConfig.fetchAndActivate().await()
+            fetchedAt = remoteConfig.info.fetchTimeMillis
+            _flags.value = readFlags(remoteConfig).forRelease(
+                playPackage = BuildConfig.APPLICATION_ID == "com.byrj.potato",
+                fetchedAt = fetchedAt,
+                now = System.currentTimeMillis()
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w("RemoteConfig", "Using cached or default remote flags: ${e.message}")
+            closeLaunchControls()
+            Log.w("RemoteConfig", "Release switches unavailable. Keeping previews closed.")
         }
     }
 
@@ -56,7 +93,7 @@ class RemoteConfigManager {
         bonusCoinsMultiplier = remoteConfig.getDouble("bonus_coins_multiplier")
             .coerceIn(1.0, 5.0),
         seasonTwoPreviewEnabled = remoteConfig.getBoolean("season_two_preview_enabled"),
-        storeCurrencyPacksEnabled = remoteConfig.getBoolean("store_currency_packs_enabled"),
-        weeklyLeaderboardEnabled = remoteConfig.getBoolean("weekly_leaderboard_enabled")
+        storeCurrencyPacksEnabled = remoteConfig.getBoolean(CHECKOUT_KEY),
+        weeklyLeaderboardEnabled = remoteConfig.getBoolean(LEAGUE_KEY)
     )
 }

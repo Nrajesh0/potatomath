@@ -1,6 +1,6 @@
 # Potato Math Privacy Policy
 
-**Last updated December 11, 2026**
+**Last updated December 12, 2026**
 
 Offline by default. Transparent when you sync.
 
@@ -18,14 +18,15 @@ If you choose to create an account or sign in (via Email/Password or Google Sign
 
 - **Account identifiers:** Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (`UID`).
 - **Cloud backup snapshot:** Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, mistakes, wallet ledger balances, claimed chests, and unlocked companions/themes so you can sync and restore your progress across devices.
-- **Public leaderboard profile (when participating):** If you play ranked Weekly Global League challenges, your display nickname, equipped companion/hat/coat, prestige stars, bot rating, division, weekly XP, and best QPM are visible to other signed-in Potato Math players on the weekly leaderboard.
+- **Active installation** To keep one installation active, we receive an app installation key and store its hash with your account ID, sign-in time and session number.
+- **Weekly league** For a ranked sprint, we process question IDs, your answers and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal.
 - **Remote configuration:** When online, the app may fetch non-personal feature flags (such as store banner text or seasonal preview availability) via Firebase Remote Config.
 
 If you stay offline, none of this information leaves your device.
 
 ## 04. In-app purchases & Google Play verification
 
-Optional in-app purchases (such as Gem or Coin packs) are processed securely by **Google Play Billing**. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. When you purchase a pack (requires sign-in so purchased currency can be tied to your account and restored safely across devices), Google Play provides a non-financial purchase token, product ID, order ID, and your account’s obfuscated `UID`. Our server endpoint sends that token to the **Google Play Android Publisher API** to verify purchase state, prevent duplicate token replay using a SHA-256 hash of the token, credit your virtual balance, and reconcile refunds or voided purchases.
+Optional coin and gem packs require sign-in. Google Play handles payment. We do not receive your card or bank details. We send Play a hashed account identifier for new orders. Earlier orders may use your Firebase ID. Our server checks the purchase token, product, quantity, order ID, account and payment status with Google Play to credit packs once and apply refunds. We store raw tokens for pending orders and delivery or refund retries. We keep receipts and token hashes to prevent duplicate credits. After account deletion, retained transaction records have the account and order IDs removed.
 
 ## 05. Third-party services & zero ads
 

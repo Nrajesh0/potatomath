@@ -27,7 +27,11 @@ export async function issueSprint(db: FirestoreRestClient, uid: string, data: Do
     if (!user.exists || user.data()?.deletingAccount === true) {
       throw new ApiError("failed-precondition", "Sync your account before competing.");
     }
-    // Only one current challenge per account. Abandoned runs cannot accumulate.
+    // Protect the current phone through the entire submission window.
+    const active = (await tx.get(`${userPath}/leaderboard_challenges/active`)).data();
+    if (active && !active.result && issuedAtMs - Number(active.issuedAtMs) <= 90_000) {
+      throw new ApiError("failed-precondition", "A ranked run is already active. Finish it or wait up to 90 seconds.");
+    }
     tx.set(`${userPath}/leaderboard_challenges/active`, {
       userId: uid, challengeId, weekKey, issuedAtMs,
       questions: questions.map(({ qid, expectedAnswer }) => ({ qid, expectedAnswer })),
@@ -87,11 +91,8 @@ export async function submitSprint(db: FirestoreRestClient, uid: string, data: D
     if (score.xp > 0) {
       tx.set(row, {
         userId: uid, weekKey, division, weeklyXp, bestQpm,
-        displayName: String(profile.displayName || "Speedster").trim().slice(0, 30),
-        equippedMascotId: String(profile.equippedMascotId || "mascot_pip"),
-        equippedHatId: String(profile.equippedHatId || "hat_none"),
-        equippedColorId: String(profile.equippedColorId || "color_default"),
-        prestigeStars: Number(profile.prestigeStars ?? 0), botElo: Number(profile.botElo ?? 1000),
+        // The alias is generated once per player per week, never supplied by a client.
+        runnerCode: old?.runnerCode ?? crypto.randomUUID().slice(0, 8),
         createdAt: typeof old?.createdAt === "number" ? new Date(old.createdAt) : SERVER_TIMESTAMP, updatedAt: SERVER_TIMESTAMP,
       });
     }
@@ -139,4 +140,50 @@ export async function settlePreviousWeek(db: FirestoreRestClient, now = Date.now
       tx.create(marker, { settledAt: SERVER_TIMESTAMP, weekKey, division });
     });
   }
+}
+
+// Only share the ranked portion, never a caller's own row or prize receipt.
+// Each Worker isolate has at most four current board slices per database.
+function publicScore(row: DocData) {
+  const code = String(row.runnerCode ?? "");
+  return {
+    alias: /^[a-f0-9]{8}$/.test(code) ? "Runner " + code.toUpperCase() : "Runner",
+    division: DIVISIONS.includes(String(row.division)) ? String(row.division) : "Bronze",
+    weeklyXp: Number(row.weeklyXp), bestQpm: Number(row.bestQpm),
+  };
+}
+
+type BoardRow = { owner: string; score: ReturnType<typeof publicScore> };
+const boardCache = new Map<string, { until: number; rows: Promise<BoardRow[]> }>();
+
+export async function readStandings(db: FirestoreRestClient, uid: string, division: unknown, now = Date.now()) {
+  if (division !== "All" && (typeof division !== "string" || !DIVISIONS.includes(division))) {
+    throw new ApiError("invalid-argument", "Choose a league division.");
+  }
+  const week = serverUtcWeekNumber(now);
+  const weekKey = "w_" + week;
+  const key = db.docResourceName("weekly_leaderboard") + "/" + weekKey + "/" + division;
+  for (const [id, entry] of boardCache) if (entry.until <= now) boardCache.delete(id);
+  let shared = boardCache.get(key);
+  if (!shared) {
+    const filters = [{field: "weekKey", op: "EQUAL" as const, value: weekKey}];
+    if (division !== "All") filters.push({field: "division", op: "EQUAL", value: division});
+    const rows = db.queryCollection("weekly_leaderboard", filters, 50, undefined, ["weeklyXp", "bestQpm"])
+      .then(docs => docs.map(doc => ({ owner: String(doc.data()!.userId), score: publicScore(doc.data()!) })));
+    shared = {until: now + 60_000, rows};
+    boardCache.set(key, shared);
+    rows.catch(() => { if (boardCache.get(key)?.rows === rows) boardCache.delete(key); });
+  }
+  const [rows, [own, prize]] = await Promise.all([shared.rows, db.batchGet([
+    "weekly_leaderboard/" + weekKey + "_" + uid, "users/" + uid + "/currency_events/league_w_" + (week - 1),
+  ])]);
+  const receipt = prize.data();
+  return {
+    weekKey, refreshAfterMillis: Math.max(1000, Math.min(shared.until - now, (week + 1) * WEEK_MS - 259200000 - now)),
+    entries: rows.map(({owner, score}) => ({ ...score, isMe: owner === uid })),
+    own: own.exists ? publicScore(own.data()!) : null,
+    prize: receipt?.sourceType === "LEAGUE_PRIZE" ? {
+      division: receipt.division, rank: receipt.rank, coins: receipt.coinsDelta, gems: receipt.gemsDelta,
+    } : null,
+  };
 }

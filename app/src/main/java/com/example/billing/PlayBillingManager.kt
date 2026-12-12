@@ -64,6 +64,8 @@ data class BillingUiState(
     val isPurchasingProductId: String? = null,
     val offers: Map<String, StoreProductOffer> = emptyMap(),
     val pendingProductIds: Set<String> = emptySet(),
+    val verifyingProductIds: Set<String> = emptySet(),
+    val ordersUnavailable: Boolean = false,
     val refundedNotice: String? = null,
     val statusNotice: String? = null
 ) {
@@ -72,6 +74,7 @@ data class BillingUiState(
 
     fun canStartCheckout(productId: String): Boolean =
         !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
+            !ordersUnavailable && productId !in verifyingProductIds &&
             productId !in pendingProductIds && hasLiveOffer(productId)
 }
 
@@ -227,26 +230,15 @@ class PlayBillingManager(
         it.isNotBlank() && it == Firebase.auth.currentUser?.uid
     }
 
-    private fun Purchase.belongsTo(uid: String) = accountIdentifiers?.obfuscatedAccountId == uid
+    private fun playAccountId(uid: String) = "p1." + sha256Hex("potatomath:play:v1:$uid").take(60)
 
-    fun refreshPurchases() {
-        val uid = activeAccount() ?: return
-        if (!billingClient.isReady) return
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP)
-            .build()
-        billingClient.queryPurchasesAsync(params) { result, purchases ->
-            if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                if (activeAccount() != uid) return@queryPurchasesAsync
-                val owned = purchases.filter { it.belongsTo(uid) }
-                val livePendingIds = owned
-                    .filter { it.purchaseState == Purchase.PurchaseState.PENDING }
-                    .mapNotNull { it.products.firstOrNull() }
-                    .toSet()
-                _uiState.value = _uiState.value.copy(pendingProductIds = livePendingIds)
-                owned.forEach { handlePurchase(it) }
-            }
-        }
+    private fun Purchase.belongsTo(uid: String): Boolean {
+        val id = accountIdentifiers?.obfuscatedAccountId ?: return false
+        return id == playAccountId(uid) || id == uid // Legacy orders
+    }
+
+    private fun refreshPurchases() {
+        scope.launch { refreshAndGetOwnedInAppPurchases() }
     }
 
     suspend fun refreshAndGetOwnedInAppPurchases(): List<Pair<String, String>> {
@@ -255,53 +247,29 @@ class PlayBillingManager(
         val params = QueryPurchasesParams.newBuilder()
             .setProductType(BillingClient.ProductType.INAPP)
             .build()
-        return suspendCancellableCoroutine { cont ->
-            billingClient.queryPurchasesAsync(params) { result, purchases ->
-                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                    if (activeAccount() != uid) {
-                        if (cont.isActive) cont.resume(emptyList())
-                        return@queryPurchasesAsync
-                    }
-                    val owned = purchases.filter { it.belongsTo(uid) }
-                    val livePendingIds = owned
-                        .filter { it.purchaseState == Purchase.PurchaseState.PENDING }
-                        .mapNotNull { it.products.firstOrNull() }
-                        .toSet()
-                    _uiState.value = _uiState.value.copy(pendingProductIds = livePendingIds)
-                    owned.forEach { handlePurchase(it) }
-                    val mapped = owned.mapNotNull { p ->
-                        val pid = p.products.firstOrNull() ?: return@mapNotNull null
-                        pid to p.purchaseToken
-                    }
-                    if (cont.isActive) cont.resume(mapped)
-                } else {
-                    if (cont.isActive) cont.resume(emptyList())
-                }
+        val purchases = suspendCancellableCoroutine<List<Purchase>?> { cont ->
+            billingClient.queryPurchasesAsync(params) { result, rows ->
+                if (cont.isActive) cont.resume(
+                    if (result.responseCode == BillingClient.BillingResponseCode.OK) rows else null
+                )
             }
         }
-    }
-
-    suspend fun getOwnedInAppPurchases(): List<Pair<String, String>> {
-        val uid = activeAccount() ?: return emptyList()
-        if (!billingClient.isReady) return emptyList()
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP)
-            .build()
-        return suspendCancellableCoroutine { cont ->
-            billingClient.queryPurchasesAsync(params) { result, purchases ->
-                if (!cont.isActive) return@queryPurchasesAsync
-                if (result.responseCode == BillingClient.BillingResponseCode.OK) {
-                    val mapped = purchases.mapNotNull { p ->
-                        if (activeAccount() != uid || !p.belongsTo(uid)) return@mapNotNull null
-                        val pid = p.products.firstOrNull() ?: return@mapNotNull null
-                        pid to p.purchaseToken
-                    }
-                    cont.resume(mapped)
-                } else {
-                    cont.resume(emptyList())
-                }
-            }
+        if (activeAccount() != uid) return emptyList()
+        if (purchases == null) {
+            // Keep existing pending orders visible and offer a retry before another sale.
+            _uiState.value = _uiState.value.copy(ordersUnavailable = true)
+            return emptyList()
         }
+        val owned = purchases.filter { it.belongsTo(uid) }
+        fun productsIn(state: Int) = owned.filter { it.purchaseState == state }
+            .mapNotNull { it.products.firstOrNull() }.toSet()
+        _uiState.value = _uiState.value.copy(
+            ordersUnavailable = false,
+            pendingProductIds = productsIn(Purchase.PurchaseState.PENDING),
+            verifyingProductIds = productsIn(Purchase.PurchaseState.PURCHASED)
+        )
+        owned.forEach { handlePurchase(it) }
+        return owned.mapNotNull { p -> p.products.firstOrNull()?.let { it to p.purchaseToken } }
     }
 
     fun updatePendingFromReconcile(pendingIds: Set<String>, refundedCount: Int) {
@@ -390,7 +358,7 @@ class PlayBillingManager(
     }
 
     fun launchPurchase(activity: Activity?, productId: String) {
-        if (_uiState.value.isPurchasingProductId != null || productId in _uiState.value.pendingProductIds) return
+        if (!_uiState.value.canStartCheckout(productId)) return
         val uid = activeAccount()
         if (uid.isNullOrBlank()) {
             onRequireSignIn()
@@ -424,7 +392,7 @@ class PlayBillingManager(
 
         val flowParams = BillingFlowParams.newBuilder()
             .setProductDetailsParamsList(listOf(productDetailsParams))
-            .setObfuscatedAccountId(uid)
+            .setObfuscatedAccountId(playAccountId(uid))
             .build()
 
         _uiState.value = _uiState.value.copy(isPurchasingProductId = productId)
@@ -513,6 +481,7 @@ class PlayBillingManager(
         if (purchase.purchaseState != Purchase.PurchaseState.PURCHASED) return
 
         if (!processingTokens.add(purchase.purchaseToken)) return
+        _uiState.value = _uiState.value.copy(verifyingProductIds = _uiState.value.verifyingProductIds + productId)
 
         scope.launch {
             try {
@@ -539,6 +508,9 @@ class PlayBillingManager(
                         "Google Play returned a different receipt."
                     }
 
+                    if (isPending || isRefunded) {
+                        _uiState.value = _uiState.value.copy(verifyingProductIds = _uiState.value.verifyingProductIds - productId)
+                    }
                     if (isPending) {
                         _uiState.value = _uiState.value.copy(
                             pendingProductIds = _uiState.value.pendingProductIds + productId
@@ -587,7 +559,7 @@ class PlayBillingManager(
                         catalogPack.amountLabel
                     }
 
-                    // Persist locally BEFORE consuming so an interrupted consume never causes loss or double-credit.
+                    // The Worker owns delivery. Fall back locally only if confirmation was missed.
                     val newlyCreditedLocally = onPersistVerifiedPurchase(
                         tokenHash,
                         productId,
@@ -601,31 +573,33 @@ class PlayBillingManager(
                         alreadyCreditedOnServer
                     )
 
+                    _uiState.value = _uiState.value.copy(verifyingProductIds = _uiState.value.verifyingProductIds - productId)
+                    if (data["consumed"] == true) return@serial null
                     Triple(alreadyCreditedOnServer, newlyCreditedLocally, label)
                 } ?: return@launch
                 val consumeResult = consumePurchaseToken(purchase.purchaseToken)
                 val consumeOk = consumeResult.responseCode == BillingClient.BillingResponseCode.OK ||
                     consumeResult.responseCode == BillingClient.BillingResponseCode.ITEM_NOT_OWNED
                 if (!consumeOk) {
-                    onBillingMessage("Purchase saved to account; finalizing Play delivery (${consumeResult.responseCode}).")
+                    onBillingMessage("Your pack is saved. Google Play is finishing delivery.")
                 } else if (alreadyCreditedOnServer && !newlyCreditedLocally) {
                     onBillingMessage("Finalized pending Play delivery for $label.")
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WorkerApiException) {
-                Log.w(TAG, "Server verification error for $productId (${e.code}): ${e.message}")
+                Log.w(TAG, "Server verification error for $productId (${e.code})")
                 val message = when (e.code) {
                     "permission-denied" ->
                         "This purchase belongs to a different account."
                     "unauthenticated" ->
                         "Sign in to verify your purchase."
-                    else -> "Purchase verification pending — please retry in a moment."
+                    else -> "Checking your purchase. Reopen the app online. Please don’t buy again."
                 }
                 onBillingMessage(message)
             } catch (e: Exception) {
-                Log.w(TAG, "Server verification error for $productId: ${e.message}")
-                onBillingMessage("Purchase verification is pending. Please try again later.")
+                Log.w(TAG, "Server verification error for $productId")
+                onBillingMessage("Checking your purchase. Reopen the app online. Please don’t buy again.")
             } finally {
                 processingTokens.remove(purchase.purchaseToken)
             }

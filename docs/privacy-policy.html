@@ -116,7 +116,7 @@
     <div class="badge">Privacy Policy</div>
     <h1>Potato Math</h1>
     <p class="lead">Offline by default. Transparent when you sync.</p>
-    <p class="meta">Last updated December 11, 2026</p>
+    <p class="meta">Last updated December 12, 2026</p>
 
     <section>
       <h2><span>01</span> About this policy &amp; offline-first promise</h2>
@@ -133,7 +133,8 @@
       <p>If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore). When signed in, we collect and store:</p>
       <ul>
         <li><strong>Account identifiers:</strong> Your email address, display nickname, and unique Firebase authentication ID (UID).</li>
-        <li><strong>Weekly league:</strong> When you choose a ranked sprint, the server grades your answers. Other signed-in players can see your nickname, avatar, prestige stars, bot rating, division, weekly XP and best pace. Offline practice does not publish scores.</li>
+        <li><strong>Active installation</strong> To keep one installation active, we receive an app installation key and store its hash with your account ID, sign-in time and session number.</li>
+        <li><strong>Weekly league</strong> For a ranked sprint, we process question IDs, your answers and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal.</li>
         <li><strong>Cloud backup snapshot:</strong> Your streaks, quest progress, scores, arena rating, currency balances, and unlocked companions/themes so you can sync and restore your progress across devices.</li>
       </ul>
       <p style="margin-top: 10px;">If you stay offline, none of this information leaves your device.</p>
@@ -141,7 +142,7 @@
 
     <section>
       <h2><span>04</span> In-app purchases &amp; billing</h2>
-      <p>Optional in-app purchases (such as Gem or Coin packs) are processed securely by <strong>Google Play Billing</strong>. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. When you complete a purchase, Google Play sends us only a non-financial purchase token, product ID, and order ID so the app can verify your purchase and deliver your in-game items.</p>
+      <p>Optional coin and gem packs require sign-in. Google Play handles payment. We do not receive your card or bank details. We send Play a hashed account identifier for new orders. Earlier orders may use your Firebase ID. Our server checks the purchase token, product, quantity, order ID, account and payment status with Google Play to credit packs once and apply refunds. We store raw tokens for pending orders and delivery or refund retries. We keep receipts and token hashes to prevent duplicate credits. After account deletion, retained transaction records have the account and order IDs removed.</p>
     </section>
 
     <section>

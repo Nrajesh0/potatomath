@@ -248,8 +248,9 @@ fun NumSparkApp(
     val requestedVaultCategory by appViewModel.requestedVaultCategory.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    var clockRevision by remember { mutableStateOf(0) }
     loadedProfile?.let { saved ->
-        LaunchedEffect(saved.reminderEnabled, saved.reminderHour, saved.reminderMinute) {
+        LaunchedEffect(saved.reminderEnabled, saved.reminderHour, saved.reminderMinute, clockRevision) {
             if (saved.reminderEnabled) {
                 DailyReminderScheduler.scheduleDailyReminder(context, saved.reminderHour, saved.reminderMinute)
             } else {
@@ -266,9 +267,6 @@ fun NumSparkApp(
     val remoteConfigManager = remember { RemoteConfigManager() }
     val remoteFlags by remoteConfigManager.flags.collectAsStateWithLifecycle()
 
-    LaunchedEffect(Unit) {
-        remoteConfigManager.refreshFlags()
-    }
 
     val cloudViewModel: CloudAccountViewModel? = if (currentUser != null) {
         val uid = currentUser.uid
@@ -283,10 +281,7 @@ fun NumSparkApp(
                                 localDao = repository.localDao,
                                 accountUid = uid
                             ),
-                            leaderboardRepository = LeaderboardRepository(
-                                context = context.applicationContext,
-                                localDao = repository.localDao
-                            ),
+                            leaderboardRepository = LeaderboardRepository(context.applicationContext),
                             currentUserId = uid
                         )
                     }
@@ -301,6 +296,8 @@ fun NumSparkApp(
         ?: remember { mutableStateOf(false) })
     val lastSyncSummary by (cloudViewModel?.lastSyncSummary?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
+    val syncPending by (cloudViewModel?.retryNeeded?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
     val cloudSyncMessage by (cloudViewModel?.syncMessage?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
     val pendingAccountSwitch by (cloudViewModel?.pendingAccountSwitch?.collectAsStateWithLifecycle()
@@ -354,11 +351,13 @@ fun NumSparkApp(
         }
     }.collectAsStateWithLifecycle(initialValue = false)
 
+    var resumeGeneration by remember { mutableStateOf(0) }
     // Debounced auto-sync when connectivity returns or a saved profile changes while signed in;
     // paused whenever an account switch, conflict resolution, overspend selection, or delete is active.
     LaunchedEffect(
         cloudViewModel,
         internetAvailable,
+        resumeGeneration,
         pendingAccountSwitch,
         pendingConflict,
         overspendConflict,
@@ -377,6 +376,13 @@ fun NumSparkApp(
             delay(8000L)
             cloudViewModel.isSyncing.first { !it }
             cloudViewModel.syncNow(silent = true)
+            for (waitMillis in listOf(30_000L, 90_000L)) {
+                cloudViewModel.isSyncing.first { !it }
+                if (!cloudViewModel.retryNeeded.value) break
+                delay(waitMillis)
+                if (!cloudViewModel.retryNeeded.value) break
+                cloudViewModel.syncNow(silent = true)
+            }
         }
     }
 
@@ -432,7 +438,19 @@ fun NumSparkApp(
 
     val today by appViewModel.calendarDay.collectAsStateWithLifecycle()
     val lifecycleOwner = LocalLifecycleOwner.current
-    LaunchedEffect(lifecycleOwner, appViewModel) {
+    LaunchedEffect(lifecycleOwner, remoteConfigManager, internetAvailable) {
+        if (!internetAvailable) {
+            remoteConfigManager.closeLaunchControls()
+            return@LaunchedEffect
+        }
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                remoteConfigManager.refreshFlags()
+                delay(com.example.cloud.FLAG_REFRESH_MS)
+            }
+        }
+    }
+    LaunchedEffect(lifecycleOwner, appViewModel, clockRevision) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 appViewModel.refreshCalendarDay()
@@ -452,7 +470,7 @@ fun NumSparkApp(
     DisposableEffect(context, appViewModel) {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                appScope.launch { appViewModel.refreshCalendarDay() }
+                clockRevision++
             }
         }
         val filter = IntentFilter().apply {
@@ -468,6 +486,7 @@ fun NumSparkApp(
     DisposableEffect(lifecycleOwner, currentUser?.uid, cloudViewModel, billingManager) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                resumeGeneration++
                 appScope.launch { appViewModel.refreshCalendarDay() }
                 if (currentUser != null) {
                     cloudViewModel?.refreshEmailVerification(force = false)
@@ -614,8 +633,16 @@ fun NumSparkApp(
         }
 
         fun navigateTab(route: String) {
-            if (currentRoute == route) return
+            if (navController.currentDestination?.route == route) return
             SoundEffectEngine.playTap()
+            // Home already sits below the selected tab. Restoring by the start
+            // destination can bring back the very tab we just popped.
+            if (route == ROUTE_HOME) {
+                if (!navController.popBackStack(ROUTE_HOME, inclusive = false, saveState = true)) {
+                    navController.navigate(ROUTE_HOME) { launchSingleTop = true }
+                }
+                return
+            }
             navController.navigate(route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
@@ -1157,7 +1184,9 @@ fun NumSparkApp(
                                 leagueAccount = cloudViewModel,
                                 emailVerified = emailVerified == true,
                                 onStartRanked = {
-                                    launchGame(GameMode.SPEED_DRILL, Difficulty.MEDIUM, 60, OperationType.MIXED, "weekly_ranked")
+                                    if (remoteConfigManager.activeFlags().weeklyLeaderboardEnabled && emailVerified == true && currentUser != null) {
+                                        launchGame(GameMode.SPEED_DRILL, Difficulty.MEDIUM, 60, OperationType.MIXED, "weekly_ranked")
+                                    }
                                 },
                                 onOpenSettings = openSettings
                             )
@@ -1202,7 +1231,9 @@ fun NumSparkApp(
                                 remoteFlags = remoteFlags,
                                 isSignedIn = currentUser != null,
                                 onPurchasePack = { activity, productId ->
-                                    billingManager.launchPurchase(activity, productId)
+                                    if (remoteConfigManager.activeFlags().storeCurrencyPacksEnabled) {
+                                        billingManager.launchPurchase(activity, productId)
+                                    }
                                 },
                                 onRetryBilling = billingManager::start,
                                 onDismissRefundNotice = billingManager::dismissRefundedNotice,
@@ -1258,17 +1289,22 @@ fun NumSparkApp(
                             val initialMode = AuthMode.entries.firstOrNull {
                                 it.name == entry.arguments?.getString("mode")
                             } ?: AuthMode.LOGIN
-                            val lastSyncLabel = lastSyncSummary?.let { summary ->
-                                "Synced Lv ${summary.level} · ${summary.questCount} quests"
+                            val lastSyncLabel = if (syncPending) "Sync pending · Retry when online" else lastSyncSummary?.let { summary ->
+                                "Last sync · Lv ${summary.level} · ${summary.questCount} quests"
                             }
-                            var hasSavedGuestProgress by remember { mutableStateOf(false) }
-                            LaunchedEffect(currentUser?.uid) {
+                            var hasSavedGuestProgress by remember(currentUser?.uid) { mutableStateOf<Boolean?>(null) }
+                            var guestCheckFailed by remember(currentUser?.uid) { mutableStateOf(false) }
+                            var guestCheckAttempt by remember { mutableStateOf(0) }
+                            LaunchedEffect(currentUser?.uid, guestCheckAttempt) {
                                 hasSavedGuestProgress = if (currentUser != null) {
                                     runCatching {
                                         com.example.data.local.NumSparkDatabase.hasSavedGuestProgress(context)
-                                    }.getOrDefault(false)
+                                    }.onFailure {
+                                        if (it is kotlinx.coroutines.CancellationException) throw it
+                                        guestCheckFailed = true
+                                    }.getOrNull()
                                 } else {
-                                    false
+                                    null
                                 }
                             }
                             AuthScreen(
@@ -1282,6 +1318,10 @@ fun NumSparkApp(
                                 authNotice = authNotice,
                                 lastSyncLabel = lastSyncLabel,
                                 hasSavedGuestProgress = hasSavedGuestProgress,
+                                onRetryGuestCheck = if (guestCheckFailed) ({
+                                    guestCheckFailed = false
+                                    guestCheckAttempt++
+                                }) else null,
                                 weeklyLeaderboardEnabled = remoteFlags.weeklyLeaderboardEnabled,
                                 onGoogleSignIn = onGoogleSignIn@{
                                     if (isSigningIn || Firebase.auth.currentUser != null) return@onGoogleSignIn
@@ -1296,7 +1336,6 @@ fun NumSparkApp(
                                             isSigningIn = false
                                             authError = null
                                             authNotice = null
-                                            appViewModel.showToast("Signed in with Google")
                                         },
                                         onAuthError = { err ->
                                             isSigningIn = false
@@ -1320,7 +1359,6 @@ fun NumSparkApp(
                                             isSigningIn = false
                                             authError = null
                                             authNotice = null
-                                            appViewModel.showToast("Signed in with Email")
                                         },
                                         onAuthError = { err ->
                                             isSigningIn = false
@@ -1463,10 +1501,7 @@ fun NumSparkApp(
                             val resolvedParam = paramArg.takeIf { it != "none" }
 
                             val leaderboardRepo = remember(context, repository.localDao) {
-                                LeaderboardRepository(
-                                    context = context.applicationContext,
-                                    localDao = repository.localDao
-                                )
+                                LeaderboardRepository(context.applicationContext)
                             }
                             val sessionVm: GameSessionViewModel = viewModel(
                                 viewModelStoreOwner = entry,
@@ -1481,6 +1516,7 @@ fun NumSparkApp(
                             )
 
                             LaunchedEffect(entry.id) {
+                                if (sessionVm.hasStarted) return@LaunchedEffect
                                 val assistActive = mode == GameMode.QUEST && resolvedParam != null &&
                                     questProgress[resolvedParam]?.let { it.starsEarned == 0 && it.consecutiveFailures >= 3 } == true
                                 sessionVm.startSession(
@@ -1678,6 +1714,7 @@ fun NumSparkApp(
                     conflict = activeConflict,
                     resolvingStrategy = resolvingConflictStrategy,
                     errorMessage = conflictResolveError,
+                    onSignOut = { signOutGoogleAccount(credentialManager, appScope) },
                     onResolve = { strategy -> cloudViewModel?.resolveConflict(strategy) }
                 )
             }
@@ -1722,30 +1759,32 @@ fun NumSparkApp(
 
             // Held / Quarantined Currency Notice Dialog
             val activeHeldNotice = heldCurrencyNotice
-            if (activeHeldNotice != null) {
+            if (activeHeldNotice != null && overspendConflict.isEmpty()) {
+                val refund = activeHeldNotice.refundDebtCoins > 0 || activeHeldNotice.refundDebtGems > 0
+                val otherCoins = (activeHeldNotice.heldCoins - activeHeldNotice.refundDebtCoins).coerceAtLeast(0)
+                val otherGems = (activeHeldNotice.heldGems - activeHeldNotice.refundDebtGems).coerceAtLeast(0)
                 AlertDialog(
                     onDismissRequest = { cloudViewModel?.dismissHeldCurrencyNotice() },
                     modifier = Modifier.testTag("dialog_held_currency"),
                     title = {
                         Text(
-                            text = "Currency Held for Review",
+                            text = if (refund) "Google Play refund" else "Rewards under review",
                             fontFamily = BricolageFontFamily,
                             fontWeight = FontWeight.ExtraBold
                         )
                     },
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(activeHeldNotice.reason)
-                            Text(
-                                text = "Held: ${activeHeldNotice.heldCoins} Coins · ${activeHeldNotice.heldGems} Gems",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "All of your XP, completed quests, streaks, and learning stats remain safely saved.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (refund) {
+                                Text("You spent some currency before the refund. Spending is paused while rewards cover the difference.")
+                                Text("Left to cover: ${activeHeldNotice.refundDebtCoins} coins · ${activeHeldNotice.refundDebtGems} gems",
+                                    fontWeight = FontWeight.Bold)
+                                Text("Keep practicing and sync your rewards. You don’t need to buy anything.")
+                            }
+                            if (otherCoins > 0 || otherGems > 0) {
+                                Text("Under review: $otherCoins coins · $otherGems gems", fontWeight = FontWeight.Bold)
+                                Text("These rewards are separate from your available balance. You can keep practicing.")
+                            }
                         }
                     },
                     confirmButton = {
@@ -1771,7 +1810,7 @@ fun NumSparkApp(
                     modifier = Modifier.testTag("dialog_overspend_conflict"),
                     title = {
                         Text(
-                            text = "Resolve Multi-Device Spending",
+                            text = "Review recent spending",
                             fontFamily = BricolageFontFamily,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -1782,13 +1821,13 @@ fun NumSparkApp(
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
-                                text = "Purchases made across your devices exceeded your available coins or gems. Select one or more unlocks below to return and rebalance your wallet:"
+                                text = "Your recent spending went over your balance. Choose which unlocks to return. This restores in-game currency only."
                             )
                             overspendConflict.forEach { spendItem ->
                                 val isChecked = spendItem.eventId in selectedRevertIds
                                 val costParts = buildList {
-                                    if (spendItem.coinsDelta < 0) add("${-spendItem.coinsDelta} Coins")
-                                    if (spendItem.gemsDelta < 0) add("${-spendItem.gemsDelta} Gems")
+                                    if (spendItem.coinsDelta > 0) add("${spendItem.coinsDelta} Coins")
+                                    if (spendItem.gemsDelta > 0) add("${spendItem.gemsDelta} Gems")
                                 }.joinToString(" · ")
                                 Row(
                                     modifier = Modifier
@@ -1825,7 +1864,7 @@ fun NumSparkApp(
                                         )
                                         if (costParts.isNotEmpty()) {
                                             Text(
-                                                text = "Refunds $costParts",
+                                                text = "Returns $costParts",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )
@@ -1986,7 +2025,7 @@ fun NumSparkApp(
                         ) {
                             Text(
                                 text = when {
-                                    isReauthenticating -> "Deleting..."
+                                    isReauthenticating -> "Verifying…"
                                     usesPasswordAuth -> "Verify & Delete"
                                     else -> "Verify with Google & Delete"
                                 },

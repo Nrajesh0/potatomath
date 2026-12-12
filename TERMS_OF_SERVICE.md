@@ -1,6 +1,6 @@
 # Potato Math Terms of Service
 
-**Last updated December 11, 2026**
+**Last updated December 12, 2026**
 
 Clear rules for offline practice, cloud accounts, and Play Store purchases.
 
@@ -14,7 +14,7 @@ By Rj grants you a personal, non-exclusive, non-transferable, revocable license 
 
 - Reverse engineer, decompile, or tamper with the app, Firestore rules, or API endpoints;
 - Automate, script, or forge gameplay sessions, currency events, purchase tokens, or leaderboard scores;
-- Impersonate others or use offensive, abusive, or misleading display names on the Weekly Global League leaderboard.
+- Impersonate other players or interfere with fair ranking.
 
 ## 03. Optional cloud accounts
 
@@ -26,7 +26,7 @@ Spark Coins, Spark Gems, companions, coats, hats, visual effects, titles, streak
 
 ## 05. In-app purchases, refunds & chargebacks
 
-Optional Gem and Coin packs are offered through **Google Play Billing** and are subject to Google Play’s Terms of Service and refund policies. Signing into a cloud account is required before purchasing so verified packs can be credited safely and restored across devices. Consumable packs are credited after server-side verification with Google Play. If a purchase is canceled, voided, or refunded through Google Play, the corresponding virtual currency will be deducted from your account; if those coins or gems have already been spent, conflicting unlocks may be rolled back or held until reconciled.
+Optional Gem and Coin packs are offered through **Google Play Billing** and are subject to Google Play’s Terms of Service and refund policies. Signing into a cloud account is required before purchasing so verified packs can be credited safely and restored across devices. Consumable packs are credited after server-side verification with Google Play. We deduct the currency from a canceled, voided or refunded pack only if it was credited. If you already spent it, spending pauses until your balance recovers. You can keep practicing and sync earned rewards to cover the difference. No new purchase is required.
 
 ## 06. Fair play, wallet verification & leaderboards
 

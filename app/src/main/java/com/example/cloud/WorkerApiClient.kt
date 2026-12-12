@@ -45,13 +45,15 @@ object WorkerApiClient {
         val initialToken = user.getIdToken(false).await()?.token
             ?: throw WorkerApiException("unauthenticated", "Missing authentication token.")
         checkAccount()
-        var response = executePost(cleanBase, functionName, initialToken, payload)
+        val requestData = payload + ("deviceKey" to withContext(Dispatchers.IO) { DeviceSession.key(user.uid) })
+        checkAccount()
+        var response = executePost(cleanBase, functionName, initialToken, requestData)
         checkAccount()
         if (response.statusCode == 401) {
             val refreshedToken = user.getIdToken(true).await()?.token
             checkAccount()
             if (!refreshedToken.isNullOrBlank() && refreshedToken != initialToken) {
-                response = executePost(cleanBase, functionName, refreshedToken, payload)
+                response = executePost(cleanBase, functionName, refreshedToken, requestData)
                 checkAccount()
             }
         }

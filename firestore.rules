@@ -12,7 +12,15 @@ service cloud.firestore {
     }
 
     function isOwner(userId) {
-      return isSignedIn() && request.auth.uid == userId;
+      let session = /databases/$(database)/documents/device_sessions/$(userId);
+      return isSignedIn() && request.auth.uid == userId &&
+        (!exists(session) || get(session).data.authTime == request.auth.token.get('auth_time', -1));
+    }
+
+    // Only the Worker can replace this marker. A displaced phone must still
+    // be able to observe the change and sign out on reconnect.
+    match /device_sessions/{userId} {
+      allow get: if isSignedIn() && request.auth.uid == userId;
     }
 
     function isAccountNotDeleting(userId) {
@@ -483,11 +491,9 @@ service cloud.firestore {
         allow create, update, delete: if false;
       }
 
-      // Server-only pending Google Play purchase tracker; owner read-only
+      // Raw Play tokens are used only by the Worker.
       match /pending_purchases/{tokenHash} {
-        allow get: if isOwner(userId) && isValidId(tokenHash);
-        allow list: if isOwner(userId);
-        allow create, update, delete: if false;
+        allow read, write: if false;
       }
 
       // Server-only single-claim registry and per-user rate limit buckets
@@ -516,11 +522,9 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
-    // Weekly leaderboard is readable by signed-in players, written/deleted exclusively by the Worker
+    // Includes private user IDs. The Worker returns a limited view with weekly aliases.
     match /weekly_leaderboard/{entryId} {
-      allow get: if isSignedIn() && isValidId(entryId);
-      allow list: if isSignedIn() && request.query.limit != null && request.query.limit <= 50;
-      allow create, update, delete: if false;
+      allow read, write: if false;
     }
   }
 }

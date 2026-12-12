@@ -29,6 +29,7 @@ import com.example.billing.StorePackCatalog
 import com.example.billing.StoreProductOffer
 import com.example.billing.buildOfferDiscountDisplay
 import com.example.cloud.RemoteFeatureFlags
+import com.example.cloud.forRelease
 import com.example.cloud.UserCloudBackup
 import com.example.cloud.isSameProgressSnapshot
 import com.example.cloud.isValidEmailFormat
@@ -375,6 +376,16 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun unresolvedSpendingStopsFurtherCurrencyDeductions() = runBlocking {
+        repo.ensureInitialized()
+        val p = dao.currentProfile().copy(sparkCoins = 5000, streakFreezes = 0, pendingSpendConflict = true)
+        dao.upsertProfile(p)
+        assertFalse(repo.buyStreakFreeze().first)
+        assertFalse(repo.buyPrestigeStar().first)
+        assertEquals(p, dao.currentProfile())
+    }
+
+    @Test
     fun buyStreakFreeze_respectsCostAndMaxCap() = runBlocking {
         dao.upsertProfile(
             UserProfileEntity(
@@ -405,6 +416,30 @@ class NumSparkRepositoryTest {
         assertFalse(ok3)
         assertEquals(0, dao.currentProfile().streakFreezes)
         assertEquals(GameCatalog.STREAK_FREEZE_COST - 10, dao.currentProfile().sparkCoins)
+    }
+
+    @Test
+    fun dailyChestUsesCurrentProgressAndCatalogAmountsOnlyOnce() = runBlocking {
+        repo.ensureInitialized()
+        val initial = dao.currentProfile()
+        dao.upsertProfile(initial.copy(dailyWorkoutEpochDay = repo.currentEpochDay() - 1, dailyWorkoutStepsMask = 7))
+        assertFalse(repo.claimDailyMilestoneChest(1, 30, 35))
+        repo.markDailyWorkoutStep(1)
+        assertFalse(repo.claimDailyMilestoneChest(2, 50, 60))
+        assertFalse(repo.claimDailyMilestoneChest(1, 100, 35))
+        assertTrue(repo.claimDailyMilestoneChest(1, 30, 35))
+        assertFalse(repo.claimDailyMilestoneChest(1, 30, 35))
+        assertEquals(initial.sparkCoins + 30, dao.currentProfile().sparkCoins)
+        assertEquals(initial.xp + 35, dao.currentProfile().xp)
+    }
+
+    @Test
+    fun yesterdayMissionCannotBeClaimedAfterRollover() = runBlocking {
+        repo.ensureInitialized()
+        val mission = dao.getMissionsOnce(repo.currentEpochDay(), "DAILY").first()
+        val expired = mission.copy(epochDay = mission.epochDay - 1, currentCount = mission.targetCount)
+        dao.upsertDailyMission(expired)
+        assertFalse(repo.claimMission(expired))
     }
 
     @Test
@@ -784,6 +819,10 @@ class NumSparkRepositoryTest {
         dao.upsertProfile(dao.currentProfile().copy(level = 6, xp = 1_500))
         val chest = GameCatalog.activeChapterChests.first()
         assertEquals(10, chest.rewardGems)
+        assertFalse(repo.claimChapterChest(chest))
+        GameCatalog.activeQuestNodes.filter { it.chapter == chest.chapter }.forEach {
+            dao.upsertQuestProgress(QuestProgressEntity(it.id, 3, 1000, 100))
+        }
         assertTrue(repo.claimChapterChest(chest))
         assertEquals(10, dao.currentProfile().sparkGems)
 
@@ -1209,9 +1248,11 @@ class NumSparkRepositoryTest {
         assertTrue(repo.completeOnboarding("Solver", 10, false, 19, 0))
         assertTrue(repo.highFiveMascot().first)
         assertFalse(repo.highFiveMascot().first)
+        val xpBeforeReplay = dao.currentProfile().xp
         repo.resetOnboardingForReplay()
         assertTrue(repo.completeOnboarding("Solver", 10, false, 19, 0))
 
+        assertEquals(xpBeforeReplay, dao.currentProfile().xp)
         val rewards = repo.pendingCurrencyEvents().filter {
             it.sourceType == "ONBOARDING_WELCOME" || it.sourceType == "HIGH_FIVE"
         }
@@ -1226,6 +1267,10 @@ class NumSparkRepositoryTest {
         assertTrue(repo.buyStreakFreeze().first)
 
         val chest = GameCatalog.activeChapterChests.first()
+        assertFalse(repo.claimChapterChest(chest))
+        GameCatalog.activeQuestNodes.filter { it.chapter == chest.chapter }.forEach {
+            dao.upsertQuestProgress(QuestProgressEntity(it.id, 3, 1000, 100))
+        }
         assertTrue(repo.claimChapterChest(chest))
         assertFalse("Duplicate chest claim must be rejected", repo.claimChapterChest(chest))
 
@@ -1585,6 +1630,19 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun remoteControlsAreIndependentAndExpiredFlagsCloseBothFeatures() {
+        val checkout = RemoteFeatureFlags(storeCurrencyPacksEnabled = true)
+        assertEquals(checkout, checkout.forRelease(true, 100L, 110L))
+        assertEquals(RemoteFeatureFlags(), checkout.forRelease(false, 100L, 110L))
+        val league = RemoteFeatureFlags(weeklyLeaderboardEnabled = true)
+        assertEquals(league, league.forRelease(false, 100L, 110L))
+        val both = checkout.copy(weeklyLeaderboardEnabled = true)
+        assertEquals(RemoteFeatureFlags(), both.forRelease(true, 100L, 1_000_000L))
+        assertEquals(RemoteFeatureFlags(), both.forRelease(true, 0L, 110L))
+        assertEquals(RemoteFeatureFlags(), both.forRelease(true, 120L, 110L))
+    }
+
+    @Test
     fun remoteFeatureFlags_keepStorePacksAndLeaderboardOptIn() {
         val defaults = RemoteFeatureFlags()
         assertFalse(defaults.storeCurrencyPacksEnabled)
@@ -1601,6 +1659,8 @@ class NumSparkRepositoryTest {
         assertFalse(ready.canStartCheckout("pack_coins_treasury"))
         assertFalse(ready.copy(isBillingReady = false).canStartCheckout(id))
         assertFalse(ready.copy(isLoadingOffers = true).canStartCheckout(id))
+        assertFalse(ready.copy(ordersUnavailable = true).canStartCheckout(id))
+        assertFalse(ready.copy(verifyingProductIds = setOf(id)).canStartCheckout(id))
         assertFalse(ready.copy(pendingProductIds = setOf(id)).canStartCheckout(id))
         assertFalse(ready.copy(isPurchasingProductId = "pack_gems_starter").canStartCheckout(id))
     }

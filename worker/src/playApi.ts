@@ -81,8 +81,7 @@ export async function listPlayVoidedPurchases(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new ApiError("internal", `Play voidedpurchases query failed (${res.status}): ${body.slice(0, 200)}`);
+    throw new ApiError("internal", `Play voidedpurchases query failed (${res.status})`);
   }
   return (await res.json()) as VoidedPurchasesResponse;
 }

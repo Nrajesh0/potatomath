@@ -83,6 +83,133 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun guestSaveChoiceDefaultsToSeparateAndRequiresAnActionToMove() {
+        val choices = mutableListOf<Boolean>()
+        var canceled = false
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.GuestSaveChoice(
+                            UserProfileEntity(displayName = "Sam", xp = 320), "tester@example.com",
+                            onChoose = { choices.add(it) }, onCancel = { canceled = true }
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithTag("guest_keep").assertIsSelected()
+            compose.onNodeWithTag("guest_continue").performScrollTo().performClick()
+            compose.onNodeWithTag("guest_move").performScrollTo().performClick()
+            compose.onNodeWithTag("guest_cancel").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(true, canceled)
+                assertEquals(listOf(false), choices)
+            }
+            compose.onNodeWithTag("guest_continue").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(listOf(false, true), choices) }
+        }
+    }
+
+    @Test
+    fun replacingEitherSaveRequiresASecondConfirmation() {
+        val choices = mutableListOf<com.example.cloud.CloudRestoreStrategy>()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.components.CloudBackupConflictDialog(
+                            com.example.cloud.CloudConflictSnapshot(
+                                com.example.cloud.UserCloudBackup(xp = 500L), UserProfileEntity(xp = 120)
+                            ), null, null, {}, { choices.add(it) }
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText("Use the cloud save").performScrollTo().performClick()
+            compose.onNodeWithText("Go back").performClick()
+            compose.onNodeWithText("Use this phone’s save").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(0, choices.size) }
+            compose.onNodeWithTag("confirm_replace_save").performClick()
+            compose.runOnIdle {
+                assertEquals(listOf(com.example.cloud.CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL), choices)
+            }
+        }
+    }
+
+    @Test
+    fun transferRequiresAnExplicitChoiceAndRetryDoesNotSayTransfer() {
+        val state = mutableStateOf<com.example.cloud.DeviceAccess>(com.example.cloud.DeviceAccess.Confirm("one"))
+        var confirmed = 0
+        var canceled = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.DeviceAccessPrompt(state.value, "tester@example.com",
+                            onContinue = { confirmed++ }, onCancel = { canceled++ })
+                    }
+                }
+            }
+            compose.onNodeWithText("tester@example.com").assertIsDisplayed()
+            compose.onNodeWithTag("device_cancel").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(1, canceled)
+                assertEquals(0, confirmed)
+            }
+            compose.onNodeWithTag("device_continue").performScrollTo().performClick()
+            compose.runOnIdle {
+                assertEquals(1, confirmed)
+                state.value = com.example.cloud.DeviceAccess.Retry
+            }
+            compose.onNodeWithText("Try again").assertExists()
+            compose.onNodeWithText("Continue on this device").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun failedRoundOffersRetryAndDoesNotShowAnOldScore() {
+        var retries = 0
+        val state = mutableStateOf<com.example.viewmodel.RoundSave>(com.example.viewmodel.RoundSave.Saving)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.RoundSaveStatus(state.value) {}
+                    }
+                }
+            }
+            compose.onNodeWithText("Saving results…").assertIsDisplayed()
+            compose.onNodeWithTag("arcade_play_again").assertDoesNotExist()
+            compose.runOnIdle {
+                state.value = com.example.viewmodel.RoundSave.Failed { retries++ }
+            }
+            compose.onNodeWithText("Try again").performClick()
+            compose.runOnIdle { assertEquals(1, retries) }
+        }
+    }
+
+    @Test
+    fun trainReturnsToHomeFromEveryTabIncludingRestoredTabs() {
+        ActivityScenario.launch(MainActivity::class.java).use {
+            val home = "home_mascot_avatar"
+            fun waitForHome(visible: Boolean) {
+                compose.waitUntil(8000) {
+                    compose.onAllNodesWithTag(home, useUnmergedTree = true)
+                        .fetchSemanticsNodes().isNotEmpty() == visible
+                }
+            }
+            waitForHome(true)
+            for (tab in listOf("quests", "games", "stats", "vault", "games")) {
+                compose.onNodeWithTag("nav_$tab", useUnmergedTree = true).performClick()
+                waitForHome(false)
+                compose.onNodeWithTag("nav_home", useUnmergedTree = true).performClick()
+                waitForHome(true)
+                compose.onNodeWithTag(home, useUnmergedTree = true).assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     fun claimedStreakCardStaysGoneWhenHomeReopens() {
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             val tag = "streak_daily_pulse_card"

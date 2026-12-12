@@ -82,7 +82,7 @@ import com.example.domain.formatGameTime
 import com.example.data.model.Difficulty
 import com.example.data.model.GameMode
 import com.example.data.model.OperationType
-import com.example.data.model.SessionSummaryResult
+import com.example.viewmodel.RoundSave
 import com.example.data.repository.OperationAttemptRecord
 import com.example.domain.MathQuestionGenerator
 import com.example.ui.components.ArcadeHighScoreCelebrationOverlay
@@ -131,7 +131,7 @@ fun TrueFalseBlitzScreen(
     onToggleHaptics: () -> Unit,
     onRecordSession: (
         GameMode, Difficulty, Int, Int, Int, Int, Int, Int, Int,
-        List<OperationAttemptRecord>, (SessionSummaryResult) -> Unit
+        List<OperationAttemptRecord>, (RoundSave) -> Unit
     ) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier
@@ -225,7 +225,7 @@ fun TrueFalseBlitzScreen(
     var reactionNonce by remember(restartKey) { mutableIntStateOf(0) }
     var isPaused by remember(restartKey) { mutableStateOf(false) }
     var isFinished by remember(restartKey) { mutableStateOf(false) }
-    var summary by remember(restartKey) { mutableStateOf<SessionSummaryResult?>(null) }
+    var summary by remember(restartKey) { mutableStateOf<RoundSave?>(null) }
     val shakeX = remember { Animatable(0f) }
 
     BackHandler { if (isFinished) onExit() else isPaused = !isPaused }
@@ -310,7 +310,7 @@ fun TrueFalseBlitzScreen(
     if (isFinished) {
         ArcadeSummaryView(
             title = "True / False Blitz",
-            summary = summary,
+            save = summary,
             highScore = maxOf(startingHighScore, score),
             previousHighScore = startingHighScore,
             isNewRecord = score > startingHighScore && score > 0,
@@ -581,7 +581,7 @@ fun TargetMatrixScreen(
     onToggleHaptics: () -> Unit,
     onRecordSession: (
         GameMode, Difficulty, Int, Int, Int, Int, Int, Int, Int,
-        List<OperationAttemptRecord>, (SessionSummaryResult) -> Unit
+        List<OperationAttemptRecord>, (RoundSave) -> Unit
     ) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier
@@ -679,7 +679,7 @@ fun TargetMatrixScreen(
     var wrongFlash by remember(restartKey) { mutableStateOf(false) }
     var isPaused by remember(restartKey) { mutableStateOf(false) }
     var isFinished by remember(restartKey) { mutableStateOf(false) }
-    var summary by remember(restartKey) { mutableStateOf<SessionSummaryResult?>(null) }
+    var summary by remember(restartKey) { mutableStateOf<RoundSave?>(null) }
 
     BackHandler { if (isFinished) onExit() else isPaused = !isPaused }
     AutoPauseOnBackground(enabled = !isFinished && !isPaused) { isPaused = true }
@@ -714,7 +714,7 @@ fun TargetMatrixScreen(
     if (isFinished) {
         ArcadeSummaryView(
             title = "Target Matrix",
-            summary = summary,
+            save = summary,
             highScore = maxOf(startingHighScore, score),
             previousHighScore = startingHighScore,
             isNewRecord = score > startingHighScore && score > 0,
@@ -997,7 +997,7 @@ fun OperatorRushScreen(
     onToggleHaptics: () -> Unit,
     onRecordSession: (
         GameMode, Difficulty, Int, Int, Int, Int, Int, Int, Int,
-        List<OperationAttemptRecord>, (SessionSummaryResult) -> Unit
+        List<OperationAttemptRecord>, (RoundSave) -> Unit
     ) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier
@@ -1117,7 +1117,7 @@ fun OperatorRushScreen(
     var flashColor by remember(restartKey) { mutableStateOf<Color?>(null) }
     var isPaused by remember(restartKey) { mutableStateOf(false) }
     var isFinished by remember(restartKey) { mutableStateOf(false) }
-    var summary by remember(restartKey) { mutableStateOf<SessionSummaryResult?>(null) }
+    var summary by remember(restartKey) { mutableStateOf<RoundSave?>(null) }
 
     BackHandler { if (isFinished) onExit() else isPaused = !isPaused }
     AutoPauseOnBackground(enabled = !isFinished && !isPaused) { isPaused = true }
@@ -1151,7 +1151,7 @@ fun OperatorRushScreen(
     if (isFinished) {
         ArcadeSummaryView(
             title = "Operator Rush",
-            summary = summary,
+            save = summary,
             highScore = maxOf(startingHighScore, score),
             previousHighScore = startingHighScore,
             isNewRecord = score > startingHighScore && score > 0,
@@ -1404,7 +1404,7 @@ fun OperatorRushScreen(
 @Composable
 fun ArcadeSummaryView(
     title: String,
-    summary: SessionSummaryResult?,
+    save: RoundSave?,
     highScore: Int = 0,
     previousHighScore: Int = 0,
     isNewRecord: Boolean = false,
@@ -1418,7 +1418,12 @@ fun ArcadeSummaryView(
 ) {
     val palette = LocalNumSparkPalette.current
     val context = LocalContext.current
-    val score = summary?.score ?: highScore
+    if (save !is RoundSave.Saved) {
+        RoundSaveStatus(save, onExit)
+        return
+    }
+    val summary = save.result
+    val score = summary.score
     val best = maxOf(score, highScore)
     var showRecordCelebration by remember(title, isNewRecord) { mutableStateOf(isNewRecord) }
 
@@ -1446,7 +1451,7 @@ fun ArcadeSummaryView(
             val headline = when {
                 isNewRecord -> "New High Score!"
                 score == 0 -> "Warm-Up Round"
-                (summary?.accuracyPercent ?: 0) >= 90 -> "Sharp Run!"
+                (summary.accuracyPercent) >= 90 -> "Sharp Run!"
                 else -> "$title Complete"
             }
             val heroGlow = when {
@@ -1455,8 +1460,8 @@ fun ArcadeSummaryView(
                 else -> palette.coral
             }
             val rewards = buildList {
-                val xp = summary?.xpEarned ?: 0
-                val coins = summary?.coinsEarned ?: 0
+                val xp = summary.xpEarned
+                val coins = summary.coinsEarned
                 if (xp > 0) add(ResultRewardPill("+$xp", Icons.Rounded.Bolt, palette.sky))
                 if (coins > 0) add(ResultRewardPill("+$coins", Icons.Rounded.MonetizationOn, palette.amber))
             }
@@ -1482,9 +1487,9 @@ fun ArcadeSummaryView(
                 },
                 metrics = listOf(
                     ResultMetric("BEST", "$best"),
-                    ResultMetric("ACC", "${summary?.accuracyPercent ?: 0}%"),
-                    ResultMetric("SOLVED", "${summary?.correctCount ?: 0}"),
-                    ResultMetric("STREAK", "${summary?.maxCombo ?: 0}×")
+                    ResultMetric("ACC", "${summary.accuracyPercent}%"),
+                    ResultMetric("SOLVED", "${summary.correctCount}"),
+                    ResultMetric("STREAK", "${summary.maxCombo}×")
                 ),
                 primaryActionLabel = "Play Again",
                 primaryActionIcon = Icons.Rounded.Refresh,
@@ -1495,7 +1500,7 @@ fun ArcadeSummaryView(
                 secondaryActionLabel = "Hub",
                 secondaryActionTag = "arcade_done_button",
                 onSecondaryAction = onExit,
-                onShare = summary?.let { s ->
+                onShare = summary.let { s ->
                     {
                         ShareResultHelper.shareScoreCard(
                             context = context,
@@ -1517,3 +1522,23 @@ fun ArcadeSummaryView(
     }
 }
 
+
+@Composable
+internal fun RoundSaveStatus(save: RoundSave?, onExit: () -> Unit) {
+    BackHandler { /* Wait for the write or an explicit discard. */ }
+    if (save is RoundSave.Failed) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Couldn’t save this round") },
+            text = { Text("Check your phone’s storage and try again. Leaving now discards this round and its rewards.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = save.retry) { Text("Try again") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = onExit) { Text("Leave without saving") }
+            }
+        )
+    } else {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Saving results…") }
+    }
+}

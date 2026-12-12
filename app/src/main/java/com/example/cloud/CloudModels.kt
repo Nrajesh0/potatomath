@@ -498,21 +498,10 @@ data class CloudMistakeRecord(
     )
 }
 
-@Keep
-@IgnoreExtraProperties
 data class WeeklyLeaderboardEntry(
-    val division: String = "",
-    @DocumentId val id: String = "",
-    val userId: String = "",
-    val weekKey: String = "",
-    val displayName: String = "Speedster",
-    val equippedMascotId: String = "mascot_pip",
-    val equippedHatId: String = "hat_none",
-    val equippedColorId: String = "color_default",
-    val prestigeStars: Long = 0L,
-    val weeklyXp: Long = 0L,
-    val bestQpm: Double = 0.0,
-    val botElo: Long = 1000L,
-    @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    val division: String,
+    val displayName: String,
+    val weeklyXp: Long,
+    val bestQpm: Double,
+    val isMe: Boolean
 )

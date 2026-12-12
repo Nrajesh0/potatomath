@@ -34,7 +34,7 @@ The **Quest Campaign** has 12 playable chapters and 98 stages. You earn stars, u
 
 ## Android, privacy, and source
 
-Potato Math runs on Android 7.0 and later. The application ID is `com.byrj.potato`. Core practice and games work offline, with no account or ads. Your progress is saved on your device. Sign in with Google or email for cloud backup and optional Google Play purchases. [Privacy policy](PRIVACY_POLICY.md) · [Terms of service](TERMS_OF_SERVICE.md)
+Potato Math runs on Android 7.0 and later. The application ID is `com.byrj.potato`. Core practice and games work offline, with no account or ads. Your progress is saved on your device. Sign in with Google or email for cloud backup. Google Play purchases and weekly rankings are coming soon. [Privacy policy](PRIVACY_POLICY.md) · [Terms of service](TERMS_OF_SERVICE.md)
 
 The app uses Kotlin, Jetpack Compose, and Room. Install JDK 21 and Android SDK 36.1. Place the Firebase configuration for `com.byrj.potato.dev` in `app/src/debug/google-services.json`, then run the following command from the repository root.
 
@@ -59,7 +59,7 @@ The **Android Play and Developer Builds** workflow runs when a push to `main` ra
 | Download | Application ID | Use |
 | --- | --- | --- |
 | Play bundle (`.aab`) | `com.byrj.potato` | Upload to Play Console. Freya is available during her event window. |
-| Developer APK (`.apk`) | `com.byrj.potato.dev` | Test performance and unlock preview companions using developer promo codes. Installs alongside the Play app. |
+| Developer APK (`.apk`) | `com.byrj.potato.dev` | Test performance and unlock preview companions using developer promo codes on a test account. Cloud coin grants require Worker approval of the tester UID. Installs alongside the Play app. |
 
 Set `FIREBASE_DEV_CONFIG_BASE64` and `FIREBASE_PLAY_CONFIG_BASE64` to the base64-encoded Firebase Android configurations for the two packages. Both must match the Firebase project in `worker/wrangler.toml`.
 

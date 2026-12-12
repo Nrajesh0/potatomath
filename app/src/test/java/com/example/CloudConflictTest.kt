@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.cloud.AccountRequests
+import com.example.cloud.DeviceAccess
+import com.example.cloud.deviceAccess
 import com.example.cloud.UserCloudBackup
 import com.example.cloud.applyCloudRevocations
 import com.example.cloud.inspectProgress
@@ -16,6 +18,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CloudConflictTest {
+    @Test fun missingOrIncompleteDeviceResponsesNeverOpenTheSave() {
+        assertEquals(DeviceAccess.Retry, deviceAccess(emptyMap()))
+        assertEquals(DeviceAccess.Retry, deviceAccess(mapOf("status" to "active")))
+        assertEquals(DeviceAccess.Retry, deviceAccess(mapOf("status" to "confirm", "generation" to "")))
+        assertEquals(DeviceAccess.Moved, deviceAccess(mapOf("status" to "moved")))
+        assertEquals(DeviceAccess.Confirm("two"), deviceAccess(mapOf("status" to "confirm", "generation" to "two")))
+    }
+
     @Test fun signInChecksTheVersionOfTheSaveShownToThePlayer() {
         val a = UserProfileEntity(ownerUid = "a", xp = 50, completedLessonIds = "1,2")
         val cloud = UserCloudBackup(userId = "a", syncVersion = 6, xp = 50, completedLessonIds = "2,1")

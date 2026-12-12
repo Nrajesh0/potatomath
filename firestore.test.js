@@ -6,6 +6,7 @@ const {
 const { test, before, after, beforeEach } = require("node:test");
 const { serverTimestamp } = require("firebase/firestore");
 const fs = require("node:fs");
+const assert = require("node:assert/strict");
 
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
@@ -207,6 +208,75 @@ test("Owner can create starter backup and update allowed fields, while currency/
   await assertFails(aliceDb.collection("users").doc(ALICE_UID).delete());
 });
 
+test("deletion freezes queued profile, legacy and staged writes while the other account stays usable", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const user = alice.doc("users/" + ALICE_UID);
+  const old = new Date(Date.now() - 10000);
+  await assertSucceeds(user.set(validUserPayload(ALICE_UID, old)));
+  const staged = user.collection("backup_snapshots").doc("pending");
+  await assertSucceeds(staged.set({ createdAt: serverTimestamp() }));
+  const quest = {
+    userId: ALICE_UID, nodeId: "chapter_1", starsEarned: 1, bestScore: 60,
+    bestAccuracy: 90, createdAt: old, updatedAt: old,
+  };
+  const legacy = user.collection("quests").doc(quest.nodeId);
+  await assertSucceeds(legacy.set(quest));
+  await testEnv.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc(user.path).update({ deletingAccount: true });
+  });
+  await assertFails(user.update({ xp: 500, syncVersion: 2, updatedAt: serverTimestamp() }));
+  await assertFails(legacy.delete());
+  await assertFails(staged.collection("quests").doc(quest.nodeId).set(quest));
+  await assertFails(staged.delete());
+  await assertFails(user.collection("backup_snapshots").doc("new").set({ createdAt: serverTimestamp() }));
+  await assertSucceeds(bob.doc("users/" + BOB_UID).set(validUserPayload(BOB_UID, old)));
+});
+
+test("two clients on an approved session see one committed backup across a 400-row stage, 200-row edit and stale retry", async () => {
+  await testEnv.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc("device_sessions/" + ALICE_UID).set({authTime: 100});
+  });
+  const a = testEnv.authenticatedContext(ALICE_UID, {auth_time:100}).firestore();
+  const b = testEnv.authenticatedContext(ALICE_UID, {auth_time:100}).firestore();
+  const user = a.doc("users/" + ALICE_UID);
+  const peer = b.doc(user.path);
+  const server = { source: "server" };
+  const old = new Date(Date.now() - 2000);
+  await user.set(validUserPayload(ALICE_UID, old));
+  const root = user.collection("backup_snapshots").doc("large");
+  await root.set({ createdAt: serverTimestamp() });
+  const stage = a.batch();
+  for (let i = 0; i < 400; i++) {
+    const ref = root.collection("quests").doc("q_" + i);
+    stage.set(ref, {
+      userId: ALICE_UID, nodeId: ref.id, starsEarned: 1, bestScore: 60,
+      bestAccuracy: 90, createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    });
+  }
+  await assertSucceeds(stage.commit());
+  assert.equal((await peer.get(server)).data().backupSnapshotId, undefined);
+  await user.update({ backupSnapshotId: root.id, backupSnapshotVersion: 2, syncVersion: 2 });
+  const viewed = (await peer.get(server)).data();
+  const peerRows = b.collection(root.path + "/quests");
+  assert.equal((await peerRows.get(server)).size, 400);
+  const stale = b.batch();
+  stale.update(peer, { syncVersion: viewed.syncVersion + 1, backupSnapshotVersion: 3 });
+  stale.update(peerRows.doc("q_399"), { starsEarned: 3 });
+  await a.runTransaction(async tx => {
+    assert.equal((await tx.get(user)).data().syncVersion, 2);
+    for (let i = 0; i < 200; i++) {
+      tx.update(root.collection("quests").doc("q_" + i), { starsEarned: 2, updatedAt: serverTimestamp() });
+    }
+    tx.update(user, { syncVersion: 3, backupSnapshotVersion: 3 });
+  });
+  await assertFails(stale.commit());
+  const rows = (await peerRows.get(server)).docs;
+  assert.equal(rows.filter(row => row.data().starsEarned === 2).length, 200);
+  assert.equal(rows.filter(row => row.data().starsEarned === 1).length, 200);
+  assert.equal((await peer.get(server)).data().syncVersion, 3);
+});
+
 test("Staged rows publish through the owner backup version and protect the active snapshot", async () => {
   const db = testEnv.authenticatedContext(ALICE_UID).firestore();
   const other = testEnv.authenticatedContext(BOB_UID).firestore();
@@ -378,11 +448,14 @@ test("Owner missions, op_stats, memory_facts, and mistakes subcollections work; 
       .set({ count: 1, windowStartMs: Date.now() });
   });
 
-  // Owner can read currency_events & pending_purchases, but cannot write them
+  // Only the Worker reads pending Play tokens. Owners can still read their ledger.
   await assertSucceeds(
     aliceDb.collection("users").doc(ALICE_UID).collection("currency_events").get()
   );
-  await assertSucceeds(
+  await assertFails(
+    aliceDb.collection("users").doc(ALICE_UID).collection("pending_purchases").doc("hash_pend_1").get()
+  );
+  await assertFails(
     aliceDb.collection("users").doc(ALICE_UID).collection("pending_purchases").get()
   );
   await assertFails(
@@ -429,13 +502,13 @@ test("Owner missions, op_stats, memory_facts, and mistakes subcollections work; 
   );
 });
 
-test("Weekly leaderboard allows signed-in reads on server-published entries and blocks all client writes", async () => {
+test("Private leaderboard records cannot be read or written from a signed-in client", async () => {
   const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bobDb = testEnv.authenticatedContext(BOB_UID).firestore();
   const ts = new Date(Date.now() - 5000);
   const entryId = `${WEEK_KEY}_${ALICE_UID}`;
 
-  await assertSucceeds(
+  await assertFails(
     aliceDb
       .collection("weekly_leaderboard")
       .where("weekKey", "==", WEEK_KEY)
@@ -479,7 +552,7 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
     });
   });
 
-  await assertSucceeds(
+  await assertFails(
     bobDb
       .collection("weekly_leaderboard")
       .where("weekKey", "==", WEEK_KEY)
@@ -487,7 +560,7 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
       .limit(50)
       .get()
   );
-  await assertSucceeds(bobDb.collection("weekly_leaderboard").doc(entryId).get());
+  await assertFails(bobDb.collection("weekly_leaderboard").doc(entryId).get());
 
   await assertFails(
     aliceDb.collection("weekly_leaderboard").doc(entryId).update({
@@ -498,12 +571,12 @@ test("Weekly leaderboard allows signed-in reads on server-published entries and 
   await assertFails(aliceDb.collection("weekly_leaderboard").doc(entryId).delete());
 });
 
-test("league queries are bounded and challenge, settlement and prize writes are server only", async () => {
+test("direct league queries are disabled and challenge, settlement and prize writes are server only", async () => {
   const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
   const bob = testEnv.authenticatedContext(BOB_UID).firestore();
   const board = alice.collection("weekly_leaderboard").where("weekKey", "==", WEEK_KEY)
     .where("division", "==", "Gold").orderBy("weeklyXp", "desc").orderBy("bestQpm", "desc");
-  await assertSucceeds(board.limit(50).get());
+  await assertFails(board.limit(50).get());
   await assertFails(board.limit(51).get());
   await assertFails(board.get());
   const prize = `users/${ALICE_UID}/currency_events/league_${WEEK_KEY}`;
@@ -514,4 +587,28 @@ test("league queries are bounded and challenge, settlement and prize writes are 
     await assertFails(alice.doc(path).get());
     await assertFails(alice.doc(path).set({ weeklyXp: 100 }));
   }
+});
+
+test("takeover fences the old login across profile, legacy and staged backups", async () => {
+  const first = testEnv.authenticatedContext(ALICE_UID, { auth_time: 100 }).firestore();
+  const next = testEnv.authenticatedContext(ALICE_UID, { auth_time: 101 }).firestore();
+  const session = "device_sessions/" + ALICE_UID;
+  const path = "users/" + ALICE_UID;
+  const switchTo = time => testEnv.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc(session).set({ authTime: time, generation: String(time) });
+  });
+  await switchTo(100);
+  await assertSucceeds(first.doc(path).set(validUserPayload(ALICE_UID, new Date(Date.now() - 10000))));
+  await assertFails(next.doc(path).get({source:"server"}));
+  await assertFails(next.doc(session).set({ authTime:101 }));
+  await assertFails(testEnv.authenticatedContext(BOB_UID).firestore().doc(session).get());
+  const staged = first.doc(path + "/backup_snapshots/pending");
+  await assertSucceeds(staged.set({ createdAt:serverTimestamp() }));
+  await switchTo(101);
+  await assertSucceeds(first.doc(session).get({source:"server"}));
+  await assertFails(first.doc(path).update({xp:999, syncVersion:2, updatedAt:serverTimestamp()}));
+  await assertFails(first.doc(path + "/quests/old").delete());
+  await assertFails(staged.delete());
+  await assertSucceeds(next.doc(path).update({xp:500, syncVersion:2, updatedAt:serverTimestamp()}));
+  await assertSucceeds(next.doc(staged.path).delete());
 });

@@ -1493,10 +1493,11 @@ fun StatsLeaderboardSection(
                 .collectAsStateWithLifecycle(initialValue = CloudUiState.Loading).value
         }
         Text("Weekly league · Top 50", style = MaterialTheme.typography.titleLarge)
+        Text("Standings refresh about once a minute. New results may take a moment to appear.")
         Text("Your best correct answers per minute set your division. Bronze 1–19 · Silver 20–39 · Gold 40+. Rank by total ranked XP, then best pace.")
         Text("Earn 7 XP per correct answer and 2 per step in your longest streak. Get 25 extra XP for 90% accuracy on 8+ attempts.")
         Text("After Sunday ends (UTC), each division’s top three win coins + gems. 1st 300 + 15 · 2nd 200 + 10 · 3rd 100 + 5. Sync to collect.")
-        Text("One try per question. Pausing ends ranking. Playing shares your nickname, avatar and results with other players.")
+        Text("One try per question. Pausing ends ranking. Only ranked sprints share your weekly alias, division, XP and pace. Play regular drills to stay off the board.")
         ChunkyButton(
             text = "Play ranked sprint · 60s",
             onClick = onStartRanked,
@@ -1585,7 +1586,7 @@ fun StatsLeaderboardSection(
                     CleanCard(contentPadding = PaddingValues(vertical = 8.dp, horizontal = 14.dp)) {
                         entries.forEachIndexed { index, entry ->
                             val rank = index + 1
-                            val isMe = entry.userId == currentUserUid
+                            val isMe = entry.isMe
                             val rankColor = when (rank) {
                                 1 -> palette.amberDeep
                                 2 -> palette.skyDeep
@@ -1610,14 +1611,6 @@ fun StatsLeaderboardSection(
                                     ),
                                     color = rankColor,
                                     modifier = Modifier.width(34.dp)
-                                )
-                                MascotAvatar2D(
-                                    mascotId = entry.equippedMascotId,
-                                    mood = if (rank <= 3) PipMood.CHEER else PipMood.IDLE,
-                                    hatId = entry.equippedHatId,
-                                    colorId = entry.equippedColorId,
-                                    size = 36.dp,
-                                    animated = false
                                 )
                                 Column(
                                     modifier = Modifier.weight(1f),
@@ -1645,16 +1638,6 @@ fun StatsLeaderboardSection(
                                                     fontSize = 9.sp
                                                 ),
                                                 color = palette.emeraldDeep
-                                            )
-                                        }
-                                        if (entry.prestigeStars > 0) {
-                                            Text(
-                                                text = "★${entry.prestigeStars}",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontWeight = FontWeight.Bold
-                                                ),
-                                                color = palette.amberDeep
                                             )
                                         }
                                     }

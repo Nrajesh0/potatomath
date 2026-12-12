@@ -2,8 +2,6 @@ package com.example.cloud
 
 import android.content.Context
 import com.example.R
-import com.example.data.local.NumSparkDao
-import kotlinx.coroutines.flow.combine
 import com.example.data.model.Difficulty
 import com.example.data.model.GameMode
 import com.example.data.model.MathQuestion
@@ -13,20 +11,10 @@ import com.example.domain.MathExpressionEvaluator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.FirebaseFirestoreException
-import com.google.firebase.firestore.Query
-import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.catch
-import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.flatMapLatest
 
 internal fun leagueWeekKey(nowMs: Long) = "w_${(nowMs / 86_400_000L + 3) / 7}"
 
@@ -48,44 +36,47 @@ data class SubmittedChallengeAnswer(
     val answeredAtOffsetMs: Long
 )
 
-class LeaderboardRepository(
-    private val db: FirebaseFirestore,
-    private val localDao: NumSparkDao,
-    private val auth: FirebaseAuth = Firebase.auth,
-    private val workerBaseUrl: String = ""
-) {
-    constructor(context: Context, localDao: NumSparkDao) : this(
-        db = FirebaseFirestore.getInstance(
-            context.applicationContext.getString(R.string.firestore_database_id)
-        ),
-        localDao = localDao,
-        workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url)
-    )
+internal fun parseStandings(data: Map<String, Any?>): LeagueStandings {
+    fun row(value: Any?): WeeklyLeaderboardEntry {
+        val entry = value as? Map<*, *> ?: error("Missing league row")
+        return WeeklyLeaderboardEntry(
+            division = entry["division"] as String,
+            displayName = entry["alias"] as String,
+            weeklyXp = (entry["weeklyXp"] as Number).toLong(),
+            bestQpm = (entry["bestQpm"] as Number).toDouble(),
+            isMe = entry["isMe"] == true
+        )
+    }
+    val prize = data["prize"] as? Map<*, *>
+    val notice = prize?.let {
+        "Last week · ${it["division"]} #${it["rank"]} · +${it["coins"]} coins · +${it["gems"]} gems"
+    }
+    return LeagueStandings((data["entries"] as List<*>).take(50).map(::row), data["own"]?.let(::row), notice)
+}
+
+class LeaderboardRepository(context: Context, private val auth: FirebaseAuth = Firebase.auth) {
+    private val workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url)
+    private val cache = mutableMapOf<String, Pair<Long, LeagueStandings>>()
 
     private val owner = auth.currentUser?.uid
     fun isSignedIn() = owner != null && owner == auth.currentUser?.uid
     fun currentWeekKey() = leagueWeekKey(System.currentTimeMillis())
 
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    fun standings(division: String?) = flow {
+    // A repository belongs to one login. Resume collection only while the board is visible.
+    fun standings(division: String?): Flow<LeagueStandings> = flow {
+        val tab = division ?: "All"
         while (true) {
-            val now = System.currentTimeMillis()
-            emit(leagueWeekKey(now))
-            delay(604800000L - (now + 259200000L) % 604800000L)
-        }
-    }.flatMapLatest { week ->
-        val uid = requireUserId()
-        val previous = week.removePrefix("w_").toLong() - 1
-        combine(
-            observeWeeklyLeaderboard(week, division),
-            db.collection("weekly_leaderboard").document("${week}_$uid").snapshots(),
-            db.document("users/$uid/currency_events/league_w_$previous").snapshots()
-        ) { entries, own, prize ->
-            val notice = if (prize.getString("sourceType") == "LEAGUE_PRIZE") {
-                "Last week · ${prize.getString("division")} #${prize.getLong("rank")} · " +
-                    "+${prize.getLong("coinsDelta")} coins · +${prize.getLong("gemsDelta")} gems"
-            } else null
-            LeagueStandings(entries, own.toObject(WeeklyLeaderboardEntry::class.java), notice)
+            val uid = requireUserId()
+            val now = android.os.SystemClock.elapsedRealtime()
+            val cached = cache[tab]?.takeIf { it.first > now }
+            val (expires, board) = cached ?: run {
+                val data = WorkerApiClient.callFunction(workerBaseUrl, "readStandings",
+                    mapOf("division" to tab), auth, uid)
+                val ttl = (data["refreshAfterMillis"] as? Number)?.toLong()?.coerceIn(1000L, 60000L) ?: 60000L
+                (android.os.SystemClock.elapsedRealtime() + ttl to parseStandings(data)).also { cache[tab] = it }
+            }
+            emit(board)
+            delay((expires - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1000L))
         }
     }
 
@@ -93,41 +84,6 @@ class LeaderboardRepository(
         val uid = auth.currentUser?.uid
         check(!uid.isNullOrBlank() && uid == owner) { "User must be signed in before accessing leaderboard." }
         return uid
-    }
-
-    fun observeWeeklyLeaderboard(
-        weekKey: String,
-        division: String?,
-        limitCount: Long = 50L
-    ): Flow<List<WeeklyLeaderboardEntry>> = flow {
-        val uid = requireUserId()
-        val collectionPath = "weekly_leaderboard"
-        emitAll(
-            db.collection(collectionPath)
-                .whereEqualTo("weekKey", weekKey)
-                .let { if (division == null) it else it.whereEqualTo("division", division) }
-                .orderBy("weeklyXp", Query.Direction.DESCENDING)
-                .orderBy("bestQpm", Query.Direction.DESCENDING)
-                .limit(limitCount)
-                .snapshots()
-                .map { snapshot ->
-                    snapshot.toObjects(
-                        WeeklyLeaderboardEntry::class.java,
-                        DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                    )
-                }
-                .catch { error ->
-                    val firestoreError = generateSequence(error) { it.cause }
-                        .filterIsInstance<FirebaseFirestoreException>()
-                        .firstOrNull()
-                    if (firestoreError == null && error is CancellationException) throw error
-                    val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
-                        handleFirestoreError(exceptionToLog, com.example.cloud.OperationType.LIST, collectionPath)
-                    }
-                    throw error
-                }
-        )
     }
 
     suspend fun startLeaderboardChallenge(
@@ -237,12 +193,20 @@ class LeaderboardRepository(
                     )
                 }
             )
-            val result = WorkerApiClient.callFunction(
+            suspend fun submit() = WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
                 functionName = "publishWeeklyLeaderboard",
                 payload = payload,
                 auth = auth, expectedUid = owner
             )
+            // A lost reply can be retried with the same server-issued challenge ID.
+            val result = try {
+                submit()
+            } catch (error: WorkerApiException) {
+                if (error.code !in setOf("unavailable", "deadline-exceeded", "internal")) throw error
+                delay(600)
+                submit()
+            }
             check((result["sessionXpEarned"] as? Number)?.toLong() != null)
             Result.success(Unit)
         } catch (e: CancellationException) {

@@ -320,6 +320,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             val alreadyUnlocked = unlockedRewardIds.value.contains(mascot.id)
             val ok = repository.buyOrEquipMascot(mascot, alreadyUnlocked)
             when {
+                !ok && profile.pendingSpendConflict -> _toastMessage.value = "Spending is paused. Keep practicing and sync your rewards."
                 !ok -> {
                     val expired = mascot.isLimitedTime && !alreadyUnlocked && if (mascot.id == GameCatalog.AURELIA_MASCOT_ID) {
                         !GameCatalog.isAureliaBannerOpenNow()
@@ -385,6 +386,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             val alreadyUnlocked = unlockedRewardIds.value.contains(item.id)
             val ok = repository.purchaseOrEquipReward(item, alreadyUnlocked)
             when {
+                !ok && profile.pendingSpendConflict -> _toastMessage.value = "Spending is paused. Keep practicing and sync your rewards."
                 !ok -> {
                     val requiredMascotId = item.exclusiveMascotId
                     _toastMessage.value = if (
@@ -683,7 +685,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                     SoundEffectEngine.preloadMascotClips(result.mascot.id)
                     if (result.alreadyOwned) {
                         SoundEffectEngine.playMascotJoy(variant = 0, mascotId = result.mascot.id)
-                        _toastMessage.value = "${result.mascot.name} & all exclusive gear synced and equipped!"
+                        _toastMessage.value = "${result.mascot.name} & all exclusive gear equipped!"
                     } else {
                         val isFreya = result.mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
                         openThemeTourAfterUnlock = isFreya
@@ -832,6 +834,28 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
+    private fun saveRound(
+        report: (RoundSave) -> Unit,
+        write: suspend () -> com.example.data.model.SessionSummaryResult
+    ) {
+        report(RoundSave.Saving)
+        viewModelScope.launch {
+            val saved = try {
+                write()
+            } catch (_: android.database.sqlite.SQLiteException) {
+                var retried = false
+                report(RoundSave.Failed {
+                    if (!retried) {
+                        retried = true
+                        saveRound(report, write)
+                    }
+                })
+                return@launch
+            }
+            report(RoundSave.Saved(saved))
+        }
+    }
+
     fun recordCustomDrill(
         difficulty: Difficulty,
         duration: Int,
@@ -841,15 +865,15 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         combo: Int,
         attempts: List<com.example.data.repository.OperationAttemptRecord>,
         misses: List<MissedQuestionReview>,
-        onResult: (com.example.data.model.SessionSummaryResult) -> Unit
+        onResult: (RoundSave) -> Unit
     ) {
-        viewModelScope.launch {
-            onResult(repository.recordCompletedSession(
+        saveRound(onResult) {
+            repository.recordCompletedSession(
                 mode = com.example.data.model.GameMode.SPEED_DRILL,
                 difficulty = difficulty, durationSeconds = duration, elapsedSeconds = duration,
                 correctCount = correct, wrongCount = wrong, score = score, maxCombo = combo,
                 peakTier = 2, attempts = attempts, missedQuestions = misses
-            ))
+            )
         }
     }
 
@@ -864,10 +888,10 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         maxCombo: Int,
         peakTier: Int = 1,
         attempts: List<com.example.data.repository.OperationAttemptRecord> = emptyList(),
-        onResult: (com.example.data.model.SessionSummaryResult) -> Unit
+        onResult: (RoundSave) -> Unit
     ) {
-        viewModelScope.launch {
-            val result = repository.recordCompletedSession(
+        saveRound(onResult) {
+            repository.recordCompletedSession(
                 mode = mode,
                 difficulty = difficulty,
                 durationSeconds = durationSeconds,
@@ -879,7 +903,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                 peakTier = peakTier,
                 attempts = attempts
             )
-            onResult(result)
         }
     }
 
@@ -934,4 +957,11 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             return AppViewModel(repository) as T
         }
     }
+}
+
+
+sealed interface RoundSave {
+    data object Saving : RoundSave
+    class Saved(val result: com.example.data.model.SessionSummaryResult) : RoundSave
+    class Failed(val retry: () -> Unit) : RoundSave
 }

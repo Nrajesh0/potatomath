@@ -338,7 +338,8 @@ class NumSparkRepository(
             } } ?: fallback
 
         val safeMascotId = equippedMascotId.takeIf { id ->
-            GameCatalog.isMascotEnabled(id) && GameCatalog.mascots.any { it.id == id }
+            GameCatalog.isMascotEnabled(id) &&
+                GameCatalog.mascots.any { it.id == id }
         } ?: "mascot_pip"
         val savedCoats = parseSavedCoats(mascotSavedCoats)
         val safeColorId = when {
@@ -408,7 +409,7 @@ class NumSparkRepository(
         }
     }
 
-    suspend fun ensureInitialized() {
+    suspend fun ensureInitialized(): Unit = walletMutation {
         val today = currentEpochDay()
         GameCatalog.aureliaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)
         GameCatalog.cinderellaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)
@@ -585,8 +586,8 @@ class NumSparkRepository(
         ensureMissions()
     }
 
-    suspend fun markFrostThemeTourCompleted() {
-        val p = dao.getProfileOnce() ?: return
+    suspend fun markFrostThemeTourCompleted(): Unit = walletMutation {
+        val p = dao.getProfileOnce() ?: return@walletMutation
         if (!p.frostThemeTourCompleted) {
             dao.upsertLocalProfileMutation(p.copy(frostThemeTourCompleted = true))
         }
@@ -597,9 +598,9 @@ class NumSparkRepository(
      * Shows at most [GameCatalog.FROST_PROMO_MAX_POPUPS] (3) times after updating,
      * never once Freya is owned, and never after the 30-day window expires.
      */
-    internal suspend fun consumeFrostPromoPopupIfEligible(): Boolean {
-        val profile = dao.getProfileOnce() ?: return false
-        if (!profile.onboardingCompleted) return false
+    internal suspend fun consumeFrostPromoPopupIfEligible(): Boolean = walletMutation {
+        val profile = dao.getProfileOnce() ?: return@walletMutation false
+        if (!profile.onboardingCompleted) return@walletMutation false
         val isOwned = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
         val eligible = GameCatalog.shouldShowFrostPromoPopup(
             isOwned = isOwned,
@@ -607,11 +608,11 @@ class NumSparkRepository(
             firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
             todayEpochDay = currentEpochDay()
         )
-        if (!eligible) return false
+        if (!eligible) return@walletMutation false
         dao.upsertLocalProfileMutation(
             profile.copy(frostPromoPopupShownCount = profile.frostPromoPopupShownCount + 1)
         )
-        return true
+        return@walletMutation true
     }
 
     /**
@@ -620,9 +621,9 @@ class NumSparkRepository(
      * without permanently exhausting the counter. Once dates are enforced (Dec 15 – Jan 15),
      * shows at most 3 times and hides once Aurelia is owned.
      */
-    internal suspend fun consumeAureliaPromoPopupIfEligible(): Boolean {
-        val profile = dao.getProfileOnce() ?: return false
-        if (!profile.onboardingCompleted) return false
+    internal suspend fun consumeAureliaPromoPopupIfEligible(): Boolean = walletMutation {
+        val profile = dao.getProfileOnce() ?: return@walletMutation false
+        if (!profile.onboardingCompleted) return@walletMutation false
         val isOwned = dao.isRewardUnlocked(GameCatalog.AURELIA_MASCOT_ID)
         val (month, day, hour) = GameCatalog.currentCalendarDateTime()
         val eligible = GameCatalog.shouldShowAureliaPromoPopup(
@@ -632,13 +633,13 @@ class NumSparkRepository(
             dayOfMonth = day,
             hourOfDay = hour
         )
-        if (!eligible) return false
+        if (!eligible) return@walletMutation false
         if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES) {
             dao.upsertLocalProfileMutation(
                 profile.copy(aureliaPromoPopupShownCount = profile.aureliaPromoPopupShownCount + 1)
             )
         }
-        return true
+        return@walletMutation true
     }
 
     suspend fun ensureMissions() = walletMutation {
@@ -1440,6 +1441,12 @@ class NumSparkRepository(
      * the +10 Gem Weekly Completion bonus when all 3 weekly missions are claimed.
      */
     suspend fun claimMissionWithBonus(mission: DailyMissionEntity): Pair<Boolean, Int> = walletMutation {
+        val activePeriod = when (mission.periodType) {
+            "DAILY" -> currentEpochDay()
+            "WEEKLY" -> currentEpochWeek()
+            else -> return@walletMutation false to 0
+        }
+        if (mission.epochDay != activePeriod) return@walletMutation false to 0
         val latest = dao.getMissionsOnce(mission.epochDay, mission.periodType)
             .firstOrNull { it.missionKey == mission.missionKey }
             ?: return@walletMutation false to 0
@@ -1525,6 +1532,11 @@ class NumSparkRepository(
     }
 
     suspend fun claimChapterChest(chest: ChapterChest): Boolean = walletMutation {
+        if (chest !in GameCatalog.activeChapterChests) return@walletMutation false
+        val nodes = GameCatalog.activeQuestNodes.filter { it.chapter == chest.chapter }.map { it.id }.toSet()
+        val stars = dao.getAllQuestProgressOnce().filter { it.nodeId in nodes }
+            .sumOf { it.starsEarned.coerceIn(0, 3) }
+        if (stars < chest.requiredStars) return@walletMutation false
         val insertedRowId = dao.insertClaimedChest(ClaimedChestEntity(chest.chestId))
         if (insertedRowId == -1L) return@walletMutation false
         val chestClaimKey = "chapter_chest:${chest.chestId}"
@@ -1582,7 +1594,8 @@ class NumSparkRepository(
         if (!GameCatalog.isCinderellaEventActive && mascot.id == GameCatalog.CINDERELLA_MASCOT_ID) return@walletMutation false
         if (!GameCatalog.isWukongEventActive && mascot.id == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
-        val isOwnedInDb = alreadyUnlocked || dao.isRewardUnlocked(mascot.id)
+        val isOwnedInDb = dao.isRewardUnlocked(mascot.id) || mascot.id == "mascot_pip"
+        if (alreadyUnlocked && !isOwnedInDb) return@walletMutation false
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
         val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
 
@@ -1617,7 +1630,7 @@ class NumSparkRepository(
                 }
                 if (!windowOpen) return@walletMutation false
             }
-            if (mascot.costCoins > 0 && profile.sparkCoins < mascot.costCoins) return@walletMutation false
+            if (mascot.costCoins > 0 && (profile.pendingSpendConflict || profile.sparkCoins < mascot.costCoins)) return@walletMutation false
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(mascot.id))
             giftThemeIds.forEach { giftId ->
                 dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
@@ -1679,7 +1692,8 @@ class NumSparkRepository(
         if (!GameCatalog.isCinderellaEventActive && item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID) return@walletMutation false
         if (!GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
-        val isOwnedInDb = alreadyUnlocked || dao.isRewardUnlocked(item.id)
+        val isOwnedInDb = dao.isRewardUnlocked(item.id) || item.id in starterRewards
+        if (alreadyUnlocked && !isOwnedInDb) return@walletMutation false
         val requiredMascotId = item.exclusiveMascotId
         if (requiredMascotId != null && requiredMascotId != "mascot_pip" && !isOwnedInDb) {
             val isUnlocked = dao.isRewardUnlocked(requiredMascotId)
@@ -1703,6 +1717,7 @@ class NumSparkRepository(
         }
 
         if (!isOwnedInDb) {
+            if (profile.pendingSpendConflict && (item.costCoins > 0 || item.costGems > 0)) return@walletMutation false
             if (item.costCoins > 0 && profile.sparkCoins < item.costCoins) return@walletMutation false
             if (item.costGems > 0 && profile.sparkGems < item.costGems) return@walletMutation false
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(item.id))
@@ -1756,6 +1771,7 @@ class NumSparkRepository(
 
     suspend fun buyStreakFreeze(): Pair<Boolean, String> = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
+        if (p.pendingSpendConflict) return@walletMutation false to "Spending is paused. Keep practicing and sync your rewards."
         if (p.streakFreezes >= GameCatalog.STREAK_FREEZE_MAX) {
             return@walletMutation false to "You already hold the max (${GameCatalog.STREAK_FREEZE_MAX}) Streak Freezes!"
         }
@@ -1784,6 +1800,7 @@ class NumSparkRepository(
 
     suspend fun buyPrestigeStar(): Triple<Boolean, String, Int> = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
+        if (p.pendingSpendConflict) return@walletMutation Triple(false, "Spending is paused. Keep practicing and sync your rewards.", p.prestigeStars)
         if (p.sparkCoins < GameCatalog.PRESTIGE_STAR_COST) {
             return@walletMutation Triple(false, "Need ${GameCatalog.PRESTIGE_STAR_COST} coins for a Mastery Prestige Star", p.prestigeStars)
         }
@@ -1809,37 +1826,37 @@ class NumSparkRepository(
         return@walletMutation Triple(true, "Mastery Star ★$nextStars unlocked! (+60 Companion Bond)", nextStars)
     }
 
-    suspend fun updateAutoSubmit(enabled: Boolean) {
+    suspend fun updateAutoSubmit(enabled: Boolean): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(autoSubmitEnabled = enabled))
     }
 
-    suspend fun updateHaptics(enabled: Boolean) {
+    suspend fun updateHaptics(enabled: Boolean): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(hapticsEnabled = enabled))
     }
 
-    suspend fun updateSoundEnabled(enabled: Boolean) {
+    suspend fun updateSoundEnabled(enabled: Boolean): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(soundEnabled = enabled))
     }
 
-    suspend fun updateSfxVolume(volume: Float) {
+    suspend fun updateSfxVolume(volume: Float): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(sfxVolume = volume.coerceIn(0f, 1f)))
     }
 
-    suspend fun updateMascotVoicesEnabled(enabled: Boolean) {
+    suspend fun updateMascotVoicesEnabled(enabled: Boolean): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(mascotVoicesEnabled = enabled))
     }
 
-    suspend fun updateSoundPack(packId: String) {
+    suspend fun updateSoundPack(packId: String): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(soundPackId = packId))
     }
 
-    suspend fun updateDarkTheme(enabled: Boolean) {
+    suspend fun updateDarkTheme(enabled: Boolean): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val nextSurface = if (enabled) {
             if (p.surfaceThemeId.startsWith("dark_")) p.surfaceThemeId else "dark_navy"
@@ -1855,7 +1872,7 @@ class NumSparkRepository(
         )
     }
 
-    suspend fun updateSurfaceTheme(themeId: String) {
+    suspend fun updateSurfaceTheme(themeId: String): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val isDark = themeId.startsWith("dark_")
         dao.upsertLocalProfileMutation(
@@ -1867,7 +1884,7 @@ class NumSparkRepository(
         )
     }
 
-    suspend fun updateAccentColor(accentId: String) {
+    suspend fun updateAccentColor(accentId: String): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(
             p.copy(
@@ -1877,7 +1894,7 @@ class NumSparkRepository(
         )
     }
 
-    suspend fun updateDisplayName(name: String) {
+    suspend fun updateDisplayName(name: String): Unit = walletMutation {
         val trimmed = name.trim().take(20).ifEmpty { "Speedster" }
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(displayName = trimmed))
@@ -1919,8 +1936,9 @@ class NumSparkRepository(
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val firstCompletion = !p.onboardingCompleted
         val trimmed = displayName.trim().take(20).ifEmpty { p.displayName.ifBlank { "Speedster" } }
-        val bonusCoins = if (firstCompletion && claimSingleKey("onboarding")) welcomeCoins else 0
-        val bonusXp = if (firstCompletion) welcomeXp else 0
+        val welcomeGranted = firstCompletion && claimSingleKey("onboarding")
+        val bonusCoins = if (welcomeGranted) welcomeCoins else 0
+        val bonusXp = if (welcomeGranted) welcomeXp else 0
         val newXp = p.xp + bonusXp
         val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
         recordCurrencyEvent("EARN", "ONBOARDING_WELCOME", claimKey = "onboarding", coinsDelta = bonusCoins)
@@ -1941,17 +1959,18 @@ class NumSparkRepository(
         return@walletMutation firstCompletion
     }
 
-    suspend fun resetOnboardingForReplay() {
+    suspend fun resetOnboardingForReplay(): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
+        if (p.onboardingCompleted) claimSingleKey("onboarding")
         dao.upsertLocalProfileMutation(p.copy(onboardingCompleted = false))
     }
 
-    suspend fun updateDailyGoalMinutes(minutes: Int) {
+    suspend fun updateDailyGoalMinutes(minutes: Int): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(dailyGoalMinutes = minutes.coerceIn(5, 30)))
     }
 
-    suspend fun updateReminderSettings(enabled: Boolean, hour: Int, minute: Int) {
+    suspend fun updateReminderSettings(enabled: Boolean, hour: Int, minute: Int): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(
             p.copy(
@@ -1964,10 +1983,15 @@ class NumSparkRepository(
 
     suspend fun claimDailyMilestoneChest(tier: Int, rewardCoins: Int, rewardXp: Int): Boolean = walletMutation {
         val today = currentEpochDay()
+        val chest = com.example.data.model.dailyMilestoneChests.firstOrNull { it.tier == tier }
+            ?: return@walletMutation false
+        if (rewardCoins != chest.coins || rewardXp != chest.xp) return@walletMutation false
+        val p = dao.getProfileOnce() ?: return@walletMutation false
+        val steps = if (p.dailyWorkoutEpochDay == today) Integer.bitCount(p.dailyWorkoutStepsMask and 7) else 0
+        val completed = dao.getMissionsOnce(today, "DAILY").count { it.currentCount >= it.targetCount }
+        if (maxOf(steps, completed) < chest.requiredSteps) return@walletMutation false
         val chestId = "daily_milestone_${today}_$tier"
-        val inserted = dao.insertClaimedChest(ClaimedChestEntity(chestId))
-        if (inserted == -1L) return@walletMutation false
-        val p = dao.getProfileOnce() ?: UserProfileEntity()
+        if (dao.insertClaimedChest(ClaimedChestEntity(chestId)) == -1L) return@walletMutation false
         val newXp = p.xp + rewardXp
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
         recordCurrencyEvent(
@@ -1986,7 +2010,7 @@ class NumSparkRepository(
         return@walletMutation true
     }
 
-    suspend fun markDailyWorkoutStep(stepBit: Int) {
+    suspend fun markDailyWorkoutStep(stepBit: Int): Unit = walletMutation {
         val today = currentEpochDay()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
@@ -2065,14 +2089,14 @@ class NumSparkRepository(
      * - "GETLIMITED2": unhides & unlocks Limited Character #2 (Aurelia) and all her collectibles/themes/quips/sounds.
      * - "GETLIMITED3": unhides & unlocks Limited Character #3 (Ella) and all her collectibles/themes/quips/sounds.
      */
-    suspend fun redeemCode(rawCode: String): RedeemCodeResult {
+    suspend fun redeemCode(rawCode: String): RedeemCodeResult = walletMutation {
         if (!BuildConfig.DEVELOPER_FEATURES) {
-            return RedeemCodeResult.Failed("Invalid code.")
+            return@walletMutation RedeemCodeResult.Failed("Invalid code.")
         }
         ensureInitialized()
         val normalized = rawCode.trim().replace(" ", "").uppercase()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
-        return when (normalized) {
+        val result = when (normalized) {
             "FRENCHFRIES" -> {
                 val grantedCoins = if (p.sparkCoins < 99_999) 99_999 else p.sparkCoins + 10_000
                 val deltaCoins = (grantedCoins - p.sparkCoins).coerceAtLeast(0)
@@ -2082,9 +2106,10 @@ class NumSparkRepository(
                         earnedCoins = p.earnedCoins + deltaCoins
                     )
                 )
+                recordCurrencyEvent("EARN", "TESTER_COINS", coinsDelta = deltaCoins)
                 RedeemCodeResult.CoinsGranted(
                     code = normalized,
-                    message = "FRENCHFRIES redeemed! Coins added to your balance."
+                    message = "Test coins added locally. Cloud credit requires an approved tester account."
                 )
             }
             GameCatalog.FROST_PROMO_CODE -> {
@@ -2100,10 +2125,10 @@ class NumSparkRepository(
                             frostThemeTourEligible = true
                         )
                     )
-                    return RedeemCodeResult.MascotUnlocked(mascot = freya, alreadyOwned = true)
+                    return@walletMutation RedeemCodeResult.MascotUnlocked(mascot = freya, alreadyOwned = true)
                 }
                 if (!GameCatalog.canRedeemFrostGiveaway(p.frostEventFirstSeenEpochDay, currentEpochDay())) {
-                    return RedeemCodeResult.Failed("GETFREYA has expired — Freya's 30-day event has ended.")
+                    return@walletMutation RedeemCodeResult.Failed("GETFREYA has expired — Freya's 30-day event has ended.")
                 }
                 dao.insertUnlockedReward(UnlockedRewardEntity(freya.id))
                 GameCatalog.rewards
@@ -2119,7 +2144,7 @@ class NumSparkRepository(
                 RedeemCodeResult.MascotUnlocked(mascot = freya, alreadyOwned = false)
             }
             GameCatalog.LIMITED_2_PROMO_CODE -> {
-                if (!GameCatalog.unreleasedCompanionsEnabled) return RedeemCodeResult.Failed("Invalid code.")
+                if (!GameCatalog.unreleasedCompanionsEnabled) return@walletMutation RedeemCodeResult.Failed("Invalid code.")
                 val alreadyUnhidden = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)
                 GameCatalog.aureliaUnhiddenByCode = true
                 dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.UNHIDE_LIMITED_2_MARKER))
@@ -2137,7 +2162,7 @@ class NumSparkRepository(
                 RedeemCodeResult.MascotUnlocked(mascot = aurelia, alreadyOwned = alreadyUnhidden)
             }
             GameCatalog.LIMITED_3_PROMO_CODE -> {
-                if (!GameCatalog.unreleasedCompanionsEnabled) return RedeemCodeResult.Failed("Invalid code.")
+                if (!GameCatalog.unreleasedCompanionsEnabled) return@walletMutation RedeemCodeResult.Failed("Invalid code.")
                 val alreadyUnhidden = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)
                 GameCatalog.cinderellaUnhiddenByCode = true
                 dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.UNHIDE_LIMITED_3_MARKER))
@@ -2155,7 +2180,7 @@ class NumSparkRepository(
                 RedeemCodeResult.MascotUnlocked(mascot = ella, alreadyOwned = alreadyUnhidden)
             }
             GameCatalog.LIMITED_4_PROMO_CODE -> {
-                if (!GameCatalog.unreleasedCompanionsEnabled) return RedeemCodeResult.Failed("Invalid code.")
+                if (!GameCatalog.unreleasedCompanionsEnabled) return@walletMutation RedeemCodeResult.Failed("Invalid code.")
                 val alreadyUnhidden = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)
                 GameCatalog.wukongUnhiddenByCode = true
                 dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.UNHIDE_LIMITED_4_MARKER))
@@ -2174,9 +2199,10 @@ class NumSparkRepository(
             }
             else -> RedeemCodeResult.Failed("Invalid code.")
         }
+        result
     }
 
-    suspend fun updateNumpadCalculatorLayout(calculatorLayout: Boolean) {
+    suspend fun updateNumpadCalculatorLayout(calculatorLayout: Boolean): Unit = walletMutation {
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         dao.upsertLocalProfileMutation(p.copy(numpadCalculatorLayout = calculatorLayout))
     }

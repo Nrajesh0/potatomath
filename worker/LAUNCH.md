@@ -1,13 +1,53 @@
-# Account and weekly league launch checks
+# Account, checkout and weekly league launch checks
 
 Keep the league off for public users during validation. Use separate test accounts and a staging database. Developer and Play apps that point at the same Firebase project and database share real accounts, balances and standings.
+
+## Independent launch controls
+
+Ship the updated Android code and deploy the tested Worker before enabling either control. Keep both new Firebase Remote Config booleans false by default and target only the intended test build initially. Leave the old keys off for older clients. Foreground clients refresh on start, reconnection and at 15-minute intervals. A missing, expired or failed configuration closes new starts. Remote changes take time to reach users.
+
+| Feature | Enable after testing | Pause |
+| --- | --- | --- |
+| Coin and gem checkout | Activate and verify the five Play products, then enable `play_checkout_v2_enabled` for the Play package. | Set the flag false. For an urgent stop also deactivate sales in Play. Keep fulfillment, refunds and reconciliation running. |
+| Weekly leaderboard | Set Worker `WEEKLY_LEAGUE_ENABLED` to the string `true`, verify the deployment, then enable `weekly_league_v2_enabled`. | Set the Firebase flag false and the Worker variable to `draining`. Verify the final payouts before setting the Worker to `false`. |
+
+Keep the deployed Worker setting consistent with wrangler.toml across deployments. Draining blocks new runs but accepts valid outstanding submissions and settles prizes. Emergency `false` stops all three. A second phone cannot replace an unfinished ranked sprint for its 90-second submission window. Abandoning a run may require waiting for that window to expire.
+
+Use Play license testers on the closed track. Verify a live localized price, one server credit, consumption and restoration on a second phone for each SKU. The Android and Worker catalogs agree on the following grants.
+
+| Product | Coins | Gems |
+| --- | ---: | ---: |
+| pack_bundle_starter | 2000 | 50 |
+| pack_gems_starter | 0 | 80 |
+| pack_gems_scholar | 0 | 220 |
+| pack_gems_sovereign | 0 | 550 |
+| pack_coins_treasury | 5000 | 0 |
+
+Also exercise cancellation, pending approval, a lost reply, account switching, partial and full refunds, and refunds after spending. Verify closing checkout hides new offers while earlier orders can finish. Verify developer APKs cannot open Play checkout. Update public availability text when each feature launches.
+
+## One active installation per account
+
+Deploy the new Worker with the claimDevice endpoint and the updated Firestore rules before distributing the Android update. Test on disposable accounts first. A new client needs both services. Keep the Worker and rules in place if the app rollout pauses. Reverting either can remove protection or strand registered users. Until a UID first registers, older clients continue to use the legacy path. Retire unsupported builds before general availability.
+
+The first successful claim creates a Worker-managed device_sessions record. Android keeps a random installation key per account in private storage. The Worker stores its digest and checks the key and Firebase sign-in time in transactions. Firestore checks the active sign-in time on account access. Firebase timestamps have second precision, so the Worker rejects transfers with identical or older sign-in times. This is an app session policy, not Firebase-wide credential revocation. Sign out locally whenever needed. The last installation stays reserved, so another installation still asks for confirmation, even after offline sign-out. Developer and Play installs on one phone count separately.
+
+| Check | Expected outcome |
+| --- | --- |
+| Start a transfer, then cancel | Current phone stays active. New phone returns to Guest without claiming that save or syncing. |
+| Confirm on a new phone | New phone checks the backup. Old phone signs out on a server-confirmed marker change. No access to the old phone is needed. |
+| Original phone is offline | It can practice locally. Its older session cannot upload after the switch. On reconnect it returns to Guest and explains where the save remains. |
+| Return to the original phone | Sign in again, confirm transfer and review divergent saves. Offline changes are not automatically copied from the displaced phone. |
+| Two transfers overlap, network fails, or confirmation expires | A stale confirmation cannot supersede a newer switch. Retry checks ownership first. Sign in again if asked. |
+| Reauthenticate to delete | Only the active installation can refresh its sign-in time without a new takeover. Purge removes the device marker along with the deletion job. |
 
 ## Account behavior to verify on two phones
 
 | Scenario | Expected outcome |
 | --- | --- |
-| Fresh install, practice offline, first sign-in as A | The initial offline save becomes A’s. If both saves have progress and differ, review the conflict choices before continuing. |
+| Fresh install, practice offline, first sign-in as A | Review Guest name, level, XP and solved count. Keep separate is selected. Cancel before transfer and verify both phones are unchanged. Test both choices with fresh installs. |
 | A signs out with pending edits | The device retains A’s save. Signing out does not guarantee an upload. Guest mode cannot read A’s progress. |
+| Keep Guest progress separate | After sign-out the Guest save is still there. It stays local and later logins do not offer it again. Test deletion with and without explicit Guest replacement. |
+| Move Guest progress | The local save becomes the account’s only after device approval. No independent Guest copy remains. For divergent saves verify Go back cancels either replacement and sign-out leaves the cloud unchanged. |
 | Guest plays, then A signs back in | A resumes their own save. Later guest play stays in the guest slot. |
 | B signs in on the same device | B starts fresh or restores B’s own cloud save. A’s profile, purchases, equipped items and history must not appear. |
 | Network drops during backup or a second device changes the backup during a conflict | Retry sync. A stale version must not replace a more recent backup. Confirm all three conflict choices separately using disposable saves. |
@@ -19,7 +59,11 @@ Merge combines records and takes the higher value for several lifetime counters.
 
 ## Ranking and rewards
 
-Use Stats → Leaderboard → Play ranked sprint. The account needs a verified email and a synced profile. Only the explicit 60-second medium mixed sprint contributes. Pausing or backgrounding an active run ends ranking. Starting another ranked sprint on the same account replaces the outstanding challenge. Local practice and league XP are separate.
+See the [purchase and league review](../PLAY_LEAGUE_REVIEW.md) for launch gates. Deploy the updated Worker before sending hashed Play identifiers from the new Android client. Older Workers expect raw account IDs. Do not deploy the historical functions directory alongside the Worker.
+
+Standings require the active verified account. Test all four filters and repeat visits. A visible board refreshes about once a minute. The Worker shares the first 50 scores per week and filter within one running instance for up to 60 seconds. Personal entries and prize receipts are fetched separately. Draining also closes standings reads.
+
+Use Stats → Leaderboard → Play ranked sprint. The account needs a verified email and a synced profile. Only the explicit 60-second medium mixed sprint contributes. Pausing or backgrounding an active run ends ranking. A second start waits until the first submission completes or its 90-second window expires. Local practice and league XP are separate.
 
 The Worker assigns the week at issue time. Weeks start Monday at 00:00 UTC. It accepts answers 60 to 90 seconds after issue and checks the ordered question IDs, timing bounds and answers. Each correct answer earns 7 XP, plus 2 per step in the longest correct streak and 25 bonus XP for at least 90% accuracy across at least 8 attempts. The highest number correct in one sprint determines the division for that week. A promotion moves the whole week’s score.
 
@@ -27,13 +71,19 @@ The Worker assigns the week at issue time. Weeks start Monday at 00:00 UTC. It a
 | --- | --- | --- |
 | 1–19 | 20–39 | 40+ |
 
-Rank by weekly XP, then best pace, then descending Firestore document ID. The global view has no separate prize. Each division pays its top three 300 coins and 15 gems, 200 and 10, or 100 and 5. The Monday job runs at minute 10 each hour UTC and retries unfinished divisions. A transaction commits each division’s payouts and settlement marker together. Winners see their prior-week receipt on the board. Sync to refresh the wallet.
+Rank by weekly XP, then best pace, then descending Firestore document ID. The global view has no separate prize. Each division pays its top three 300 coins and 15 gems, 200 and 10, or 100 and 5. The Monday job runs at minute 10 each hour UTC. The six-hour job also retries unfinished divisions for the previous week. A transaction commits each division’s payouts and settlement marker together. Winners see their prior-week receipt on the board. Sync to refresh the wallet.
 
 ## Rollout
 
-1. Run the Android tests and the Worker build and tests. Run firestore.test.js against the Firestore emulator with @firebase/rules-unit-testing and firebase installed. Confirm the owner-only records, bounded leaderboard queries and server-only writes.
+1. Run the Android tests and the Worker build and tests. Run firestore.test.js against the Firestore emulator with @firebase/rules-unit-testing and firebase installed. Confirm that even the owner cannot read pending tokens or leaderboard documents directly. Check the authenticated readStandings response for generated aliases and a private prize receipt.
 2. Deploy firestore.rules and firestore.indexes.json to the named database configured in firebase.json. Wait for both new indexes to be ready. Verify the app and Worker use the same project and database. Confirm the Worker service account, Auth providers, Play signing certificates and scheduled triggers in staging.
-3. Enable WEEKLY_LEAGUE_ENABLED in the staging Worker and deploy. Enable the Firebase Remote Config boolean weekly_leaderboard_enabled for the test build only. Older clients must stay off. The app caches Remote Config for an hour. Verify the preview, sign-in prompt, verified-email check and live board separately.
+3. Apply the weekly controls above to an isolated test environment. Verify preview, sign-in, email verification, ranked entry and live standings. Test a second start while another phone is playing.
 4. Use two devices to test completed, paused, interrupted, repeated and concurrent runs. Verify division promotion, a zero score, a Sunday run submitted on Monday, all nine payouts and a second settlement run. Check a deleted player and a winner with pending offline earnings. Verify the next sync never duplicates a prize.
 5. Before opening to everyone, check Play Data safety, public nickname moderation, quotas and abuse monitoring. Server grading cannot prove that a human solved a question. Consider app attestation and review unusually fast runs before offering higher-value prizes.
-6. Enable the production Worker first and the app flag last. For a normal shutdown, hide the app entry first and leave the Worker on through the last payout. Disabling the Worker immediately also stops settlement. Check league_settlements for all three markers on Monday. If missing, investigate scheduled logs and retry settlement before the next week starts.
+6. Check league_settlements for all three markers on Monday. If any are missing, review scheduled logs and verify the six-hour recovery pass before the next week starts.
+
+## Closed testing only
+
+Before redeeming test coins, deploy the updated Worker with TESTER_COIN_UIDS set to a comma-separated list of disposable Firebase Auth UIDs. An empty list disables new credits. Unapproved grants are held and replaying the same event after approval does not release them. Approved accounts can repeatedly add test coins. Use separate test accounts because the wallet and inventory also sync to the Play package.
+
+Before public release, remove TESTER_COIN_UIDS, verify new grants receive no credit, disable signed-in developer grants and review test balances and inventory. Disabling grants does not remove earlier credits.

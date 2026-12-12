@@ -33,6 +33,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -57,10 +61,49 @@ fun CloudBackupConflictDialog(
     conflict: CloudConflictSnapshot,
     resolvingStrategy: CloudRestoreStrategy?,
     errorMessage: String?,
+    onSignOut: () -> Unit,
     onResolve: (CloudRestoreStrategy) -> Unit
 ) {
     val palette = LocalNumSparkPalette.current
     val isBusy = resolvingStrategy != null
+    var replacement by remember(conflict, resolvingStrategy) { mutableStateOf<CloudRestoreStrategy?>(null) }
+    val choice = replacement
+    if (choice != null && !isBusy) {
+        val useCloud = choice == CloudRestoreStrategy.USE_CLOUD
+        val phone = conflict.localProfile
+        val cloud = conflict.cloudBackup
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { replacement = null },
+            title = { Text(if (useCloud) "Replace this phone’s save?" else "Replace the cloud save?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (useCloud) "Keep the cloud save at level ${cloud.level} with ${cloud.xp} XP."
+                        else "Keep this phone’s save at level ${phone.level} with ${phone.xp} XP.")
+                    Text(if (useCloud) "You’ll lose any progress on this phone that hasn’t synced, including pending rewards."
+                        else "You’ll lose progress saved only in the cloud, including changes from another phone.")
+                    Text("You can’t undo this.", fontWeight = FontWeight.Bold)
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(
+                    modifier = Modifier.testTag("confirm_replace_save"),
+                    onClick = {
+                        if (replacement == choice) {
+                            replacement = null
+                            onResolve(choice)
+                        }
+                    }
+                ) {
+                    Text(if (useCloud) "Replace phone save" else "Replace cloud save",
+                        color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { replacement = null }) { Text("Go back") }
+            }
+        )
+        return
+    }
 
     Dialog(
         onDismissRequest = {},
@@ -109,7 +152,7 @@ fun CloudBackupConflictDialog(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "Choose Backup to Keep",
+                            text = "Which progress should we keep?",
                             style = MaterialTheme.typography.titleLarge.copy(
                                 fontFamily = BricolageFontFamily,
                                 fontWeight = FontWeight.ExtraBold,
@@ -118,7 +161,7 @@ fun CloudBackupConflictDialog(
                             color = MaterialTheme.colorScheme.onSurface
                         )
                         Text(
-                            text = "Both this phone and your cloud account have saved progress.",
+                            text = "These saves differ. Coins and gems are checked separately. The two balances won’t be added together.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -224,8 +267,8 @@ fun CloudBackupConflictDialog(
                 // Clear full-width action choices
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
                     ConflictActionOption(
-                        title = "Merge Best (Recommended)",
-                        subtitle = "Keep your highest level, XP, quests & rewards from both.",
+                        title = "Combine progress",
+                        subtitle = "Keep the higher XP and combine your practice history. XP doesn’t add together.",
                         icon = Icons.Rounded.AutoAwesome,
                         highlighted = true,
                         isLoading = resolvingStrategy == CloudRestoreStrategy.MERGE_BOTH,
@@ -236,29 +279,34 @@ fun CloudBackupConflictDialog(
                         }
                     )
                     ConflictActionOption(
-                        title = "Use Cloud Backup",
-                        subtitle = "Replace this phone's progress with your Firebase backup.",
+                        title = "Use the cloud save",
+                        subtitle = "Replace this phone’s progress. You’ll lose unsynced changes.",
                         icon = Icons.Rounded.CloudDone,
                         highlighted = false,
                         isLoading = resolvingStrategy == CloudRestoreStrategy.USE_CLOUD,
                         enabled = !isBusy,
                         onClick = {
                             SoundEffectEngine.playTap()
-                            onResolve(CloudRestoreStrategy.USE_CLOUD)
+                            replacement = CloudRestoreStrategy.USE_CLOUD
                         }
                     )
                     ConflictActionOption(
-                        title = "Keep Device & Upload",
-                        subtitle = "Keep this phone's progress & stats and upload them to the cloud.",
+                        title = "Use this phone’s save",
+                        subtitle = "Replace the cloud save. You’ll lose progress that’s only in the cloud.",
                         icon = Icons.Rounded.Backup,
                         highlighted = false,
                         isLoading = resolvingStrategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL,
                         enabled = !isBusy,
                         onClick = {
                             SoundEffectEngine.playTap()
-                            onResolve(CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL)
+                            replacement = CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL
                         }
                     )
+                    androidx.compose.material3.TextButton(
+                        onClick = onSignOut,
+                        enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth().testTag("conflict_sign_out")
+                    ) { Text("Sign out without choosing") }
                 }
             }
         }
@@ -313,14 +361,12 @@ private fun SnapshotComparisonCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "$xp XP · ${bestStreak}d",
+                text = "$xp XP\nBest streak · ${bestStreak}d",
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = JetBrainsMonoFontFamily,
                     fontWeight = FontWeight.SemiBold
                 ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
                 text = "$coins coins",

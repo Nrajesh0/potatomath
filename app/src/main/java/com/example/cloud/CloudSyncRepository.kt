@@ -11,7 +11,6 @@ import com.example.data.local.DailyMissionEntity
 import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
 import com.example.data.local.NumSparkDao
-import com.example.data.local.NumSparkDatabase
 import com.example.data.local.OperationStatEntity
 import com.example.data.local.QuestProgressEntity
 import com.example.data.local.SessionHistoryEntity
@@ -56,7 +55,9 @@ data class ConflictingSpendItem(
 data class HeldCurrencyNotice(
     val heldCoins: Int,
     val heldGems: Int,
-    val reason: String
+    val reason: String,
+    val refundDebtCoins: Int,
+    val refundDebtGems: Int
 )
 
 data class CloudSyncSummary(
@@ -68,6 +69,8 @@ data class CloudSyncSummary(
     val restoredFromCloud: Boolean,
     val heldCoins: Int = 0,
     val heldGems: Int = 0,
+    val refundDebtCoins: Int = 0,
+    val refundDebtGems: Int = 0,
     val heldReason: String = "",
     val overspendConflict: Boolean = false,
     val conflictingSpends: List<ConflictingSpendItem> = emptyList(),
@@ -76,6 +79,7 @@ data class CloudSyncSummary(
 )
 
 data class PlayReconcileSummary(
+    val incomplete: Boolean,
     val newlyCreditedCount: Int,
     val pendingProductIds: List<String>,
     val refundedTokenHashes: List<String>,
@@ -85,6 +89,8 @@ data class PlayReconcileSummary(
     val serverPurchasedGems: Int,
     val heldCoins: Int,
     val heldGems: Int,
+    val refundDebtCoins: Int = 0,
+    val refundDebtGems: Int = 0,
     val heldReason: String
 )
 
@@ -363,6 +369,16 @@ class CloudSyncRepository(
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val snap = docRef.get(Source.SERVER).await()
+            if (snap.getBoolean("deletingAccount") == true && appContext != null &&
+                DeletionRecovery.pending(appContext, uid)) {
+                requireUserId()
+                DeletionRecovery.accept(appContext, uid)
+                if (auth.currentUser?.uid == uid) auth.signOut()
+            }
+            if (snap.exists() && snap.getBoolean("deletingAccount") != true && appContext != null &&
+                DeletionRecovery.pending(appContext, uid)) {
+                DeletionRecovery.forgetUnconfirmed(appContext, uid)
+            }
             check(snap.getBoolean("deletingAccount") != true) { "Account deletion is in progress. Sign out to continue offline." }
             val backup = if (snap.exists()) {
                 snap.toObject(UserCloudBackup::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
@@ -381,7 +397,7 @@ class CloudSyncRepository(
             localDao.getPendingCurrencyEventsOnce().isNotEmpty())
     }
 
-    suspend fun pushIncrementalBackupIfInSync(): Result<CloudSyncSummary> {
+    suspend fun pushIncrementalBackupIfInSync(forceRefresh: Boolean = false): Result<CloudSyncSummary> {
         val uid = auth.currentUser?.uid
         val baseline = cachedSyncSnapshot?.takeIf { !uid.isNullOrBlank() && it.uid == uid }
             ?: return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
@@ -393,6 +409,19 @@ class CloudSyncRepository(
             profile.localRevision == baseline.localRevision &&
             pendingEvents.isEmpty()
         ) {
+            // A quiet device can still be behind another phone or a server payout.
+            val remote = checkCloudBackup().getOrElse { return Result.failure(it) }
+                ?: return Result.failure(IllegalStateException("Cloud backup missing. Check your account before syncing."))
+            if (forceRefresh || profile.pendingSpendConflict || remote.pendingSpendConflict ||
+                remote.syncVersion != baseline.cloudSyncVersion ||
+                remote.sparkCoins != profile.sparkCoins.toLong() ||
+                remote.sparkGems != profile.sparkGems.toLong() ||
+                remote.heldCoins != profile.heldCoins.toLong() ||
+                remote.heldGems != profile.heldGems.toLong() ||
+                !isSameProgressSnapshot(profile, remote)) {
+                cachedSyncSnapshot = null
+                return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH, remote.syncVersion)
+            }
             return Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),
@@ -414,15 +443,8 @@ class CloudSyncRepository(
             expectedCloudVersion = baseline.cloudSyncVersion,
             preloadedBaseline = baseline
         )
-        val versionConflict = res.exceptionOrNull()?.let { err ->
-            generateSequence(err) { it.cause }.any { it is CloudSyncVersionConflictException }
-        } == true
-        return if (versionConflict) {
-            cachedSyncSnapshot = null
-            syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
-        } else {
-            res
-        }
+        // Reinspect divergent saves in the account UI before resolving a stale upload.
+        return res
     }
 
     suspend fun pushBackupToCloud(expectedCloudVersion: Long? = null): Result<CloudSyncSummary> =
@@ -752,6 +774,8 @@ class CloudSyncRepository(
                     restoredFromCloud = false,
                     heldCoins = walletOutcome.heldCoins,
                     heldGems = walletOutcome.heldGems,
+                    refundDebtCoins = walletOutcome.refundDebtCoins,
+                    refundDebtGems = walletOutcome.refundDebtGems,
                     heldReason = walletOutcome.heldReason,
                     overspendConflict = walletOutcome.overspendConflict,
                     conflictingSpends = walletOutcome.conflictingSpends,
@@ -1157,6 +1181,8 @@ class CloudSyncRepository(
                     restoredFromCloud = true,
                     heldCoins = walletCheck.heldCoins,
                     heldGems = walletCheck.heldGems,
+                    refundDebtCoins = walletCheck.refundDebtCoins,
+                    refundDebtGems = walletCheck.refundDebtGems,
                     heldReason = walletCheck.heldReason,
                     overspendConflict = walletCheck.overspendConflict,
                     conflictingSpends = walletCheck.conflictingSpends,
@@ -1225,6 +1251,8 @@ class CloudSyncRepository(
                     restoredFromCloud = false,
                     heldCoins = (map["heldCoins"] as? Number)?.toInt() ?: 0,
                     heldGems = (map["heldGems"] as? Number)?.toInt() ?: 0,
+                    refundDebtCoins = (map["refundDebtCoins"] as? Number)?.toInt() ?: 0,
+                    refundDebtGems = (map["refundDebtGems"] as? Number)?.toInt() ?: 0,
                     heldReason = (map["heldReason"] as? String).orEmpty(),
                     overspendConflict = map["overspendConflict"] as? Boolean ?: false,
                     conflictingSpends = conflictItems
@@ -1249,12 +1277,15 @@ class CloudSyncRepository(
                 activePlayPurchases.chunked(6)
             }
             var response: Map<String, Any?> = emptyMap()
+            val checked = linkedSetOf<String>()
+            var incomplete = false
             var totalNewlyCredited = 0
             val refundedInResponse = mutableListOf<String>()
             val pendingProducts = mutableListOf<String>()
 
             suspend fun callReconcileBatch(batch: List<Pair<String, String>>): Map<String, Any?> {
                 val payload = hashMapOf(
+                    "checkedHashes" to checked.toList(),
                     "purchases" to batch.map { (productId, token) ->
                         hashMapOf("productId" to productId, "purchaseToken" to token)
                     }
@@ -1270,13 +1301,16 @@ class CloudSyncRepository(
 
             fun recordBatchResult(batchResp: Map<String, Any?>): Boolean {
                 response = batchResp
+                val before = checked.size
+                checked += (batchResp["checkedHashes"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+                if ((batchResp["failedCount"] as? Number)?.toInt() != 0) incomplete = true
                 val batchCredited = (batchResp["newlyCreditedCount"] as? Number)?.toInt() ?: 0
                 val batchRefunded = (batchResp["refundedTokenHashes"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
                 val batchPending = (batchResp["pendingProductIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
                 totalNewlyCredited += batchCredited
                 refundedInResponse += batchRefunded
                 pendingProducts += batchPending
-                return batchCredited > 0 || batchRefunded.isNotEmpty()
+                return checked.size > before
             }
 
             var madeProgress = false
@@ -1284,7 +1318,7 @@ class CloudSyncRepository(
                 madeProgress = recordBatchResult(callReconcileBatch(chunk)) || madeProgress
             }
             var drainRounds = 0
-            var shouldTryPendingDrain = activePlayPurchases.isNotEmpty() || madeProgress
+            var shouldTryPendingDrain = madeProgress
             while ((response["hasMore"] as? Boolean == true) && shouldTryPendingDrain && drainRounds < 4) {
                 drainRounds++
                 shouldTryPendingDrain = recordBatchResult(callReconcileBatch(emptyList()))
@@ -1308,7 +1342,7 @@ class CloudSyncRepository(
                     check(wallet["deletingAccount"] != true)
                     requireWalletTotals(wallet)
                     response + wallet.filterKeys { it in setOf("earnedCoins", "earnedGems", "spentCoins", "spentGems",
-                        "heldCoins", "heldGems", "heldReason", "pendingSpendConflict") } + mapOf(
+                        "heldCoins", "heldGems", "heldReason", "refundDebtCoins", "refundDebtGems", "pendingSpendConflict") } + mapOf(
                         "serverSparkCoins" to wallet["sparkCoins"], "serverSparkGems" to wallet["sparkGems"],
                         "serverPurchasedCoins" to wallet["purchasedCoins"], "serverPurchasedGems" to wallet["purchasedGems"]
                     )
@@ -1362,6 +1396,7 @@ class CloudSyncRepository(
 
             Result.success(
                 PlayReconcileSummary(
+                    incomplete = incomplete || response["hasMore"] == true,
                     newlyCreditedCount = newlyCredited,
                     pendingProductIds = distinctPendingProducts,
                     refundedTokenHashes = refundedHashes,
@@ -1371,6 +1406,8 @@ class CloudSyncRepository(
                     serverPurchasedGems = serverPurchasedGems,
                     heldCoins = (map["heldCoins"] as? Number)?.toInt() ?: 0,
                     heldGems = (map["heldGems"] as? Number)?.toInt() ?: 0,
+                    refundDebtCoins = (map["refundDebtCoins"] as? Number)?.toInt() ?: 0,
+                    refundDebtGems = (map["refundDebtGems"] as? Number)?.toInt() ?: 0,
                     heldReason = (map["heldReason"] as? String).orEmpty()
                 )
             )
@@ -1388,6 +1425,14 @@ class CloudSyncRepository(
     ): Result<Unit> {
         return try {
             val uid = requireUserId()
+            // Reauthentication can change Firebase auth_time. Only the already
+            // active installation may renew it without a new transfer prompt.
+            if (appContext != null) {
+                check(DeviceSession.claim(uid, resume = true) is DeviceAccess.Active) {
+                    "This device is no longer active. Sign in again before deleting your account."
+                }
+                DeletionRecovery.begin(appContext, uid, eraseLocalData, overwriteExistingGuest)
+            }
             // The Worker persists a cleanup job before confirming a continuation.
             // Complete the local choice even for large backups that need several cron runs.
             val res = WorkerApiClient.callFunction(
@@ -1401,12 +1446,7 @@ class CloudSyncRepository(
             }
             cachedSyncSnapshot = null
             if (appContext != null) {
-                NumSparkDatabase.handleDeletedCloudAccount(
-                    context = appContext,
-                    deletedUid = uid,
-                    eraseLocalData = eraseLocalData,
-                    overwriteExistingGuest = overwriteExistingGuest
-                )
+                DeletionRecovery.accept(appContext, uid)
             } else if (eraseLocalData) {
                 localDao.resetForAccountSwitchAtomically("")
             } else {
@@ -1419,6 +1459,7 @@ class CloudSyncRepository(
             if (e.code == "failed-precondition" &&
                 e.message.contains("REAUTH_REQUIRED", ignoreCase = true)
             ) {
+                if (appContext != null && accountUid != null) DeletionRecovery.forgetUnconfirmed(appContext, accountUid)
                 return Result.failure(ReauthRequiredForDeleteException())
             }
             handleFirestoreError(e, OperationType.DELETE, "functions/deleteUserAccountData")
@@ -1451,6 +1492,8 @@ class CloudSyncRepository(
         val serverSpentGems: Int = 0,
         val heldCoins: Int = 0,
         val heldGems: Int = 0,
+        val refundDebtCoins: Int = 0,
+        val refundDebtGems: Int = 0,
         val heldReason: String = "",
         val overspendConflict: Boolean = false,
         val conflictingSpends: List<ConflictingSpendItem> = emptyList()
@@ -1507,6 +1550,8 @@ class CloudSyncRepository(
             serverSpentGems = (lastMap["spentGems"] as? Number)?.toInt() ?: 0,
             heldCoins = (lastMap["heldCoins"] as? Number)?.toInt() ?: 0,
             heldGems = (lastMap["heldGems"] as? Number)?.toInt() ?: 0,
+            refundDebtCoins = (lastMap["refundDebtCoins"] as? Number)?.toInt() ?: 0,
+            refundDebtGems = (lastMap["refundDebtGems"] as? Number)?.toInt() ?: 0,
             heldReason = (lastMap["heldReason"] as? String).orEmpty(),
             overspendConflict = lastMap["overspendConflict"] as? Boolean ?: false,
             conflictingSpends = parseConflictingSpends(lastMap["conflictingEvents"])
@@ -1777,7 +1822,14 @@ internal fun mergeProfiles(
         totalCorrect = maxOf(local.totalCorrect, cloud.totalCorrect.toInt()),
         bestQpm = maxOf(local.bestQpm, cloud.bestQpm),
         bestScore = maxOf(local.bestScore, cloud.bestScore.toInt()),
-        streakFreezes = maxOf(local.streakFreezes, cloud.streakFreezes.toInt()),
+        // A newer play day may have consumed a freeze. Preserve local buys
+        // that are not yet included in the newer cloud inventory.
+        streakFreezes = when {
+            local.lastPlayedEpochDay > cloud.lastPlayedEpochDay -> local.streakFreezes
+            cloud.lastPlayedEpochDay > local.lastPlayedEpochDay -> cloud.streakFreezes.toInt() +
+                pendingSpends.count { it.sourceType == "STREAK_FREEZE_BUY" }
+            else -> maxOf(local.streakFreezes, cloud.streakFreezes.toInt())
+        }.coerceIn(0, GameCatalog.STREAK_FREEZE_MAX),
         prestigeStars = maxOf(local.prestigeStars, cloud.prestigeStars.toInt()),
         mascotBondXp = maxOf(local.mascotBondXp, cloud.mascotBondXp.toInt()),
         lastMascotGiftDay = maxOf(local.lastMascotGiftDay, cloud.lastMascotGiftDay),

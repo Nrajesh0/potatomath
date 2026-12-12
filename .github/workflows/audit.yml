@@ -1,0 +1,66 @@
+name: Closed testing checks
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'app/**'
+      - 'worker/**'
+      - 'gradle/**'
+      - '*.gradle.kts'
+      - '.github/workflows/audit.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install Android SDK
+        run: $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+      - name: Configure synthetic debug resources
+        run: |
+          mkdir -p app/src/debug
+          cat > app/src/debug/google-services.json <<'JSON'
+          {
+            "project_info": {"project_number": "123456789012", "project_id": "demo-potatomath-tests"},
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:123456789012:android:0000000000000000",
+                "android_client_info": {"package_name": "com.byrj.potato.dev"}
+              },
+              "oauth_client": [{"client_type": 3, "client_id": "123456789012-test.apps.googleusercontent.com"}],
+              "api_key": [{"current_key": "AIzaSy000000000000000000000000000000000"}]
+            }],
+            "configuration_version": "1"
+          }
+          JSON
+      - name: Run debug unit and Robolectric tests
+        run: bash ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+
+  worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test

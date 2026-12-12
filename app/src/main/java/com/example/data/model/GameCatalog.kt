@@ -8,8 +8,10 @@ object GameCatalog {
     val unreleasedCompanionsEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
     val redeemCodesEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
 
-    fun isMascotEnabled(id: String): Boolean =
-        unreleasedCompanionsEnabled || (id != AURELIA_MASCOT_ID && id != CINDERELLA_MASCOT_ID && id != WUKONG_MASCOT_ID)
+    fun isPreviewMascot(id: String): Boolean =
+        id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID
+
+    fun isMascotEnabled(id: String): Boolean = unreleasedCompanionsEnabled || !isPreviewMascot(id)
 
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"

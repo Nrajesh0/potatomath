@@ -71,6 +71,7 @@ data class GameSessionUiState(
     val autoSubmitEnabled: Boolean = true,
     val isPaused: Boolean = false,
     val isFinished: Boolean = false,
+    val saveFailed: Boolean = false,
     val rankedStatus: RankedRunStatus = RankedRunStatus.OFFLINE_PRACTICE,
     val summary: SessionSummaryResult? = null
 ) {
@@ -107,6 +108,7 @@ class GameSessionViewModel(
     private var challengeFetchJob: Job? = null
     private val clock = ActiveGameClock()
     private var sessionNumber = 0L
+    val hasStarted: Boolean get() = sessionNumber != 0L
     private var questionShownAtMs = 0L
     private val attemptRecords = mutableListOf<OperationAttemptRecord>()
     private val missedReviews = mutableListOf<MissedQuestionReview>()
@@ -856,6 +858,12 @@ class GameSessionViewModel(
         finishSession()
     }
 
+    fun retrySave() {
+        if (!_uiState.value.saveFailed) return
+        hasRecordedSession = false
+        finishSession()
+    }
+
     private fun finishSession() {
         if (hasRecordedSession) return
         hasRecordedSession = true
@@ -868,26 +876,32 @@ class GameSessionViewModel(
         val challengeIdToSubmit = activeChallengeId
         val weekKeyToSubmit = activeChallengeWeekKey
         val answersToSubmit = submittedChallengeAnswers.toList()
-        _uiState.update { it.copy(isPaused = false, isFinished = true) }
+        _uiState.update { it.copy(isPaused = false, isFinished = true, saveFailed = false) }
 
         viewModelScope.launch {
-            val result = repository.recordCompletedSession(
-                mode = s.mode,
-                difficulty = s.difficulty,
-                durationSeconds = s.elapsedSeconds.coerceAtLeast(1),
-                elapsedSeconds = s.elapsedSeconds.coerceAtLeast(1),
-                correctCount = s.correctCount,
-                wrongCount = s.wrongCount,
-                score = s.score,
-                maxCombo = s.maxCombo,
-                peakTier = s.peakTier,
-                attempts = attempts,
-                questNodeId = s.questNode?.id,
-                questAssistApplied = s.questNode?.assistActive == true,
-                botId = s.botOpponent?.id,
-                botScore = s.botScore,
-                missedQuestions = mistakes
-            )
+            val result = try {
+                repository.recordCompletedSession(
+                    mode = s.mode,
+                    difficulty = s.difficulty,
+                    durationSeconds = s.elapsedSeconds.coerceAtLeast(1),
+                    elapsedSeconds = s.elapsedSeconds.coerceAtLeast(1),
+                    correctCount = s.correctCount,
+                    wrongCount = s.wrongCount,
+                    score = s.score,
+                    maxCombo = s.maxCombo,
+                    peakTier = s.peakTier,
+                    attempts = attempts,
+                    questNodeId = s.questNode?.id,
+                    questAssistApplied = s.questNode?.assistActive == true,
+                    botId = s.botOpponent?.id,
+                    botScore = s.botScore,
+                    missedQuestions = mistakes
+                )
+            } catch (error: android.database.sqlite.SQLiteException) {
+                // Room rolled back the session and rewards together. Keep the frozen run for retry.
+                if (sessionNumber == completedSession) _uiState.update { it.copy(saveFailed = true) }
+                return@launch
+            }
             if (sessionNumber != completedSession) return@launch
             val isLoss = (s.mode == GameMode.QUEST && !result.questCleared) ||
                 (s.mode == GameMode.BOT_DUEL && !result.wonBotMatch)
@@ -900,15 +914,17 @@ class GameSessionViewModel(
 
             val lbRepo = leaderboardRepository
             if (lbRepo != null && lbRepo.isSignedIn() && s.elapsedSeconds >= 60 && !challengeIdToSubmit.isNullOrBlank() && answersToSubmit.isNotEmpty()) {
-                val publishResult = lbRepo.submitChallengeAndPublishLeaderboard(
-                    challengeId = challengeIdToSubmit,
-                    weekKey = weekKeyToSubmit,
-                    answers = answersToSubmit
-                )
+                val publishResult = withTimeoutOrNull(15_000L) {
+                    lbRepo.submitChallengeAndPublishLeaderboard(
+                        challengeId = challengeIdToSubmit,
+                        weekKey = weekKeyToSubmit,
+                        answers = answersToSubmit
+                    )
+                }
                 if (sessionNumber != completedSession) return@launch
                 _uiState.update {
                     it.copy(
-                        rankedStatus = if (publishResult.isSuccess) {
+                        rankedStatus = if (publishResult?.isSuccess == true) {
                             RankedRunStatus.SUBMITTED
                         } else {
                             RankedRunStatus.SUBMISSION_FAILED

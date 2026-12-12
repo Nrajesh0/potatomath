@@ -66,13 +66,13 @@ private val privacyPolicySections = listOf(
         number = "03",
         mascotId = "mascot_astro",
         title = "Optional account, Firebase cloud backup & leaderboards",
-        body = "If you choose to create an account or sign in (via Email/Password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication, Cloud Firestore, and Firebase Remote Config) together with our authenticated Cloudflare Workers API gateway. When signed in, we process and store your email address, display nickname, unique authentication ID (UID), and your progress snapshot (streaks, XP, quests, sessions, missions, operation stats, memory mastery, mistakes, wallet ledger, claimed chests, and unlocked items) so you can sync and restore across devices. Ranked Weekly Global League challenges also display your nickname, equipped companion/hat/coat, prestige stars, bot rating, division, weekly XP, and best QPM to other signed-in players. If you stay offline, none of this leaves your device."
+        body = "If you choose to create an account or sign in (via Email/Password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication, Cloud Firestore, and Firebase Remote Config) together with our authenticated Cloudflare Workers API gateway. When signed in, we process and store your email address, display nickname, unique authentication ID (UID), and your progress snapshot (streaks, XP, quests, sessions, missions, operation stats, memory mastery, mistakes, wallet ledger, claimed chests, and unlocked items) so you can sync and restore across devices. To keep one installation active, we receive an app installation key and store its hash with your account ID, sign-in time and session number. For a ranked sprint, we process question IDs, your answers and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal. If you stay offline, none of this leaves your device."
     ),
     LegalSection(
         number = "04",
         mascotId = "mascot_mochi",
         title = "In-app purchases & Google Play verification",
-        body = "Optional in-app purchases (such as Gem or Coin packs) are processed securely by Google Play Billing. By Rj never collects, sees, or stores your credit card number, bank account, UPI ID, or billing address. Signing in is required before purchasing so items can be linked to your account. Google Play provides a non-financial purchase token, product ID, order ID, and obfuscated UID, which our server verifies via the Google Play Android Publisher API while storing a SHA-256 token hash to prevent replay and reconcile refunds."
+        body = "Optional coin and gem packs require sign-in. Google Play handles payment. We do not receive your card or bank details. We send Play a hashed account identifier for new orders. Earlier orders may use your Firebase ID. Our server checks the purchase token, product, quantity, order ID, account and payment status with Google Play to credit packs once and apply refunds. We store raw tokens for pending orders and delivery or refund retries. We keep receipts and token hashes to prevent duplicate credits. After account deletion, retained transaction records have the account and order IDs removed."
     ),
     LegalSection(
         number = "05",
@@ -141,7 +141,7 @@ private val termsOfServiceSections = listOf(
         number = "05",
         mascotId = "mascot_bloop",
         title = "In-app purchases, refunds & chargebacks",
-        body = "Optional Gem and Coin packs are offered through Google Play Billing and are subject to Google Play’s Terms of Service and refund policies. Sign-in is required before purchasing so verified packs can be credited and restored safely. Consumable packs are delivered after server verification with Google Play. If a purchase is canceled, voided, or refunded via Google Play, the corresponding virtual currency is deducted and any conflicting unlocks may be rolled back or held until reconciled."
+        body = "Optional Gem and Coin packs are offered through Google Play Billing and are subject to Google Play’s Terms of Service and refund policies. Sign-in is required before purchasing so verified packs can be credited and restored safely. Consumable packs are delivered after server verification with Google Play. We deduct the currency from a canceled, voided or refunded pack only if it was credited. If you already spent it, spending pauses until your balance recovers. You can keep practicing and sync earned rewards to cover the difference. No new purchase is required."
     ),
     LegalSection(
         number = "06",
@@ -257,7 +257,7 @@ fun LegalDocumentFullScreenPage(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "Last updated December 11, 2026",
+                            text = "Last updated December 12, 2026",
                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

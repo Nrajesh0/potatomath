@@ -316,7 +316,24 @@ abstract class NumSparkDatabase : RoomDatabase() {
         private fun accountKey(uid: String) = MessageDigest.getInstance("SHA-256")
             .digest(uid.toByteArray()).joinToString("") { "%02x".format(it) }
 
-        suspend fun forAccount(context: Context, uid: String?): NumSparkDatabase {
+        // Only the original, unassigned save is eligible. Once kept separate,
+        // later sign-ins must never claim it, including after a process restart.
+        private const val PRIVATE_GUEST = "local:private_guest"
+
+        suspend fun originalGuestForImport(context: Context, uid: String): UserProfileEntity? {
+            val legacy = getInstance(context)
+            return legacy.withTransaction {
+                val dao = legacy.numSparkDao()
+                val profile = dao.getProfileOnce() ?: return@withTransaction null
+                if (profile.ownerUid.isNotBlank() || dao.isRewardKeyClaimed(PRIVATE_GUEST) ||
+                    context.getDatabasePath("numspark_${accountKey(uid)}.db").exists() ||
+                    !hasProgress(dao)) null else profile
+            }
+        }
+
+        suspend fun forAccount(
+            context: Context, uid: String?, approvedGuest: UserProfileEntity? = null
+        ): NumSparkDatabase {
             require(uid == null || (uid.isNotBlank() && '/' !in uid))
             // An existing account database takes priority over an unowned legacy slot.
             val key = uid?.let(::accountKey)
@@ -328,11 +345,20 @@ abstract class NumSparkDatabase : RoomDatabase() {
             val owner = legacy.withTransaction {
                 val dao = legacy.numSparkDao()
                 val profile = dao.getProfileOnce()
-                if (uid != null && profile?.ownerUid.isNullOrBlank()) {
-                    dao.upsertProfile((profile ?: UserProfileEntity()).copy(ownerUid = uid))
+                if (uid == null || !profile?.ownerUid.isNullOrBlank()) {
+                    profile?.ownerUid.orEmpty()
+                } else if (approvedGuest != null) {
+                    check(profile == approvedGuest && !dao.isRewardKeyClaimed(PRIVATE_GUEST)) {
+                        "Guest progress changed. Review the save again."
+                    }
+                    dao.upsertProfile(approvedGuest.copy(ownerUid = uid))
+                    uid
+                } else if (profile == null && !dao.isRewardKeyClaimed(PRIVATE_GUEST) && !hasProgress(dao)) {
+                    dao.upsertProfile(UserProfileEntity(ownerUid = uid))
                     uid
                 } else {
-                    profile?.ownerUid.orEmpty()
+                    dao.insertClaimedRewardKey(ClaimedRewardKeyEntity(PRIVATE_GUEST))
+                    ""
                 }
             }
             if (uid.orEmpty() == owner) return legacy
@@ -349,11 +375,13 @@ abstract class NumSparkDatabase : RoomDatabase() {
         }
 
         suspend fun hasSavedGuestProgress(context: Context): Boolean {
-            val guest = accountDatabase(context, "guest")
-            return guest.withTransaction {
-                val dao = guest.numSparkDao()
-                val p = dao.getProfileOnce()
-                (p != null && (p.onboardingCompleted || p.xp > 0 || p.totalSolved > 0 || p.bestStreak > 0 || p.sparkCoins != 100 || p.sparkGems != 0)) ||
+            val guest = forAccount(context, null)
+            return guest.withTransaction { hasProgress(guest.numSparkDao()) }
+        }
+
+        private suspend fun hasProgress(dao: NumSparkDao): Boolean {
+            val p = dao.getProfileOnce()
+            return (p != null && (p.onboardingCompleted || p.xp > 0 || p.totalSolved > 0 || p.bestStreak > 0 || p.sparkCoins != 100 || p.sparkGems != 0)) ||
                     dao.getAllSessionsOnce().isNotEmpty() ||
                     dao.getAllMistakesOnce().any { it.missCount > 0 } ||
                     dao.getAllMemoryFactsOnce().isNotEmpty() ||
@@ -362,7 +390,6 @@ abstract class NumSparkDatabase : RoomDatabase() {
                     dao.getAllUnlockedRewardsOnce().count {
                         it.rewardId !in listOf("mascot_pip", "title_spark", "theme_default", "hat_none", "color_default", "fx_none")
                     } > 0
-            }
         }
 
         /**
@@ -386,7 +413,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
             val account = if (primary) legacy else accountDatabase(context, accountKey(deletedUid))
             if (account.numSparkDao().getProfileOnce()?.ownerUid != deletedUid) return
             val clearedOwner = if (primary) RETIRED_SLOT else ""
-            val guest = accountDatabase(context, "guest")
+            val guest = forAccount(context, null)
 
             if (eraseLocalData) {
                 guest.withTransaction {
@@ -459,7 +486,9 @@ abstract class NumSparkDatabase : RoomDatabase() {
                     mistakes = snapshot.mistakes,
                     creditedPurchases = emptyList(),
                     currencyEvents = snapshot.currencyEvents,
-                    claimedRewardKeys = snapshot.claimedRewardKeys,
+                    claimedRewardKeys = if (guest === legacy) {
+                        snapshot.claimedRewardKeys + ClaimedRewardKeyEntity(PRIVATE_GUEST)
+                    } else snapshot.claimedRewardKeys,
                     expectedProfile = expectedGuest
                 ))
             }

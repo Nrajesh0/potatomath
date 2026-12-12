@@ -73,6 +73,8 @@ class CloudAccountViewModel(
     )
     val emailVerified: StateFlow<Boolean?> = _emailVerified.asStateFlow()
 
+    private val _retryNeeded = MutableStateFlow(false)
+    val retryNeeded = _retryNeeded.asStateFlow()
     private var initialCheckDone = false
     private var purchaseReconcileJob: Job? = null
     private var activeSyncJob: Job? = null
@@ -159,10 +161,12 @@ class CloudAccountViewModel(
         }
         val conflictResult = syncRepository.inspectSignIn()
         if (conflictResult.isFailure) {
+            _retryNeeded.value = true
             _syncMessage.value = conflictResult.exceptionOrNull()?.localizedMessage
                 ?: "Could not verify cloud backup right now. Sync paused to protect your data."
             return
         }
+        _retryNeeded.value = false
         val inspection = conflictResult.getOrThrow()
         val conflict = inspection.conflict
         if (conflict != null) {
@@ -225,10 +229,11 @@ class CloudAccountViewModel(
                 proceedWithInitialCloudCheck()
                 return@launchSync
             }
-            val res = if (silent) {
-                syncRepository.pushIncrementalBackupIfInSync()
-            } else {
-                syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+            val res = syncRepository.pushIncrementalBackupIfInSync(forceRefresh = !silent)
+            if (generateSequence(res.exceptionOrNull()) { it.cause }.any { it is com.example.cloud.CloudSyncVersionConflictException }) {
+                initialCheckDone = false
+                proceedWithInitialCloudCheck()
+                return@launchSync
             }
             handleSyncResult(res, silent = silent)
         }
@@ -241,10 +246,10 @@ class CloudAccountViewModel(
             val res = syncRepository.resolveOverspendConflict(revertEventIds)
             res.onSuccess { summary ->
                 _lastSyncSummary.value = summary
-                if (summary.heldGems == 0 && summary.heldCoins == 0) _heldCurrencyNotice.value = null
+                showHold(summary.heldCoins, summary.heldGems, summary.heldReason, summary.refundDebtCoins, summary.refundDebtGems)
                 _overspendConflict.value = if (summary.overspendConflict) summary.conflictingSpends else emptyList()
                 if (!summary.overspendConflict) {
-                    _syncMessage.value = "Wallet reconciled across devices!"
+                    _syncMessage.value = "Your balance is up to date."
                 }
             }.onFailure { err ->
                 _syncMessage.value = err.localizedMessage ?: "Failed to reconcile conflicting spends"
@@ -270,18 +275,18 @@ class CloudAccountViewModel(
         purchaseReconcileJob = viewModelScope.launch {
             AccountRequests.serial { syncRepository.reconcilePlayPurchases(activePlayPurchases) }
                 .onSuccess { summary ->
-                    lastPurchaseReconcileAtMs = System.nanoTime() / 1_000_000L
-                    if (summary.heldCoins == 0 && summary.heldGems == 0) _heldCurrencyNotice.value = null
-                    else {
-                        _heldCurrencyNotice.value = HeldCurrencyNotice(
-                            heldCoins = summary.heldCoins,
-                            heldGems = summary.heldGems,
-                            reason = summary.heldReason.ifBlank {
-                                "Some currency changes are held for review."
-                            }
-                        )
+                    if (summary.incomplete) {
+                        _syncMessage.value = "Some purchases still need checking. Reopen the app online. Please don’t buy again."
+                    } else {
+                        lastPurchaseReconcileAtMs = System.nanoTime() / 1_000_000L
                     }
+                    showHold(summary.heldCoins, summary.heldGems, summary.heldReason, summary.refundDebtCoins, summary.refundDebtGems)
                     onReconciled(summary)
+                }.onFailure { error ->
+                    if (error is CancellationException) throw error
+                    if (activePlayPurchases.isNotEmpty()) {
+                        _syncMessage.value = "Couldn’t check your purchases. Reopen the app online. Please don’t buy again."
+                    }
                 }
         }
     }
@@ -291,18 +296,10 @@ class CloudAccountViewModel(
         silent: Boolean,
         explicitPrefix: String? = null
     ) {
+        _retryNeeded.value = res.isFailure
         res.onSuccess { summary ->
             _lastSyncSummary.value = summary
-            if (summary.heldCoins == 0 && summary.heldGems == 0) _heldCurrencyNotice.value = null
-            else {
-                _heldCurrencyNotice.value = HeldCurrencyNotice(
-                    heldCoins = summary.heldCoins,
-                    heldGems = summary.heldGems,
-                    reason = summary.heldReason.ifBlank {
-                        "Some offline currency changes were held for verification. Your learning progress is safe."
-                    }
-                )
-            }
+            showHold(summary.heldCoins, summary.heldGems, summary.heldReason, summary.refundDebtCoins, summary.refundDebtGems)
             if (summary.overspendConflict && summary.conflictingSpends.isNotEmpty()) {
                 _overspendConflict.value = summary.conflictingSpends
             } else {
@@ -349,6 +346,7 @@ class CloudAccountViewModel(
                 onDeleted(eraseLocalData)
             }.onFailure { err ->
                 _isDeletingAccount.value = false
+                initialCheckDone = false
                 if (err is ReauthRequiredForDeleteException) {
                     _requiresReauthForDelete.value = true
                 } else {
@@ -370,7 +368,17 @@ class CloudAccountViewModel(
         )
     }
 
+    private var dismissedHold: HeldCurrencyNotice? = null
+
+    private fun showHold(coins: Int, gems: Int, reason: String, debtCoins: Int, debtGems: Int) {
+        val notice = if (coins == 0 && gems == 0) null
+            else HeldCurrencyNotice(coins, gems, reason, debtCoins, debtGems)
+        if (notice != dismissedHold) dismissedHold = null
+        _heldCurrencyNotice.value = notice?.takeUnless { it == dismissedHold }
+    }
+
     fun dismissHeldCurrencyNotice() {
+        dismissedHold = _heldCurrencyNotice.value
         _heldCurrencyNotice.value = null
     }
 

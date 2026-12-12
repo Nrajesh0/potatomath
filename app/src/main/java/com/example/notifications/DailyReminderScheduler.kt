@@ -34,7 +34,18 @@ object DailyReminderScheduler {
         }
     }
 
+    // Persist only the last active profile’s chosen local time, without opening an account at boot.
+    private fun settings(context: Context) =
+        context.getSharedPreferences("daily_reminder", Context.MODE_PRIVATE)
+
+    fun restore(context: Context) {
+        val time = settings(context).getInt("minuteOfDay", -1)
+        if (time in 0..1439) scheduleDailyReminder(context, time / 60, time % 60)
+    }
+
     fun scheduleDailyReminder(context: Context, hour: Int, minute: Int) {
+        val time = hour.coerceIn(0, 23) * 60 + minute.coerceIn(0, 59)
+        settings(context).edit().putInt("minuteOfDay", time).apply()
         ensureChannel(context)
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, ReminderBroadcastReceiver::class.java)
@@ -64,6 +75,7 @@ object DailyReminderScheduler {
     }
 
     fun cancelDailyReminder(context: Context) {
+        settings(context).edit().remove("minuteOfDay").apply()
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, ReminderBroadcastReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(

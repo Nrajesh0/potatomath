@@ -11,6 +11,27 @@ import org.junit.Test
 import java.time.Instant
 
 class CloudMergeTest {
+    @Test fun standingsPreserveServerIdentityAndLimitRows() {
+        val row = mapOf("division" to "Gold", "alias" to "Runner DEADBEEF", "isMe" to true,
+            "weeklyXp" to 500L, "bestQpm" to 42)
+        val board = com.example.cloud.parseStandings(mapOf("entries" to List(51) { row }, "own" to row))
+        assertEquals(50, board.entries.size)
+        assertTrue(board.entries.first().isMe)
+        assertEquals("Runner DEADBEEF", board.ownEntry?.displayName)
+        assertNull(board.lastPrize)
+    }
+
+    @Test fun newerPlayDayPreservesConsumptionInBothDirectionsAndPendingPurchase() {
+        val before = UserProfileEntity(lastPlayedEpochDay = 10, streakFreezes = 1)
+        val after = UserCloudBackup(lastPlayedEpochDay = 12, streakFreezes = 0)
+        assertEquals(0, mergeProfiles(before, after, "owner", emptyList()).streakFreezes)
+        val local = before.copy(lastPlayedEpochDay = 12, streakFreezes = 0)
+        val old = after.copy(lastPlayedEpochDay = 10, streakFreezes = 1)
+        assertEquals(0, mergeProfiles(local, old, "owner", emptyList()).streakFreezes)
+        val buy = com.example.data.local.CurrencyChangeEventEntity("freeze_buy", "SPEND", "STREAK_FREEZE_BUY")
+        assertEquals(1, mergeProfiles(before, after, "owner", listOf(buy)).streakFreezes)
+    }
+
     @Test fun newerDayBeatsOlderHighScoreAndSameDayWinsCombine() {
         val local = UserProfileEntity(dailyChallengeDay = 12, dailyChallengeBestScore = 800,
             dailyChallengeMedal = "gold", dailyBotWinsIds = "a,b", dailyBotWinsEpochDay = 13,

@@ -216,7 +216,8 @@ export class FirestoreRestClient {
   constructor(
     projectId: string,
     databaseId: string,
-    private readonly getToken: () => Promise<string>
+    private readonly getToken: () => Promise<string>,
+    private readonly checkSession?: (tx: FirestoreTx) => Promise<void>
   ) {
     this.baseDocsPath = `projects/${projectId}/databases/${databaseId}/documents`;
     this.baseUrl = `https://firestore.googleapis.com/v1/${this.baseDocsPath}`;
@@ -415,6 +416,7 @@ export class FirestoreRestClient {
       const txId = beginRes.transaction;
       const tx = new FirestoreTx(this, txId);
       try {
+        await this.checkSession?.(tx);
         const result = await fn(tx);
         await this.commitWrites(tx.getPendingWrites(), txId);
         return result;
@@ -435,6 +437,21 @@ export class FirestoreRestClient {
         throw err;
       }
     }
+  }
+
+  // Deletion drains the first page, then lists again. Queries omit missing
+  // parents even when their child records still exist.
+  async listBackupParents(userPath: string): Promise<{ paths: string[]; more: boolean }> {
+    const collection = userPath + "/backup_snapshots";
+    const page = await this.requestJson<{ documents?: FirestoreRestDocument[]; nextPageToken?: string }>(
+      this.baseUrl + "/" + collection + "?showMissing=true&pageSize=2",
+      { method: "GET" }
+    );
+    const paths = (page.documents ?? []).map(doc => this.relPathFromName(doc.name));
+    if (paths.some(path => path.slice(0, path.lastIndexOf("/")) !== collection)) {
+      throw new Error("Unexpected backup parent path");
+    }
+    return { paths, more: Boolean(page.nextPageToken) };
   }
 
   async listCollectionIds(docRelPath: string): Promise<string[]> {

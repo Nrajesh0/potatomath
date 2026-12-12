@@ -75,7 +75,7 @@ import com.example.data.local.UserProfileEntity
 import com.example.data.model.Difficulty
 import com.example.data.model.MissedQuestionReview
 import com.example.data.model.OperationType
-import com.example.data.model.SessionSummaryResult
+import com.example.viewmodel.RoundSave
 import com.example.data.repository.OperationAttemptRecord
 import com.example.domain.CustomDrillConfig
 import com.example.domain.CustomDrillGenerator
@@ -111,7 +111,7 @@ fun CustomDrillLabScreen(
     onToggleHaptics: () -> Unit,
     onRecordSession: (
         Difficulty, Int, Int, Int, Int, Int,
-        List<OperationAttemptRecord>, List<MissedQuestionReview>, (SessionSummaryResult) -> Unit
+        List<OperationAttemptRecord>, List<MissedQuestionReview>, (RoundSave) -> Unit
     ) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -140,7 +140,7 @@ fun CustomDrillLabScreen(
     var mascotNonce by remember { mutableIntStateOf(0) }
     var flashColor by remember { mutableStateOf<Color?>(null) }
     var isPaused by remember { mutableStateOf(false) }
-    var summary by remember { mutableStateOf<SessionSummaryResult?>(null) }
+    var summary by remember { mutableStateOf<RoundSave?>(null) }
     val attempts = remember(runNonce) { mutableListOf<OperationAttemptRecord>() }
     val missed = remember(runNonce) { mutableListOf<MissedQuestionReview>() }
 
@@ -840,13 +840,18 @@ fun CustomDrillLabScreen(
         }
 
         CustomLabStage.SUMMARY -> {
+            val saved = summary
+            if (saved !is RoundSave.Saved) {
+                RoundSaveStatus(saved) { stage = CustomLabStage.BUILDER }
+                return
+            }
             val total = (correctCount + wrongCount).coerceAtLeast(1)
             val accuracy = ((correctCount * 100f) / total).roundToInt()
             val qpm = (correctCount * 60.0) / config.durationSeconds.coerceAtLeast(1)
             var mistakesExpanded by remember(runNonce) { mutableStateOf(false) }
 
             val rewards = buildList {
-                summary?.let { s ->
+                saved.result.let { s ->
                     if (s.xpEarned > 0) add(ResultRewardPill("+${s.xpEarned}", Icons.Rounded.Bolt, palette.sky))
                     if (s.coinsEarned > 0) add(ResultRewardPill("+${s.coinsEarned}", Icons.Rounded.MonetizationOn, palette.amber))
                 }

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import esbuild from "esbuild";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -221,6 +221,12 @@ function memoryFirestore(initial) {
       }
       return matched.slice(0, limit).map(snapshot);
     },
+    listBackupParents: async user => {
+      const parents = [...new Set([...docs.keys()]
+        .filter(path => path.startsWith(user + "/backup_snapshots/"))
+        .map(path => path.split("/").slice(0, 4).join("/")))];
+      return { paths: parents.slice(0, 2), more: parents.length > 2 };
+    },
     listCollectionIds: async () => [],
     deleteDocs: async (paths) => paths.forEach((path) => docs.delete(path)),
     setDoc: async (path, data) => docs.set(path, { ...docs.get(path), ...data }),
@@ -311,6 +317,68 @@ test("deletion can finish after Auth is removed and the profile cleanup commit f
   assert.ok(db.docs.get(jobPath).purgeAfterMillis > Date.now());
 });
 
+test("deletion acknowledges a durable lock before cleanup and retries preserve the lease", async () => {
+  const db = memoryFirestore({ "users/a": { xp: 10 } });
+  const request = time => workerMod.handleDeleteUserAccountData(db, "a", time);
+  await assert.rejects(request(0), { code: "failed-precondition" });
+  assert.equal(db.docs.size, 1);
+  const now = Math.floor(Date.now() / 1000);
+  assert.deepEqual(await request(now), { deleted: false, continuationRequired: true });
+  assert.equal(db.docs.get("users/a").deletingAccount, true);
+  const job = db.docs.get("account_deletion_jobs/a");
+  assert.equal(job.nextAttemptMillis, 0);
+  job.nextAttemptMillis = Date.now() + 60000;
+  await request(now);
+  assert.equal(db.docs.get("account_deletion_jobs/a").nextAttemptMillis, job.nextAttemptMillis);
+});
+
+test("weekly cleanup drains multiple pages without touching recent standings", async () => {
+  const db = memoryFirestore({ "weekly_leaderboard/current": { updatedAt: Date.now() } });
+  for (let i = 0; i < 801; i++) db.docs.set("weekly_leaderboard/old_" + i, { updatedAt: 1 });
+  await workerMod.runArchiveWeeklyLeaderboard(db);
+  assert.deepEqual([...db.docs.keys()], ["weekly_leaderboard/current"]);
+});
+
+test("large account deletion resumes across passes, isolates another user and waits to purge", async t => {
+  const job = "account_deletion_jobs/a";
+  const other = {
+    "users/b": { xp: 11 },
+    "users/b/sessions/1": { userId: "b" },
+    "weekly_leaderboard/week_b": { userId: "b" },
+    "play_purchase_tokens/b": { userId: "b", orderId: "other" },
+  };
+  const db = memoryFirestore({
+    ...other, [job]: { nextAttemptMillis: 0 }, "users/a": { deletingAccount: true },
+    "weekly_leaderboard/week_a": { userId: "a" },
+    "play_purchase_tokens/a": { userId: "a", orderId: "old" },
+    "users/a/receipts/r": { userId: "a" },
+  });
+  for (let i = 0; i < 3; i++) {
+    const root = "users/a/backup_snapshots/" + i;
+    db.docs.set(root, {});
+    for (let j = 0; j < 301; j++) db.docs.set(root + "/sessions/" + j, { userId: "a" });
+  }
+  db.listCollectionIds = async path => [...new Set([...db.docs.keys()]
+    .filter(key => key.startsWith(path + "/")).map(key => key.slice(path.length + 1).split("/")[0]))];
+  db.updateDocs = async rows => { for (const row of rows) await db.updateDoc(row.path, row.data); };
+  const auth = t.mock.method(globalThis, "fetch", async () => Response.json({}));
+  const advance = () => workerMod.advanceAccountDeletion({ FIREBASE_PROJECT_ID: "demo" }, db, async () => "test", "a");
+  assert.equal((await advance()).continuationRequired, true);
+  assert.equal(auth.mock.callCount(), 0);
+  for (let i = 0; i < 10 && !db.docs.get(job)?.purgeAfterMillis; i++) await advance();
+  assert.ok(db.docs.get(job)?.purgeAfterMillis > Date.now());
+  await advance();
+  assert.deepEqual(db.docs.get("users/a"), { deletingAccount: true });
+  assert.equal(db.docs.get("play_purchase_tokens/a").userId, "__deleted__");
+  assert.equal(db.docs.get("play_purchase_tokens/a").orderId, "");
+  db.docs.get(job).nextAttemptMillis = 0;
+  db.docs.get(job).purgeAfterMillis = Date.now() - 1;
+  await advance();
+  assert.equal(auth.mock.callCount(), 1);
+  db.docs.delete("play_purchase_tokens/a");
+  assert.deepEqual(Object.fromEntries(db.docs), other);
+});
+
 test("request decoding rejects malformed envelopes and limits streamed bytes", async () => {
   const read = body => workerMod.readRequestData(new Request("https://example.com/", { method: "POST", body }));
   assert.deepEqual(await read('{"data":{"events":[]}}'), { events: [] });
@@ -347,6 +415,11 @@ test("authentication verifies a signed token locally and keeps provider details 
   assert.equal(mock.mock.callCount(), 0);
   const closed = await request({...claims, email_verified:true}, "test", "startLeaderboardChallenge");
   assert.equal((await closed.json()).error.code, "failed-precondition");
+  env.WEEKLY_LEAGUE_ENABLED = "draining";
+  const blockedStart = await request({...claims, email_verified:true}, "test", "startLeaderboardChallenge");
+  assert.equal((await blockedStart.json()).error.code, "failed-precondition");
+  const finishing = await request(claims, "test", "publishWeeklyLeaderboard");
+  assert.equal((await finishing.json()).error.code, "permission-denied");
   env.WEEKLY_LEAGUE_ENABLED = "true";
   const unverified = await request(claims, "test", "publishWeeklyLeaderboard");
   assert.equal((await unverified.json()).error.code, "permission-denied");
@@ -445,7 +518,7 @@ test("only the top three per division receive the correct prize, breaking ties b
   }
 });
 
-test("new challenges supersede old runs and promotions carry XP without duplicate rankings", async t => {
+test("active challenges survive a second start and promotions carry XP without duplicate rankings", async t => {
   const db = leagueFixture();
   let now = Date.parse("2026-12-09T15:00:00Z");
   t.mock.method(Date, "now", () => now);
@@ -459,6 +532,9 @@ test("new challenges supersede old runs and promotions carry XP without duplicat
     return {weekKey,challengeId,answers};
   };
   const stale = await run(10);
+  await assert.rejects(league.issueSprint(db,"player",ranked), /already active/);
+  assert.equal(db.docs.get("users/player/leaderboard_challenges/active").challengeId, stale.challengeId);
+  now += 30_001;
   const first = await run(12);
   await assert.rejects(league.submitSprint(db,"player",stale));
   const bronze = await league.submitSprint(db,"player",first);
@@ -580,6 +656,10 @@ test("repaying refund debt clears only that hold and an old dialog cannot revoke
     ? Response.json({voidedPurchases:[{purchaseToken:"old",voidedTimeMillis:Date.now()-10}]}) : playResponse(0));
   await workerMod.runReconcileVoidedPlayPurchases(playEnv,db,async()=>"test");
   assert.equal(db.docs.get("users/alice").heldGems,65);
+  const debt = await workerMod.handleSyncCloudWallet(db,"alice",{revertEventIds:["spend_123"]});
+  assert.equal(debt.refundDebtGems,60);
+  assert.deepEqual(debt.conflictingEvents,[]);
+  assert.deepEqual(debt.revertedEventIds,[]);
   await verifySample(db,"new");
   assert.equal(db.docs.get("users/alice").heldGems,5);
   assert.equal(db.docs.get("users/alice").pendingSpendConflict,false);
@@ -773,4 +853,82 @@ test("overspend conflict query returns the newest active spends first", async ()
   assert.equal(reply.conflictingEvents.length, 30);
   assert.equal(reply.conflictingEvents[0].eventId, "spend_35");
   assert.equal(reply.conflictingEvents.at(-1).eventId, "spend_06");
+});
+
+test("Play products grant identical coins and gems on Android and the Worker", () => {
+  const source = readFileSync(path.join(__dirname,
+    "../../app/src/main/java/com/example/billing/PlayBillingManager.kt"), "utf8");
+  const packs = [...source.matchAll(/productId = "(pack_[a-z_]+)"[^)]*?coinsGranted = (\d+),[^)]*?gemsGranted = (\d+)/g)];
+  assert.equal(packs.length, 5);
+  assert.deepEqual(Object.fromEntries(packs.map(([, id, coins, gems]) =>
+    [id, { coins: Number(coins), gems: Number(gems) }])), catalog.PACK_REWARDS);
+});
+
+test("digest-bound purchases credit once and a mixed batch reports every failed check", async t => {
+  const db = memoryFirestore({"users/alice":{sparkGems:0}});
+  const id = "p1." + (await catalog.sha256Hex("potatomath:play:v1:alice")).slice(0,60);
+  t.mock.method(globalThis, "fetch", async url => {
+    if (String(url).endsWith("/offline")) throw Error("unavailable");
+    if (String(url).endsWith("/wrong")) return playResponse(0,{obfuscatedExternalAccountId:"bob"});
+    if (String(url).endsWith("/unknown")) return playResponse(9);
+    return playResponse(0,{obfuscatedExternalAccountId:id});
+  });
+  await verifySample(db,"paid");
+  const reply = await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{
+    purchases:["offline","wrong","unknown","paid","second"].map(purchaseToken=>({purchaseToken,productId:"pack_gems_starter"}))
+  });
+  assert.equal(reply.failedCount,3);
+  assert.equal(reply.newlyCreditedCount,1);
+  assert.equal(reply.serverSparkGems,160);
+});
+
+test("a full page of still pending orders cannot hide the next order", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  for (let i=0;i<7;i++) {
+    const purchaseToken = "sweep"+i;
+    db.docs.set("users/alice/pending_purchases/"+await catalog.sha256Hex(purchaseToken),
+      {productId:"pack_gems_starter",purchaseToken});
+  }
+  t.mock.method(globalThis,"fetch",async()=>playResponse(2));
+  const sweep = checkedHashes => workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{checkedHashes});
+  const page = await sweep([]);
+  assert.equal(page.pendingCount,6);
+  const next = await sweep(page.checkedHashes);
+  assert.equal(next.pendingCount,1);
+  assert.equal(next.hasMore,false);
+  assert.equal(new Set([...page.checkedHashes,...next.checkedHashes]).size,7);
+});
+
+test("the Worker confirms consumption only after the wallet and retry job commit", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  const job = "play_delivery_jobs/" + await catalog.sha256Hex("delivery");
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async url => {
+    if (!String(url).endsWith(":consume")) return playResponse(0, {consumptionState:0});
+    calls++;
+    assert.equal(db.docs.get("users/alice").sparkGems,80);
+    assert(db.docs.has(job));
+    return new Response(null,{status:204});
+  });
+  assert.equal((await verifySample(db,"delivery")).consumed,true);
+  assert.equal(calls,1);
+  assert(!db.docs.has(job));
+  assert.equal((await verifySample(db,"delivery")).alreadyCredited,true);
+  assert.equal(calls,1);
+});
+
+test("a failed leaderboard query is evicted and the next request can recover", async () => {
+  const db = memoryFirestore({});
+  db.docResourceName = () => "standings-retry";
+  let queries = 0;
+  db.queryCollection = async () => {
+    if (++queries === 1) throw Error("unavailable");
+    return [];
+  };
+  const now = Date.parse("2026-12-13T23:59:58Z");
+  await assert.rejects(league.readStandings(db,"alice","All",now),/unavailable/);
+  const board = await league.readStandings(db,"alice","All",now);
+  assert.equal(board.refreshAfterMillis,2000);
+  assert.deepEqual(board.entries,[]);
+  assert.equal(queries,2);
 });

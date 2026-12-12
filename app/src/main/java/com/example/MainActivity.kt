@@ -16,15 +16,19 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import com.example.cloud.authStateFlow
+import com.example.cloud.AccountRequests
+import com.example.cloud.DeletionRecovery
 import com.example.data.local.NumSparkDatabase
 import com.example.data.repository.NumSparkRepository
 import com.example.ui.NumSparkApp
+import com.example.ui.DeviceAccessGate
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
@@ -40,6 +44,33 @@ class MainActivity : ComponentActivity() {
         com.example.audio.SoundEffectEngine.bindContext(applicationContext)
 
         setContent {
+            var ready by remember { mutableStateOf(false) }
+            var failed by remember { mutableStateOf(false) }
+            LaunchedEffect(failed) {
+                if (!failed) {
+                    try {
+                        val deleted = AccountRequests.serial { DeletionRecovery.finishConfirmed(applicationContext) }
+                        if (deleted != null && Firebase.auth.currentUser?.uid == deleted) Firebase.auth.signOut()
+                        ready = true
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        failed = true
+                    }
+                }
+            }
+            if (failed) {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = {},
+                    text = { androidx.compose.material3.Text("Local account cleanup could not finish. Check available storage and retry.") },
+                    confirmButton = {
+                        androidx.compose.material3.TextButton(onClick = { failed = false }) {
+                            androidx.compose.material3.Text("Retry")
+                        }
+                    }
+                )
+            }
+            if (!ready) return@setContent
             var isDarkTheme by remember { mutableStateOf(false) }
 
             LaunchedEffect(isDarkTheme) {
@@ -57,29 +88,50 @@ class MainActivity : ComponentActivity() {
             val currentUser by remember { Firebase.auth.authStateFlow() }
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
             val uid = currentUser?.uid
-            key(uid) {
-                val repository by produceState<NumSparkRepository?>(null) {
-                    value = withContext(Dispatchers.IO) {
-                        val database = NumSparkDatabase.forAccount(applicationContext, uid)
-                        NumSparkRepository(database.numSparkDao(), database)
-                    }
+            var showTransferNotice by rememberSaveable { mutableStateOf(false) }
+            if (showTransferNotice && uid == null) {
+                com.example.ui.theme.NumSparkTheme {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { showTransferNotice = false },
+                        title = { androidx.compose.material3.Text("Account moved to another device") },
+                        text = {
+                            androidx.compose.material3.Text(
+                                "You’re signed out on this phone. Your saved progress is still here, separate from Guest play. Changes made offline may not be in the cloud. Sign in again to switch back and review your saves."
+                            )
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = { showTransferNotice = false }) {
+                                androidx.compose.material3.Text("Continue as Guest")
+                            }
+                        }
+                    )
                 }
-                val active = repository
-                if (active != null) {
-                    val owner = remember {
-                        object : ViewModelStoreOwner {
-                            override val viewModelStore = ViewModelStore()
+            }
+            key(uid) {
+                DeviceAccessGate(currentUser, onMoved = { showTransferNotice = true }) {
+                    val repository by produceState<NumSparkRepository?>(null) {
+                        value = withContext(Dispatchers.IO) {
+                            val database = NumSparkDatabase.forAccount(applicationContext, uid)
+                            NumSparkRepository(database.numSparkDao(), database)
                         }
                     }
-                    DisposableEffect(owner) {
-                        onDispose { owner.viewModelStore.clear() }
-                    }
-                    CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
-                        NumSparkApp(
-                            repository = active,
-                            currentUser = currentUser,
-                            onDarkThemeChanged = { isDarkTheme = it }
-                        )
+                    val active = repository
+                    if (active != null) {
+                        val owner = remember {
+                            object : ViewModelStoreOwner {
+                                override val viewModelStore = ViewModelStore()
+                            }
+                        }
+                        DisposableEffect(owner) {
+                            onDispose { owner.viewModelStore.clear() }
+                        }
+                        CompositionLocalProvider(LocalViewModelStoreOwner provides owner) {
+                            NumSparkApp(
+                                repository = active,
+                                currentUser = currentUser,
+                                onDarkThemeChanged = { isDarkTheme = it }
+                            )
+                        }
                     }
                 }
             }

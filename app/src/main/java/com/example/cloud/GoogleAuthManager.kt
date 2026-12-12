@@ -84,6 +84,7 @@ fun signOutGoogleAccount(
     onSignOutComplete: () -> Unit = {}
 ) {
     // Firebase already persists signed-in sessions. Never prompt for credentials on guest startup.
+    Firebase.auth.currentUser?.uid?.let(DeviceSession::forget)
     Firebase.auth.signOut()
     onSignOutComplete()
     scope.launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {

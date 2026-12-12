@@ -1,5 +1,6 @@
+import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
 import { settleHolds } from "./walletHolds";
-import { issueSprint, submitSprint, settlePreviousWeek } from "./league";
+import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
 import {
   DAILY_MEDAL_BONUSES,
   IncomingCurrencyEvent,
@@ -36,6 +37,7 @@ import {
 import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
 export interface Env {
+  TESTER_COIN_UIDS?: string;
   WEEKLY_LEAGUE_ENABLED?: string;
   FIREBASE_PROJECT_ID: string;
   FIRESTORE_DATABASE_ID: string;
@@ -206,10 +208,7 @@ function revokePlayPurchaseInTx(
       ({ heldCoins, heldGems } = holds);
       sparkCoins = Math.max(0, rawCoins);
       sparkGems = Math.max(0, rawGems);
-      heldReason =
-        rawCoins < 0 || rawGems < 0
-          ? `Refunded purchase (${productId}) exceeded remaining balance; revert conflicting items or earn back the difference.`
-          : `Google Play purchase (${productId}) was refunded and deducted from your balance.`;
+      heldReason = holds.heldReason;
 
       const refund = {
         refunded: fullyRefunded,
@@ -268,6 +267,11 @@ async function recordPendingPurchase(db: FirestoreRestClient, userPath: string, 
     tx.set(path, data);
     return true;
   });
+}
+
+// New checkouts send a namespace-specific digest. Keep existing orders restorable.
+async function matchesPlayAccount(value: unknown, uid: string) {
+  return value === uid || value === "p1." + (await sha256Hex("potatomath:play:v1:" + uid)).slice(0, 60);
 }
 
 export async function handleVerifyPlayPurchase(
@@ -329,7 +333,7 @@ export async function handleVerifyPlayPurchase(
     purchaseToken
   );
 
-  if (verification.obfuscatedExternalAccountId !== uid) {
+  if (!(await matchesPlayAccount(verification.obfuscatedExternalAccountId, uid))) {
     throw new ApiError("permission-denied", "Google Play purchase belongs to a different account.");
   }
 
@@ -544,14 +548,16 @@ export async function handleVerifyPlayPurchase(
     };
   });
 
-  if (!txResult.refunded && verification.consumptionState !== 1) {
+  let consumed = verification.consumptionState === 1;
+  if (!txResult.refunded && !consumed) {
     await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
-      `${PLAY_DELIVERY_JOBS}/${tokenHash}`, productId, purchaseToken).catch(() => {
+      `${PLAY_DELIVERY_JOBS}/${tokenHash}`, productId, purchaseToken).then(() => { consumed = true; }).catch(() => {
       console.warn("Google Play purchase delivery queued for retry");
     });
   }
 
   return {
+    consumed,
     verified: !txResult.refunded,
     pending: false,
     tokenHash,
@@ -576,7 +582,10 @@ export async function handleReconcilePlayPurchases(
   if (preUserSnap.data()?.deletingAccount === true) {
     throw new ApiError("failed-precondition", "Account deletion is in progress.");
   }
-  const pendingSnap = await db.queryCollection(`${userPath}/pending_purchases`, [], 20);
+  // Skip already checked pending orders within this sweep, even if none changed state.
+  const checked = new Set(Array.isArray(data.checkedHashes)
+    ? data.checkedHashes.slice(0, 54).filter(h => typeof h === "string" && /^[a-f0-9]{64}$/.test(h)) : []);
+  const pendingSnap = await db.queryCollection(`${userPath}/pending_purchases`, [], checked.size + 20);
   const candidateTokens = new Map<string, { productId: string; purchaseToken: string }>();
 
   const incoming = Array.isArray(data.purchases)
@@ -591,6 +600,7 @@ export async function handleReconcilePlayPurchases(
   }
 
   pendingSnap.forEach((doc) => {
+    if (checked.has(doc.id)) return;
     const d = doc.data() ?? {};
     const productId = String(d.productId ?? "").trim();
     const purchaseToken = String(d.purchaseToken ?? "").trim();
@@ -605,6 +615,7 @@ export async function handleReconcilePlayPurchases(
   const hasMore = remainingCount > 0;
 
   const accessToken = await getToken();
+  let failedCount = 0;
   let newlyCreditedCount = 0;
   let pendingCount = 0;
   let refundedCount = 0;
@@ -619,7 +630,7 @@ export async function handleReconcilePlayPurchases(
         candidate.productId,
         candidate.purchaseToken
       );
-      if (verification.obfuscatedExternalAccountId !== uid) continue;
+      if (!(await matchesPlayAccount(verification.obfuscatedExternalAccountId, uid))) { failedCount++; continue; }
 
       const playState = Number(verification.purchaseState ?? -1);
       const globalTokenPath = `play_purchase_tokens/${tokenHash}`;
@@ -769,16 +780,22 @@ export async function handleReconcilePlayPurchases(
             console.warn("Google Play purchase delivery queued for retry");
           });
         }
+      } else {
+        failedCount++;
       }
     } catch {
-      // Transient Play API failures for a single token do not abort reconciliation
+      // Keep processing unrelated orders without logging purchase tokens.
+      failedCount++;
     }
   }
+  if (failedCount) console.warn("Incomplete Play purchase checks", failedCount);
 
   const finalUserSnap = await db.getDoc(userPath);
   const uData = finalUserSnap.data();
   return {
     processedPendingCount: batchCandidates.length,
+    checkedHashes: batchCandidates.map(([hash]) => hash),
+    failedCount,
     hasMore,
     remainingCount,
     newlyCreditedCount,
@@ -794,6 +811,8 @@ export async function handleReconcilePlayPurchases(
     spentCoins: Number(uData?.spentCoins ?? 0),
     earnedGems: Number(uData?.earnedGems ?? 0),
     spentGems: Number(uData?.spentGems ?? 0),
+    refundDebtCoins: Number(uData?.refundDebtCoins ?? 0),
+    refundDebtGems: Number(uData?.refundDebtGems ?? 0),
     heldCoins: Number(uData?.heldCoins ?? 0),
     heldGems: Number(uData?.heldGems ?? 0),
     heldReason: String(uData?.heldReason ?? ""),
@@ -804,7 +823,8 @@ export async function handleReconcilePlayPurchases(
 export async function handleSyncCloudWallet(
   db: FirestoreRestClient,
   uid: string,
-  data: DocData
+  data: DocData,
+  testerCoinUids = ""
 ) {
   await enforceRateLimit(db, uid, "syncCloudWallet", 15, 60_000);
 
@@ -915,6 +935,15 @@ export async function handleSyncCloudWallet(
     const claimPaths = new Set<string>();
 
     const evaluatedList = orderedEvents.map((ev) => {
+      if (ev.sourceType === "TESTER_COINS") {
+        const authorized = testerCoinUids.split(",").some(id => id.trim() === uid && uid !== "");
+        const valid = authorized && ev.direction === "EARN" && ev.gemsDelta === 0 &&
+          ev.coinsDelta > 0 && ev.coinsDelta <= 99_999;
+        const evalRes: ReturnType<typeof evaluateIncomingEvent> = valid
+          ? { valid: true, serverCoins: ev.coinsDelta, serverGems: 0 }
+          : { valid: false, serverCoins: 0, serverGems: 0, heldReason: "Test coins require an approved tester account." };
+        return { ev: { ...ev, claimKey: null }, evalRes };
+      }
       const price = evaluateIncomingEvent(ev);
       const activity = price.valid
         ? validateActivity(ev, profileSnapshot.data(), evidence, fallbackSessions.get(ev.epochDay) ?? [])
@@ -1082,8 +1111,8 @@ export async function handleSyncCloudWallet(
 
       const cDelta = Math.max(0, Math.floor(Number(revData.coinsDelta ?? 0)));
       const gDelta = Math.max(0, Math.floor(Number(revData.gemsDelta ?? 0)));
-      if (!(cDelta > 0 && spentCoins > 100 + purchasedCoins + earnedCoins) &&
-          !(gDelta > 0 && spentGems > purchasedGems + earnedGems)) continue;
+      if (!(cDelta > 0 && spentCoins > 100 + purchasedCoins + earnedCoins + Number(uData.refundDebtCoins ?? 0)) &&
+          !(gDelta > 0 && spentGems > purchasedGems + earnedGems + Number(uData.refundDebtGems ?? 0))) continue;
       spentCoins = Math.max(0, spentCoins - cDelta);
       spentGems = Math.max(0, spentGems - gDelta);
       activeSpendMap.delete(docId);
@@ -1274,7 +1303,10 @@ export async function handleSyncCloudWallet(
         );
       }
 
-      if (ev.direction === "EARN") {
+      if (ev.sourceType === "TESTER_COINS") {
+        // Authorized test grants are separate from the daily practice allowance.
+        earnedCoins += finalServerCoins;
+      } else if (ev.direction === "EARN") {
         const capped = limitOfflineTransfer(finalServerCoins, finalServerGems, transferredCoins, transferredGems);
         const hitTransferLimit = capped.coins < finalServerCoins || capped.gems < finalServerGems;
         finalServerCoins = capped.coins;
@@ -1359,8 +1391,8 @@ export async function handleSyncCloudWallet(
     const holds = settleHolds({ ...uData, heldCoins, heldGems, heldReason },
       maxSpendableCoins - spentCoins, maxSpendableGems - spentGems);
     ({ heldCoins, heldGems, heldReason } = holds);
-    if (overspendConflict && !heldReason) {
-      heldReason = "Two devices spent more currency than owned. Choose which recent unlock(s) to keep.";
+    if ((overspendCoins > holds.refundDebtCoins || overspendGems > holds.refundDebtGems) && !heldReason) {
+      heldReason = "Recent spending exceeded your balance. Choose which unlocks to return.";
     }
 
     const userPatch: DocData = {
@@ -1417,7 +1449,7 @@ export async function handleSyncCloudWallet(
 
     const conflictingEvents = overspendConflict
       ? Array.from(activeSpendMap.values())
-          .filter(e => (overspendCoins > 0 && e.coinsDelta > 0) || (overspendGems > 0 && e.gemsDelta > 0))
+          .filter(e => (overspendCoins > holds.refundDebtCoins && e.coinsDelta > 0) || (overspendGems > holds.refundDebtGems && e.gemsDelta > 0))
           .sort((a, b) => b.createdAtMillis - a.createdAtMillis)
           .slice(0, 30)
       : [];
@@ -1434,6 +1466,8 @@ export async function handleSyncCloudWallet(
       heldCoins,
       heldGems,
       heldReason,
+      refundDebtCoins: holds.refundDebtCoins,
+      refundDebtGems: holds.refundDebtGems,
       overspendConflict,
       overspendCoins,
       overspendGems,
@@ -1449,6 +1483,7 @@ export async function handleSyncCloudWallet(
 }
 
 const KNOWN_USER_SUBCOLLECTIONS = [
+  "backup_snapshots",
   "quests",
   "sessions",
   "missions",
@@ -1467,10 +1502,8 @@ const KNOWN_USER_SUBCOLLECTIONS = [
 const ACCOUNT_DELETION_JOBS = "account_deletion_jobs";
 const DELETION_LEASE_MS = 2 * 60_000;
 
-async function handleDeleteUserAccountData(
-  env: Env,
+export async function handleDeleteUserAccountData(
   db: FirestoreRestClient,
-  getToken: () => Promise<string>,
   uid: string,
   authTimeSec: number
 ) {
@@ -1490,7 +1523,9 @@ async function handleDeleteUserAccountData(
       tx.create(jobPath, { nextAttemptMillis: 0 });
     }
   });
-  return advanceAccountDeletion(env, db, getToken, uid);
+  // Return once the write lock and retry job are durable. A slow sweep or
+  // removal of the Auth session must not turn acceptance into a client error.
+  return { deleted: false, continuationRequired: true };
 }
 
 export async function advanceAccountDeletion(
@@ -1519,7 +1554,7 @@ export async function advanceAccountDeletion(
 
   try {
     if (purgeAfter > 0) {
-      await db.deleteDocs([userPath, jobPath]);
+      await db.deleteDocs([userPath, jobPath, devicePath(uid)]);
       return { deleted: true, continuationRequired: false };
     }
 
@@ -1552,19 +1587,24 @@ async function cleanDeletedAccountData(db: FirestoreRestClient, uid: string): Pr
   budget--;
   const collections = new Set([...KNOWN_USER_SUBCOLLECTIONS, ...discovered]);
   if (collections.delete("backup_snapshots")) {
-    const snapshots = await db.queryCollection(`${userPath}/backup_snapshots`, [], 2);
+    const snapshots = await db.listBackupParents(userPath);
     budget--;
-    for (const snapshot of snapshots) {
-      const subcollections = await db.listCollectionIds(snapshot.path);
+    for (const path of snapshots.paths) {
+      const subcollections = await db.listCollectionIds(path);
       budget--;
       for (const collection of subcollections) {
-        if (!(await clearCollection(`${snapshot.path}/${collection}`))) return false;
+        if (!(await clearCollection(`${path}/${collection}`))) return false;
       }
       if (budget < 1) return false;
-      await db.deleteDocs([snapshot.path]);
+      await db.deleteDocs([path]);
       budget--;
     }
-    if (snapshots.length === 2) return false;
+    if (snapshots.more) return false;
+    if (snapshots.paths.length) {
+      const remaining = await db.listBackupParents(userPath);
+      budget--;
+      if (remaining.paths.length || remaining.more) return false;
+    }
   }
   for (const name of collections) {
     if (!(await clearCollection(`${userPath}/${name}`))) return false;
@@ -1803,19 +1843,24 @@ export async function runReconcileVoidedPlayPurchases(
   await savePosition(page);
 }
 
-async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Promise<void> {
+export async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Promise<void> {
   const cutoffMillis = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  const oldEntries = await db.queryCollection(
-    "weekly_leaderboard",
-    [{ field: "updatedAt", op: "LESS_THAN", value: new Date(cutoffMillis) }],
-    400
-  );
-  if (oldEntries.length === 0) return;
-  await db.deleteDocs(oldEntries.map((doc) => doc.path));
+  for (let page = 0; page < 10; page++) {
+    const oldEntries = await db.queryCollection(
+      "weekly_leaderboard",
+      [{ field: "updatedAt", op: "LESS_THAN", value: new Date(cutoffMillis) }],
+      400
+    );
+    if (!oldEntries.length) return;
+    await db.deleteDocs(oldEntries.map((doc) => doc.path));
+    if (oldEntries.length < 400) return;
+  }
+  console.warn("Leaderboard archive reached its weekly batch limit");
 }
 
 const MAX_REQUEST_BYTES = 512 * 1024;
 const routes = new Set([
+  "claimDevice", "readStandings",
   "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
   "startLeaderboardChallenge", "publishWeeklyLeaderboard", "deleteUserAccountData",
 ]);
@@ -1859,7 +1904,7 @@ export async function readRequestData(request: Request): Promise<DocData> {
 }
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     const route = url.pathname.replace(/^\/+|\/+$/g, "");
 
@@ -1881,11 +1926,20 @@ export default {
 
       const data = await readRequestData(request);
 
-      if (route === "startLeaderboardChallenge" || route === "publishWeeklyLeaderboard") {
-        if (env.WEEKLY_LEAGUE_ENABLED !== "true") throw new ApiError("failed-precondition", "Rankings are closed.");
+      if (route === "startLeaderboardChallenge" || route === "publishWeeklyLeaderboard" || route === "readStandings") {
+        const draining = env.WEEKLY_LEAGUE_ENABLED === "draining" && route === "publishWeeklyLeaderboard";
+        if (env.WEEKLY_LEAGUE_ENABLED !== "true" && !draining) {
+          throw new ApiError("failed-precondition", "Rankings are closed.");
+        }
         if (!user.emailVerified) throw new ApiError("permission-denied", "Verify your email before ranking.");
       }
-      const { db, getToken } = createClients(env);
+      const { db: serviceDb, getToken } = createClients(env);
+      if (route === "claimDevice") {
+        return jsonResponse({ result: await claimDevice(serviceDb, user.uid, user.authTime, data) });
+      }
+      const guard = await deviceGuard(user.uid, user.authTime, data.deviceKey);
+      // Recheck inside the transaction on every attempt, including retries.
+      const db = new FirestoreRestClient(env.FIREBASE_PROJECT_ID, env.FIRESTORE_DATABASE_ID, getToken, guard);
 
       let result: unknown;
       switch (route) {
@@ -1896,7 +1950,11 @@ export default {
           result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data);
           break;
         case "syncCloudWallet":
-          result = await handleSyncCloudWallet(db, user.uid, data);
+          result = await handleSyncCloudWallet(db, user.uid, data, env.TESTER_COIN_UIDS);
+          break;
+        case "readStandings":
+          await enforceRateLimit(db, user.uid, route, 12, 60_000);
+          result = await readStandings(db, user.uid, data.division);
           break;
         case "startLeaderboardChallenge":
           await enforceRateLimit(db, user.uid, route, 5, 60_000);
@@ -1907,7 +1965,8 @@ export default {
           result = await submitSprint(db, user.uid, data);
           break;
         case "deleteUserAccountData":
-          result = await handleDeleteUserAccountData(env, db, getToken, user.uid, user.authTime);
+          result = await handleDeleteUserAccountData(db, user.uid, user.authTime);
+          ctx?.waitUntil(advanceAccountDeletion(env, serviceDb, getToken, user.uid));
           break;
         default:
           throw new ApiError("not-found", `Unknown endpoint: ${route}`);
@@ -1925,9 +1984,13 @@ export default {
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const { db, getToken } = createClients(env);
-    if (controller.cron === "10 * * * MON" && env.WEEKLY_LEAGUE_ENABLED === "true") {
+    // Reuse the reconciliation trigger for missed Mondays. Settlement markers
+    // make a repeated pass safe and refunds must still run independently.
+    if ((controller.cron === "10 * * * MON" || controller.cron === "0 */6 * * *") &&
+        (env.WEEKLY_LEAGUE_ENABLED === "true" || env.WEEKLY_LEAGUE_ENABLED === "draining")) {
       ctx.waitUntil(settlePreviousWeek(db));
-    } else if (controller.cron === "55 23 * * SUN") {
+    }
+    if (controller.cron === "55 23 * * SUN") {
       ctx.waitUntil(runArchiveWeeklyLeaderboard(db));
     } else if (controller.cron === "0 */6 * * *") {
       ctx.waitUntil(runReconcileVoidedPlayPurchases(env, db, getToken));

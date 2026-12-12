@@ -60,7 +60,7 @@ import com.example.data.model.Difficulty
 import com.example.data.model.GameMode
 import com.example.data.model.MathQuestion
 import com.example.data.model.OperationType
-import com.example.data.model.SessionSummaryResult
+import com.example.viewmodel.RoundSave
 import com.example.data.repository.OperationAttemptRecord
 import com.example.domain.MathQuestionGenerator
 import com.example.ui.components.AutoPauseOnBackground
@@ -135,7 +135,7 @@ fun MathDropGameScreen(
         maxCombo: Int,
         peakTier: Int,
         attempts: List<OperationAttemptRecord>,
-        onResult: (SessionSummaryResult) -> Unit
+        onResult: (RoundSave) -> Unit
     ) -> Unit,
     onExit: () -> Unit,
     modifier: Modifier = Modifier
@@ -170,7 +170,7 @@ fun MathDropGameScreen(
     var reactionNonce by remember(restartKey) { mutableIntStateOf(0) }
     var isPaused by remember(restartKey) { mutableStateOf(false) }
     var isGameOver by remember(restartKey) { mutableStateOf(false) }
-    var summary by remember(restartKey) { mutableStateOf<SessionSummaryResult?>(null) }
+    var summary by remember(restartKey) { mutableStateOf<RoundSave?>(null) }
     var bannerText by remember(restartKey) {
         mutableStateOf("Type any block's answer to blast it!")
     }
@@ -491,7 +491,7 @@ fun MathDropGameScreen(
     if (isGameOver) {
         ArcadeSummaryView(
             title = "Math Drop",
-            summary = summary,
+            save = summary,
             highScore = maxOf(startingHighScore, score),
             previousHighScore = startingHighScore,
             isNewRecord = score > startingHighScore && score > 0,

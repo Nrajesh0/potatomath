@@ -177,6 +177,7 @@ fun StoreScreen(
 
     fun checkoutLabel(productId: String): String = when {
         billingState.isPurchasingProductId == productId -> "Opening..."
+        productId in billingState.verifyingProductIds -> "Checking..."
         productId in billingState.pendingProductIds -> "Pending..."
         isLoadingPrices -> "Loading..."
         !billingState.hasLiveOffer(productId) -> "Unavailable"
@@ -504,6 +505,8 @@ fun StoreScreen(
                     subtitle = when {
                         !remoteFlags.storeCurrencyPacksEnabled -> "Starter bundles & currency packs launching soon"
                         isLoadingPrices -> "Loading prices from Google Play…"
+                        billingState.ordersUnavailable -> "Can’t check past purchases. Retry Google Play before buying."
+                        billingState.verifyingProductIds.isNotEmpty() -> "Checking your purchase. If it takes a while, retry Google Play. Please don’t buy again."
                         billingState.statusNotice != null -> billingState.statusNotice
                         !isSignedIn -> "Sign in to buy packs with Google Play."
                         else -> "Checkout through Google Play."
@@ -525,7 +528,7 @@ fun StoreScreen(
                             .testTag("store_pending_purchase_banner")
                     ) {
                         Text(
-                            text = "Payment pending confirmation in Google Play ($pendingNames). Your pack will deliver automatically once payment settles.",
+                            text = "Waiting for Google Play ($pendingNames). After approval, reopen the app online with this account. Please don’t buy again.",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.skyDeep,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
@@ -574,7 +577,8 @@ fun StoreScreen(
             }
 
             if (remoteFlags.storeCurrencyPacksEnabled) {
-                if (!isLoadingPrices && billingState.statusNotice != null && billingState.offers.isEmpty()) {
+                if (!isLoadingPrices && (billingState.ordersUnavailable || billingState.verifyingProductIds.isNotEmpty() ||
+                    (billingState.statusNotice != null && billingState.offers.isEmpty()))) {
                     item {
                         TextButton(
                             onClick = onRetryBilling,

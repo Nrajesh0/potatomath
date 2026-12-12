@@ -70,25 +70,11 @@ import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.DailyMissionEntity
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.dailyMilestoneChests
 import com.example.data.model.GameCatalog
 import com.example.ui.theme.BricolageFontFamily
 import com.example.ui.theme.JetBrainsMonoFontFamily
 import com.example.ui.theme.LocalNumSparkPalette
-
-private data class MilestoneChestSpec(
-    val tier: Int,
-    val title: String,
-    val shortLabel: String,
-    val requiredSteps: Int,
-    val coins: Int,
-    val xp: Int
-)
-
-private val dailyMilestoneChests = listOf(
-    MilestoneChestSpec(1, "Bronze Pouch", "Bronze", 1, 30, 35),
-    MilestoneChestSpec(2, "Silver Crate", "Silver", 2, 50, 60),
-    MilestoneChestSpec(3, "Royal Chest", "Royal", 3, 100, 100)
-)
 
 @Composable
 fun StreakDailyPulseCard(
