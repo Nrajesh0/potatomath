@@ -1700,6 +1700,10 @@ private class FakeNumSparkDao : NumSparkDao {
     override suspend fun isRewardUnlocked(rewardId: String): Boolean =
         rewardsFlow.value.containsKey(rewardId)
 
+    override suspend fun insertMissingRewards(rewards: List<UnlockedRewardEntity>) {
+        rewards.forEach { insertUnlockedReward(it) }
+    }
+
     override suspend fun insertUnlockedReward(reward: UnlockedRewardEntity): Long {
         if (rewardsFlow.value.containsKey(reward.rewardId)) return -1L
         rewardsFlow.value = rewardsFlow.value + (reward.rewardId to reward)

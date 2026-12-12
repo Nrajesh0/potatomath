@@ -574,16 +574,14 @@ class NumSparkRepository(
                 )
             }
         }
-        listOf(
+        dao.insertMissingRewards(listOf(
             "mascot_pip",
             "title_spark",
             "hat_none",
             "color_default",
             "fx_none",
             GameCatalog.DEFAULT_THEME_ID
-        ).forEach {
-            dao.insertUnlockedReward(UnlockedRewardEntity(it))
-        }
+        ).map { UnlockedRewardEntity(it) })
         ensureMissions()
     }
 
@@ -599,8 +597,7 @@ class NumSparkRepository(
      * Shows at most [GameCatalog.FROST_PROMO_MAX_POPUPS] (3) times after updating,
      * never once Freya is owned, and never after the 30-day window expires.
      */
-    suspend fun consumeFrostPromoPopupIfEligible(): Boolean {
-        ensureInitialized()
+    internal suspend fun consumeFrostPromoPopupIfEligible(): Boolean {
         val profile = dao.getProfileOnce() ?: return false
         if (!profile.onboardingCompleted) return false
         val isOwned = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
@@ -623,8 +620,7 @@ class NumSparkRepository(
      * without permanently exhausting the counter. Once dates are enforced (Dec 15 – Jan 15),
      * shows at most 3 times and hides once Aurelia is owned.
      */
-    suspend fun consumeAureliaPromoPopupIfEligible(): Boolean {
-        ensureInitialized()
+    internal suspend fun consumeAureliaPromoPopupIfEligible(): Boolean {
         val profile = dao.getProfileOnce() ?: return false
         if (!profile.onboardingCompleted) return false
         val isOwned = dao.isRewardUnlocked(GameCatalog.AURELIA_MASCOT_ID)

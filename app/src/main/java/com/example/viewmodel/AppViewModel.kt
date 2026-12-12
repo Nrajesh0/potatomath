@@ -3,6 +3,7 @@ package com.example.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.async
 import com.example.BuildConfig
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.DailyMissionEntity
@@ -74,13 +75,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = null
     )
 
-    val profile: StateFlow<UserProfileEntity> = loadedProfile
-        .map { it ?: UserProfileEntity() }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = UserProfileEntity()
-        )
+    private val profile: UserProfileEntity
+        get() = loadedProfile.value ?: UserProfileEntity()
 
     val recentSessions: StateFlow<List<SessionHistoryEntity>> = repository.recentSessions.stateIn(
         scope = viewModelScope,
@@ -204,6 +200,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         checkedFrostPromoThisLaunch = true
         if (GameCatalog.isAureliaBannerOpenNow()) return
         viewModelScope.launch {
+            accountInitialization.await()
             val shouldShow = repository.consumeFrostPromoPopupIfEligible()
             if (shouldShow) {
                 _showFrostPromoPopup.value = true
@@ -215,6 +212,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         if (checkedAureliaPromoThisLaunch) return
         checkedAureliaPromoThisLaunch = true
         viewModelScope.launch {
+            accountInitialization.await()
             val shouldShow = repository.consumeAureliaPromoPopupIfEligible()
             if (shouldShow) {
                 _showAureliaPromoPopup.value = true
@@ -233,13 +231,13 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     fun checkFrostThemeTourOnLaunch() {
         if (checkedFrostThemeTourThisLaunch) return
         checkedFrostThemeTourThisLaunch = true
-        if (profile.value.frostThemeTourEligible && !profile.value.frostThemeTourCompleted) {
+        if (profile.frostThemeTourEligible && !profile.frostThemeTourCompleted) {
             _showFrostThemeTour.value = true
         }
     }
 
     fun openFrostThemeTour() {
-        val ownsFreyaOrGift = profile.value.frostThemeTourEligible ||
+        val ownsFreyaOrGift = profile.frostThemeTourEligible ||
             unlockedRewardIds.value.contains(GameCatalog.FROST_QUEEN_MASCOT_ID)
         if (ownsFreyaOrGift) {
             _showFrostThemeTour.value = true
@@ -275,10 +273,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
 
     val todayEpochDay: Long get() = repository.currentEpochDay()
 
-    init {
-        viewModelScope.launch {
-            repository.ensureInitialized()
-        }
+    private val accountInitialization = viewModelScope.async {
+        repository.ensureInitialized()
     }
 
     fun selectDifficulty(difficulty: Difficulty) {
@@ -329,7 +325,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         !GameCatalog.isAureliaBannerOpenNow()
                     } else {
                         GameCatalog.limitedEventDaysRemaining(
-                            firstSeenEpochDay = profile.value.frostEventFirstSeenEpochDay,
+                            firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
                             todayEpochDay = todayEpochDay,
                             durationDays = mascot.limitedDurationDays
                         ) <= 0
@@ -368,7 +364,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         mascotId = mascot.id,
                         hatId = "hat_none",
                         colorId = "color_default",
-                        fxId = profile.value.equippedFxId,
+                        fxId = profile.equippedFxId,
                         accentHex = mascot.accentHex,
                         isMascot = true,
                         customNote = if (hasFreeGiftThemes) {
@@ -398,7 +394,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                     ) {
                         val mascotName = GameCatalog.getMascotById(requiredMascotId).name
                         "Unlock $mascotName first to claim ${item.name}"
-                    } else if (item.costGems > 0 && profile.value.sparkGems < item.costGems) {
+                    } else if (item.costGems > 0 && profile.sparkGems < item.costGems) {
                         "Need ${item.costGems} Gems to unlock ${item.name}"
                     } else {
                         "Need ${item.costCoins} coins to unlock ${item.name}"
@@ -416,7 +412,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         isWukongGear -> SoundEffectEngine.playMascotUnlockFanfare(GameCatalog.WUKONG_MASCOT_ID)
                         else -> SoundEffectEngine.playUnlockFanfare()
                     }
-                    val p = profile.value
+                    val p = profile
                     val rarity = when {
                         item.costGems >= 120 || item.costCoins >= 3000 -> "LEGENDARY ${item.category.label.uppercase()}"
                         item.costGems > 0 || item.costCoins >= 400 -> "EPIC ${item.category.label.uppercase()}"
@@ -443,16 +439,16 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                 }
                 else -> {
                     val isFrostEquip = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID ||
-                        profile.value.equippedMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
+                        profile.equippedMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
                     val isCinderellaEquip = GameCatalog.isCinderellaEventActive &&
                         (item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID ||
-                            profile.value.equippedMascotId == GameCatalog.CINDERELLA_MASCOT_ID)
+                            profile.equippedMascotId == GameCatalog.CINDERELLA_MASCOT_ID)
                     val isAureliaEquip = GameCatalog.isAureliaEventActive &&
                         (item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID ||
-                            profile.value.equippedMascotId == GameCatalog.AURELIA_MASCOT_ID)
+                            profile.equippedMascotId == GameCatalog.AURELIA_MASCOT_ID)
                     val isWukongEquip = GameCatalog.isWukongEventActive &&
                         (item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID ||
-                            profile.value.equippedMascotId == GameCatalog.WUKONG_MASCOT_ID)
+                            profile.equippedMascotId == GameCatalog.WUKONG_MASCOT_ID)
                     when {
                         isFrostEquip -> SoundEffectEngine.playMascotJoy(
                             variant = (System.currentTimeMillis() % 12L).toInt(),
@@ -493,7 +489,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         _unlockEvent.value = null
         if (openThemeTourAfterUnlock) {
             openThemeTourAfterUnlock = false
-            if (!profile.value.frostThemeTourCompleted) {
+            if (!profile.frostThemeTourCompleted) {
                 _showFrostThemeTour.value = true
             }
         }
@@ -512,7 +508,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             val (ok, msg, newStars) = repository.buyPrestigeStar()
             if (ok) {
                 SoundEffectEngine.playUnlockFanfare()
-                val p = profile.value
+                val p = profile
                 _unlockEvent.value = UnlockCelebrationEvent(
                     id = "prestige_star_${newStars}_${System.currentTimeMillis()}",
                     title = "Mastery Star ★$newStars",
@@ -601,7 +597,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     fun toggleMascotVoices(enabled: Boolean) {
         SoundEffectEngine.mascotVoicesEnabled = enabled
         if (enabled) {
-            SoundEffectEngine.playMascotJoy(variant = 0, mascotId = profile.value.equippedMascotId)
+            SoundEffectEngine.playMascotJoy(variant = 0, mascotId = profile.equippedMascotId)
         }
         viewModelScope.launch { repository.updateMascotVoicesEnabled(enabled) }
     }
@@ -633,7 +629,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             } else {
                 SoundEffectEngine.playMascotJoy(
                     variant = (System.currentTimeMillis() % 12L).toInt(),
-                    mascotId = profile.value.equippedMascotId
+                    mascotId = profile.equippedMascotId
                 )
             }
         }
@@ -663,7 +659,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             when (val result = repository.redeemCode(code)) {
                 is com.example.data.repository.RedeemCodeResult.CoinsGranted -> {
                     SoundEffectEngine.playUnlockFanfare()
-                    val p = profile.value
+                    val p = profile
                     _unlockEvent.value = UnlockCelebrationEvent(
                         id = "redeem_${result.code}_${System.currentTimeMillis()}",
                         title = "99,999 Coins",
@@ -692,7 +688,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         val isFreya = result.mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
                         openThemeTourAfterUnlock = isFreya
                         SoundEffectEngine.playMascotUnlockFanfare(result.mascot.id)
-                        val p = profile.value
+                        val p = profile
                         val note = when (result.mascot.id) {
                             GameCatalog.AURELIA_MASCOT_ID -> "Unlocked via GETLIMITED2 · All Aurelia Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
                             GameCatalog.CINDERELLA_MASCOT_ID -> "Unlocked via GETLIMITED3 · All Ella Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
@@ -780,7 +776,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             val ok = repository.claimDailyMilestoneChest(tier, rewardCoins, rewardXp)
             if (ok) {
                 SoundEffectEngine.playChestOpen()
-                val p = profile.value
+                val p = profile
                 _unlockEvent.value = UnlockCelebrationEvent(
                     id = "daily_chest_${todayEpochDay}_$tier",
                     title = title,
@@ -814,7 +810,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             val firstTime = repository.completeExamLesson(lessonId, rewardCoins, rewardXp)
             if (firstTime) {
                 SoundEffectEngine.playUnlockFanfare()
-                val p = profile.value
+                val p = profile
                 _unlockEvent.value = UnlockCelebrationEvent(
                     id = "dojo_$lessonId",
                     title = lessonTitle,

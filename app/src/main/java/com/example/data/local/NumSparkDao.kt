@@ -65,6 +65,9 @@ interface NumSparkDao {
     suspend fun isRewardUnlocked(rewardId: String): Boolean
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertMissingRewards(rewards: List<UnlockedRewardEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertUnlockedReward(reward: UnlockedRewardEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)

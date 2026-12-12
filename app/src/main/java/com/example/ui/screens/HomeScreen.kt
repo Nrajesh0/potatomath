@@ -235,8 +235,10 @@ fun HomeScreen(
         QuickReferenceModalSheet(onDismiss = { showQuickRefSheet = false })
     }
 
-    AtmosphericScreenCanvas(modifier = modifier) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    AtmosphericScreenCanvas(scrollState = listState, modifier = modifier) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 580.dp),

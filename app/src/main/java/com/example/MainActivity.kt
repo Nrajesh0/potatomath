@@ -2,6 +2,8 @@ package com.example
 
 import android.graphics.Color
 import android.os.Bundle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -36,7 +38,6 @@ class MainActivity : ComponentActivity() {
 
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
         com.example.audio.SoundEffectEngine.bindContext(applicationContext)
-        com.example.notifications.DailyReminderScheduler.ensureChannel(applicationContext)
 
         setContent {
             var isDarkTheme by remember { mutableStateOf(false) }
@@ -58,8 +59,10 @@ class MainActivity : ComponentActivity() {
             val uid = currentUser?.uid
             key(uid) {
                 val repository by produceState<NumSparkRepository?>(null) {
-                    val database = NumSparkDatabase.forAccount(applicationContext, uid)
-                    value = NumSparkRepository(database.numSparkDao(), database)
+                    value = withContext(Dispatchers.IO) {
+                        val database = NumSparkDatabase.forAccount(applicationContext, uid)
+                        NumSparkRepository(database.numSparkDao(), database)
+                    }
                 }
                 val active = repository
                 if (active != null) {

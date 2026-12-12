@@ -290,8 +290,10 @@ fun VaultProfileScreen(
         )
     }
 
-    AtmosphericScreenCanvas(modifier = modifier, auraColor = rawMascotAccent) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = rawMascotAccent) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 580.dp),
@@ -731,7 +733,7 @@ fun VaultProfileScreen(
                                             colorId = "color_default",
                                             fxId = "fx_none",
                                             size = 76.dp,
-                                            animated = equipped || isLimitedCharacter
+                                            animated = equipped || (isLimitedCharacter && !listState.isScrollInProgress)
                                         )
                                     }
 
@@ -1168,7 +1170,8 @@ fun VaultProfileScreen(
                                                     else -> "fx_none"
                                                 },
                                                 size = 64.dp,
-                                                animated = equipped || isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive
+                                                animated = equipped || (!listState.isScrollInProgress &&
+                                                (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive))
                                             )
                                         } else {
                                             Box(

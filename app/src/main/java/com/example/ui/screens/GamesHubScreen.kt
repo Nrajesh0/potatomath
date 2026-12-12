@@ -103,8 +103,10 @@ fun GamesHubScreen(
     val bestMatrix = modeRecords[GameMode.ARCADE_MATRIX.name]?.bestScore ?: 0
     val bestOp = modeRecords[GameMode.ARCADE_OPERATOR.name]?.bestScore ?: 0
 
-    AtmosphericScreenCanvas(modifier = modifier, auraColor = palette.sky) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = palette.sky) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 580.dp)

@@ -231,20 +231,12 @@ fun NumSparkApp(
 ) {
     val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repository))
     val loadedProfile by appViewModel.loadedProfile.collectAsStateWithLifecycle()
-    val profile by appViewModel.profile.collectAsStateWithLifecycle()
-    val recentSessions by appViewModel.recentSessions.collectAsStateWithLifecycle()
+    // Keep the branded window visible until the account's saved theme is known.
+    val profile = loadedProfile ?: return
     val modeRecords by appViewModel.modeRecords.collectAsStateWithLifecycle()
-    val beatenBotNames by appViewModel.beatenBotNames.collectAsStateWithLifecycle()
     val questProgress by appViewModel.questProgress.collectAsStateWithLifecycle()
     val unlockedRewards by appViewModel.unlockedRewardIds.collectAsStateWithLifecycle()
     val claimedChests by appViewModel.claimedChestIds.collectAsStateWithLifecycle()
-    val dailyMissions by appViewModel.dailyMissions.collectAsStateWithLifecycle()
-    val weeklyMissions by appViewModel.weeklyMissions.collectAsStateWithLifecycle()
-    val operationStats by appViewModel.operationStats.collectAsStateWithLifecycle()
-    val heatmapActivity by appViewModel.heatmapActivity.collectAsStateWithLifecycle()
-    val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
-    val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
-    val weeklyXp by appViewModel.weeklyXp.collectAsStateWithLifecycle()
     val quickConfig by appViewModel.quickConfig.collectAsStateWithLifecycle()
     val toastMessage by appViewModel.toastMessage.collectAsStateWithLifecycle()
     val unlockEvent by appViewModel.unlockEvent.collectAsStateWithLifecycle()
@@ -571,7 +563,10 @@ fun NumSparkApp(
         equippedThemeId = profile.equippedThemeId,
         darkThemeFallback = profile.darkThemeEnabled
     ) {
-        CompositionLocalProvider(LocalCalculatorNumpadLayout provides profile.numpadCalculatorLayout) {
+        CompositionLocalProvider(
+            LocalCalculatorNumpadLayout provides profile.numpadCalculatorLayout,
+            com.example.ui.components.LocalBatterySaver provides com.example.ui.components.rememberIsBatterySaverActive()
+        ) {
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
@@ -619,9 +614,8 @@ fun NumSparkApp(
         }
 
         fun navigateTab(route: String) {
-            if (currentRoute != route) {
-                SoundEffectEngine.playTap()
-            }
+            if (currentRoute == route) return
+            SoundEffectEngine.playTap()
             navController.navigate(route) {
                 popUpTo(navController.graph.findStartDestination().id) {
                     saveState = true
@@ -743,7 +737,7 @@ fun NumSparkApp(
                             val isTabSwitch = initialState.destination.route in primaryRouteSet &&
                                 targetState.destination.route in primaryRouteSet
                             if (isTabSwitch) {
-                                fadeIn(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                                androidx.compose.animation.EnterTransition.None
                             } else {
                                 slideInHorizontally(
                                     animationSpec = tween(230, easing = FastOutSlowInEasing),
@@ -755,7 +749,7 @@ fun NumSparkApp(
                             val isTabSwitch = initialState.destination.route in primaryRouteSet &&
                                 targetState.destination.route in primaryRouteSet
                             if (isTabSwitch) {
-                                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                                androidx.compose.animation.ExitTransition.None
                             } else {
                                 fadeOut(animationSpec = tween(160, easing = FastOutSlowInEasing))
                             }
@@ -764,7 +758,7 @@ fun NumSparkApp(
                             val isTabSwitch = initialState.destination.route in primaryRouteSet &&
                                 targetState.destination.route in primaryRouteSet
                             if (isTabSwitch) {
-                                fadeIn(animationSpec = tween(160, easing = FastOutSlowInEasing))
+                                androidx.compose.animation.EnterTransition.None
                             } else {
                                 slideInHorizontally(
                                     animationSpec = tween(210, easing = FastOutSlowInEasing),
@@ -776,7 +770,7 @@ fun NumSparkApp(
                             val isTabSwitch = initialState.destination.route in primaryRouteSet &&
                                 targetState.destination.route in primaryRouteSet
                             if (isTabSwitch) {
-                                fadeOut(animationSpec = tween(120, easing = FastOutSlowInEasing))
+                                androidx.compose.animation.ExitTransition.None
                             } else {
                                 slideOutHorizontally(
                                     animationSpec = tween(200, easing = FastOutSlowInEasing),
@@ -786,6 +780,12 @@ fun NumSparkApp(
                         }
                     ) {
                         composable(ROUTE_HOME) {
+                            val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
+                            val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
+                            val heatmapActivity by appViewModel.heatmapActivity.collectAsStateWithLifecycle()
+                            val operationStats by appViewModel.operationStats.collectAsStateWithLifecycle()
+                            val weeklyMissions by appViewModel.weeklyMissions.collectAsStateWithLifecycle()
+                            val dailyMissions by appViewModel.dailyMissions.collectAsStateWithLifecycle()
                             val completedLessons = remember(profile.completedLessonIds) {
                                 ExamTricksCatalog.parseCompletedIds(profile.completedLessonIds).size
                             }
@@ -862,6 +862,7 @@ fun NumSparkApp(
                         }
 
                         composable(ROUTE_MEMORY_VAULT) {
+                            val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
                             MemoryVaultScreen(
                                 profile = profile,
                                 memoryFacts = memoryFacts,
@@ -872,6 +873,7 @@ fun NumSparkApp(
                         }
 
                         composable(ROUTE_MISTAKE_NOTEBOOK) {
+                            val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
                             MistakeNotebookScreen(
                                 profile = profile,
                                 mistakes = mistakes,
@@ -897,6 +899,8 @@ fun NumSparkApp(
                         }
 
                         composable(ROUTE_DAILY_WARMUP) {
+                            val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
+                            val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
                             DailyWarmupScreen(
                                 profile = profile,
                                 memoryFacts = memoryFacts,
@@ -987,6 +991,8 @@ fun NumSparkApp(
                         }
 
                         composable(ROUTE_BOT_ARENA) {
+                            val beatenBotNames by appViewModel.beatenBotNames.collectAsStateWithLifecycle()
+                            val recentSessions by appViewModel.recentSessions.collectAsStateWithLifecycle()
                             BotArenaScreen(
                                 profile = profile,
                                 recentSessions = recentSessions,
@@ -1113,6 +1119,13 @@ fun NumSparkApp(
                         }
 
                         composable(ROUTE_STATS) {
+                            val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
+                            val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
+                            val heatmapActivity by appViewModel.heatmapActivity.collectAsStateWithLifecycle()
+                            val operationStats by appViewModel.operationStats.collectAsStateWithLifecycle()
+                            val weeklyXp by appViewModel.weeklyXp.collectAsStateWithLifecycle()
+                            val beatenBotNames by appViewModel.beatenBotNames.collectAsStateWithLifecycle()
+                            val recentSessions by appViewModel.recentSessions.collectAsStateWithLifecycle()
                             StatsScreen(
                                 profile = profile,
                                 recentSessions = recentSessions,

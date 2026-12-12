@@ -184,8 +184,10 @@ fun StoreScreen(
         else -> billingState.offers.getValue(productId).formattedPrice
     }
 
-    AtmosphericScreenCanvas(modifier = modifier, auraColor = Color(0xFF38BDF8)) {
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = Color(0xFF38BDF8)) {
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 580.dp)

@@ -2,13 +2,12 @@ package com.example.ui.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
@@ -115,6 +114,8 @@ internal val LocalThemeStoryPhase = staticCompositionLocalOf<State<Float>> {
     DefaultThemeStoryPhaseState
 }
 
+internal val LocalBatterySaver = staticCompositionLocalOf { false }
+
 @Composable
 internal fun rememberIsBatterySaverActive(): Boolean {
     val context = LocalContext.current
@@ -150,26 +151,35 @@ fun AtmosphericScreenCanvas(
     modifier: Modifier = Modifier,
     auraColor: Color = LocalNumSparkPalette.current.emerald,
     contentAlignment: Alignment = Alignment.TopCenter,
+    scrollState: LazyListState? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = LocalNumSparkPalette.current
     val isLifecycleStarted = rememberIsLifecycleStarted()
-    val isBatterySaver = rememberIsBatterySaverActive()
+    val isBatterySaver = LocalBatterySaver.current
     val storyPhaseState: State<Float> = if (
         palette.atmosphere != AppThemeAtmosphere.NONE &&
         isLifecycleStarted &&
         !isBatterySaver
     ) {
-        val infinite = rememberInfiniteTransition(label = "ui_atmosphere")
-        infinite.animateFloat(
-            initialValue = 0f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 14000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
-            ),
-            label = "atmosphere_phase"
-        )
+        // Suspend only the artwork while scrolling. Keep its phase so it resumes
+        // without a jump, and never read the animation value in composition.
+        val phase = remember { Animatable(0f) }
+        LaunchedEffect(scrollState) {
+            val motionScale = coroutineContext[androidx.compose.ui.MotionDurationScale]
+            snapshotFlow {
+                scrollState?.isScrollInProgress == true || motionScale?.scaleFactor == 0f
+            }.collectLatest { paused ->
+                if (paused) return@collectLatest
+                while (true) {
+                    val remainingMs = ((1f - phase.value) * 14_000).toInt().coerceAtLeast(1)
+                    phase.animateTo(1f, tween(remainingMs, easing = LinearEasing))
+                    phase.snapTo(0f)
+                    kotlinx.coroutines.yield()
+                }
+            }
+        }
+        phase.asState()
     } else {
         remember { mutableFloatStateOf(0.25f) }
     }

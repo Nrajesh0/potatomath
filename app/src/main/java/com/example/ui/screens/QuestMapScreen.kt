@@ -347,7 +347,7 @@ fun QuestMapScreen(
         onConsumeRecentQuestClear()
     }
 
-    AtmosphericScreenCanvas(modifier = modifier) {
+    AtmosphericScreenCanvas(scrollState = listState, modifier = modifier) {
         LazyColumn(
             state = listState,
             modifier = Modifier

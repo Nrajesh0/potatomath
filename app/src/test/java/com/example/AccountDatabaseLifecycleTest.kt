@@ -40,6 +40,23 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun repeatedStartupPreservesOwnedRewardsAndOriginalUnlockTimes() = runBlocking {
+        val database = NumSparkDatabase.forAccount(context, null)
+        val dao = database.numSparkDao()
+        val starter = UnlockedRewardEntity("mascot_pip", 123L)
+        val earned = UnlockedRewardEntity("mascot_mochi", 456L)
+        dao.insertUnlockedReward(starter)
+        dao.insertUnlockedReward(earned)
+        val repository = com.example.data.repository.NumSparkRepository(dao, database)
+        repository.ensureInitialized()
+        val first = dao.getAllUnlockedRewardsOnce().toSet()
+        assertTrue(first.containsAll(listOf(starter, earned)))
+        assertTrue(first.any { it.rewardId == "title_spark" })
+        repository.ensureInitialized()
+        assertEquals(first, dao.getAllUnlockedRewardsOnce().toSet())
+    }
+
+    @Test
     fun deletePrimaryAccount_keepsLocalProgressInOfflineGuestProfile() = runBlocking {
         // User plays offline, then signs into Account A (claims numspark_offline.db).
         val accountADb = NumSparkDatabase.forAccount(context, "uid_alice")
