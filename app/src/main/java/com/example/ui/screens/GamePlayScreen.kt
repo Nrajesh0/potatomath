@@ -159,14 +159,35 @@ fun GamePlayScreen(
     val palette = LocalNumSparkPalette.current
     var mascotTrickNonce by remember { mutableIntStateOf(0) }
 
-    BackHandler {
+    var confirmRankedPause by remember { mutableStateOf(false) }
+    fun requestPause() {
+        if (state.rankedStatus == RankedRunStatus.RANKED) confirmRankedPause = true
+        else viewModel.setPaused(true)
+    }
+    if (confirmRankedPause && !state.isFinished && state.rankedStatus == RankedRunStatus.RANKED) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmRankedPause = false },
+            title = { Text("Switch to practice?") },
+            text = { Text("Pausing ends your ranked attempt. You can finish as practice. The timer is still running.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    confirmRankedPause = false
+                    viewModel.setPaused(true)
+                }) { Text("Pause as practice") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmRankedPause = false }) { Text("Keep playing") }
+            }
+        )
+    }
+    BackHandler(enabled = !confirmRankedPause || state.isFinished || state.rankedStatus != RankedRunStatus.RANKED) {
         if (state.isFinished && state.summary == null) return@BackHandler
         if (state.isFinished || state.rankedStatus == RankedRunStatus.CONNECTING) {
             onExit()
         } else {
             val nextPause = !state.isPaused
             if (nextPause) SoundEffectEngine.playPause() else SoundEffectEngine.playResume()
-            viewModel.setPaused(nextPause)
+            if (nextPause) requestPause() else viewModel.setPaused(false)
         }
     }
 
@@ -311,7 +332,7 @@ fun GamePlayScreen(
             MinimalGameTopBar(
                 state = state,
                 highScore = highScore,
-                onPause = { viewModel.setPaused(true) },
+                onPause = { requestPause() },
                 onToggleAutoSubmit = viewModel::toggleAutoSubmitInSession
             )
 

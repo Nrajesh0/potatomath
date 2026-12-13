@@ -50,7 +50,7 @@ enum class SoundPackPreset(
  */
 object SoundEffectEngine {
     private const val SAMPLE_RATE = 44100
-    private const val CACHE_DIR_NAME = "numspark_sfx_v9"
+    private const val CACHE_DIR_NAME = "numspark_sfx_v10"
     private const val MAX_FALLBACK_VOICES = 4
     private const val MAX_LOADED_PACKS = 2
 
@@ -73,7 +73,7 @@ object SoundEffectEngine {
         }
     }
 
-    private val initExecutor = createIdleTimeoutPool("sfx-init", 1)
+    // One queue owns synthesis, publication and eviction for every pack.
     private val packLoadExecutor = createIdleTimeoutPool("sfx-pack", 1)
     private val fallbackExecutor = createIdleTimeoutPool("sfx-fallback", MAX_FALLBACK_VOICES)
     private val activeFallbackVoices = AtomicInteger(0)
@@ -173,10 +173,10 @@ object SoundEffectEngine {
     fun bindContext(context: Context) {
         if (!initialized.compareAndSet(false, true)) return
         val appContext = context.applicationContext
-        initExecutor.execute {
+        packLoadExecutor.execute {
             try {
                 // Clean up obsolete audio cache folders from older versions
-                for (oldName in listOf("numspark_sfx_v2", "numspark_sfx_v3", "numspark_sfx_v4", "numspark_sfx_v5", "numspark_sfx_v6", "numspark_sfx_v7", "numspark_sfx_v8")) {
+                for (oldName in listOf("numspark_sfx_v2", "numspark_sfx_v3", "numspark_sfx_v4", "numspark_sfx_v5", "numspark_sfx_v6", "numspark_sfx_v7", "numspark_sfx_v8", "numspark_sfx_v9")) {
                     try {
                         File(appContext.cacheDir, oldName).deleteRecursively()
                     } catch (_: Throwable) {
@@ -240,13 +240,14 @@ object SoundEffectEngine {
 
     private fun preloadMascotInternal(pool: SoundPool, dir: File, mascotId: String) {
         val resolvedId = resolveAllowedMascotId(mascotId)
-        if (!loadedMascots.add(resolvedId)) return
+        if (resolvedId in loadedMascots) return
         try {
             val maxVariant = if (isFourVariantPrincess(resolvedId)) 3 else 2
             for (variant in 0..maxVariant) {
                 preloadClip(pool, dir, "voice_${resolvedId}_$variant") { synthMascotVoice(resolvedId, variant) }
             }
             preloadClip(pool, dir, "unlock_$resolvedId") { synthMascotUnlockFanfare(resolvedId) }
+            loadedMascots.add(resolvedId)
         } catch (_: Throwable) {
             loadedMascots.remove(resolvedId)
         }
@@ -341,7 +342,7 @@ object SoundEffectEngine {
     }
 
     private fun preloadPackInternal(pool: SoundPool, dir: File, pack: SoundPackPreset) {
-        if (!loadedPacks.add(pack.id)) return
+        if (pack.id in loadedPacks) return
         try {
             val prefix = pack.id
             preloadClip(pool, dir, "${prefix}_tap") { PackSoundPresets.synthTap(pack) }
@@ -380,6 +381,7 @@ object SoundEffectEngine {
             preloadClip(pool, dir, "${prefix}_unlock_fanfare") { PackSoundPresets.synthUnlockFanfare(pack) }
 
             synchronized(packOrderLock) {
+                loadedPacks.add(pack.id)
                 loadedPackOrder.remove(pack.id)
                 loadedPackOrder.addLast(pack.id)
             }
@@ -619,10 +621,13 @@ object SoundEffectEngine {
     }
 
     private fun playViaStreamFallback(droppable: Boolean, volume: Float, synth: () -> ShortArray) {
-        if (droppable && activeFallbackVoices.get() >= MAX_FALLBACK_VOICES - 1) return
-        if (activeFallbackVoices.get() >= MAX_FALLBACK_VOICES) return
+        val limit = if (droppable) MAX_FALLBACK_VOICES - 1 else MAX_FALLBACK_VOICES
+        while (true) {
+            val count = activeFallbackVoices.get()
+            if (count >= limit) return
+            if (activeFallbackVoices.compareAndSet(count, count + 1)) break
+        }
         try {
-            activeFallbackVoices.incrementAndGet()
             fallbackExecutor.execute {
                 try {
                     if (!enabled || !isForeground) return@execute
@@ -656,8 +661,9 @@ object SoundEffectEngine {
                     try {
                         track.setVolume(volume.coerceIn(0f, 1f))
                         track.play()
-                        track.write(pcm, 0, pcm.size)
-                        val durationMs = (pcm.size * 1000L) / SAMPLE_RATE
+                        val written = track.write(pcm, 0, pcm.size)
+                        val queued = (written - track.playbackHeadPosition).coerceAtLeast(0)
+                        val durationMs = (queued * 1000L) / SAMPLE_RATE
                         var remainingMs = (durationMs + 28L).coerceAtMost(2400L)
                         while (remainingMs > 0L && isForeground && enabled) {
                             val step = remainingMs.coerceAtMost(50L)
@@ -1780,9 +1786,15 @@ object SoundEffectEngine {
             pcmBytes[j++] = ((v ushr 8) and 0xFF).toByte()
         }
 
-        FileOutputStream(file).use { fos ->
-            fos.write(header)
-            fos.write(pcmBytes)
+        val tmp = File.createTempFile("sfx", ".partial", file.parentFile)
+        try {
+            FileOutputStream(tmp).use { fos ->
+                fos.write(header)
+                fos.write(pcmBytes)
+            }
+            check(tmp.renameTo(file))
+        } finally {
+            tmp.delete()
         }
     }
 

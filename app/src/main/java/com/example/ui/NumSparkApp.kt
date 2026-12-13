@@ -598,8 +598,17 @@ fun NumSparkApp(
 
         val openRivals = com.example.rivals.PrivateRivals(
             currentUser?.uid?.takeIf { emailVerified == true },
-            currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT)
+            loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
+                currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT)
         )
+
+        fun leaveScreen() {
+            val entry = navController.currentBackStackEntry ?: return
+            if (entry.destination.route != ROUTE_HOME && navController.previousBackStackEntry != null &&
+                entry.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) {
+                navController.popBackStack()
+            }
+        }
 
         fun launchGame(
             mode: GameMode,
@@ -664,11 +673,10 @@ fun NumSparkApp(
             val useRail = maxWidth >= 700.dp && !isFullScreenRoute
             val palette = LocalNumSparkPalette.current
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(MaterialTheme.colorScheme.background)
+            CompositionLocalProvider(
+                androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onBackground
             ) {
+            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     if (useRail) {
                         val railActiveBg = if (palette.dockActiveBg != Color.Unspecified) palette.dockActiveBg else palette.heroAccent
@@ -879,14 +887,14 @@ fun NumSparkApp(
                                         operation = targetOp
                                     )
                                 },
-                                onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) },
-                                onOpenCustomLab = { navController.navigate(ROUTE_CUSTOM_LAB) },
+                                onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) { launchSingleTop = true } },
+                                onOpenCustomLab = { navController.navigate(ROUTE_CUSTOM_LAB) { launchSingleTop = true } },
                                 onOpenGamesTab = { navigateTab(ROUTE_GAMES) },
                                 onOpenStudioTab = { navigateTab(ROUTE_VAULT) },
                                 onOpenStore = openStore,
-                                onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) },
-                                onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) },
-                                onStartDailyWarmup = { navController.navigate(ROUTE_DAILY_WARMUP) },
+                                onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) { launchSingleTop = true } },
+                                onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) { launchSingleTop = true } },
+                                onStartDailyWarmup = { navController.navigate(ROUTE_DAILY_WARMUP) { launchSingleTop = true } },
                                 unlockedRewardIds = unlockedRewards,
                                 masteredMemoryCount = masteredMemoryCount,
                                 activeMistakeCount = activeMistakeCount,
@@ -903,7 +911,7 @@ fun NumSparkApp(
                                 memoryFacts = memoryFacts,
                                 onRecordFactAttempt = appViewModel::recordMemoryFactAttempt,
                                 onGrantBonus = appViewModel::grantTrainingBonus,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -914,14 +922,14 @@ fun NumSparkApp(
                                 mistakes = mistakes,
                                 onRecordRedemption = appViewModel::recordMistakeRedemptionAttempt,
                                 onDeleteMistake = appViewModel::deleteMistakeRecord,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
                         composable(ROUTE_EXAM_ELIMINATION) {
                             ExamEliminationScreen(
                                 onGrantBonus = appViewModel::grantTrainingBonus,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -929,7 +937,7 @@ fun NumSparkApp(
                             WorkingMemoryScreen(
                                 profile = profile,
                                 onGrantBonus = appViewModel::grantTrainingBonus,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -945,7 +953,7 @@ fun NumSparkApp(
                                     appViewModel.recordMistakeRedemptionAttempt(expr, ok)
                                 },
                                 onCompleteWarmup = appViewModel::saveWarmup,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -953,7 +961,7 @@ fun NumSparkApp(
                             ExamDojoScreen(
                                 profile = profile,
                                 onCompleteLesson = appViewModel::completeExamLesson,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -963,7 +971,7 @@ fun NumSparkApp(
                                 onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
                                 onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
                                 onRecordSession = appViewModel::recordCustomDrill,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -996,15 +1004,15 @@ fun NumSparkApp(
                                 onRivals = openRivals,
                                 profile = profile,
                                 modeRecords = modeRecords,
-                                onOpenBotArena = { navController.navigate(ROUTE_BOT_ARENA) },
-                                onLaunchMathDrop = { diff -> navController.navigate("arcade/drop/${diff.name}") },
-                                onLaunchTrueFalse = { diff -> navController.navigate("arcade/tf/${diff.name}") },
-                                onLaunchTargetMatrix = { diff -> navController.navigate("arcade/matrix/${diff.name}") },
-                                onLaunchOperatorRush = { diff -> navController.navigate("arcade/operator/${diff.name}") },
-                                onLaunchTarget24 = { diff -> navController.navigate("arcade/target24/${diff.name}") },
-                                onLaunchSplitDuel = { navController.navigate(ROUTE_SPLIT_DUEL) },
-                                onOpenExamElimination = { navController.navigate(ROUTE_EXAM_ELIMINATION) },
-                                onOpenWorkingMemory = { navController.navigate(ROUTE_WORKING_MEMORY) },
+                                onOpenBotArena = { navController.navigate(ROUTE_BOT_ARENA) { launchSingleTop = true } },
+                                onLaunchMathDrop = { diff -> navController.navigate("arcade/drop/${diff.name}") { launchSingleTop = true } },
+                                onLaunchTrueFalse = { diff -> navController.navigate("arcade/tf/${diff.name}") { launchSingleTop = true } },
+                                onLaunchTargetMatrix = { diff -> navController.navigate("arcade/matrix/${diff.name}") { launchSingleTop = true } },
+                                onLaunchOperatorRush = { diff -> navController.navigate("arcade/operator/${diff.name}") { launchSingleTop = true } },
+                                onLaunchTarget24 = { diff -> navController.navigate("arcade/target24/${diff.name}") { launchSingleTop = true } },
+                                onLaunchSplitDuel = { navController.navigate(ROUTE_SPLIT_DUEL) { launchSingleTop = true } },
+                                onOpenExamElimination = { navController.navigate(ROUTE_EXAM_ELIMINATION) { launchSingleTop = true } },
+                                onOpenWorkingMemory = { navController.navigate(ROUTE_WORKING_MEMORY) { launchSingleTop = true } },
                                 onOpenStore = openStore,
                                 onOpenSettings = openSettings
                             )
@@ -1014,7 +1022,7 @@ fun NumSparkApp(
                             SplitDuelGameScreen(
                                 hapticsEnabled = profile.hapticsEnabled,
                                 onMatchComplete = appViewModel::markSplitDuelPlayed,
-                                onExit = { navController.popBackStack() }
+                                onExit = { leaveScreen() }
                             )
                         }
 
@@ -1034,7 +1042,7 @@ fun NumSparkApp(
                                         paramId = bot.id
                                     )
                                 },
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -1057,7 +1065,7 @@ fun NumSparkApp(
                                 onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
                                 onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
                                 onRecordSession = appViewModel::recordArcadeSession,
-                                onExit = { navController.popBackStack() }
+                                onExit = { leaveScreen() }
                             )
                         }
 
@@ -1080,7 +1088,7 @@ fun NumSparkApp(
                                 onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
                                 onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
                                 onRecordSession = appViewModel::recordArcadeSession,
-                                onExit = { navController.popBackStack() }
+                                onExit = { leaveScreen() }
                             )
                         }
 
@@ -1103,7 +1111,7 @@ fun NumSparkApp(
                                 onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
                                 onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
                                 onRecordSession = appViewModel::recordArcadeSession,
-                                onExit = { navController.popBackStack() }
+                                onExit = { leaveScreen() }
                             )
                         }
 
@@ -1126,7 +1134,7 @@ fun NumSparkApp(
                                 onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
                                 onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
                                 onRecordSession = appViewModel::recordArcadeSession,
-                                onExit = { navController.popBackStack() }
+                                onExit = { leaveScreen() }
                             )
                         }
 
@@ -1141,7 +1149,7 @@ fun NumSparkApp(
                                 initialDifficulty = diff,
                                 profile = profile,
                                 onGrantBonus = appViewModel::grantTrainingBonus,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -1173,9 +1181,9 @@ fun NumSparkApp(
                                     )
                                 },
                                 onOpenQuests = { navigateTab(ROUTE_QUESTS) },
-                                onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) },
-                                onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) },
-                                onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) },
+                                onOpenMemoryVault = { navController.navigate(ROUTE_MEMORY_VAULT) { launchSingleTop = true } },
+                                onOpenMistakeNotebook = { navController.navigate(ROUTE_MISTAKE_NOTEBOOK) { launchSingleTop = true } },
+                                onOpenExamDojo = { navController.navigate(ROUTE_EXAM_DOJO) { launchSingleTop = true } },
                                 onOpenStore = openStore,
                                 onOpenAuth = openAuth,
                                 currentUserUid = currentUser?.uid,
@@ -1237,7 +1245,7 @@ fun NumSparkApp(
                                 },
                                 onRetryBilling = billingManager::start,
                                 onDismissRefundNotice = billingManager::dismissRefundedNotice,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -1274,7 +1282,7 @@ fun NumSparkApp(
                                 onOpenAuth = openAuth,
                                 onOpenSignUp = openSignUp,
                                 onOpenEmailVerification = openAuth,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -1489,7 +1497,7 @@ fun NumSparkApp(
                                 },
                                 onShowToast = appViewModel::showToast,
                                 initialMode = initialMode,
-                                onBack = { navController.popBackStack() }
+                                onBack = { leaveScreen() }
                             )
                         }
 
@@ -1556,7 +1564,7 @@ fun NumSparkApp(
                                 equippedFxId = profile.equippedFxId,
                                 onToggleSound = { appViewModel.toggleSound(!profile.soundEnabled) },
                                 onToggleHaptics = { appViewModel.toggleHaptics(!profile.hapticsEnabled) },
-                                onExit = { navController.popBackStack() },
+                                onExit = { leaveScreen() },
                                 onPlayAgain = {
                                     val assistActive = mode == GameMode.QUEST && resolvedParam != null && (
                                         sessionVm.uiState.value.summary?.questAssistNextRun == true ||
@@ -1634,6 +1642,8 @@ fun NumSparkApp(
                             end = 16.dp
                         )
                 )
+            }
+
             }
 
             // Full-Screen Modern Mascot-Guided Onboarding Tour (shown only after Room emits profile)

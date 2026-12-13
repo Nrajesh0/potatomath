@@ -316,7 +316,10 @@ abstract class NumSparkDatabase : RoomDatabase() {
                         context.applicationContext,
                         NumSparkDatabase::class.java,
                         "numspark_${key}.db"
-                    ).addMigrations(*ALL_MIGRATIONS).build()
+                    ).addMigrations(*ALL_MIGRATIONS)
+                        // Retained account references can safely reopen without pinning idle connections.
+                        .setAutoCloseTimeout(2, java.util.concurrent.TimeUnit.MINUTES)
+                        .build()
                 }
             }
 

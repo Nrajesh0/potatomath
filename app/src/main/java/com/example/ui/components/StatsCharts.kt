@@ -373,7 +373,7 @@ private fun RadarLabelBadge(
             overflow = TextOverflow.Ellipsis
         )
         Text(
-            text = if (axis.isTested) "${(axis.valueFraction * 100).roundToInt()}%" else "—",
+            text = if (axis.isTested) "${(axis.valueFraction.coerceIn(0f, 1f) * 100).roundToInt()}%" else "—",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontFamily = JetBrainsMonoFontFamily,
                 fontWeight = FontWeight.Bold,
@@ -471,7 +471,7 @@ fun PerformanceTrendChart(
     val avgVal = values.average().toFloat()
     val span = (maxVal - minVal).coerceAtLeast(1f)
     val paddedMin = (minVal - span * 0.15f).coerceAtLeast(0f)
-    val paddedMax = maxVal + span * 0.15f
+    val paddedMax = (maxVal + span * 0.15f).let { if (unitSuffix.trim() == "%") it.coerceAtMost(100f) else it }
     val effectiveSpan = (paddedMax - paddedMin).coerceAtLeast(0.001f)
     val progressVal = animProgress.value
 
@@ -481,7 +481,7 @@ fun PerformanceTrendChart(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(142.dp)
-                    .padding(horizontal = 8.dp, vertical = 10.dp)
+                    .padding(start = 48.dp, end = 12.dp, top = 12.dp, bottom = 12.dp)
                     .onSizeChanged { canvasWidthPx = it.width.toFloat() }
                     .pointerInput(values) {
                         detectTapGestures { offset ->

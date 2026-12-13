@@ -632,3 +632,12 @@ test("prestigeStars and streakFreezes inflation and unbounded session counts are
     correctCount: 99999, createdAt: old, updatedAt: old,
   }));
 });
+
+test("private duels are Worker-only even for verified accounts", async () => {
+  const db = testEnv.authenticatedContext(ALICE_UID, { email_verified: true }).firestore();
+  const room = db.doc("private_rivals/room");
+  await assertFails(room.get());
+  await assertFails(room.set({ state: "{}" }));
+  await assertFails(room.delete());
+  await assertFails(db.collection("private_rivals").get());
+});

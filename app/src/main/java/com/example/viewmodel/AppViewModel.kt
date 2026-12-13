@@ -873,7 +873,9 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         viewModelScope.launch {
             val saved = try {
                 write()
-            } catch (_: android.database.sqlite.SQLiteException) {
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (_: Exception) {
                 var retried = false
                 report(RoundSave.Failed {
                     if (!retried) {

@@ -897,7 +897,9 @@ class GameSessionViewModel(
                     botScore = s.botScore,
                     missedQuestions = mistakes
                 )
-            } catch (error: android.database.sqlite.SQLiteException) {
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (error: Exception) {
                 // Room rolled back the session and rewards together. Keep the frozen run for retry.
                 if (sessionNumber == completedSession) _uiState.update { it.copy(saveFailed = true) }
                 return@launch
