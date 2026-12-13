@@ -1,0 +1,238 @@
+package com.example.rivals
+
+import android.os.SystemClock
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.audio.SoundEffectEngine
+import com.example.ui.components.PipMood
+import com.example.ui.theme.OutfitFontFamily
+import kotlinx.coroutines.delay
+
+@Composable
+private fun ClockFace(seconds: Int, duration: Int, large: Boolean = false) {
+    val urgent = seconds <= 10 && duration != 5
+    val progress by animateFloatAsState((seconds.toFloat()/duration).coerceIn(0f,1f), tween(450), label = "seconds")
+    val tint by animateColorAsState(if (urgent) Peach else Gold,label = "clock")
+    Box(Modifier.size(if (large) 92.dp else 62.dp).background(Night,CircleShape)
+        .clearAndSetSemantics { contentDescription = "$seconds seconds left" },contentAlignment = Alignment.Center) {
+        Canvas(Modifier.matchParentSize().padding(3.dp)) {
+            val stroke = Stroke(4.dp.toPx(),cap = StrokeCap.Round)
+            drawCircle(Line,style = stroke)
+            drawArc(tint,-90f,360f*progress,false,style = stroke)
+        }
+        AnimatedContent(seconds,transitionSpec = { (scaleIn(initialScale = 1.2f) + fadeIn()) togetherWith fadeOut(tween(80)) },
+            label = "countdown") { value ->
+            Headline(value.toString(),if (large) 40 else 22,tint)
+        }
+    }
+}
+
+@Composable
+internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
+    val phase = s.text("phase")
+    val countdown = phase == "countdown"
+    val invited = phase == "invited"
+    LaunchedEffect(seconds, countdown) {
+        if (countdown && seconds in 1..5) SoundEffectEngine.playCountdownTick()
+    }
+    Arena(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Caption(when { countdown -> "STARTING IN"; invited -> "DUEL INVITATION"; else -> "INVITE SENT" },Gold)
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                FaceOff(minOf(104.dp,maxWidth*.29f)) { ClockFace(seconds,if (countdown) 5 else 90,countdown) }
+            }
+            Headline(when { countdown -> "Get ready!"; invited -> "#${s["opponent"]} invited you"; else -> "Waiting for #${s["opponent"]}" },22)
+            Text(s.rules(),color = Color.White)
+        }
+    }
+    Tile {
+        Headline(if (countdown) "Race the clock" else "Friendly duel",20)
+        Text("Both players get the same questions. Earn 2 points for each correct answer and lose 1 for a mistake.",color = Mist)
+        Text(if (countdown) "Stay here. The clock keeps running if you leave the app."
+            else "No coins or weekly ranking points are at stake.",color = Gold)
+    }
+    if (invited) RivalButton("Accept and play", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
+        send("join",emptyMap())
+    }
+    if (!countdown) RivalButton(if (invited) "Decline" else "Cancel invitation",Icons.Rounded.Close,
+        Modifier.fillMaxWidth(),Panel,!busy && seconds>0) { send("cancel",emptyMap()) }
+}
+
+@Composable
+private fun SideScore(mine: Boolean, s: StateMap, compact: Boolean) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        if (!compact) RivalFace(mine,62.dp)
+        Caption(if (mine) "YOU" else "#${s["opponent"]}",if (mine) Mint else Peach)
+        AnimatedContent(s.number(if (mine) "score" else "rival"),
+            transitionSpec = { (slideInVertically { it/2 } + fadeIn()) togetherWith fadeOut(tween(80)) },
+            label = "points") { score -> Headline(score.toString(),30) }
+    }
+}
+
+@Composable
+private fun Scoreboard(s: StateMap, seconds: Int, compact: Boolean) {
+    val lead = s.number("score") - s.number("rival")
+    val share by animateFloatAsState(.5f + .43f*lead/(kotlin.math.abs(lead)+5f), label = "lead")
+    Column(Modifier.fillMaxWidth(),horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly,verticalAlignment = Alignment.CenterVertically) {
+            SideScore(true,s,compact)
+            ClockFace(seconds,60)
+            SideScore(false,s,compact)
+        }
+        Row(Modifier.fillMaxWidth().height(6.dp).padding(horizontal = 8.dp),horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Spacer(Modifier.weight(share).fillMaxHeight().background(Mint,CircleShape))
+            Spacer(Modifier.weight(1f-share).fillMaxHeight().background(Peach,CircleShape))
+        }
+    }
+}
+
+@Composable
+private fun Question(s: StateMap, feedback: String, compact: Boolean) {
+    Arena(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 10.dp else 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Caption("QUESTION ${s.number("index")+1}",Color.White)
+            AnimatedContent(s.number("index") to s.text("question"), label = "equation",
+                transitionSpec = { (slideInHorizontally { it/3 } + fadeIn()) togetherWith (slideOutHorizontally { -it/3 } + fadeOut()) }) {
+                Headline(it.second,if (compact) 38 else 48)
+            }
+            AnimatedContent(feedback,label = "feedback") {
+                Caption(it.ifEmpty { "CHOOSE AN ANSWER" }, when { it.startsWith("+") -> Mint; it.isEmpty() -> Mist; else -> Peach })
+            }
+        }
+    }
+}
+
+@Composable
+private fun Answers(s: StateMap, busy: Boolean, seconds: Int, compact: Boolean, send: Send) {
+    val index = s.number("index")
+    var selected by remember(index) { mutableStateOf<Int?>(null) }
+    val choices = (s["options"] as? List<*>)?.filterIsInstance<Number>()?.map { it.toInt() }.orEmpty()
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        choices.chunked(2).forEachIndexed { row, pair ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEachIndexed { col, answer ->
+                    val active = busy && selected == answer
+                    val tint = when (row*2+col) { 0 -> Mint; 1 -> Iris; 2 -> Gold; else -> Peach }
+                    val fill by animateColorAsState(if (active) tint else Panel,tween(110),label = "selection")
+                    val zoom by animateFloatAsState(if (active) .94f else 1f,label = "answer press")
+                    Surface(onClick = {
+                        selected = answer
+                        send("answer",mapOf("index" to index,"answer" to answer))
+                    },modifier = Modifier.weight(1f).graphicsLayer { scaleX = zoom; scaleY = zoom }
+                        .heightIn(min = if (compact) 64.dp else 88.dp),
+                        enabled = !busy && seconds > 0, shape = RoundedCornerShape(22.dp),
+                        color = fill, border = BorderStroke(1.dp,tint.copy(.58f))) {
+                        Box(Modifier.padding(10.dp),contentAlignment = Alignment.Center) {
+                            Spacer(Modifier.align(Alignment.TopStart).size(7.dp).background(if (active) Night else tint,CircleShape))
+                            Headline(answer.toString(),29,if (active) Night else Color.White)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LiveDuel(s: StateMap, seconds: Int, busy: Boolean, send: Send, leave: () -> Unit) {
+    var previous by remember { mutableStateOf(s.number("index") to s.number("score")) }
+    var feedback by remember { mutableStateOf("") }
+    val index = s.number("index")
+    LaunchedEffect(index) {
+        val score = s.number("score")
+        val diff = score - previous.second
+        val advanced = index == previous.first + 1
+        previous = index to score
+        if (advanced && (diff == 2 || diff == -1)) {
+            feedback = if (diff == 2) "+2   CORRECT" else "−1   TRY THE NEXT ONE"
+            if (diff == 2) SoundEffectEngine.playCorrect() else SoundEffectEngine.playWrong()
+            delay(950)
+            feedback = ""
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp && maxHeight < 510.dp
+        val compact = maxHeight < 580.dp
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),verticalArrangement = Arrangement.spacedBy(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            if (wide) {
+                Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.spacedBy(16.dp),verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Scoreboard(s,seconds,true)
+                        Question(s,feedback,true)
+                    }
+                    Box(Modifier.weight(1f)) { Answers(s,busy,seconds,true,send) }
+                }
+            } else {
+                Scoreboard(s,seconds,compact)
+                Question(s,feedback,compact)
+                Answers(s,busy,seconds,compact,send)
+            }
+            if (seconds == 0) Text("Checking the final score…",color = Gold)
+            else Text("Minimizing keeps the timer running.",color = Mist,fontSize = 13.sp)
+            TextButton(onClick = leave) { Text("Leave duel",color = Peach) }
+        }
+    }
+}
+
+@Composable
+internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
+    val score = s.number("score")
+    val rival = s.number("rival")
+    val left = s.text("left")
+    val win = left.isEmpty() && score > rival
+    val title = when { left == "you" -> "You left the duel"; left == "friend" -> "Your friend left"
+        win -> "You won!"; score == rival -> "It’s a draw"; else -> "Your friend won" }
+    Arena(Modifier.fillMaxWidth(),celebrate = win) {
+        Column(Modifier.fillMaxWidth().padding(vertical = 24.dp),horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Rounded.EmojiEvents,null,Modifier.size(42.dp),tint = Gold)
+            Headline(title,30)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly,verticalAlignment = Alignment.CenterVertically) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    RivalFace(true,82.dp,if (win) PipMood.VICTORY else PipMood.IDLE)
+                    SideScore(true,s,true)
+                }
+                Headline("VS",18,Gold)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    RivalFace(false,82.dp,if (left.isEmpty() && rival>score) PipMood.VICTORY else PipMood.IDLE)
+                    SideScore(false,s,true)
+                }
+            }
+            Text(s.rules(),color = Color.White)
+        }
+    }
+    val total = s.number("index")
+    if (total > 0) {
+        val correct = s.correctCount()
+        Tile {
+            Caption("YOUR ROUND")
+            Headline("$correct of $total correct",22)
+            Box(Modifier.fillMaxWidth().height(8.dp).background(Peach,CircleShape)) {
+                Spacer(Modifier.fillMaxWidth(correct.toFloat()/total).fillMaxHeight().background(Mint,CircleShape))
+            }
+        }
+    }
+    RivalButton("Invite to rematch",Icons.Rounded.Replay,Modifier.fillMaxWidth(),enabled = !busy) {
+        send("invite",mapOf("code" to s.text("opponent"),"mode" to s.text("mode"),"level" to s.text("level")))
+    }
+    RivalButton("Back to friends",Icons.Rounded.Group,Modifier.fillMaxWidth(),Panel,!busy,lobby)
+}

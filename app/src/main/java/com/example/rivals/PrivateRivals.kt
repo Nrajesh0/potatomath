@@ -8,18 +8,21 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.animation.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ExitToApp
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
@@ -31,28 +34,6 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
-
-private val ink = Color(0xff191937)
-private val lime = Color(0xffcdff82)
-private val violet = Color(0xff5137c9)
-private typealias StateMap = Map<String, Any?>
-private fun StateMap.text(name: String) = this[name] as? String ?: ""
-private fun StateMap.people() = (get("friends") as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
-
-@Composable
-fun RivalsCard(open: () -> Unit) {
-    Surface(onClick = open, shape = RoundedCornerShape(26.dp), color = ink) {
-        Row(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(ink, violet))).padding(22.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("PRIVATE   /   1 VS 1", color = lime, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text("Potato Rivals", color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Black)
-                Text("Challenge a friend in 60 seconds", color = Color.White)
-            }
-            Text("→", color = lime, fontSize = 32.sp)
-        }
-    }
-}
 
 @Composable
 fun PrivateRivals(uid: String?, canPrompt: Boolean): (() -> Unit)? {
@@ -68,6 +49,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
     val mutex = remember { Mutex() }
     var state by remember { mutableStateOf<StateMap>(emptyMap()) }
     var opened by remember { mutableStateOf(false) }
+    var page by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
     var dismissed by remember { mutableStateOf("") }
@@ -76,7 +58,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
     val phase = state.text("phase")
     val id = state.text("id")
     val friend = state.people().firstOrNull { it["status"] == "received" }?.get("code")?.toString().orEmpty()
-    val prompt = if (phase == "invited") id else if (phase.isEmpty()) friend else ""
+    val prompt = if (phase == "invited") id else if (phase.isEmpty() || phase == "result") friend else ""
     suspend fun request(action: String, extra: StateMap = emptyMap()): Unit = mutex.withLock {
         try {
             val payload = if (action == "alerts" && extra["token"] != "") {
@@ -85,7 +67,12 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
             val reply = context.rivalCall(uid, payload + ("action" to action))
             currentCoroutineContext().ensureActive()
             deadline = SystemClock.elapsedRealtime() + ((reply["remaining"] as? Number)?.toLong() ?: 0L)
+            val priorPhase = state.text("phase")
             state = reply
+            if (action == "add" || action == "invite" || reply.text("phase") in listOf("waiting", "invited", "playing", "countdown")) page = ""
+            if (priorPhase in listOf("waiting","invited") && reply.text("phase").isEmpty() && action == "state") {
+                problem = "Invitation closed or expired."
+            }
             if (reply["enabled"] != true) opened = false
             if (action != "state" || problem.startsWith("Connection")) problem = ""
         } catch (e: CancellationException) {
@@ -96,11 +83,13 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
                 opened = false
             }
             problem = if (e is WorkerApiException && e.code == "failed-precondition") e.message
+                else if (e is WorkerApiException && e.code == "resource-exhausted") "Too many requests. Wait a minute and try again."
                 else "Connection interrupted. Checking again…"
         }
     }
     fun send(action: String, extra: StateMap = emptyMap()) {
         if (busy) return
+        problem = ""
         busy = true
         val params = extra + ("id" to id)
         scope.launch { try { request(action, params) } finally { busy = false } }
@@ -113,12 +102,19 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
                 context.getSystemService(NotificationManager::class.java)?.cancel(INVITE_NOTIFICATION)
                 while (isActive) {
                     request("state")
-                    if (state["enabled"] == false || state.isEmpty()) break
-                    delay(when (state.text("phase")) {
+                    if (state["enabled"] == false) break
+                    if (state.isEmpty()) {
+                        delay(30000)
+                        continue
+                    }
+                    val interval = when (state.text("phase")) {
                         "countdown", "playing" -> 1400L
                         "waiting", "invited" -> 2400L
                         else -> if (opened) 6000L else 30000L
-                    })
+                    }
+                    val untilChange = deadline - SystemClock.elapsedRealtime()
+                    delay(if (state.text("phase") in listOf("playing","countdown","waiting","invited") && untilChange > 0)
+                        minOf(interval,untilChange + 80L) else interval)
                 }
             } finally { RivalMessages.foreground = false }
         }
@@ -128,176 +124,150 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
         if (granted) send("alerts") else problem = "Invites will appear only inside Potato Math."
     }
     if (!enabled) return null
+    var hiddenResult by remember { mutableStateOf("") }
+    fun show() {
+        if (phase == "result" && friend.isNotEmpty()) hiddenResult = id
+        page = ""
+        opened = true
+    }
     if (!opened && canPrompt && prompt.isNotEmpty() && dismissed != prompt) {
-        AlertDialog(onDismissRequest = { dismissed = prompt },
-            title = { Text(if (phase == "invited") "Ready for a duel?" else "New friend request") },
-            text = { Text(if (phase == "invited") "#${state["opponent"]} invited you to ${state["mode"]} · ${state["level"]}. Review before playing."
-                else "#$friend wants to play Potato Rivals with you.") },
-            confirmButton = { TextButton(onClick = { opened = true }) { Text("Review") } },
-            dismissButton = { TextButton(onClick = { dismissed = prompt }) { Text("Later") } })
+        RivalPrompt(
+            title = if (phase == "invited") "Ready for a duel?" else "New friend request",
+            message = if (phase == "invited") "#${state["opponent"]} invited you to play.\n${state.rules()}"
+                else "#$friend wants to play Potato Rivals with you.",
+            confirm = "Review", cancel = "Later", accent = Mint,
+            dismiss = { dismissed = prompt }, accept = ::show
+        )
     }
     if (opened) {
-        fun close() { opened = false; dismissed = prompt }
-        Dialog(onDismissRequest = ::close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxSize(), color = Color(0xfff5f4ff), contentColor = ink) {
-                Column(Modifier.safeDrawingPadding().imePadding().fillMaxWidth().wrapContentWidth()
-                    .widthIn(max = 540.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Potato Rivals", Modifier.weight(1f), fontSize = 25.sp, fontWeight = FontWeight.Black)
-                        TextButton(onClick = ::close) { Text(if (phase in listOf("playing","countdown")) "Minimize" else "Close", color = violet) }
+        fun close() { opened = false; dismissed = prompt; page = "" }
+        val showMatch = phase.isNotBlank() && !(phase == "result" && hiddenResult == id)
+        fun back() {
+            when {
+                phase == "result" && showMatch -> hiddenResult = id
+                page.isNotEmpty() && !showMatch -> { page = ""; problem = "" }
+                else -> close()
+            }
+        }
+        Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+            DisposableEffect(window, phase) {
+                val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                val keepAwake = phase == "playing" || phase == "countdown"
+                if (keepAwake) window?.addFlags(flag)
+                onDispose { if (keepAwake) window?.clearFlags(flag) }
+            }
+            RivalScreen(state,deadline,busy,problem,if (showMatch) phase else "",page,
+                navigate = { page = it; problem = "" }, back = ::back, send = ::send,
+                dismissProblem = { problem = "" }, alerts = {
+                    when {
+                        state["alerts"] == true -> send("alerts",mapOf("token" to ""))
+                        Build.VERSION.SDK_INT >= 33 -> permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                        else -> send("alerts")
                     }
-                    if (problem.isNotEmpty()) Text(problem, color = Color(0xff9d163e))
-                    if (phase.isNotBlank()) Match(state, deadline, busy, ::send)
-                    if (phase.isEmpty() || phase == "result") Lobby(state, busy, ::send) {
-                        when {
-                            state["alerts"] == true -> send("alerts", mapOf("token" to ""))
-                            Build.VERSION.SDK_INT >= 33 -> permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            else -> send("alerts")
+                })
+        }
+    }
+    return ::show
+}
+
+@Composable
+internal fun RivalScreen(
+    state: StateMap, deadline: Long, busy: Boolean, problem: String, phase: String, page: String,
+    navigate: (String) -> Unit, back: () -> Unit, send: Send, dismissProblem: () -> Unit, alerts: () -> Unit
+) {
+    val live = phase == "playing" || phase == "countdown"
+    val route = phase.ifEmpty { page }
+    var confirmLeave by remember(state["id"]) { mutableStateOf(false) }
+    fun remaining() = ((deadline-SystemClock.elapsedRealtime()+999L)/1000L).coerceAtLeast(0L).toInt()
+    var seconds by remember(deadline) { mutableIntStateOf(remaining()) }
+    LaunchedEffect(deadline,phase) {
+        while (seconds > 0 && phase.isNotEmpty() && phase != "result") {
+            delay(150)
+            seconds = remaining()
+        }
+    }
+    Surface(Modifier.fillMaxSize(),color = Night,contentColor = Color.White) {
+        BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding().imePadding(),contentAlignment = Alignment.TopCenter) {
+            val landscape = maxWidth > maxHeight && maxWidth >= 600.dp
+            Column(Modifier.widthIn(max = if (landscape && live) 900.dp else 540.dp)
+                .fillMaxSize().padding(horizontal = 16.dp),verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val arrow = phase == "result" || (phase.isEmpty() && page.isNotEmpty())
+                    RoundAction(when { arrow -> Icons.Rounded.ChevronLeft; live -> Icons.Rounded.ExpandMore; else -> Icons.Rounded.Close },
+                        when { arrow -> "Back to friends"; live -> "Minimize duel"; else -> "Close Rivals" },onClick = back)
+                    Column(Modifier.weight(1f)) {
+                        Caption(when { live -> state.rules(); route.isEmpty() -> "PRIVATE   /   ONLINE"; else -> "POTATO RIVALS" },Mint)
+                        Headline(when (route) {
+                            "add" -> "Add friend"
+                            "playing" -> "Live duel"
+                            "countdown" -> "Starting soon"
+                            "invited","waiting" -> "Invitation"
+                            "result" -> "Duel results"
+                            "" -> "Potato Rivals"
+                            else -> "Set up duel"
+                        },22)
+                    }
+                    if (busy) CircularProgressIndicator(Modifier.size(22.dp),color = Mint,strokeWidth = 2.dp)
+                    else if (live) RoundAction(Icons.AutoMirrored.Rounded.ExitToApp,"Leave duel",Peach) { confirmLeave = true }
+                    else Icon(Icons.Rounded.Lock,null,tint = Mist,modifier = Modifier.size(20.dp))
+                }
+                AnimatedVisibility(problem.isNotBlank()) {
+                    Surface(color = Color(0xff462938),shape = RoundedCornerShape(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(problem,Modifier.weight(1f).padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },color = Peach)
+                            IconButton(onClick = dismissProblem) { Icon(Icons.Rounded.Close,"Dismiss",tint = Peach) }
+                        }
+                    }
+                }
+                key(route,if (phase.isEmpty()) null else state["id"]) {
+                    val visible = remember { androidx.compose.animation.core.Animatable(0f) }
+                    LaunchedEffect(Unit) { visible.animateTo(1f,androidx.compose.animation.core.tween(240)) }
+                    Box(Modifier.weight(1f).fillMaxWidth().graphicsLayer {
+                        alpha = visible.value
+                        translationY = (1f-visible.value)*16.dp.toPx()
+                    }) {
+                        if (phase == "playing") LiveDuel(state,seconds,busy,send) { confirmLeave = true }
+                        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            when (route) {
+                                "result" -> Finish(state,busy,send,back)
+                                "waiting","invited","countdown" -> Invitation(state,seconds,busy,send)
+                                "add" -> AddFriend(state,busy,send)
+                                "" -> Friends(state,busy,send,{ navigate("add") },navigate,alerts)
+                                else -> Challenge(page,busy,send)
+                            }
                         }
                     }
                 }
             }
         }
-    }
-    return { opened = true }
-}
-
-@Composable
-private fun Panel(content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = RoundedCornerShape(24.dp), color = ink, contentColor = Color.White) {
-        Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
-    }
-}
-
-@Composable
-private fun Action(label: String, enabled: Boolean, modifier: Modifier = Modifier, click: () -> Unit) {
-    Button(click, modifier.heightIn(min = 48.dp), enabled = enabled,
-        colors = ButtonDefaults.buttonColors(containerColor = lime, contentColor = ink)) {
-        Text(label, fontWeight = FontWeight.Bold)
-    }
-}
-
-@Composable
-private fun Lobby(s: StateMap, busy: Boolean, send: (String, StateMap) -> Unit, alerts: () -> Unit) {
-    var code by remember { mutableStateOf("") }
-    var level by remember { mutableStateOf("Easy") }
-    var mode by remember { mutableStateOf("Mixed") }
-    var remove by remember { mutableStateOf("") }
-    Panel {
-        Text("YOUR PRIVATE FRIEND CODE", color = lime, fontSize = 12.sp)
-        Text(s.text("code"), fontSize = 32.sp, fontWeight = FontWeight.Black, letterSpacing = 5.sp)
-        Text("Only approved testers can add you. Share this code privately.")
-        Action(if (s["alerts"] == true) "Turn off invite alerts" else "Notify me about invites", !busy, click = alerts)
-    }
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Surface(Modifier.weight(1f), color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(16.dp)) {
-            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                label = { Text("Friend code") }, shape = RoundedCornerShape(16.dp))
+        if (confirmLeave && live) ConfirmRival("End this duel?", "Leaving ends the round for both players. The clock keeps running while you decide.",
+            "Leave duel", { confirmLeave = false }) {
+            send("leave",emptyMap())
+            confirmLeave = false
         }
-        Action("Add", !busy && code.length == 6) { send("add", mapOf("code" to code)) }
     }
-    Text("Set up a duel", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-    Text("60 seconds · Correct +2 · Wrong −1\nFriendly matches have no coins or ranking points.")
-    Picks(listOf("Mixed","+","−","×","÷"), mode) { mode = it }
-    Picks(listOf("Easy","Medium","Hard"), level) { level = it }
-    Text("Friends", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-    if (s.people().isEmpty()) Text("Add a friend above to start your first duel.")
-    for (person in s.people()) {
-        val peer = person["code"].toString()
-        val status = person["status"]
-        val data = mapOf("code" to peer)
-        Panel {
-            Text("#$peer  ·  " + when (status) {
-                "sent" -> "Request sent"
-                "received" -> "Wants to play"
-                else -> "Friend"
-            })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (status == "friend") Action("Invite", !busy) { send("invite", data + mapOf("mode" to mode, "level" to level)) }
-                if (status == "received") Action("Accept", !busy) { send("accept", data) }
-                TextButton(onClick = { if (status == "friend") remove = peer else send("remove", data) }, enabled = !busy) {
-                    Text(when (status) { "friend" -> "Remove"; "sent" -> "Cancel request"; else -> "Decline" }, color = Color.White)
-                }
+}
+
+@Composable
+internal fun ConfirmRival(title: String, message: String, confirm: String, dismiss: () -> Unit, accept: () -> Unit) =
+    RivalPrompt(title,message,confirm,"Cancel",Peach,dismiss,accept)
+
+@Composable
+private fun RivalPrompt(title: String, message: String, confirm: String, cancel: String, accent: Color,
+                        dismiss: () -> Unit, accept: () -> Unit) {
+    Dialog(onDismissRequest = dismiss) {
+        Surface(shape = RoundedCornerShape(28.dp), color = Night,contentColor = Color.White,border = BorderStroke(1.dp,Line)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Arena(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { FaceOff(66.dp) }
+                Caption("POTATO RIVALS",accent)
+                Headline(title,23)
+                Text(message,color = Mist)
+                RivalButton(confirm,if (accent == Mint) Icons.Rounded.Bolt else Icons.Rounded.Check, Modifier.fillMaxWidth(),accent,onClick = accept)
+                RivalButton(cancel,Icons.Rounded.Close,Modifier.fillMaxWidth(),Panel,onClick = dismiss)
             }
         }
     }
-    if (remove.isNotEmpty()) AlertDialog(onDismissRequest = { remove = "" }, title = { Text("Remove #$remove?") },
-        text = { Text("You’ll need to add each other again to play.") },
-        confirmButton = { TextButton(onClick = { send("remove",mapOf("code" to remove)); remove = "" }) { Text("Remove") } },
-        dismissButton = { TextButton(onClick = { remove = "" }) { Text("Keep friend") } })
-}
-
-@Composable
-private fun Picks(values: List<String>, selected: String, pick: (String) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        values.forEach { value ->
-            Surface(onClick = { pick(value) }, shape = RoundedCornerShape(16.dp),
-                color = if (selected == value) violet else Color.White, contentColor = if (selected == value) Color.White else ink) {
-                Box(Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
-                    Text(value, fontWeight = FontWeight.Bold)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Match(s: StateMap, deadline: Long, busy: Boolean, send: (String, StateMap) -> Unit) {
-    var seconds by remember(deadline) { mutableLongStateOf(((deadline-SystemClock.elapsedRealtime()+999)/1000).coerceAtLeast(0)) }
-    var confirm by remember(s["id"]) { mutableStateOf(false) }
-    val phase = s.text("phase")
-    LaunchedEffect(deadline) {
-        while (seconds > 0) {
-            delay(200)
-            seconds = ((deadline-SystemClock.elapsedRealtime()+999)/1000).coerceAtLeast(0)
-        }
-    }
-    val score = (s["score"] as? Number)?.toInt() ?: 0
-    val rival = (s["rival"] as? Number)?.toInt() ?: 0
-    Panel {
-        Text("#${s["opponent"]}   /   ${s["mode"]}   ·   ${s["level"]}", color = lime)
-        Text(when (phase) {
-            "invited" -> "Duel invitation"
-            "waiting" -> "Waiting for your friend"
-            "countdown" -> "Get ready"
-            "result" -> when {
-                s["left"] == "you" -> "You left the duel"
-                s["left"] == "friend" -> "Your friend left"
-                score == rival -> "It’s a draw"
-                score > rival -> "You won!"
-                else -> "Your friend won"
-            }
-            else -> "Time left"
-        }, fontWeight = FontWeight.Black, fontSize = 24.sp)
-        if (phase != "result") Text("${seconds}s", fontSize = 32.sp, color = lime, fontWeight = FontWeight.Bold)
-        if (phase in listOf("playing","result")) Text("You   $score       /       Friend   $rival", fontSize = 20.sp)
-        else Text("60 seconds · Correct +2 · Wrong −1")
-        if (phase == "invited") Action("Accept and play", !busy && seconds > 0) { send("join", emptyMap()) }
-    }
-    if (phase == "playing") {
-        Text(s.text("question"), Modifier.fillMaxWidth().wrapContentWidth(), fontWeight = FontWeight.Black, fontSize = 42.sp)
-        (s["options"] as? List<*>)?.chunked(2)?.forEach { pair ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                pair.forEach { answer ->
-                    Button(onClick = { send("answer", mapOf("index" to s["index"], "answer" to answer)) },
-                        modifier = Modifier.weight(1f).heightIn(min = 72.dp), enabled = !busy && seconds > 0,
-                        colors = ButtonDefaults.buttonColors(containerColor = violet, contentColor = Color.White)) {
-                        Text(answer.toString(), fontSize = 26.sp)
-                    }
-                }
-            }
-        }
-        Text("Minimizing keeps the clock running.")
-    }
-    if (phase != "result") TextButton(onClick = {
-        if (phase == "waiting" || phase == "invited") send("cancel", emptyMap()) else confirm = true
-    }, enabled = !busy) {
-        Text(when (phase) { "waiting" -> "Cancel invitation"; "invited" -> "Decline"; else -> "Leave duel" }, color = violet)
-    }
-    if (confirm && phase != "result") AlertDialog(onDismissRequest = { confirm = false },
-        title = { Text("End this duel for both players?") },
-        confirmButton = { TextButton(onClick = { send("leave",emptyMap()); confirm = false }) { Text("Leave duel") } },
-        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Keep playing") } })
 }
