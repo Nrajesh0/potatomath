@@ -1161,6 +1161,7 @@ test("Rivals requires mutual friendship, verified game recipient and one answer 
   const {id} = await invite();
   await assert.rejects(call(alice,"join",{id}));
   assert.equal((await call(bob,"join",{id})).phase,"countdown");
+  await assert.rejects(call(alice,"cancel",{id}));
   await assert.rejects(call(alice,"answer",{id,index:0,answer:2}));
   now += 5100;
   const a = await call(alice);

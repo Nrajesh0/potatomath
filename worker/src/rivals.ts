@@ -126,9 +126,10 @@ export async function rivals(db: FirestoreRestClient, ids: Map<string,string>, u
       if (action === "join" && !game.start && game.b.id === uid) {
         game.start = now + 5000;
         game.expires = game.start + 180000;
-      } else if (action === "leave") {
-        if (!game.start) room.games = room.games.filter(g => g !== game);
-        else if (!game.left && now < game.start+60000) game.left = uid;
+      } else if (action === "cancel" && !game.start) {
+        room.games = room.games.filter(g => g !== game);
+      } else if (action === "leave" && game.start) {
+        if (!game.left && now < game.start+60000) game.left = uid;
       } else if (action === "answer" && game.start && !game.left && now >= game.start && now < game.start+60000) {
         if (mine.index === data.index) {
           const q = puzzle(game, mine.index);

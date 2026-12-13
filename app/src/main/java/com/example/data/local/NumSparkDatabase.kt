@@ -309,6 +309,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
 
         private val accountDatabases = mutableMapOf<String, NumSparkDatabase>()
 
+        @OptIn(androidx.room.ExperimentalRoomApi::class)
         private fun accountDatabase(context: Context, key: String): NumSparkDatabase =
             synchronized(this) {
                 accountDatabases.getOrPut(key) {

@@ -91,7 +91,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (e is WorkerApiException && e.code in listOf("permission-denied", "unauthenticated")) {
+            if (e is WorkerApiException && e.code in listOf("permission-denied", "unauthenticated", "not-found")) {
                 state = mapOf("enabled" to false)
                 opened = false
             }
@@ -113,7 +113,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
                 context.getSystemService(NotificationManager::class.java)?.cancel(INVITE_NOTIFICATION)
                 while (isActive) {
                     request("state")
-                    if (state["enabled"] == false) break
+                    if (state["enabled"] == false || state.isEmpty()) break
                     delay(when (state.text("phase")) {
                         "countdown", "playing" -> 1400L
                         "waiting", "invited" -> 2400L
@@ -292,7 +292,7 @@ private fun Match(s: StateMap, deadline: Long, busy: Boolean, send: (String, Sta
         Text("Minimizing keeps the clock running.")
     }
     if (phase != "result") TextButton(onClick = {
-        if (phase == "waiting" || phase == "invited") send("leave", emptyMap()) else confirm = true
+        if (phase == "waiting" || phase == "invited") send("cancel", emptyMap()) else confirm = true
     }, enabled = !busy) {
         Text(when (phase) { "waiting" -> "Cancel invitation"; "invited" -> "Decline"; else -> "Leave duel" }, color = violet)
     }

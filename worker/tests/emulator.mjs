@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { rivals } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -100,7 +100,7 @@ test("tester credits require an approved UID and replay only once", async t => {
   const uid = crypto.randomUUID();
   const { db, user } = fixture(t, uid);
   await db.createDoc(user, { userId: uid, syncVersion: 1, sparkCoins: 100 });
-  const grant = (eventId, allowed) => worker.handleSyncCloudWallet(db, uid, { events: [{
+  const grant = (eventId, allowed) => worker.handleSyncCloudWallet(db, uid, { backupVersion: 1, events: [{
     eventId, sourceType: "TESTER_COINS", direction: "EARN", coinsDelta: 99899,
     epochDay: Math.floor(Date.now() / 86400000), createdAtMillis: Date.now()
   }] }, allowed);
@@ -114,7 +114,7 @@ test("two phones spend the same balance, return one item and retry without a sec
   const { db, user } = fixture(t, uid);
   await db.createDoc(user, { userId: uid, syncVersion: 1, sparkCoins: 1000,
     earnedCoins: 900, spentCoins: 0, streakFreezes: 2 });
-  const spend = eventId => worker.handleSyncCloudWallet(db, uid, { events: [{
+  const spend = eventId => worker.handleSyncCloudWallet(db, uid, { backupVersion: 1, events: [{
     eventId, sourceType: "STREAK_FREEZE_BUY", direction: "SPEND", coinsDelta: 650,
     epochDay: Math.floor(Date.now() / 86400000), createdAtMillis: Date.now()
   }] });
@@ -210,4 +210,28 @@ test("shared standings keep identities and prize receipts private across viewers
   assert.equal(read.mock.callCount(),2);
   await assert.rejects(worker.readStandings(db,a,"invalid",now),{code:"invalid-argument"});
   assert.deepEqual((await worker.readStandings(db,a,"Bronze",now+604800000)).entries,[]);
+});
+
+test("private duel checks the current device again after an invitation", async t => {
+  const a = crypto.randomUUID(), b = crypto.randomUUID();
+  const {db} = fixture(t, a);
+  const now = Math.floor(Date.now()/1000);
+  const roster = new Map([[a,"123456"], [b,"654321"]]);
+  const client = async (uid, key, time) => new worker.FirestoreRestClient(project, "(default)",
+    async () => "owner", await worker.deviceGuard(uid, time, key.repeat(64)));
+  for (const uid of [a,b]) await db.createDoc("users/"+uid, {userId:uid});
+  await worker.claimDevice(db,a,now-5,{deviceKey:"a".repeat(64)});
+  const original = await worker.claimDevice(db,b,now-5,{deviceKey:"b".repeat(64)});
+  const one = await client(a,"a",now-5), two = await client(b,"b",now-5);
+  await worker.rivals(one,roster,a,{action:"add",code:"654321"});
+  await worker.rivals(two,roster,b,{action:"accept",code:"123456"});
+  const invite = await worker.rivals(one,roster,a,{action:"invite",code:"654321",mode:"Mixed",level:"Hard"});
+  const join = {action:"join",id:invite.result.id};
+  await worker.claimDevice(db,b,now,{deviceKey:"c".repeat(64),confirmGeneration:original.generation});
+  await assert.rejects(worker.rivals(two,roster,b,join), /no longer active/);
+  const current = await client(b,"c",now);
+  assert.equal((await worker.rivals(current,roster,b,join)).result.phase,"countdown");
+  assert.equal((await worker.rivals(one,roster,a,{action:"state"})).result.phase,"countdown");
+  await worker.handleDeleteUserAccountData(current,b,now);
+  assert.deepEqual((await worker.rivals(one,roster,a,{action:"state"})).result.friends,[]);
 });
