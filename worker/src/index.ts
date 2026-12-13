@@ -1,3 +1,4 @@
+import { eraseRival, roster, rivals, notifyRival } from "./rivals";
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
@@ -37,6 +38,8 @@ import {
 import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
 export interface Env {
+  RIVALS_ACCESS?: string;
+  RIVALS_ROSTER?: string;
   TESTER_COIN_UIDS?: string;
   WEEKLY_LEAGUE_ENABLED?: string;
   FIREBASE_PROJECT_ID: string;
@@ -1641,6 +1644,7 @@ export async function handleDeleteUserAccountData(
   await db.runTransaction(async (tx) => {
     const job = await tx.get(jobPath);
     if (!job.exists) {
+      await eraseRival(tx, uid);
       tx.set(`users/${uid}`, { deletingAccount: true }, { merge: true });
       tx.create(jobPath, { nextAttemptMillis: 0 });
     }
@@ -2001,6 +2005,7 @@ export async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Prom
 
 const MAX_REQUEST_BYTES = 512 * 1024;
 const routes = new Set([
+  "rivals",
   "claimDevice", "readStandings",
   "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
   "startLeaderboardChallenge", "publishWeeklyLeaderboard", "deleteUserAccountData",
@@ -2066,6 +2071,7 @@ export default {
       );
 
       const data = await readRequestData(request);
+      if (route === "rivals" && (!user.emailVerified || !roster(env).has(user.uid))) return jsonResponse({ result: { enabled: false } });
 
       if (route === "startLeaderboardChallenge" || route === "publishWeeklyLeaderboard" || route === "readStandings") {
         const draining = env.WEEKLY_LEAGUE_ENABLED === "draining" && route === "publishWeeklyLeaderboard";
@@ -2085,6 +2091,13 @@ export default {
 
       let result: unknown;
       switch (route) {
+        case "rivals": {
+          if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
+          const response = await rivals(db, roster(env), user.uid, data);
+          if (response.push) ctx?.waitUntil(notifyRival(env, response.push));
+          result = response.result;
+          break;
+        }
         case "verifyPlayPurchase":
           result = await handleVerifyPlayPurchase(env, db, getToken, user.uid, data);
           break;

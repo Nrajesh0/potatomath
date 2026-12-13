@@ -596,6 +596,11 @@ fun NumSparkApp(
             currentRoute?.startsWith("arcade/") == true ||
             currentRoute?.startsWith("sub/") == true
 
+        val openRivals = com.example.rivals.PrivateRivals(
+            currentUser?.uid?.takeIf { emailVerified == true },
+            currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT)
+        )
+
         fun launchGame(
             mode: GameMode,
             difficulty: Difficulty,
@@ -988,6 +993,7 @@ fun NumSparkApp(
 
                         composable(ROUTE_GAMES) {
                             GamesHubScreen(
+                                onRivals = openRivals,
                                 profile = profile,
                                 modeRecords = modeRecords,
                                 onOpenBotArena = { navController.navigate(ROUTE_BOT_ARENA) },

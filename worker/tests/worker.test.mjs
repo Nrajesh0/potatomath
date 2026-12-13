@@ -10,6 +10,7 @@ const outDir = path.join(__dirname, ".compiled");
 
 await esbuild.build({
   entryPoints: [
+    path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/catalog.ts"),
     path.join(__dirname, "../src/league.ts"),
@@ -1127,4 +1128,77 @@ test("verified mascot spending adds ownership once and retains previous rewards"
   await workerMod.handleSyncCloudWallet(db,"alice",request);
   assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,["mascot_pip","mascot_mochi"]);
   assert.equal(db.docs.get("users/alice").sparkCoins,600);
+});
+
+const { rivals, roster } = await import(path.join(outDir, "rivals.js"));
+const alice = "tester_alice", bob = "tester_bobby";
+const privateConfig = { RIVALS_ACCESS:"private", RIVALS_ROSTER:JSON.stringify({[alice]:"123456",[bob]:"654321"}) };
+test("Rivals fails closed even when a roster remains configured", async () => {
+  for (const config of [{}, { ...privateConfig, RIVALS_ACCESS:"closed" }, {...privateConfig,RIVALS_ACCESS:"public"},
+    {...privateConfig,RIVALS_ROSTER:"bad"}, {...privateConfig,RIVALS_ROSTER:'{"tester_alice":"123456","tester_bobby":"123456"}'}]) {
+    assert.equal(roster(config).size, 0);
+  }
+  assert.equal((await rivals(null, roster(privateConfig), "unlisted", {})).result.enabled,false);
+});
+function privateRoom() {
+  const db = memoryFirestore({ ["users/"+alice]:{}, ["users/"+bob]:{},
+    ["device_sessions/"+alice]:{generation:"1"}, ["device_sessions/"+bob]:{generation:"2"} });
+  const ids = roster(privateConfig);
+  const call = async (uid,action="state",extra={}) => (await rivals(db,ids,uid,{action,...extra})).result;
+  const invite = () => call(alice,"invite",{code:"654321",mode:"+",level:"Easy"});
+  const connect = async () => {
+    await call(alice,"add",{code:"654321"});
+    await call(bob,"accept",{code:"123456"});
+  };
+  return { db, ids, call, invite, connect };
+}
+test("Rivals requires mutual friendship, verified game recipient and one answer per question", async t => {
+  let now = 100000;
+  t.mock.method(Date,"now",()=>now);
+  const { call, invite, connect } = privateRoom();
+  await assert.rejects(invite);
+  await connect();
+  const {id} = await invite();
+  await assert.rejects(call(alice,"join",{id}));
+  assert.equal((await call(bob,"join",{id})).phase,"countdown");
+  await assert.rejects(call(alice,"answer",{id,index:0,answer:2}));
+  now += 5100;
+  const a = await call(alice);
+  assert.equal(a.question,(await call(bob)).question);
+  assert.equal(a.answer,undefined);
+  assert.ok(!JSON.stringify(a).includes(bob));
+  const payload = { id, index:0, answer:a.question.split(" + ").map(Number).reduce((x,y)=>x+y) };
+  await call(alice,"answer",payload);
+  assert.equal((await call(alice,"answer",payload)).score,2);
+  now += 60000;
+  await assert.rejects(call(alice,"answer",{...payload,index:1}));
+  assert.equal((await call(bob)).phase,"result");
+  assert.equal((await call(bob)).rival,2);
+});
+test("Rivals expires invitations and removes revoked peers and stale device notifications", async t => {
+  let now = 100000;
+  t.mock.method(Date,"now",()=>now);
+  const { db, ids, call, invite, connect } = privateRoom();
+  await connect();
+  await call(bob,"alerts",{token:"x".repeat(60)});
+  db.docs.set("device_sessions/"+bob,{generation:"3"});
+  assert.equal((await call(bob)).alerts,false);
+  const {id} = await invite();
+  now += 91000;
+  await assert.rejects(call(bob,"join",{id}));
+  await invite();
+  ids.delete(bob);
+  assert.equal((await call(bob)).enabled,false);
+  assert.equal((await call(alice)).phase,undefined);
+  assert.deepEqual((await call(alice)).friends,[]);
+});
+test("Rivals clears messages and relationships on account deletion",async () => {
+  const { db, call, invite, connect } = privateRoom();
+  await connect();
+  await invite();
+  await call(bob,"alerts",{token:"y".repeat(60)});
+  await workerMod.handleDeleteUserAccountData(db,bob,Math.floor(Date.now()/1000));
+  assert.ok(!db.docs.get("private_rivals/room").state.includes(bob));
+  assert.equal((await call(bob)).enabled,false);
+  assert.deepEqual((await call(alice)).friends,[]);
 });
