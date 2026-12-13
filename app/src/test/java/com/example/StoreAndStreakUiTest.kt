@@ -111,6 +111,49 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun establishedAccountDoesNotOfferGuestMerge() {
+        val choices = mutableListOf<Boolean>()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.GuestSaveChoice(
+                            UserProfileEntity(xp = 320), "tester@example.com",
+                            onChoose = { choices.add(it) }, onCancel = {},
+                            cloud = com.example.cloud.UserCloudBackup(xp = 950, level = 8)
+                        )
+                    }
+                }
+            }
+            compose.onNodeWithText("Two saves found").assertExists()
+            compose.onNodeWithText("950 XP", substring = true).assertExists()
+            compose.onNodeWithTag("guest_move").assertDoesNotExist()
+            compose.onNodeWithTag("guest_continue").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(listOf(false), choices) }
+        }
+    }
+
+    @Test
+    fun pendingSignOutOffersBackupWithoutCallingImmediateSignOut() {
+        var sync = 0
+        var leave = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.SignOutChoice(true, false, true, { sync++ }, { leave++ }, {})
+                    }
+                }
+            }
+            compose.onNodeWithText("Stay signed in").assertExists()
+            compose.onNodeWithTag("auth_sync_sign_out").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(1, sync); assertEquals(0, leave) }
+            compose.onNodeWithTag("auth_sign_out_confirm_button").performScrollTo().performClick()
+            compose.runOnIdle { assertEquals(1, leave) }
+        }
+    }
+
+    @Test
     fun replacingEitherSaveRequiresASecondConfirmation() {
         val choices = mutableListOf<com.example.cloud.CloudRestoreStrategy>()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -163,6 +206,9 @@ class StoreAndStreakUiTest {
             }
             compose.onNodeWithText("Try again").assertExists()
             compose.onNodeWithText("Continue on this device").assertDoesNotExist()
+            compose.runOnIdle { state.value = com.example.cloud.DeviceAccess.ServiceUnavailable }
+            compose.onNodeWithText("Device checks are unavailable").assertExists()
+            compose.onNodeWithText("Try again").assertExists()
         }
     }
 

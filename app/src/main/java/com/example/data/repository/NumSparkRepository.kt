@@ -106,15 +106,6 @@ class NumSparkRepository(
     suspend fun pendingCurrencyEvents(): List<CurrencyChangeEventEntity> =
         dao.getPendingCurrencyEventsOnce()
 
-    suspend fun bindGuestOwnerUidIfBlank(uid: String) {
-        if (uid.isBlank()) return
-        ensureInitialized()
-        val p = dao.getProfileOnce() ?: return
-        if (p.ownerUid.isBlank()) {
-            dao.upsertLocalProfileMutation(p.copy(ownerUid = uid))
-        }
-    }
-
     suspend fun resetLocalForAccountSwitch(newOwnerUid: String) {
         dao.resetForAccountSwitchAtomically(newOwnerUid)
         ensureMissions()
@@ -296,13 +287,14 @@ class NumSparkRepository(
         "mascot_pip", "title_spark", "hat_none", "color_default", "fx_none",
         GameCatalog.DEFAULT_THEME_ID
     )
-    private val collectibleIds = GameCatalog.mascots.map { it.id }.toSet() +
-        GameCatalog.rewards.map { it.id } + starterRewards +
-        setOf(
+    private val collectibleIds = GameCatalog.mascots.filter { GameCatalog.isMascotEnabled(it.id) }.map { it.id }.toSet() +
+        GameCatalog.rewards.filter { it.exclusiveMascotId?.let(GameCatalog::isMascotEnabled) != false }
+            .map { it.id } + starterRewards +
+        if (BuildConfig.DEVELOPER_FEATURES) setOf(
             GameCatalog.UNHIDE_LIMITED_2_MARKER,
             GameCatalog.UNHIDE_LIMITED_3_MARKER,
             GameCatalog.UNHIDE_LIMITED_4_MARKER
-        )
+        ) else emptySet()
 
     private fun parseSavedCoats(raw: String): MutableMap<String, String> {
         val result = LinkedHashMap<String, String>()
@@ -1589,7 +1581,12 @@ class NumSparkRepository(
     }
 
     suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean = walletMutation {
-        if (mascot !in GameCatalog.mascots) return@walletMutation false
+        if (mascot !in GameCatalog.mascots || !GameCatalog.isMascotEnabled(mascot.id)) return@walletMutation false
+        // Visibility flags are shared by the UI. Only this save can authorize a hidden event.
+        if (mascot.id == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.SHOW_WUKONG_EVENT &&
+            !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)) return@walletMutation false
+        if (mascot.id == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.SHOW_CINDERELLA_EVENT &&
+            !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)) return@walletMutation false
         if (!GameCatalog.isAureliaEventActive && mascot.id == GameCatalog.AURELIA_MASCOT_ID) return@walletMutation false
         if (!GameCatalog.isCinderellaEventActive && mascot.id == GameCatalog.CINDERELLA_MASCOT_ID) return@walletMutation false
         if (!GameCatalog.isWukongEventActive && mascot.id == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
@@ -1695,7 +1692,7 @@ class NumSparkRepository(
         val isOwnedInDb = dao.isRewardUnlocked(item.id) || item.id in starterRewards
         if (alreadyUnlocked && !isOwnedInDb) return@walletMutation false
         val requiredMascotId = item.exclusiveMascotId
-        if (requiredMascotId != null && requiredMascotId != "mascot_pip" && !isOwnedInDb) {
+        if (requiredMascotId != null && requiredMascotId != "mascot_pip") {
             val isUnlocked = dao.isRewardUnlocked(requiredMascotId)
             if (!isUnlocked) return@walletMutation false
         }
@@ -2116,6 +2113,7 @@ class NumSparkRepository(
                 val freya = GameCatalog.getMascotById(GameCatalog.FROST_QUEEN_MASCOT_ID)
                 val alreadyOwned = dao.isRewardUnlocked(freya.id)
                 if (alreadyOwned) {
+                    dao.insertUnlockedReward(UnlockedRewardEntity("dev_grant_freya_extras"))
                     GameCatalog.rewards
                         .filter { it.exclusiveMascotId == freya.id }
                         .forEach { item -> dao.insertUnlockedReward(UnlockedRewardEntity(item.id)) }
@@ -2130,6 +2128,7 @@ class NumSparkRepository(
                 if (!GameCatalog.canRedeemFrostGiveaway(p.frostEventFirstSeenEpochDay, currentEpochDay())) {
                     return@walletMutation RedeemCodeResult.Failed("GETFREYA has expired — Freya's 30-day event has ended.")
                 }
+                dao.insertUnlockedReward(UnlockedRewardEntity("dev_grant_freya"))
                 dao.insertUnlockedReward(UnlockedRewardEntity(freya.id))
                 GameCatalog.rewards
                     .filter { it.exclusiveMascotId == freya.id }

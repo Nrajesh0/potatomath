@@ -1430,7 +1430,7 @@ class NumSparkRepositoryTest {
     @Test
     fun resetLocalForAccountSwitch_clearsPreviousUsersRecords() = runBlocking {
         repo.ensureInitialized()
-        repo.bindGuestOwnerUidIfBlank("uid_alice")
+        dao.upsertProfile(dao.currentProfile().copy(ownerUid = "uid_alice"))
         repo.grantTrainingBonus(coins = 500, xp = 120)
         dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
         dao.upsertMistake(
@@ -1456,7 +1456,7 @@ class NumSparkRepositoryTest {
     @Test
     fun detachDeletedCloudProfileLocally_preservesProgressAndSanitizesWalletForOffline() = runBlocking {
         repo.ensureInitialized()
-        repo.bindGuestOwnerUidIfBlank("uid_deleted")
+        dao.upsertProfile(dao.currentProfile().copy(ownerUid = "uid_deleted"))
         dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
         dao.insertCreditedPurchase(
             CreditedPurchaseEntity(

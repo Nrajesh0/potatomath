@@ -27,6 +27,16 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+internal fun backupError(error: Throwable?): String {
+    val causes = generateSequence(error) { it.cause }
+    val denied = causes.any {
+        (it is FirebaseFirestoreException && it.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) ||
+            (it is com.example.cloud.WorkerApiException && it.code == "permission-denied")
+    }
+    return if (denied) "This device can’t sync. Update Potato Math and sign in again to check which device is active."
+        else "Couldn’t finish syncing. Your progress stays on this device. Check your connection and try again."
+}
+
 class CloudAccountViewModel(
     private val syncRepository: CloudSyncRepository,
     private val leaderboardRepository: LeaderboardRepository,
@@ -75,6 +85,8 @@ class CloudAccountViewModel(
 
     private val _retryNeeded = MutableStateFlow(false)
     val retryNeeded = _retryNeeded.asStateFlow()
+    private val _syncedRevision = MutableStateFlow<Long?>(null)
+    val syncedRevision = _syncedRevision.asStateFlow()
     private var initialCheckDone = false
     private var purchaseReconcileJob: Job? = null
     private var activeSyncJob: Job? = null
@@ -162,8 +174,7 @@ class CloudAccountViewModel(
         val conflictResult = syncRepository.inspectSignIn()
         if (conflictResult.isFailure) {
             _retryNeeded.value = true
-            _syncMessage.value = conflictResult.exceptionOrNull()?.localizedMessage
-                ?: "Could not verify cloud backup right now. Sync paused to protect your data."
+            _syncMessage.value = backupError(conflictResult.exceptionOrNull())
             return
         }
         _retryNeeded.value = false
@@ -202,8 +213,7 @@ class CloudAccountViewModel(
                 _conflictResolveError.value = null
                 initialCheckDone = true
             } else {
-                _conflictResolveError.value = res.exceptionOrNull()?.localizedMessage
-                    ?: "Sync failed. Check your internet connection and tap an option to retry."
+                _conflictResolveError.value = backupError(res.exceptionOrNull())
             }
             _resolvingConflictStrategy.value = null
             handleSyncResult(res, silent = false, explicitPrefix = when (strategy) {
@@ -214,7 +224,7 @@ class CloudAccountViewModel(
         }
     }
 
-    fun syncNow(silent: Boolean = false) {
+    fun syncNow(silent: Boolean = false, afterBackup: (() -> Unit)? = null) {
         if (_isSyncing.value || _isDeletingAccount.value) return
         if (_pendingAccountSwitch.value != null || _pendingConflict.value != null || _overspendConflict.value.isNotEmpty()) {
             return
@@ -227,15 +237,24 @@ class CloudAccountViewModel(
             }
             if (!initialCheckDone) {
                 proceedWithInitialCloudCheck()
-                return@launchSync
+            } else {
+                val res = syncRepository.pushIncrementalBackupIfInSync(forceRefresh = !silent)
+                if (generateSequence(res.exceptionOrNull()) { it.cause }.any { it is com.example.cloud.CloudSyncVersionConflictException }) {
+                    initialCheckDone = false
+                    proceedWithInitialCloudCheck()
+                } else {
+                    handleSyncResult(res, silent = silent)
+                }
             }
-            val res = syncRepository.pushIncrementalBackupIfInSync(forceRefresh = !silent)
-            if (generateSequence(res.exceptionOrNull()) { it.cause }.any { it is com.example.cloud.CloudSyncVersionConflictException }) {
-                initialCheckDone = false
-                proceedWithInitialCloudCheck()
-                return@launchSync
+            if (afterBackup != null && _pendingConflict.value == null && _overspendConflict.value.isEmpty() &&
+                Firebase.auth.currentUser?.uid == currentUserId && !_isDeletingAccount.value) {
+                if (initialCheckDone && !_retryNeeded.value && syncRepository.backupIsCurrent()) {
+                    afterBackup()
+                } else {
+                    _retryNeeded.value = true
+                    _syncMessage.value = "Still signed in. Some changes haven’t synced. Try again or choose Sign out anyway."
+                }
             }
-            handleSyncResult(res, silent = silent)
         }
     }
 
@@ -252,7 +271,7 @@ class CloudAccountViewModel(
                     _syncMessage.value = "Your balance is up to date."
                 }
             }.onFailure { err ->
-                _syncMessage.value = err.localizedMessage ?: "Failed to reconcile conflicting spends"
+                _syncMessage.value = backupError(err)
             }
         }
     }
@@ -296,6 +315,7 @@ class CloudAccountViewModel(
         silent: Boolean,
         explicitPrefix: String? = null
     ) {
+        _syncedRevision.value = if (res.isSuccess) syncRepository.syncedRevision else null
         _retryNeeded.value = res.isFailure
         res.onSuccess { summary ->
             _lastSyncSummary.value = summary
@@ -314,7 +334,7 @@ class CloudAccountViewModel(
             }
         }.onFailure { err ->
             if (!silent) {
-                _syncMessage.value = err.localizedMessage ?: "Backup failed"
+                _syncMessage.value = backupError(err)
             }
         }
     }

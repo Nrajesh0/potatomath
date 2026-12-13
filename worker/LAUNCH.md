@@ -44,10 +44,10 @@ The first successful claim creates a Worker-managed device_sessions record. Andr
 
 | Scenario | Expected outcome |
 | --- | --- |
-| Fresh install, practice offline, first sign-in as A | Review Guest name, level, XP and solved count. Keep separate is selected. Cancel before transfer and verify both phones are unchanged. Test both choices with fresh installs. |
-| A signs out with pending edits | The device retains A’s save. Signing out does not guarantee an upload. Guest mode cannot read A’s progress. |
+| Fresh install, practice offline, first sign-in as A | Review level, XP, balances, streak and companion count. Keep separate is the primary action. Cancel before transfer and verify both phones are unchanged. Test both choices with fresh installs. |
+| A signs out with pending edits | Interrupt Sync and sign out and verify A remains signed in. Sign out anyway retains unsynced edits locally. Guest mode cannot read A’s progress. |
 | Keep Guest progress separate | After sign-out the Guest save is still there. It stays local and later logins do not offer it again. Test deletion with and without explicit Guest replacement. |
-| Move Guest progress | The local save becomes the account’s only after device approval. No independent Guest copy remains. For divergent saves verify Go back cancels either replacement and sign-out leaves the cloud unchanged. |
+| Move Guest progress | The local save becomes the account’s only after device approval. No independent Guest copy remains. Repeat with a new Guest and B after restarting. Hide Move for established accounts, purchases and ineligible test saves. |
 | Guest plays, then A signs back in | A resumes their own save. Later guest play stays in the guest slot. |
 | B signs in on the same device | B starts fresh or restores B’s own cloud save. A’s profile, purchases, equipped items and history must not appear. |
 | Network drops during backup or a second device changes the backup during a conflict | Retry sync. A stale version must not replace a more recent backup. Confirm all three conflict choices separately using disposable saves. |

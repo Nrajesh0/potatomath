@@ -13,6 +13,10 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.FirebaseTooManyRequestsException
+import com.google.firebase.auth.FirebaseAuthException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
@@ -56,11 +60,14 @@ fun onGoogleSignInClicked(
         .addCredentialOption(signInOption)
         .build()
     scope.launch {
+        var stage = "GOOGLE"
         try {
             val activityContext = context as? Activity
             val cred = credentialManager.getCredential(activityContext ?: context, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                stage = "TOKEN"
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                stage = "FIREBASE"
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
@@ -72,8 +79,20 @@ fun onGoogleSignInClicked(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(AUTH_TAG, "Google Sign-In failed")
-            onAuthError("Google Sign-In failed. Check your connection and try again.")
+            // Keep raw provider messages, identifiers and tokens out of logs and UI.
+            val code = (e as? FirebaseAuthException)?.errorCode
+                ?.takeIf { it.matches(Regex("ERROR_[A-Z0-9_]{1,64}")) } ?: stage
+            Log.w(AUTH_TAG, "Sign-in stopped at $stage ($code)")
+            onAuthError(when (e) {
+                is FirebaseNetworkException -> "Couldn’t reach Firebase. Check your connection and retry."
+                is FirebaseTooManyRequestsException -> "Too many sign-in attempts. Wait a while before trying again."
+                is NoCredentialException -> "No Google account is available. Check your phone’s Google accounts."
+                else -> when (stage) {
+                    "GOOGLE" -> "Google couldn’t confirm your account. Check Google Play services and retry. (GOOGLE)"
+                    "TOKEN" -> "Couldn’t read the Google sign-in response. Try again. (TOKEN)"
+                    else -> "Firebase couldn’t complete Google sign-in. If this continues, share this code with support ($code)."
+                }
+            })
         }
     }
 }

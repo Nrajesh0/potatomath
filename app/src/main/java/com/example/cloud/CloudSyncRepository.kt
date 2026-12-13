@@ -392,6 +392,15 @@ class CloudSyncRepository(
         }
     }
 
+    internal val syncedRevision: Long? get() = cachedSyncSnapshot?.localRevision
+
+    internal suspend fun backupIsCurrent(): Boolean {
+        val snapshot = cachedSyncSnapshot ?: return false
+        val profile = localDao.getProfileOnce() ?: return false
+        return snapshot.uid == requireUserId() && profile.ownerUid == snapshot.uid &&
+            snapshot.localRevision == profile.localRevision && localDao.getPendingCurrencyEventsOnce().isEmpty()
+    }
+
     internal suspend fun inspectSignIn(): Result<SignInInspection> = checkCloudBackup().map { cloud ->
         inspectProgress(localDao.getProfileOnce() ?: UserProfileEntity(), cloud,
             localDao.getPendingCurrencyEventsOnce().isNotEmpty())
@@ -458,16 +467,8 @@ class CloudSyncRepository(
         var path = "users/unauthenticated"
         return try {
             val uid = requireUserId()
-            var profile = localDao.getProfileOnce() ?: UserProfileEntity()
-            if (profile.ownerUid.isNotBlank() && profile.ownerUid != uid) {
-                return Result.failure(
-                    IllegalStateException("Account switch confirmation required before uploading device data.")
-                )
-            }
-            if (profile.ownerUid.isBlank()) {
-                profile = profile.copy(ownerUid = uid)
-                localDao.upsertProfile(profile)
-            }
+            val profile = requireNotNull(localDao.getProfileOnce())
+            check(profile.ownerUid == uid) { "Open this account’s save before syncing." }
 
             val revisionSnapshot = profile.localRevision
             val unlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.distinct()
@@ -803,7 +804,7 @@ class CloudSyncRepository(
             path = userDocRef.path
 
             val deviceAtStart = localDao.getProfileOnce() ?: UserProfileEntity()
-            check(deviceAtStart.ownerUid.isBlank() || deviceAtStart.ownerUid == uid)
+            check(deviceAtStart.ownerUid == uid)
             if (selectedDevice != null && deviceAtStart != selectedDevice) throw CloudSyncVersionConflictException()
             if (strategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL) {
                 return pushBackupToCloudInternal(expectedCloudVersion = expectedVersion, replaceRecords = true)
@@ -901,7 +902,8 @@ class CloudSyncRepository(
                 }
             }
 
-            val localProfile = localDao.getProfileOnce() ?: UserProfileEntity()
+            val localProfile = requireNotNull(localDao.getProfileOnce())
+            check(localProfile.ownerUid == uid)
             val localUnlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
             val localChests = localDao.getAllClaimedChestsOnce().map { it.chestId }.toSet()
             val localQuests = localDao.getAllQuestProgressOnce().associateBy { it.nodeId }
@@ -1200,7 +1202,8 @@ class CloudSyncRepository(
 
     suspend fun resolveOverspendConflict(revertEventIds: List<String>): Result<CloudSyncSummary> {
         return try {
-            requireUserId()
+            val uid = requireUserId()
+            check(localDao.getProfileOnce()?.ownerUid == uid) { "Open this account’s save before syncing." }
             val payload = hashMapOf("revertEventIds" to revertEventIds)
             val map = WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
@@ -1269,7 +1272,8 @@ class CloudSyncRepository(
     suspend fun reconcilePlayPurchases(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> {
         return try {
             val uid = requireUserId()
-            val profileSnapshot = localDao.getProfileOnce() ?: UserProfileEntity()
+            val profileSnapshot = requireNotNull(localDao.getProfileOnce())
+            check(profileSnapshot.ownerUid == uid) { "Open this account’s save before syncing." }
             val revisionSnapshot = profileSnapshot.localRevision
             val incomingChunks = if (activePlayPurchases.isEmpty()) {
                 listOf(emptyList())

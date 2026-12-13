@@ -127,6 +127,9 @@ fun AuthScreen(
     onClearAuthError: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
+    backupPending: Boolean = false,
+    hasPreviewRewards: Boolean = false,
+    onSyncAndSignOut: () -> Unit = {},
     hasSavedGuestProgress: Boolean? = null,
     onRetryGuestCheck: (() -> Unit)? = null,
     weeklyLeaderboardEnabled: Boolean = false,
@@ -334,16 +337,24 @@ fun AuthScreen(
                                         color = palette.heroInk
                                     )
                                     Text(
-                                        text = lastSyncLabel ?: "Waiting for a confirmed backup",
+                                        text = if (backupPending) "Backup pending" else lastSyncLabel ?: "Waiting for a confirmed backup",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.heroMutedInk
                                     )
                                 }
                                 Icon(
-                                    imageVector = Icons.Rounded.CloudDone,
+                                    imageVector = if (backupPending) Icons.Rounded.Sync else Icons.Rounded.CloudDone,
                                     contentDescription = null,
                                     tint = palette.heroAccent,
                                     modifier = Modifier.size(22.dp)
+                                )
+                            }
+
+                            if (hasPreviewRewards) {
+                                Text(
+                                    text = "Preview companions belong to this account. Signing out hides them. They stay hidden in the Play app until release.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.heroMutedInk
                                 )
                             }
 
@@ -595,7 +606,7 @@ fun AuthScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "One device at a time. You’ll confirm before switching devices. If you have an original Guest save, you choose whether to link it." +
+                            text = "One active device per account. Only a new save can take Guest progress. Existing account and Guest saves stay separate." +
                                 if (com.example.BuildConfig.DEVELOPER_FEATURES) " Use a test account for developer codes. Preview items can sync to that account." else "",
                             style = MaterialTheme.typography.bodySmall
                         )
@@ -1084,41 +1095,11 @@ fun AuthScreen(
         }
     }
 
-    if (showSignOutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showSignOutConfirm = false },
-            title = {
-                Text(
-                    text = "Sign Out?",
-                    fontFamily = BricolageFontFamily,
-                    fontWeight = FontWeight.ExtraBold
-                )
-            },
-            text = {
-                Text(
-                    text = "Your account save stays separate from Guest play. Sync before signing out to bring your latest progress to another device. You’ll confirm the switch when you sign in there."
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        showSignOutConfirm = false
-                        onSignOut()
-                    },
-                    modifier = Modifier.testTag("auth_sign_out_confirm_button")
-                ) {
-                    Text(
-                        text = "Sign Out",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSignOutConfirm = false }) {
-                    Text("Cancel")
-                }
-            }
-        )
+    if (showSignOutConfirm && currentUser != null) {
+        SignOutChoice(backupPending || isSyncing, isSyncing, hasSavedGuestProgress,
+            onSync = { showSignOutConfirm = false; onSyncAndSignOut() },
+            onLeave = { showSignOutConfirm = false; onSignOut() },
+            onStay = { showSignOutConfirm = false })
     }
 
     if (showDeleteConfirm && currentUser != null && hasSavedGuestProgress != null) {
@@ -1278,4 +1259,37 @@ private fun AuthBenefitLine(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+@Composable
+internal fun SignOutChoice(
+    pending: Boolean, busy: Boolean, hasGuest: Boolean?,
+    onSync: () -> Unit, onLeave: () -> Unit, onStay: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onStay,
+        title = { Text(if (pending) "Sync before signing out?" else "Sign out?") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (pending) "Some progress may only be on this phone. Sync first to bring it to another device."
+                    else "Your last backup is up to date. Sign in with the same account to play again.")
+                Text(when (hasGuest) {
+                    true -> "You’ll return to the separate Guest save on this phone."
+                    false -> "Guest starts fresh. Your account’s companions and balances stay with your account."
+                    null -> "Guest play stays separate from this account."
+                })
+                if (pending) {
+                    Button(enabled = !busy, onClick = onSync,
+                        modifier = Modifier.fillMaxWidth().testTag("auth_sync_sign_out")) {
+                        Text(if (busy) "Syncing…" else "Sync and sign out")
+                    }
+                }
+                TextButton(onClick = onLeave,
+                    modifier = Modifier.fillMaxWidth().testTag("auth_sign_out_confirm_button")) {
+                    Text(if (pending) "Sign out anyway" else "Sign out")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onStay) { Text("Stay signed in") } }
+    )
 }

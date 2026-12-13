@@ -296,6 +296,8 @@ fun NumSparkApp(
         ?: remember { mutableStateOf(false) })
     val lastSyncSummary by (cloudViewModel?.lastSyncSummary?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) })
+    val syncedRevision by (cloudViewModel?.syncedRevision?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf<Long?>(null) })
     val syncPending by (cloudViewModel?.retryNeeded?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(false) })
     val cloudSyncMessage by (cloudViewModel?.syncMessage?.collectAsStateWithLifecycle()
@@ -1264,6 +1266,7 @@ fun NumSparkApp(
                                     appViewModel.replayGuidedTour()
                                 },
                                 onRedeemCode = appViewModel::redeemCode,
+                                backupPending = syncPending || syncedRevision != profile.localRevision,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 emailVerified = emailVerified,
@@ -1289,7 +1292,8 @@ fun NumSparkApp(
                             val initialMode = AuthMode.entries.firstOrNull {
                                 it.name == entry.arguments?.getString("mode")
                             } ?: AuthMode.LOGIN
-                            val lastSyncLabel = if (syncPending) "Sync pending · Retry when online" else lastSyncSummary?.let { summary ->
+                            val needsBackup = syncPending || syncedRevision != profile.localRevision
+                            val lastSyncLabel = if (needsBackup) "Changes waiting to sync" else lastSyncSummary?.let { summary ->
                                 "Last sync · Lv ${summary.level} · ${summary.questCount} quests"
                             }
                             var hasSavedGuestProgress by remember(currentUser?.uid) { mutableStateOf<Boolean?>(null) }
@@ -1340,9 +1344,11 @@ fun NumSparkApp(
                                         onAuthError = { err ->
                                             isSigningIn = false
                                             authError = err
+                                            appViewModel.showToast(err)
                                         },
                                         onAuthCancelled = {
                                             isSigningIn = false
+                                            appViewModel.showToast("Google sign-in didn’t finish. You’re still in Guest mode.")
                                         }
                                     )
                                 },
@@ -1441,6 +1447,16 @@ fun NumSparkApp(
                                     authNotice = null
                                 },
                                 onSyncNow = { cloudViewModel?.syncNow(silent = false) },
+                                backupPending = needsBackup,
+                                hasPreviewRewards = com.example.BuildConfig.DEVELOPER_FEATURES &&
+                                    unlockedRewards.any { GameCatalog.isPreviewMascot(it) },
+                                onSyncAndSignOut = {
+                                    cloudViewModel?.syncNow(afterBackup = {
+                                        if (currentUser != null && Firebase.auth.currentUser?.uid == currentUser.uid) {
+                                            signOutGoogleAccount(credentialManager, appScope)
+                                        }
+                                    })
+                                },
                                 onSignOut = {
                                     signOutGoogleAccount(
                                         credentialManager = credentialManager,
@@ -1759,7 +1775,7 @@ fun NumSparkApp(
 
             // Held / Quarantined Currency Notice Dialog
             val activeHeldNotice = heldCurrencyNotice
-            if (activeHeldNotice != null && overspendConflict.isEmpty()) {
+            if (activeHeldNotice != null && overspendConflict.isEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
                 val refund = activeHeldNotice.refundDebtCoins > 0 || activeHeldNotice.refundDebtGems > 0
                 val otherCoins = (activeHeldNotice.heldCoins - activeHeldNotice.refundDebtCoins).coerceAtLeast(0)
                 val otherGems = (activeHeldNotice.heldGems - activeHeldNotice.refundDebtGems).coerceAtLeast(0)
@@ -1801,7 +1817,7 @@ fun NumSparkApp(
             }
 
             // Two-Device Overspend Conflict Resolution Dialog
-            if (overspendConflict.isNotEmpty()) {
+            if (overspendConflict.isNotEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
                 var selectedRevertIds by remember(overspendConflict) {
                     mutableStateOf(emptySet<String>())
                 }

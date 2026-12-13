@@ -45,7 +45,7 @@ class AccountDatabaseLifecycleTest {
         if (!BuildConfig.DEVELOPER_FEATURES) return@runBlocking
         val guest = NumSparkDatabase.forAccount(context, null)
         com.example.data.repository.NumSparkRepository(guest.numSparkDao(), guest).redeemCode("FRENCHFRIES")
-        val a = NumSparkDatabase.forAccount(context, "alice", NumSparkDatabase.originalGuestForImport(context, "alice"))
+        val a = NumSparkDatabase.forAccount(context, "alice", NumSparkDatabase.guestForImport(context, "alice"))
         assertEquals(99_999, a.numSparkDao().getProfileOnce()!!.sparkCoins)
         val signedIn = com.example.data.repository.NumSparkRepository(a.numSparkDao(), a)
         signedIn.redeemCode("FRENCHFRIES")
@@ -222,28 +222,78 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun laterGuestSavesCanMoveOnlyOnceAndNeverIntoAnExistingAccount() = runBlocking {
+        suspend fun dao(uid: String?) = NumSparkDatabase.forAccount(context, uid).numSparkDao()
+        suspend fun play(xp: Int, id: String) {
+            val guest = dao(null)
+            guest.upsertProfile(UserProfileEntity(xp = xp, onboardingCompleted = true))
+            guest.insertUnlockedReward(UnlockedRewardEntity(id))
+        }
+        play(100, "mascot_mochi")
+        val first = requireNotNull(NumSparkDatabase.guestForImport(context, "a"))
+        assertTrue(runCatching { NumSparkDatabase.forAccount(context, "b", first) }.isFailure)
+        NumSparkDatabase.forAccount(context, "a", first)
+        assertFalse(dao(null).isRewardUnlocked("mascot_mochi"))
+        play(200, "mascot_b")
+        val existing = requireNotNull(NumSparkDatabase.guestForImport(context, "a", compareExisting = true))
+        assertFalse(existing.canMove)
+        assertTrue(runCatching { NumSparkDatabase.forAccount(context, "a", existing) }.isFailure)
+        val second = requireNotNull(NumSparkDatabase.guestForImport(context, "b"))
+        NumSparkDatabase.forAccount(context, "b", second)
+        assertTrue(runCatching { NumSparkDatabase.forAccount(context, "c", second) }.isFailure)
+        play(300, "mascot_c")
+        NumSparkDatabase.forAccount(context, "c", requireNotNull(NumSparkDatabase.guestForImport(context, "c")))
+        NumSparkDatabase.clearCachedInstancesForTests()
+        assertEquals(100, dao("a").getProfileOnce()!!.xp)
+        assertEquals(200, dao("b").getProfileOnce()!!.xp)
+        assertEquals(300, dao("c").getProfileOnce()!!.xp)
+        assertTrue(dao("b").isRewardUnlocked("mascot_b"))
+        assertFalse(dao("b").isRewardUnlocked("mascot_mochi"))
+        assertFalse(dao("c").isRewardUnlocked("mascot_b"))
+        assertFalse(dao(null).isRewardUnlocked("mascot_c"))
+        NumSparkDatabase.handleDeletedCloudAccount(context, "b")
+        assertEquals(200, dao(null).getProfileOnce()!!.xp)
+        assertEquals(null, NumSparkDatabase.guestForImport(context, "d"))
+        assertEquals(300, dao("c").getProfileOnce()!!.xp)
+    }
+
+    @Test
+    fun rewardChangesInvalidateConsentAndPurchasesNeverMove() = runBlocking {
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 10))
+        val before = requireNotNull(NumSparkDatabase.guestForImport(context, "a"))
+        guest.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
+        assertTrue(runCatching { NumSparkDatabase.forAccount(context, "a", before) }.isFailure)
+        guest.insertCreditedPurchase(com.example.data.local.CreditedPurchaseEntity("order", "pack", 0, 80))
+        val after = requireNotNull(NumSparkDatabase.guestForImport(context, "a"))
+        assertFalse(after.canMove)
+        assertTrue(runCatching { NumSparkDatabase.forAccount(context, "a", after) }.isFailure)
+        assertEquals("", guest.getProfileOnce()!!.ownerUid)
+    }
+
+    @Test
     fun aChangedGuestSaveRequiresFreshApproval() = runBlocking {
         val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
         guest.upsertProfile(UserProfileEntity(xp = 10))
-        val shown = requireNotNull(NumSparkDatabase.originalGuestForImport(context, "alice"))
-        guest.upsertProfile(shown.copy(xp = 20))
+        val shown = requireNotNull(NumSparkDatabase.guestForImport(context, "alice"))
+        guest.upsertProfile(shown.profile.copy(xp = 20))
         val result = runCatching { NumSparkDatabase.forAccount(context, "alice", shown) }
         assertTrue(result.exceptionOrNull() is IllegalStateException)
         assertEquals("", guest.getProfileOnce()!!.ownerUid)
-        assertEquals(20, NumSparkDatabase.originalGuestForImport(context, "alice")?.xp)
+        assertEquals(20, NumSparkDatabase.guestForImport(context, "alice")?.profile?.xp)
     }
 
     @Test
     fun keepingGuestSeparateSurvivesRestartAndAccountDeletion() = runBlocking {
         val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
         guest.upsertProfile(UserProfileEntity(displayName = "Sam", xp = 320, onboardingCompleted = true))
-        assertEquals(320, NumSparkDatabase.originalGuestForImport(context, "alice")?.xp)
+        assertEquals(320, NumSparkDatabase.guestForImport(context, "alice")?.profile?.xp)
         assertEquals("", guest.getProfileOnce()!!.ownerUid)
         val account = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
         assertEquals(0, account.getProfileOnce()!!.xp)
         NumSparkDatabase.clearCachedInstancesForTests()
         assertTrue(NumSparkDatabase.hasSavedGuestProgress(context))
-        assertEquals(null, NumSparkDatabase.originalGuestForImport(context, "bob"))
+        assertEquals(null, NumSparkDatabase.guestForImport(context, "bob"))
         NumSparkDatabase.handleDeletedCloudAccount(context, "alice")
         assertEquals(320, NumSparkDatabase.forAccount(context, null).numSparkDao().getProfileOnce()!!.xp)
         assertEquals(0, NumSparkDatabase.forAccount(context, "bob").numSparkDao().getProfileOnce()!!.xp)
@@ -253,7 +303,7 @@ class AccountDatabaseLifecycleTest {
     fun firstLoginClaimsOfflineSaveThenDeletingPrimaryPreservesGuestAndOtherUsers() = runBlocking {
         suspend fun dao(uid: String?) = NumSparkDatabase.forAccount(context, uid).numSparkDao()
         dao(null).upsertProfile(UserProfileEntity(xp = 420, onboardingCompleted = true))
-        val review = requireNotNull(NumSparkDatabase.originalGuestForImport(context, "alice"))
+        val review = requireNotNull(NumSparkDatabase.guestForImport(context, "alice"))
         NumSparkDatabase.forAccount(context, "alice", review)
         assertEquals(420, dao("alice").getProfileOnce()!!.xp)
         dao(null).upsertProfile(UserProfileEntity(xp = 91, onboardingCompleted = true))

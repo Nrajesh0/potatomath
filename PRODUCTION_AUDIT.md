@@ -4,6 +4,10 @@
 
 **Hold the public rollout pending Android and staging verification.** The findings below describe the original commit. The following changes are local and have not been deployed.
 
+## Account isolation follow-up · 13 December 2026
+
+Before rollout, run the Android unit and UI suites in GitHub and the account scenarios in worker/LAUNCH.md on disposable accounts. Include a Play 1.1.9 upgrade, a device transfer interrupted by network loss, and a developer preview restored on Play. Verify hidden rewards survive a Play sync and remain visible only to the owning developer account while unreleased. Existing backups need individual review before any correction.
+
 ## Follow-up fixes and verification
 
 - Home now returns directly to the Train screen from the other tabs. Added a Compose test that revisits Games after returning from each tab.

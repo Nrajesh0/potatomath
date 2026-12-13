@@ -181,6 +181,7 @@ fun CloudBackupConflictDialog(
                         xp = conflict.localProfile.xp,
                         bestStreak = conflict.localProfile.bestStreak,
                         coins = conflict.localProfile.sparkCoins,
+                        gems = conflict.localProfile.sparkGems,
                         modifier = Modifier.weight(1f)
                     )
                     SnapshotComparisonCard(
@@ -191,6 +192,7 @@ fun CloudBackupConflictDialog(
                         xp = conflict.cloudBackup.xp.toInt(),
                         bestStreak = conflict.cloudBackup.bestStreak.toInt(),
                         coins = conflict.cloudBackup.sparkCoins.toInt(),
+                        gems = conflict.cloudBackup.sparkGems.toInt(),
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -322,6 +324,7 @@ private fun SnapshotComparisonCard(
     xp: Int,
     bestStreak: Int,
     coins: Int,
+    gems: Int,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
@@ -369,7 +372,7 @@ private fun SnapshotComparisonCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Text(
-                text = "$coins coins",
+                text = "$coins coins · $gems gems",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

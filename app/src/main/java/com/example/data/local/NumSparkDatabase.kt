@@ -8,6 +8,9 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import java.security.MessageDigest
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.example.data.model.GameCatalog
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
@@ -316,62 +319,107 @@ abstract class NumSparkDatabase : RoomDatabase() {
         private fun accountKey(uid: String) = MessageDigest.getInstance("SHA-256")
             .digest(uid.toByteArray()).joinToString("") { "%02x".format(it) }
 
-        // Only the original, unassigned save is eligible. Once kept separate,
-        // later sign-ins must never claim it, including after a process restart.
         private const val PRIVATE_GUEST = "local:private_guest"
+        private val slotLock = Mutex()
 
-        suspend fun originalGuestForImport(context: Context, uid: String): UserProfileEntity? {
+        // Assign a whole Room database in one transaction. A signed-out player
+        // then gets a different slot. No copy/delete window or second claim.
+        private fun guestKey(index: Int) = if (index == 0) "guest" else "guest_$index"
+
+        private suspend fun ownedSlot(context: Context, uid: String): NumSparkDatabase? {
+            val key = accountKey(uid)
+            if (context.getDatabasePath("numspark_$key.db").exists()) {
+                val dedicated = accountDatabase(context, key)
+                if (dedicated.numSparkDao().getProfileOnce()?.ownerUid == uid) return dedicated
+            }
             val legacy = getInstance(context)
-            return legacy.withTransaction {
-                val dao = legacy.numSparkDao()
-                val profile = dao.getProfileOnce() ?: return@withTransaction null
-                if (profile.ownerUid.isNotBlank() || dao.isRewardKeyClaimed(PRIVATE_GUEST) ||
-                    context.getDatabasePath("numspark_${accountKey(uid)}.db").exists() ||
-                    !hasProgress(dao)) null else profile
+            if (legacy.numSparkDao().getProfileOnce()?.ownerUid == uid) return legacy
+            for (file in context.databaseList()) {
+                if (!file.matches(Regex("numspark_guest(_[0-9]+)?[.]db"))) continue
+                val slot = accountDatabase(context, file.removePrefix("numspark_").removeSuffix(".db"))
+                if (slot.numSparkDao().getProfileOnce()?.ownerUid == uid) return slot
+            }
+            return null
+        }
+
+        private suspend fun guestSlot(context: Context): NumSparkDatabase {
+            val legacy = getInstance(context)
+            if (legacy.numSparkDao().getProfileOnce()?.ownerUid.isNullOrBlank()) return legacy
+            var index = 0
+            while (true) {
+                val slot = accountDatabase(context, guestKey(index++))
+                if (slot.numSparkDao().getProfileOnce()?.ownerUid.isNullOrBlank()) return slot
             }
         }
 
-        suspend fun forAccount(
-            context: Context, uid: String?, approvedGuest: UserProfileEntity? = null
-        ): NumSparkDatabase {
+        private suspend fun review(slot: NumSparkDatabase, uid: String): GuestReview? {
+            val dao = slot.numSparkDao()
+            val profile = dao.getProfileOnce() ?: return null
+            if (profile.ownerUid.isNotBlank() || dao.isRewardKeyClaimed(PRIVATE_GUEST) || !hasProgress(dao)) return null
+            val ids = dao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
+            val tester = ids.any { it.startsWith("secret_unhide_") || it.startsWith("dev_grant_") || GameCatalog.isPreviewMascot(it) } ||
+                dao.getAllCurrencyEventsOnce().any { it.sourceType == "TESTER_COINS" }
+            val restricted = dao.getAllCreditedPurchasesOnce().isNotEmpty() ||
+                profile.purchasedCoinsSynced != 0 || profile.purchasedGemsSynced != 0
+            return GuestReview(uid, slot, profile, ids, tester, restricted)
+        }
+
+        internal suspend fun guestForImport(
+            context: Context, uid: String, compareExisting: Boolean = false
+        ): GuestReview? = slotLock.withLock {
+            val existing = ownedSlot(context, uid)
+            if (existing != null && !compareExisting) return@withLock null
+            val slot = guestSlot(context)
+            val candidate = slot.withTransaction { review(slot, uid) } ?: return@withLock null
+            if (existing == null) candidate else candidate.copy(existingLocal = existing.numSparkDao().getProfileOnce())
+        }
+
+        internal suspend fun forAccount(
+            context: Context, uid: String?, approvedGuest: GuestReview? = null
+        ): NumSparkDatabase = slotLock.withLock {
             require(uid == null || (uid.isNotBlank() && '/' !in uid))
-            // An existing account database takes priority over an unowned legacy slot.
-            val key = uid?.let(::accountKey)
-            if (key != null && context.getDatabasePath("numspark_${key}.db").exists()) {
-                val existing = accountDatabase(context, key)
-                if (existing.numSparkDao().getProfileOnce()?.ownerUid == uid) return existing
+            if (uid == null) {
+                require(approvedGuest == null)
+                return@withLock guestSlot(context)
             }
-            val legacy = getInstance(context)
-            val owner = legacy.withTransaction {
-                val dao = legacy.numSparkDao()
+            val existing = ownedSlot(context, uid)
+            if (existing != null) {
+                check(approvedGuest == null)
+                return@withLock existing
+            }
+            val slot = guestSlot(context)
+            val assigned = slot.withTransaction {
+                val dao = slot.numSparkDao()
                 val profile = dao.getProfileOnce()
-                if (uid == null || !profile?.ownerUid.isNullOrBlank()) {
-                    profile?.ownerUid.orEmpty()
-                } else if (approvedGuest != null) {
-                    check(profile == approvedGuest && !dao.isRewardKeyClaimed(PRIVATE_GUEST)) {
-                        "Guest progress changed. Review the save again."
+                check(profile?.ownerUid.isNullOrBlank())
+                when {
+                    approvedGuest != null -> {
+                        check(approvedGuest.canMove && approvedGuest == review(slot, uid)) {
+                            "Guest progress changed. Review the save again."
+                        }
+                        dao.upsertProfile(approvedGuest.profile.copy(ownerUid = uid))
+                        true
                     }
-                    dao.upsertProfile(approvedGuest.copy(ownerUid = uid))
-                    uid
-                } else if (profile == null && !dao.isRewardKeyClaimed(PRIVATE_GUEST) && !hasProgress(dao)) {
-                    dao.upsertProfile(UserProfileEntity(ownerUid = uid))
-                    uid
-                } else {
-                    dao.insertClaimedRewardKey(ClaimedRewardKeyEntity(PRIVATE_GUEST))
-                    ""
+                    slot === getInstance(context) && profile == null &&
+                        !dao.isRewardKeyClaimed(PRIVATE_GUEST) && !hasProgress(dao) -> {
+                        dao.upsertProfile(UserProfileEntity(ownerUid = uid))
+                        true
+                    }
+                    else -> {
+                        if (hasProgress(dao)) dao.insertClaimedRewardKey(ClaimedRewardKeyEntity(PRIVATE_GUEST))
+                        false
+                    }
                 }
             }
-            if (uid.orEmpty() == owner) return legacy
-            if (uid == null) return accountDatabase(context, "guest")
-
-            val account = accountDatabase(context, requireNotNull(key))
+            if (assigned) return@withLock slot
+            val account = accountDatabase(context, accountKey(uid))
             account.withTransaction {
                 val dao = account.numSparkDao()
                 val profile = dao.getProfileOnce() ?: UserProfileEntity()
                 check(profile.ownerUid.isBlank() || profile.ownerUid == uid)
                 if (profile.ownerUid.isBlank()) dao.upsertProfile(profile.copy(ownerUid = uid))
             }
-            return account
+            account
         }
 
         suspend fun hasSavedGuestProgress(context: Context): Boolean {
@@ -405,14 +453,9 @@ abstract class NumSparkDatabase : RoomDatabase() {
             overwriteExistingGuest: Boolean = false
         ) {
             if (deletedUid.isBlank()) return
-            val legacy = getInstance(context)
-            val legacyOwner = legacy.withTransaction {
-                legacy.numSparkDao().getProfileOnce()?.ownerUid.orEmpty()
-            }
-            val primary = legacyOwner == deletedUid
-            val account = if (primary) legacy else accountDatabase(context, accountKey(deletedUid))
-            if (account.numSparkDao().getProfileOnce()?.ownerUid != deletedUid) return
-            val clearedOwner = if (primary) RETIRED_SLOT else ""
+            val account = slotLock.withLock { ownedSlot(context, deletedUid) } ?: return
+            // Never recycle a former account slot as a transferable Guest save.
+            val clearedOwner = RETIRED_SLOT
             val guest = forAccount(context, null)
 
             if (eraseLocalData) {
@@ -486,9 +529,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
                     mistakes = snapshot.mistakes,
                     creditedPurchases = emptyList(),
                     currencyEvents = snapshot.currencyEvents,
-                    claimedRewardKeys = if (guest === legacy) {
-                        snapshot.claimedRewardKeys + ClaimedRewardKeyEntity(PRIVATE_GUEST)
-                    } else snapshot.claimedRewardKeys,
+                    claimedRewardKeys = snapshot.claimedRewardKeys.filterNot { it.claimKey == PRIVATE_GUEST } +
+                        ClaimedRewardKeyEntity(PRIVATE_GUEST),
                     expectedProfile = expectedGuest
                 ))
             }
@@ -521,4 +563,16 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
     }
+}
+
+internal data class GuestReview(
+    val targetUid: String,
+    val slot: NumSparkDatabase,
+    val profile: UserProfileEntity,
+    val rewards: Set<String>,
+    val hasTestRewards: Boolean,
+    val hasPurchases: Boolean,
+    val existingLocal: UserProfileEntity? = null
+) {
+    val canMove: Boolean get() = existingLocal == null && !hasPurchases && (!hasTestRewards || com.example.BuildConfig.DEVELOPER_FEATURES)
 }

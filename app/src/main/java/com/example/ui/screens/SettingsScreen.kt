@@ -141,6 +141,7 @@ fun SettingsScreen(
     onReplayGuidedTour: () -> Unit,
     onRedeemCode: (String) -> Unit,
     currentUser: FirebaseUser? = null,
+    backupPending: Boolean = false,
     isSyncing: Boolean = false,
     emailVerified: Boolean? = true,
     onSyncNow: () -> Unit = {},
@@ -306,7 +307,12 @@ fun SettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = if (currentUser != null) "CLOUD SYNCED" else "CLOUD PROFILE",
+                                        text = when {
+                                            currentUser == null -> "GUEST · ON THIS DEVICE"
+                                            isSyncing -> "SYNCING…"
+                                            backupPending -> "SYNC PENDING"
+                                            else -> "CLOUD SYNCED"
+                                        },
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 10.sp,
@@ -589,7 +595,8 @@ fun SettingsScreen(
                     val cloudValue = when {
                         currentUser == null -> "Sign in to sync"
                         isSyncing -> "Syncing..."
-                        else -> currentUser.email ?: "Synced"
+                        backupPending -> "Sync pending"
+                        else -> currentUser.email ?: "Signed in"
                     }
                     SettingsValueRow(
                         icon = Icons.Rounded.Backup,
@@ -1133,7 +1140,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "Redeem Promo Code",
+                                    text = "Redeem developer code",
                                     style = MaterialTheme.typography.titleLarge.copy(
                                         fontFamily = NunitoFontFamily,
                                         fontWeight = FontWeight.ExtraBold
@@ -1141,7 +1148,8 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = "Enter a developer or early tester code.",
+                                    text = if (currentUser == null) "Playing as Guest. Test rewards stay on this phone unless you move this save to a new test account."
+                                    else "Rewards go to ${currentUser.email ?: "this account"} and may sync to other test installations. Switching accounts won’t move them.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

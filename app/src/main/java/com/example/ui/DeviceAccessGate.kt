@@ -5,6 +5,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.ui.semantics.Role
+import com.example.data.local.GuestReview
+import com.example.cloud.UserCloudBackup
+import com.example.data.model.GameCatalog
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.tasks.await
 import com.example.data.local.NumSparkDatabase
 import com.example.data.local.UserProfileEntity
 import kotlinx.coroutines.Dispatchers
@@ -43,33 +48,61 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
     }
     val uid = user.uid
     val appContext = LocalContext.current.applicationContext
-    var guest by remember(uid) { mutableStateOf<UserProfileEntity?>(null) }
+    var guest by remember(uid) { mutableStateOf<GuestReview?>(null) }
+    var cloudSave by remember(uid) { mutableStateOf<UserCloudBackup?>(null) }
+    var switched by remember(uid) { mutableStateOf(false) }
     var importGuest by remember(uid) { mutableStateOf<Boolean?>(null) }
     var access by remember(uid) { mutableStateOf<DeviceAccess>(DeviceAccess.Checking) }
     var attempt by remember(uid) { mutableIntStateOf(0) }
     var consent by remember(uid) { mutableStateOf<String?>(null) }
     LaunchedEffect(uid, attempt) {
         access = try {
-            if (importGuest == null) {
-                guest = withContext(Dispatchers.IO) { NumSparkDatabase.originalGuestForImport(appContext, uid) }
-                if (guest != null) return@LaunchedEffect
-            }
             val cached = DeviceSession.cached(uid, user.metadata?.lastSignInTimestamp ?: 0L)
             val decision = cached ?: withTimeoutOrNull(20_000L) {
                 DeviceSession.claim(uid, consent)
             } ?: DeviceAccess.Retry
-            if (decision is DeviceAccess.Active && guest != null) {
-                // Commit the reviewed choice only after the transfer succeeds.
-                withContext(Dispatchers.IO) {
+            if (decision is DeviceAccess.Active) {
+                if (consent != null) switched = true
+                consent = null
+                val reviewed = guest
+                val candidate = reviewed ?: withContext(Dispatchers.IO) {
+                    NumSparkDatabase.guestForImport(appContext, uid, compareExisting = cached == null || switched)
+                }
+                if (candidate != null) {
+                    // Never interpret a failed read, offline cache or a pending write as a new account.
+                    val db = FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+                    val account = withTimeoutOrNull(20_000L) {
+                        db.collection("users").document(uid).get(Source.SERVER).await()
+                    } ?: error("Could not verify account")
+                    check(!account.metadata.hasPendingWrites() && !account.metadata.isFromCache)
+                    check(account.getBoolean("deletingAccount") != true)
                     check(Firebase.auth.currentUser?.uid == uid)
-                    NumSparkDatabase.forAccount(appContext, uid, guest.takeIf { importGuest == true })
+                    val cloud = if (account.exists()) requireNotNull(account.toObject(UserCloudBackup::class.java)) else null
+                    if (importGuest == null || (importGuest == true && cloud != null)) {
+                        cloudSave = cloud
+                        guest = candidate
+                        importGuest = null
+                        return@LaunchedEffect
+                    }
+                    val move = importGuest == true
+                    check(!move || (candidate.canMove && cloud == null))
+                    AccountRequests.serial {
+                        withContext(Dispatchers.IO) {
+                            check(Firebase.auth.currentUser?.uid == uid)
+                            NumSparkDatabase.forAccount(appContext, uid, candidate.takeIf { move })
+                        }
+                    }
                 }
             }
             decision
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: WorkerApiException) {
-            if (error.code == "unauthenticated") DeviceAccess.Reauthenticate else DeviceAccess.Retry
+            when (error.code) {
+                "unauthenticated" -> DeviceAccess.Reauthenticate
+                "not-found", "internal" -> DeviceAccess.ServiceUnavailable
+                else -> DeviceAccess.Retry
+            }
         } catch (_: Exception) {
             importGuest = null
             guest = null
@@ -102,7 +135,9 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
     val review = guest
     if (review != null && importGuest == null && current == DeviceAccess.Checking) {
         NumSparkTheme {
-            GuestSaveChoice(review, user.email, onChoose = { move ->
+            GuestSaveChoice(review.profile, user.email, cloud = cloudSave,
+                existingLocal = review.existingLocal, guestRewards = review.rewards, canMove = review.canMove, switched = switched,
+                hasTestRewards = review.hasTestRewards, onChoose = { move ->
                 if (importGuest == null) {
                     importGuest = move
                     attempt++
@@ -150,7 +185,7 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
         return
     }
     NumSparkTheme {
-        DeviceAccessPrompt(current, user.email, guestChoice = importGuest, onContinue = {
+        DeviceAccessPrompt(current, user.email, onContinue = {
             if (access == current) {
                 consent = (current as? DeviceAccess.Confirm)?.generation
                 access = DeviceAccess.Checking
@@ -162,13 +197,14 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
 
 @Composable
 internal fun DeviceAccessPrompt(
-    state: DeviceAccess, email: String?, onContinue: () -> Unit, onCancel: () -> Unit, guestChoice: Boolean? = null
+    state: DeviceAccess, email: String?, onContinue: () -> Unit, onCancel: () -> Unit
 ) {
     val checking = state == DeviceAccess.Checking
     val confirm = state is DeviceAccess.Confirm
     BackHandler(enabled = !checking, onBack = onCancel)
     val title = when (state) {
         is DeviceAccess.Confirm -> "Switch to this device?"
+        DeviceAccess.ServiceUnavailable -> "Device checks are unavailable"
         DeviceAccess.Retry -> "Couldn’t check this device"
         DeviceAccess.Reauthenticate -> "Please sign in again"
         DeviceAccess.Deleting -> "Account deletion in progress"
@@ -187,17 +223,15 @@ internal fun DeviceAccessPrompt(
                         is DeviceAccess.Confirm -> {
                             Text("This account was last linked to another device. Continuing signs it out when it connects and checks your cloud backup here.")
                             Text("Unsynced progress stays on the other device. To bring it over, cancel and sync there first.", style = MaterialTheme.typography.bodyMedium)
-                            if (guestChoice != null) {
-                                Text(if (guestChoice) "Switching also moves this phone’s Guest progress into the account."
-                                    else "Guest progress will stay separate on this phone.")
-                            }
+                            Text("Guest progress stays separate. If you cancel sign-in after switching, the previous device stays signed out.")
                         }
-                        DeviceAccess.Retry -> Text("Check your connection and try again. If a transfer was interrupted, we’ll check which device is active.")
+                        DeviceAccess.ServiceUnavailable -> Text("Our server couldn’t check this device. Try again later. You don’t need to reinstall. Returning to Guest signs you out.")
+                        DeviceAccess.Retry -> Text("We couldn’t verify your save. Reconnect and try again. Returning to Guest signs you out without deleting your progress.")
                         DeviceAccess.Reauthenticate -> Text("We need a fresh sign-in to confirm the switch. Your local progress is still on this phone.")
                         DeviceAccess.Deleting -> Text("This account can’t switch devices while its cloud data is being removed.")
                         else -> Unit
                     }
-                    if (confirm || state == DeviceAccess.Retry) {
+                    if (confirm || state == DeviceAccess.Retry || state == DeviceAccess.ServiceUnavailable) {
                         Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().testTag("device_continue")) {
                             Text(if (confirm) "Continue on this device" else "Try again")
                         }
@@ -218,9 +252,16 @@ internal fun GuestSaveChoice(
     profile: UserProfileEntity,
     email: String?,
     onChoose: (Boolean) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    cloud: UserCloudBackup? = null,
+    existingLocal: UserProfileEntity? = null,
+    guestRewards: Set<String> = emptySet(),
+    canMove: Boolean = true,
+    switched: Boolean = false,
+    hasTestRewards: Boolean = false
 ) {
-    var move by remember(profile, email) { mutableStateOf(false) }
+    val hasAccountSave = cloud != null || existingLocal != null
+    var move by remember(profile, email, hasAccountSave) { mutableStateOf(false) }
     BackHandler(onBack = onCancel)
     Surface(Modifier.fillMaxSize()) {
         Column(
@@ -228,15 +269,33 @@ internal fun GuestSaveChoice(
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text("Guest progress found", style = MaterialTheme.typography.headlineMedium)
+            Column(Modifier.widthIn(max = 440.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) choice@{
+                Text(if (hasAccountSave) "Two saves found" else "Guest progress found",
+                    style = MaterialTheme.typography.headlineMedium)
                 Text("Signing in to ${email ?: "your account"}")
-                Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(profile.displayName, style = MaterialTheme.typography.titleMedium)
-                        Text("Level ${profile.level} · ${profile.xp} XP · ${profile.totalSolved} solved")
-                    }
+                if (switched) Text("You switched to this device. Canceling won’t reconnect your previous device.")
+                SaveSummary("Guest · ${profile.displayName}", profile.level, profile.xp, profile.sparkCoins,
+                    profile.sparkGems, profile.currentStreak, guestRewards)
+                if (cloud != null) {
+                    SaveSummary("Account · ${cloud.displayName}", cloud.level, cloud.xp, cloud.sparkCoins,
+                        cloud.sparkGems, cloud.currentStreak, cloud.unlockedRewardIds)
                 }
+                if (cloud == null && existingLocal != null) {
+                    Text("Account on this phone · Level ${existingLocal.level} · ${existingLocal.xp} XP")
+                }
+                if (hasAccountSave || !canMove) {
+                    Text(if (hasAccountSave) "This account already has a save. Your Guest progress, companions and balances will stay separate on this phone."
+                        else "This Guest save contains items that can’t move to this account. It will stay on this phone.")
+                    Text("Sign out to play as Guest again. Guest progress has no cloud backup.")
+                    Button(onClick = { onChoose(false) }, modifier = Modifier.fillMaxWidth().testTag("guest_continue")) {
+                        Text("Continue with my account")
+                    }
+                    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("guest_cancel")) {
+                        Text("Return to Guest")
+                    }
+                    return@choice
+                }
+                if (hasTestRewards) Text("This save includes developer rewards. Move it only to your own test account.")
                 Text("Is this your progress?", style = MaterialTheme.typography.titleMedium)
                 Column(Modifier.selectableGroup(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (link in listOf(false, true)) {
@@ -261,7 +320,7 @@ internal fun GuestSaveChoice(
                         }
                     }
                 }
-                Text(if (move) "You may need to choose between saves. Coin and gem balances won’t be added together."
+                Text(if (move) "This moves the whole save once. Guest will start fresh. Rewards are checked when you sync."
                     else "You won’t be asked to import this Guest save again.", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { onChoose(move) }, modifier = Modifier.fillMaxWidth().testTag("guest_continue")) {
                     Text(if (move) "Continue and move progress" else "Continue with separate saves")
@@ -270,6 +329,22 @@ internal fun GuestSaveChoice(
                     Text("Cancel sign-in")
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SaveSummary(
+    title: String, level: Number, xp: Number, coins: Number, gems: Number,
+    streak: Number, rewards: Collection<String>
+) {
+    val count = GameCatalog.mascots.count { (it.id == "mascot_pip" || it.id in rewards) && GameCatalog.isMascotEnabled(it.id) }
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text("Level $level · $xp XP · $streak days in a row")
+            Text("$coins coins · $gems gems")
+            Text(if (count == 1) "1 companion" else "$count companions")
         }
     }
 }

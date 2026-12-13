@@ -14,6 +14,7 @@ internal sealed interface DeviceAccess {
     data class Active(val generation: String) : DeviceAccess
     data class Confirm(val generation: String) : DeviceAccess
     data object Retry : DeviceAccess
+    data object ServiceUnavailable : DeviceAccess
     data object Reauthenticate : DeviceAccess
     data object Moved : DeviceAccess
     data object Deleting : DeviceAccess
