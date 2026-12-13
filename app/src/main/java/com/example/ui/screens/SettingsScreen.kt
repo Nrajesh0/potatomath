@@ -1173,7 +1173,7 @@ fun SettingsScreen(
                                 )
                                 Text(
                                     text = if (currentUser == null) "Playing as Guest. Test rewards stay on this phone unless you move this save to a new test account."
-                                    else "Rewards go to ${currentUser.email ?: "this account"} and may sync to other test installations. Switching accounts won’t move them.",
+                                    else "Rewards go to ${currentUser.email ?: "this account"} and sync only for approved testers. Test companions stay in developer builds.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

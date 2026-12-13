@@ -1028,6 +1028,16 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun playCreditDoesNotRestoreSpentStarterCoins() = runBlocking {
+        repo.ensureInitialized()
+        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 40))
+        assertTrue(repo.applyVerifiedPlayPurchase("legacy_credit", "pack_gems_starter", 0, 80, 100, 80, 0, 80))
+        assertEquals(40, dao.currentProfile().sparkCoins)
+        assertEquals(60, dao.currentProfile().spentCoins)
+        assertEquals(80, dao.currentProfile().sparkGems)
+    }
+
+    @Test
     fun applyVerifiedPlayPurchase_isIdempotentAndReconcilesWithServerBalance() = runBlocking {
         repo.ensureInitialized()
         dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 250, sparkGems = 15))
@@ -1716,6 +1726,19 @@ class NumSparkRepositoryTest {
         assertTrue(repo.completeExamLesson("exam_levelup_test", rewardCoins = 25, rewardXp = 1))
         assertEquals(lessonNextLevel, dao.currentProfile().level)
         assertEquals(25 + 50, dao.currentProfile().sparkCoins)
+    }
+
+    @Test
+    fun warmupAndLessonReplayAreOncePerDay() = runBlocking {
+        repo.ensureInitialized()
+        assertTrue(repo.grantTrainingBonus(81, 102, 1, 3))
+        assertFalse(repo.grantTrainingBonus(81, 102, 1, 3))
+        assertTrue(repo.completeExamLesson("trick_scale25", 25, 40))
+        assertFalse(repo.completeExamLesson("trick_scale25", 25, 40))
+        val before = dao.currentProfile()
+        repo.completeExamLesson("trick_scale25", 25, 40)
+        assertEquals(before, dao.currentProfile())
+        assertEquals(1, repo.pendingCurrencyEvents().count { it.sourceType == "EXAM_LESSON_REPLAY" })
     }
 
     @Test

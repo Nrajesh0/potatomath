@@ -2,7 +2,7 @@ import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
 import {
-  DAILY_MEDAL_BONUSES,
+  DAILY_MEDAL_BONUSES, MASCOT_COSTS, REWARD_COSTS, BOT_REWARD_COINS,
   IncomingCurrencyEvent,
   PACK_REWARDS,
   RECENT_AUTH_MAX_AGE_SECONDS,
@@ -32,7 +32,7 @@ import {
 import {
   deleteFirebaseAuthUser,
   getPlayProductPurchase,
-  listPlayVoidedPurchases,
+  listPlayVoidedPurchases, PlayQueryError, reviewOrder,
 } from "./playApi";
 import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
@@ -84,8 +84,17 @@ export async function enforceRateLimit(
   const now = Date.now();
   await db.runTransaction(async (tx) => {
     const [snap, account] = await tx.getAll(ratePath, `users/${uid}`);
-    if (!allowWhileDeleting && account.data()?.deletingAccount === true) {
-      throw new ApiError("failed-precondition", "Account deletion is in progress.");
+    if (account.data()?.deletingAccount === true) {
+      if (!allowWhileDeleting) throw new ApiError("failed-precondition", "Account deletion is in progress.");
+      // Never recreate a child collection after cleanup. These counters are
+      // purged with the deletion lock, including after a lost response.
+      const field = fnName === "claimDevice" ? "deletingClaimRate" : "deletingRetryRate";
+      const previous = account.data()?.[field] as DocData | undefined;
+      const fresh = previous && now - Number(previous.windowStartMs) < windowMs;
+      const count = fresh ? Number(previous.count) : 0;
+      if (count >= maxRequests) throw new ApiError("resource-exhausted", "Too many requests right now. Please wait a moment and try again.");
+      tx.update(`users/${uid}`, { [field]: { windowStartMs: fresh ? previous.windowStartMs : now, count: count + 1 } });
+      return;
     }
     const data = snap.exists ? snap.data() : undefined;
     const windowStartMs = Number(data?.windowStartMs ?? 0);
@@ -209,7 +218,10 @@ function revokePlayPurchaseInTx(
       ({ heldCoins, heldGems } = holds);
       sparkCoins = Math.max(0, rawCoins);
       sparkGems = Math.max(0, rawGems);
-      heldReason = holds.heldReason;
+      heldReason = holds.heldReason ||
+        ((holds.refundDebtCoins > 0 || holds.refundDebtGems > 0)
+          ? "A refunded purchase exceeded your remaining balance. Keep practicing to cover the shortfall."
+          : "");
 
       const refund = {
         refunded: fullyRefunded,
@@ -871,6 +883,8 @@ export async function handleSyncCloudWallet(
       !/^[A-Z_]{1,48}$/.test(sourceType) ||
       sourceId.length > 128 ||
       ![coinsDelta, gemsDelta, epochDay, createdAtMillis].every(Number.isSafeInteger) ||
+      coinsDelta > 1_000_000 ||
+      gemsDelta > 1_000_000 ||
       parsedEvents.some(event => event.eventId === eventId)
     ) {
       throw new ApiError("invalid-argument", "Invalid or duplicate wallet event.");
@@ -905,7 +919,8 @@ export async function handleSyncCloudWallet(
     if (profile?.deletingAccount === true) {
       throw new ApiError("failed-precondition", "Account deletion is in progress.");
     }
-    if (data.backupVersion !== undefined && profile?.syncVersion !== data.backupVersion) {
+    if ((parsedEvents.length > 0 && profile?.syncVersion != null && data.backupVersion == null) ||
+        (data.backupVersion !== undefined && profile?.syncVersion !== data.backupVersion)) {
       throw new ApiError("failed-precondition", "Backup changed before wallet verification. Sync again.");
     }
     const snapshotId = String(profile?.backupSnapshotId ?? "");
@@ -923,9 +938,18 @@ export async function handleSyncCloudWallet(
 
     const fallbackDays = new Set(
       orderedEvents
-        .filter((ev) => SESSION_EVIDENCE_SOURCES.has(ev.sourceType) && !ev.metadata.sessionTimestamp)
+        .filter((ev) => {
+          if (!SESSION_EVIDENCE_SOURCES.has(ev.sourceType) || ev.metadata.sessionTimestamp) return false;
+          const utcDay = Math.floor(ev.createdAtMillis / 86_400_000);
+          return Number.isSafeInteger(ev.epochDay) &&
+            Math.abs(ev.epochDay - utcDay) <= 1 &&
+            ev.createdAtMillis <= Date.now() + 86_400_000;
+        })
         .map((ev) => ev.epochDay)
     );
+    if (fallbackDays.size > 10) {
+      throw new ApiError("invalid-argument", "Split older session records into smaller batches.");
+    }
     const fallbackSessions = new Map<number, DocData[]>();
     for (const day of fallbackDays) {
       const saved = await tx.query(`${backupPath}/sessions`, [{ field: "epochDay", op: "EQUAL", value: day }], 500);
@@ -938,6 +962,19 @@ export async function handleSyncCloudWallet(
     const eventPaths = new Set<string>();
     const claimPaths = new Set<string>();
 
+    // Tester grants never enter the Play inventory. Authorization is server-side.
+    const tester = testerCoinUids.split(",").some(id => id.trim() === uid && uid !== "");
+    const testIds = new Set<string>(Array.isArray(profile?.testerRewardIds) ? profile.testerRewardIds as string[] : []);
+    const testMarkers = new Set(["dev_grant_freya", "dev_grant_freya_extras",
+      "secret_unhide_limited_2", "secret_unhide_limited_3", "secret_unhide_limited_4"]);
+    if (tester && Array.isArray(data.testerRewardIds) && profile?.syncVersion != null && data.backupVersion === profile.syncVersion) {
+      for (const id of data.testerRewardIds.slice(0,300)) {
+        if (typeof id === "string" && (testMarkers.has(id) || Object.hasOwn(MASCOT_COSTS,id) ||
+            Object.hasOwn(REWARD_COSTS,id))) testIds.add(id);
+      }
+    }
+    const eligible = new Set(Array.isArray(profile?.unlockedRewardIds) ? profile.unlockedRewardIds : []);
+    if (tester) for (const id of testIds) eligible.add(id);
     const evaluatedList = orderedEvents.map((ev) => {
       if (ev.sourceType === "TESTER_COINS") {
         const authorized = testerCoinUids.split(",").some(id => id.trim() === uid && uid !== "");
@@ -949,14 +986,20 @@ export async function handleSyncCloudWallet(
         return { ev: { ...ev, claimKey: null }, evalRes };
       }
       const price = evaluateIncomingEvent(ev);
+      // A session can follow a purchase in the same offline batch. Check actual
+      // ownership again after processing the earlier spend, before paying out.
+      if (price.valid && ev.direction === "SPEND" && ev.sourceType === "MASCOT_PURCHASE") {
+        eligible.add(ev.sourceId);
+      }
       const activity = price.valid
-        ? validateActivity(ev, profileSnapshot.data(), evidence, fallbackSessions.get(ev.epochDay) ?? [])
+        ? validateActivity(ev, { ...profile, unlockedRewardIds: [...eligible] }, evidence, fallbackSessions.get(ev.epochDay) ?? [])
         : { claimKey: null };
+      const extraClaimKey = price.extraClaimKey ?? activity.extraClaimKey;
       return {
         ev: { ...ev, claimKey: activity.claimKey },
         evalRes: activity.reason
           ? { valid: false, heldReason: activity.reason, serverCoins: 0, serverGems: 0 }
-          : price,
+          : { ...price, ...(extraClaimKey ? { extraClaimKey } : {}) },
       };
     });
 
@@ -964,6 +1007,12 @@ export async function handleSyncCloudWallet(
       eventPaths.add(`${userPath}/currency_events/${await safeFirestoreDocId(ev.eventId)}`);
       if (ev.claimKey) {
         claimPaths.add(`${userPath}/claimed_rewards/${await safeFirestoreDocId(ev.claimKey)}`);
+      }
+      if (ev.sourceType === "BOT_DAILY_WIN" && evalRes.valid) {
+        for (const bot of Object.keys(BOT_REWARD_COINS)) {
+          const key = await safeFirestoreDocId(`bot_daily:${ev.epochDay}:${bot}`);
+          claimPaths.add(`${userPath}/claimed_rewards/${key}`);
+        }
       }
       if (ev.sourceType === "DAILY_CHALLENGE_MEDAL") {
         for (const medal of Object.keys(DAILY_MEDAL_BONUSES)) {
@@ -1042,6 +1091,11 @@ export async function handleSyncCloudWallet(
     let transferredGems = sameTransferDay ? Number(uData?.offlineTransferGems ?? 0) : 0;
     let streakFreezes = Math.max(0, Math.floor(Number(uData?.streakFreezes ?? 1)));
     let prestigeStars = Math.max(0, Math.floor(Number(uData?.prestigeStars ?? 0)));
+    let trainingSolvedClaimed = Math.max(0, Math.floor(Number(uData?.trainingSolvedClaimed ?? 0)));
+    let trainingSolvedUpdated = false;
+    let inventoryChanged = false;
+    let streakFreezeChanged = false;
+    let prestigeStarChanged = false;
     const unlockedSet = new Set<string>(
       Array.isArray(uData?.unlockedRewardIds) ? (uData!.unlockedRewardIds as string[]) : []
     );
@@ -1117,6 +1171,8 @@ export async function handleSyncCloudWallet(
       const gDelta = Math.max(0, Math.floor(Number(revData.gemsDelta ?? 0)));
       if (!(cDelta > 0 && spentCoins > 100 + purchasedCoins + earnedCoins + Number(uData.refundDebtCoins ?? 0)) &&
           !(gDelta > 0 && spentGems > purchasedGems + earnedGems + Number(uData.refundDebtGems ?? 0))) continue;
+      if ((revData.sourceType === "STREAK_FREEZE_BUY" && streakFreezes === 0) ||
+          (revData.sourceType === "PRESTIGE_STAR_BUY" && prestigeStars === 0)) continue;
       spentCoins = Math.max(0, spentCoins - cDelta);
       spentGems = Math.max(0, spentGems - gDelta);
       activeSpendMap.delete(docId);
@@ -1164,7 +1220,10 @@ export async function handleSyncCloudWallet(
         continue;
       }
 
-      if (!evalRes.valid) {
+      const mascot = String(ev.metadata.mascotId ?? "mascot_pip").trim();
+      const missingMascot = ev.sourceType === "SESSION" && mascot !== "mascot_pip" &&
+        !unlockedSet.has(mascot) && !(tester && testIds.has(mascot));
+      if (!evalRes.valid || missingMascot) {
         if (ev.direction === "EARN") {
           heldCoins += Math.max(0, ev.coinsDelta);
           heldGems += Math.max(0, ev.gemsDelta);
@@ -1242,6 +1301,13 @@ export async function handleSyncCloudWallet(
         evalRes.extraClaimKey && (await isClaimUsed(evalRes.extraClaimKey))
       );
 
+      if (ev.sourceType === "BOT_DAILY_WIN") {
+        const wins = await Promise.all(Object.keys(BOT_REWARD_COINS).map(bot =>
+          isClaimUsed(`bot_daily:${ev.epochDay}:${bot}`)));
+        if (wins.filter(Boolean).length >= 3) {
+          finalServerCoins = Math.max(8, Math.round(BOT_REWARD_COINS[ev.sourceId] * 0.2));
+        }
+      }
       if (ev.sourceType === "DAILY_CHALLENGE_MEDAL") {
         let previous = 0;
         for (const [medal, reward] of Object.entries(DAILY_MEDAL_BONUSES)) {
@@ -1268,7 +1334,7 @@ export async function handleSyncCloudWallet(
       }
 
       if (existingExtraClaim) {
-        if (ev.sourceType === "LEVEL_UP_BONUS") {
+        if (ev.sourceType === "LEVEL_UP_BONUS" || ev.sourceType === "BOT_DAILY_WIN") {
           tx.create(evPath, {
             userId: uid,
             eventId: ev.eventId,
@@ -1283,12 +1349,12 @@ export async function handleSyncCloudWallet(
             epochDay: ev.epochDay,
             createdAtMillis: ev.createdAtMillis,
             syncStatus: "HELD",
-            heldReason: "Duplicate 5-level gem milestone blocked.",
+            heldReason: "This milestone or match was already rewarded.",
             recordedAt: SERVER_TIMESTAMP,
           });
           heldCoins += Math.max(0, ev.coinsDelta);
           heldGems += Math.max(0, ev.gemsDelta);
-          heldReason = "Duplicate 5-level gem milestone blocked.";
+          heldReason = "This milestone or match was already rewarded.";
           heldEventIds.push(ev.eventId);
           continue;
         } else {
@@ -1311,6 +1377,35 @@ export async function handleSyncCloudWallet(
         // Authorized test grants are separate from the daily practice allowance.
         earnedCoins += finalServerCoins;
       } else if (ev.direction === "EARN") {
+        if (ev.sourceType === "TRAINING_BONUS" && Number(ev.metadata.workoutStepBit ?? 0) !== 3) {
+          const solvedCount = Math.max(0, Math.floor(Number(ev.metadata.solvedCount ?? 0)));
+          const totalSolvedCap = Math.max(0, Math.floor(Number(uData?.totalSolved ?? 0)));
+          if (trainingSolvedClaimed + solvedCount > totalSolvedCap) {
+            heldCoins += Math.max(0, ev.coinsDelta);
+            heldReason = "Training bonus exceeded backed-up solved count.";
+            tx.create(evPath, {
+              userId: uid,
+              eventId: ev.eventId,
+              direction: ev.direction,
+              sourceType: ev.sourceType,
+              sourceId: ev.sourceId,
+              claimKey: ev.claimKey,
+              coinsDelta: ev.coinsDelta,
+              gemsDelta: ev.gemsDelta,
+              serverCoinsDelta: 0,
+              serverGemsDelta: 0,
+              epochDay: ev.epochDay,
+              createdAtMillis: ev.createdAtMillis,
+              syncStatus: "HELD",
+              heldReason,
+              recordedAt: SERVER_TIMESTAMP,
+            });
+            heldEventIds.push(ev.eventId);
+            continue;
+          }
+          trainingSolvedClaimed += solvedCount;
+          trainingSolvedUpdated = true;
+        }
         const capped = limitOfflineTransfer(finalServerCoins, finalServerGems, transferredCoins, transferredGems);
         const hitTransferLimit = capped.coins < finalServerCoins || capped.gems < finalServerGems;
         finalServerCoins = capped.coins;
@@ -1328,9 +1423,25 @@ export async function handleSyncCloudWallet(
         }
         earnedCoins += finalServerCoins;
         earnedGems += finalServerGems;
+        if (ev.sourceType === "STREAK_MILESTONE" && Number(ev.sourceId) === 30) {
+          streakFreezes = Math.min(2, streakFreezes + 1);
+          streakFreezeChanged = true;
+        }
       } else {
         spentCoins += finalServerCoins;
         spentGems += finalServerGems;
+        if (ev.sourceType === "MASCOT_PURCHASE" || ev.sourceType === "REWARD_PURCHASE") {
+          unlockedSet.add(ev.sourceId);
+          if (ev.sourceId === "mascot_frost_queen") unlockedSet.add("fx_frost_blizzard");
+          inventoryChanged = true;
+        }
+        if (ev.sourceType === "STREAK_FREEZE_BUY") {
+          streakFreezes = Math.min(2, streakFreezes + 1);
+          streakFreezeChanged = true;
+        } else if (ev.sourceType === "PRESTIGE_STAR_BUY") {
+          prestigeStars = Math.min(5000, prestigeStars + 1);
+          prestigeStarChanged = true;
+        }
         if (ev.sourceType !== "LEGACY_SPEND") {
           activeSpendMap.set(docId, {
             eventId: ev.eventId,
@@ -1388,14 +1499,17 @@ export async function handleSyncCloudWallet(
     const maxSpendableGems = purchasedGems + earnedGems;
     const overspendCoins = Math.max(0, spentCoins - maxSpendableCoins);
     const overspendGems = Math.max(0, spentGems - maxSpendableGems);
-    const overspendConflict = overspendCoins > 0 || overspendGems > 0;
+
     const nextSparkCoins = Math.max(0, maxSpendableCoins - spentCoins);
     const nextSparkGems = Math.max(0, maxSpendableGems - spentGems);
 
     const holds = settleHolds({ ...uData, heldCoins, heldGems, heldReason },
       maxSpendableCoins - spentCoins, maxSpendableGems - spentGems);
     ({ heldCoins, heldGems, heldReason } = holds);
-    if ((overspendCoins > holds.refundDebtCoins || overspendGems > holds.refundDebtGems) && !heldReason) {
+    heldCoins = Math.min(100_000_000, heldCoins);
+    heldGems = Math.min(10_000_000, heldGems);
+    const overspendConflict = holds.pendingSpendConflict;
+    if (overspendConflict && !heldReason) {
       heldReason = "Recent spending exceeded your balance. Choose which unlocks to return.";
     }
 
@@ -1420,11 +1534,13 @@ export async function handleSyncCloudWallet(
       offlineTransferGems: transferredGems,
       updatedAt: SERVER_TIMESTAMP,
     };
-    if (revokedRewardIds.length > 0) {
+    if (tester && testIds.size > 0) userPatch.testerRewardIds = [...testIds].slice(0,300);
+    if (inventoryChanged || revokedRewardIds.length > 0) {
       userPatch.unlockedRewardIds = Array.from(unlockedSet).slice(0, 300);
     }
-    if (streakFreezeRefundCount > 0) userPatch.streakFreezes = streakFreezes;
-    if (prestigeStarRefundCount > 0) userPatch.prestigeStars = prestigeStars;
+    if (streakFreezeRefundCount > 0 || streakFreezeChanged) userPatch.streakFreezes = streakFreezes;
+    if (prestigeStarRefundCount > 0 || prestigeStarChanged) userPatch.prestigeStars = prestigeStars;
+    if (trainingSolvedUpdated) userPatch.trainingSolvedClaimed = trainingSolvedClaimed;
 
     // A rollback removes cloud inventory. Invalidate stale device uploads as
     // well as the active staged snapshot's pointer version in the same commit.
@@ -1453,6 +1569,8 @@ export async function handleSyncCloudWallet(
 
     const conflictingEvents = overspendConflict
       ? Array.from(activeSpendMap.values())
+          .filter(e => (e.sourceType !== "STREAK_FREEZE_BUY" || streakFreezes > 0) &&
+                       (e.sourceType !== "PRESTIGE_STAR_BUY" || prestigeStars > 0))
           .filter(e => (overspendCoins > holds.refundDebtCoins && e.coinsDelta > 0) || (overspendGems > holds.refundDebtGems && e.gemsDelta > 0))
           .sort((a, b) => b.createdAtMillis - a.createdAtMillis)
           .slice(0, 30)
@@ -1579,7 +1697,14 @@ export async function advanceAccountDeletion(
     return { deleted: true, continuationRequired: false };
   } catch (err) {
     console.error("Account deletion job will retry", { phase: purgeAfter > 0 ? "purge" : "cleanup" });
-    // The lease expires even when the failure prevents another database write.
+    // Yield the next cron slot to other due accounts. Never resurrect a
+    // completed job or overwrite a newer lease.
+    await db.runTransaction(async tx => {
+      const current = (await tx.get(jobPath)).data();
+      if (current?.nextAttemptMillis !== now + DELETION_LEASE_MS) return;
+      const attempts = Number(current.attempts ?? 0) + 1;
+      tx.update(jobPath, { attempts, nextAttemptMillis: Date.now() + Math.min(360, 15 * 2 ** Math.min(attempts - 1, 5)) * 60000 });
+    }).catch(() => undefined);
     throw err;
   }
 }
@@ -1727,13 +1852,14 @@ async function runRefundRetryJobs(env: Env, db: FirestoreRestClient, getToken: (
       await reconcileVoidedPurchase(env, db, accessToken, tokenHash, String(data.purchaseToken),
         Number(data.voidedMillis), data.partial === true, token.data());
       await db.deleteDocs([job.path]);
-    } catch {
+    } catch (error) {
       const attempts = Number(data.attempts ?? 0) + 1;
-      const nextAttemptMillis = Date.now() + Math.min(24 * 60, 10 * 2 ** Math.min(attempts, 8)) * 60_000;
+      const needsReview = reviewOrder(error, attempts);
+      const nextAttemptMillis = needsReview ? Number.MAX_SAFE_INTEGER : Date.now() + Math.min(24 * 60, 10 * 2 ** Math.min(attempts, 8)) * 60_000;
       console.error("Google Play refund reconciliation will retry", { attempts });
       await db.runTransaction(async (tx) => {
         const existing = await tx.get(job.path);
-        if (existing.exists) tx.update(job.path, { attempts, nextAttemptMillis });
+        if (existing.exists) tx.update(job.path, { attempts, nextAttemptMillis, needsReview });
       });
     }
   }
@@ -1750,7 +1876,9 @@ export async function runReconcileVoidedPlayPurchases(
   const day = 86_400_000;
   const last = Number(prevData.throughMillis ?? now - 29 * day);
   const pendingThrough = Number(prevData.pendingThroughMillis ?? 0);
-  const resume = pendingThrough > now - 29 * day;
+  const pendingStart = Number(prevData.pendingStartMillis);
+  const resume = pendingThrough > now - 29 * day && pendingThrough <= now &&
+    Number.isSafeInteger(pendingStart) && pendingStart >= now - 29 * day && pendingStart < pendingThrough;
   const through = resume ? pendingThrough : now;
   const start = resume
     ? Number(prevData.pendingStartMillis)
@@ -1782,7 +1910,16 @@ export async function runReconcileVoidedPlayPurchases(
   }
 
   for (let scannedPages = 0; scannedPages < 2; scannedPages++) {
-    const response = await listPlayVoidedPurchases(accessToken, env.PLAY_PACKAGE_NAME, start, through, page);
+    let response;
+    try {
+      response = await listPlayVoidedPurchases(accessToken, env.PLAY_PACKAGE_NAME, start, through, page);
+    } catch (error) {
+      if (!page || !(error instanceof PlayQueryError) || ![400, 410].includes(error.playStatus)) throw error;
+      // A token may expire between scheduled runs. Restart this bounded window,
+      // never skip to "now". Previously recorded voids are idempotent.
+      await savePosition(undefined);
+      return;
+    }
     const items = await Promise.all((response.voidedPurchases ?? [])
       .filter((item): item is typeof item & { purchaseToken: string } => !!item.purchaseToken)
       .map(async (item) => {

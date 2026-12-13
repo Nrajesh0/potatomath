@@ -278,7 +278,7 @@ fun NumSparkApp(
                         CloudAccountViewModel(
                             syncRepository = CloudSyncRepository(
                                 context = context.applicationContext,
-                                localDao = repository.localDao,
+                                repository = repository,
                                 accountUid = uid
                             ),
                             leaderboardRepository = LeaderboardRepository(context.applicationContext),
@@ -448,7 +448,7 @@ fun NumSparkApp(
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
                 remoteConfigManager.refreshFlags()
-                delay(com.example.cloud.FLAG_REFRESH_MS)
+                delay(com.example.cloud.FLAG_REFRESH_MS / 2)
             }
         }
     }
@@ -585,6 +585,7 @@ fun NumSparkApp(
         darkThemeFallback = profile.darkThemeEnabled
     ) {
         CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
             LocalCalculatorNumpadLayout provides profile.numpadCalculatorLayout,
             com.example.ui.components.LocalBatterySaver provides com.example.ui.components.rememberIsBatterySaverActive()
         ) {
@@ -938,15 +939,7 @@ fun NumSparkApp(
                                 onRecordMistakeRedemption = { expr, ok ->
                                     appViewModel.recordMistakeRedemptionAttempt(expr, ok)
                                 },
-                                onCompleteWarmup = { coins, xp, solved ->
-                                    appViewModel.grantTrainingBonus(
-                                        coins = coins,
-                                        xp = xp,
-                                        solvedCount = solved,
-                                        workoutStepBit = 3,
-                                        toast = "3-Min Warm-Up Done! +$coins Coins"
-                                    )
-                                },
+                                onCompleteWarmup = appViewModel::saveWarmup,
                                 onBack = { navController.popBackStack() }
                             )
                         }

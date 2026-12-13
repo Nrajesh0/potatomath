@@ -104,7 +104,7 @@ fun DailyWarmupScreen(
     mistakes: List<MistakeRecordEntity>,
     onRecordMemoryFact: (factKey: String, deckId: String, isCorrect: Boolean, responseMs: Long) -> Unit,
     onRecordMistakeRedemption: (expression: String, isCorrect: Boolean) -> Unit,
-    onCompleteWarmup: (coins: Int, xp: Int, totalSolved: Int) -> Unit,
+    onCompleteWarmup: (Int, Int, Int, (Boolean?) -> Unit) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -118,6 +118,7 @@ fun DailyWarmupScreen(
     val activeMistakes = remember(mistakes) { mistakes.filter { !it.mastered } }
     val seenMistakes = remember(runGeneration) { mutableSetOf<String>() }
 
+    var rewardStatus by remember(runGeneration) { mutableStateOf("Saving…") }
     var started by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf(WarmupStage.MEMORY) }
@@ -173,16 +174,34 @@ fun DailyWarmupScreen(
 
     var currentPrompt by remember { mutableStateOf(nextPromptFor(WarmupStage.MEMORY)) }
 
-    BackHandler { onBack() }
+    var paused by remember { mutableStateOf(false) }
+    fun requestExit() {
+        if (started && !finished) paused = true else onBack()
+    }
+    BackHandler { requestExit() }
+    if (paused) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { paused = false },
+            title = { androidx.compose.material3.Text("Warm-up paused") },
+            text = { androidx.compose.material3.Text("Finish all three phases to collect today’s reward. Leaving ends this run.") },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { paused = false }) {
+                androidx.compose.material3.Text("Resume")
+            } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = onBack) {
+                androidx.compose.material3.Text("Leave")
+            } }
+        )
+    }
 
     val isLifecycleStarted = rememberIsLifecycleStarted()
 
     fun earnedCoins() = if (totalCorrect == 0) 0 else (80 + totalCorrect).coerceAtMost(220)
     fun earnedXp() = if (totalCorrect == 0) 0 else 100 + totalCorrect * 2
 
-    LaunchedEffect(started, finished, stage, isLifecycleStarted) {
-        clock.setPaused(!isLifecycleStarted)
-        if (!started || finished || !isLifecycleStarted) return@LaunchedEffect
+    LaunchedEffect(started, finished, stage, isLifecycleStarted, paused) {
+        if (started && !finished && !isLifecycleStarted) paused = true
+        clock.setPaused(!isLifecycleStarted || paused)
+        if (!started || finished || paused || !isLifecycleStarted) return@LaunchedEffect
         while (stageRemaining > 0 && started && !finished && isLifecycleStarted) {
             stageRemaining = (stage.durationSec - clock.awaitNextSecond()).coerceAtLeast(0)
         }
@@ -211,14 +230,20 @@ fun DailyWarmupScreen(
             WarmupStage.SPRINT -> {
                 finished = true
                 if (totalCorrect > 0) {
-                    SoundEffectEngine.playVictory()
-                    onCompleteWarmup(earnedCoins(), earnedXp(), totalCorrect)
+                    onCompleteWarmup(earnedCoins(), earnedXp(), totalCorrect) { granted ->
+                        rewardStatus = when (granted) {
+                            true -> "Saved"
+                            false -> "Today’s reward already collected"
+                            null -> "Couldn’t save this warm-up"
+                        }
+                    }
                 }
             }
         }
     }
 
-    LaunchedEffect(feedbackCorrect) {
+    LaunchedEffect(feedbackCorrect, paused, isLifecycleStarted) {
+        if (paused || !isLifecycleStarted) return@LaunchedEffect
         val fb = feedbackCorrect ?: return@LaunchedEffect
         delay(if (fb) 360L else 950L)
         if (started && !finished) {
@@ -230,6 +255,7 @@ fun DailyWarmupScreen(
     }
 
     fun submitAttempt(isCorrect: Boolean) {
+        if (paused || !started || finished || feedbackCorrect != null) return
         val ms = (clock.elapsedMs() - shownAtMs).coerceIn(200L, 12_000L)
         totalAttempts++
         if (isCorrect) {
@@ -252,12 +278,12 @@ fun DailyWarmupScreen(
         val earnedCoins = earnedCoins()
         val earnedXp = earnedXp()
         UnifiedResultSummaryScaffold(
-            kicker = "GUIDED ROUTINE · 3 PHASES",
+            kicker = if (totalCorrect > 0) rewardStatus else "GUIDED ROUTINE · 3 PHASES",
             headline = if (totalCorrect > 0) "Warm-Up Complete!" else "Try the warm-up again",
             heroGlow = palette.emerald,
             heroValue = "$totalCorrect",
             heroValueLabel = "SOLVED",
-            rewards = listOf(
+            rewards = if (rewardStatus != "Saved") emptyList() else listOf(
                 ResultRewardPill("+$earnedXp", Icons.Rounded.Bolt, palette.sky),
                 ResultRewardPill("+$earnedCoins", Icons.Rounded.MonetizationOn, palette.amber)
             ),
@@ -318,7 +344,7 @@ fun DailyWarmupScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = ::requestExit, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back")
                         }
                         Column {
@@ -360,7 +386,7 @@ fun DailyWarmupScreen(
                                 color = palette.heroInk
                             )
                             Text(
-                                text = "Practice recall, review mistakes, then sprint. Solve at least one question to earn 80 bonus coins plus one per solve, up to 220 coins.",
+                                text = "Your first completed warm-up with a correct answer each day earns 80 coins plus one per solve, up to 220. Replay for practice.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = palette.heroMutedInk
                             )
@@ -415,7 +441,7 @@ fun DailyWarmupScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        IconButton(onClick = onBack, modifier = Modifier.size(48.dp)) {
+                        IconButton(onClick = ::requestExit, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Exit")
                         }
                         Surface(

@@ -42,10 +42,11 @@ class RemoteConfigManager {
     val flags: StateFlow<RemoteFeatureFlags> = _flags.asStateFlow()
 
     private var fetchedAt = 0L
+    private var expiresAtElapsed = 0L
 
     fun activeFlags() = flags.value.forRelease(
         playPackage = BuildConfig.APPLICATION_ID == "com.byrj.potato",
-        fetchedAt = fetchedAt,
+        fetchedAt = if (android.os.SystemClock.elapsedRealtime() < expiresAtElapsed) fetchedAt else 0L,
         now = System.currentTimeMillis()
     )
 
@@ -59,7 +60,7 @@ class RemoteConfigManager {
         try {
             val remoteConfig = Firebase.remoteConfig
             val settings = remoteConfigSettings {
-                minimumFetchIntervalInSeconds = FLAG_REFRESH_MS / 1000L
+                minimumFetchIntervalInSeconds = FLAG_REFRESH_MS / 2000L
             }
             remoteConfig.setConfigSettingsAsync(settings).await()
             remoteConfig.setDefaultsAsync(
@@ -74,6 +75,10 @@ class RemoteConfigManager {
             // A successful fetch can return false when the values have not changed.
             remoteConfig.fetchAndActivate().await()
             fetchedAt = remoteConfig.info.fetchTimeMillis
+            val age = System.currentTimeMillis() - fetchedAt
+            expiresAtElapsed = if (age in 0L until FLAG_REFRESH_MS) {
+                android.os.SystemClock.elapsedRealtime() + FLAG_REFRESH_MS - age
+            } else 0L
             _flags.value = readFlags(remoteConfig).forRelease(
                 playPackage = BuildConfig.APPLICATION_ID == "com.byrj.potato",
                 fetchedAt = fetchedAt,

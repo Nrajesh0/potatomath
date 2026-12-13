@@ -217,7 +217,7 @@ fun BotArenaScreen(
                 val accent = botColors[idx % botColors.size]
                 val textAccent = botTextColors[idx % botTextColors.size]
                 val beaten = beatenBotNames.contains(bot.name)
-                val dailyClaimed = beatenTodayIds.contains(bot.id)
+                val dailyClaimed = beatenTodayIds.contains(bot.id) || beatenTodayIds.size >= GameCatalog.BOT_DAILY_FIRST_WIN_CAP
                 val repeatCoins = GameCatalog.botRepeatCoins(bot.rewardCoins)
 
                 CleanCard(contentPadding = PaddingValues(15.dp)) {

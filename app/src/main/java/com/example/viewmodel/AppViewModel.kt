@@ -315,9 +315,25 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    fun buyOrEquipMascot(mascot: MascotDefinition) {
+    private val storeActions = mutableSetOf<String>()
+
+    private fun storeAction(id: String, action: suspend (Boolean) -> Unit) {
+        if (!storeActions.add(id)) return
         viewModelScope.launch {
-            val alreadyUnlocked = unlockedRewardIds.value.contains(mascot.id)
+            try {
+                action(id in unlockedRewardIds.value || repository.localDao.isRewardUnlocked(id))
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: android.database.sqlite.SQLiteException) {
+                _toastMessage.value = "Couldn’t save this change. Check device storage and try again."
+            } finally {
+                storeActions.remove(id)
+            }
+        }
+    }
+
+    fun buyOrEquipMascot(mascot: MascotDefinition) {
+        storeAction(mascot.id) { alreadyUnlocked ->
             val ok = repository.buyOrEquipMascot(mascot, alreadyUnlocked)
             when {
                 !ok && profile.pendingSpendConflict -> _toastMessage.value = "Spending is paused. Keep practicing and sync your rewards."
@@ -382,8 +398,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     }
 
     fun buyOrEquipReward(item: RewardItem) {
-        viewModelScope.launch {
-            val alreadyUnlocked = unlockedRewardIds.value.contains(item.id)
+        storeAction(item.id) { alreadyUnlocked ->
             val ok = repository.purchaseOrEquipReward(item, alreadyUnlocked)
             when {
                 !ok && profile.pendingSpendConflict -> _toastMessage.value = "Spending is paused. Keep practicing and sync your rewards."
@@ -548,19 +563,35 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     fun recordMistakeRedemptionAttempt(
         expression: String,
         isCorrect: Boolean,
-        onMastered: () -> Unit = {}
+        onSaved: (Boolean) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val mastered = repository.recordMistakeRedemptionAttempt(expression, isCorrect)
-            if (mastered) {
-                SoundEffectEngine.playCoinSparkle()
-                onMastered()
+            val mastered = try {
+                repository.recordMistakeRedemptionAttempt(expression, isCorrect)
+            } catch (_: android.database.sqlite.SQLiteException) {
+                _toastMessage.value = "Couldn’t save this answer. Check device storage."
+                false
             }
+            if (mastered) SoundEffectEngine.playCoinSparkle()
+            onSaved(mastered)
         }
     }
 
     fun deleteMistakeRecord(expression: String) {
         viewModelScope.launch { repository.deleteMistakeRecord(expression) }
+    }
+
+    fun saveWarmup(coins: Int, xp: Int, solved: Int, done: (Boolean?) -> Unit) {
+        viewModelScope.launch {
+            val saved = try {
+                repository.grantTrainingBonus(coins, xp, solved, workoutStepBit = 3)
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+            done(saved)
+        }
     }
 
     fun grantTrainingBonus(
@@ -829,7 +860,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                 )
             } else {
                 SoundEffectEngine.playVictory()
-                _toastMessage.value = "+15 Coins · +20 XP"
+                _toastMessage.value = "Lesson complete. Replay rewards are available once per lesson each day."
             }
         }
     }

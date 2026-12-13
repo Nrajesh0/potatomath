@@ -209,7 +209,7 @@ fun SplitDuelGameScreen(
     fun finishMatch() {
         stage = SplitDuelStage.VICTORY
         SoundEffectEngine.playVictory()
-        onMatchComplete()
+        if (p1Score + p2Score > 0) onMatchComplete()
     }
 
     BackHandler {

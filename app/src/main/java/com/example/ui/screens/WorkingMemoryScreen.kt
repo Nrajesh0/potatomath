@@ -155,6 +155,8 @@ fun WorkingMemoryScreen(
     }
 
     fun finishAudioSession() {
+        if (!audioActive) return
+        audioActive = false
         ttsEngine?.stop()
         if (audioSolved > 0) {
             onGrantBonus(
@@ -165,7 +167,6 @@ fun WorkingMemoryScreen(
                 "Audio session saved! +${audioSolved * 2}c"
             )
         }
-        audioActive = false
     }
 
     // Lazy TTS lifecycle: only initialize TextToSpeech when Audio Drill tab is active
@@ -718,13 +719,7 @@ fun WorkingMemoryScreen(
                                     color = palette.heroAccent
                                 )
                                 Surface(
-                                    onClick = {
-                                        if (audioSolved > 0) {
-                                            onGrantBonus(audioSolved * 2, audioSolved * 4, audioSolved, 1, "Audio session saved! +${audioSolved * 2}c")
-                                        }
-                                        ttsEngine?.stop()
-                                        audioActive = false
-                                    },
+                                    onClick = ::finishAudioSession,
                                     shape = RoundedCornerShape(50),
                                     color = palette.heroSurfaceElevated
                                 ) {

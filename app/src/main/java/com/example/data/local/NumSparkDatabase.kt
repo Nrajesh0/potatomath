@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CurrencyChangeEventEntity::class,
         ClaimedRewardKeyEntity::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = false
 )
 abstract class NumSparkDatabase : RoomDatabase() {
@@ -282,6 +282,12 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE INDEX IF NOT EXISTS idx_currency_events_source ON currency_events(sourceType, sourceId)")
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_7_8,
             MIGRATION_8_9,
@@ -297,7 +303,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             MIGRATION_18_19,
             MIGRATION_19_20,
             MIGRATION_20_21,
-            MIGRATION_21_22
+            MIGRATION_21_22,
+            MIGRATION_22_23
         )
 
         private val accountDatabases = mutableMapOf<String, NumSparkDatabase>()
@@ -451,26 +458,27 @@ abstract class NumSparkDatabase : RoomDatabase() {
             deletedUid: String,
             eraseLocalData: Boolean = false,
             overwriteExistingGuest: Boolean = false
-        ) {
-            if (deletedUid.isBlank()) return
-            val account = slotLock.withLock { ownedSlot(context, deletedUid) } ?: return
+        ) = slotLock.withLock {
+            if (deletedUid.isBlank()) return@withLock
+            val account = ownedSlot(context, deletedUid) ?: return@withLock
             // Never recycle a former account slot as a transferable Guest save.
             val clearedOwner = RETIRED_SLOT
-            val guest = forAccount(context, null)
+            val guest = guestSlot(context)
+            check(account !== guest)
 
             if (eraseLocalData) {
                 guest.withTransaction {
                     if (guest.numSparkDao().getProfileOnce() == null) guest.numSparkDao().upsertProfile(UserProfileEntity())
                 }
                 account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
-                return
+                return@withLock
             }
 
-            val guestAlreadyHasSave = hasSavedGuestProgress(context)
+            val guestAlreadyHasSave = guest.withTransaction { hasProgress(guest.numSparkDao()) }
             if (guestAlreadyHasSave && !overwriteExistingGuest) {
                 // Keep unrelated offline guest progress untouched in its own slot.
                 account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
-                return
+                return@withLock
             }
 
             data class AccountSnapshot(
@@ -517,6 +525,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             guest.withTransaction {
                 val guestDao = guest.numSparkDao()
                 val expectedGuest = guestDao.getProfileOnce() ?: UserProfileEntity()
+                check(expectedGuest.ownerUid.isBlank())
+                check(overwriteExistingGuest || !hasProgress(guestDao))
                 check(guestDao.replaceAllDataAtomically(
                     profile = snapshot.profile,
                     sessions = snapshot.sessions,
@@ -535,6 +545,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
                 ))
             }
             account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
+            Unit
         }
 
         @VisibleForTesting

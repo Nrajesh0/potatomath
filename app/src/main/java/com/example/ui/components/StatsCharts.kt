@@ -472,7 +472,7 @@ fun PerformanceTrendChart(
     val span = (maxVal - minVal).coerceAtLeast(1f)
     val paddedMin = (minVal - span * 0.15f).coerceAtLeast(0f)
     val paddedMax = maxVal + span * 0.15f
-    val effectiveSpan = (paddedMax - paddedMin).coerceAtLeast(1f)
+    val effectiveSpan = (paddedMax - paddedMin).coerceAtLeast(0.001f)
     val progressVal = animProgress.value
 
     Column(modifier = modifier.fillMaxWidth()) {

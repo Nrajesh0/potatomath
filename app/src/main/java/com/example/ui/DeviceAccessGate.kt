@@ -118,6 +118,10 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
                 AccountRequests.serial {
                     val context = com.google.firebase.FirebaseApp.getInstance().applicationContext
                     if (DeletionRecovery.pending(context, uid)) DeletionRecovery.accept(context, uid)
+                    if (Firebase.auth.currentUser?.uid == uid) {
+                        DeviceSession.forget(uid)
+                        Firebase.auth.signOut()
+                    }
                 }
             } catch (cancel: CancellationException) {
                 throw cancel

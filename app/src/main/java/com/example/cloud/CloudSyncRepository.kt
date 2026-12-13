@@ -169,13 +169,15 @@ class CloudSyncRepository(
     private val auth: FirebaseAuth = Firebase.auth,
     private val accountUid: String? = auth.currentUser?.uid,
     private val workerBaseUrl: String = "",
-    private val appContext: Context? = null
+    private val appContext: Context? = null,
+    private val repository: NumSparkRepository = NumSparkRepository(localDao)
 ) {
-    constructor(context: Context, localDao: NumSparkDao, accountUid: String) : this(
+    constructor(context: Context, repository: NumSparkRepository, accountUid: String) : this(
         db = FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         ),
-        localDao = localDao,
+        localDao = repository.localDao,
+        repository = repository,
         accountUid = accountUid,
         workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url),
         appContext = context.applicationContext
@@ -442,6 +444,8 @@ class CloudSyncRepository(
                     heldCoins = profile.heldCoins,
                     heldGems = profile.heldGems,
                     heldReason = profile.heldReason,
+                    refundDebtCoins = remote.refundDebtCoins.toInt(),
+                    refundDebtGems = remote.refundDebtGems.toInt(),
                     overspendConflict = profile.pendingSpendConflict,
                     missionsSynced = baseline.missions.size,
                     mistakesSynced = baseline.mistakes.values.count { it.missCount > 0L }
@@ -718,7 +722,8 @@ class CloudSyncRepository(
                     }
                 }
                 if (existing.exists()) {
-                    transaction.update(userDocRef, nextPayload.toUpdateMap() + snapshotUpdate)
+                    val serverFreezes = existing.getLong("streakFreezes") ?: 1L
+                    transaction.update(userDocRef, nextPayload.toUpdateMap(maxAllowedStreakFreezes = serverFreezes) + snapshotUpdate)
                 } else {
                     transaction.set(userDocRef, nextPayload.toCreateMap() + snapshotUpdate)
                 }
@@ -727,7 +732,7 @@ class CloudSyncRepository(
 
             requireUserId()
             cachedSyncSnapshot = null
-            val walletOutcome = uploadWalletEventsChunked(pendingEvents, committedVersion, revisionSnapshot)
+            val walletOutcome = uploadWalletEventsChunked(pendingEvents, committedVersion, revisionSnapshot, unlocked)
             requireUserId()
             val postSyncRevision = localDao.getProfileOnce()?.localRevision
             cachedSyncSnapshot = if (walletOutcome.reconciledCleanly && postSyncRevision == revisionSnapshot) {
@@ -920,10 +925,12 @@ class CloudSyncRepository(
                 .groupBy { it.sourceId }
                 .filterValues { events -> events.maxBy { it.createdAtMillis }.syncStatus == "REVERTED" }
                 .keys - unconfirmedEvents.filter { it.direction == "SPEND" }.map { it.sourceId }.toSet()
+            val cloudInventory = cloud.unlockedRewardIds.toSet() +
+                (if (com.example.BuildConfig.DEVELOPER_FEATURES) cloud.testerRewardIds else emptyList())
             val mergedUnlockedIds = (if (strategy == CloudRestoreStrategy.USE_CLOUD) {
-                cloud.unlockedRewardIds.toSet()
+                cloudInventory
             } else {
-                localUnlocked + cloud.unlockedRewardIds
+                localUnlocked + cloudInventory
             }) - removedUnlocks
 
             val mergedProfile = applyCloudRevocations(baseProfile, cloud, cloudEvents, unconfirmedEvents, removedUnlocks)
@@ -1138,7 +1145,7 @@ class CloudSyncRepository(
             )
 
             check(restored) { "Device progress changed while loading the backup. Please sync again." }
-            NumSparkRepository(localDao).ensureMissions()
+            repository.ensureMissions()
             val postRestoreRevision = localDao.getProfileOnce()?.localRevision ?: -1L
             val loadedCloudBaseline = buildBaselineFromCloud(
                 uid = uid,
@@ -1361,7 +1368,11 @@ class CloudSyncRepository(
             val purchaseBalanceChanged = ((map["earnedCoins"] as? Number)?.toInt() ?: 0) > profileSnapshot.earnedCoins ||
                 ((map["earnedGems"] as? Number)?.toInt() ?: 0) > profileSnapshot.earnedGems ||
                 serverPurchasedCoins != profileSnapshot.purchasedCoinsSynced ||
-                serverPurchasedGems != profileSnapshot.purchasedGemsSynced
+                serverPurchasedGems != profileSnapshot.purchasedGemsSynced ||
+                (map["heldCoins"] as? Number)?.toInt()?.let { it != profileSnapshot.heldCoins } == true ||
+                (map["heldGems"] as? Number)?.toInt()?.let { it != profileSnapshot.heldGems } == true ||
+                (map["heldReason"] as? String)?.let { it != profileSnapshot.heldReason } == true ||
+                (map["pendingSpendConflict"] as? Boolean)?.let { it != profileSnapshot.pendingSpendConflict } == true
 
 
             if (newlyCredited > 0 || purchaseBalanceChanged || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
@@ -1495,9 +1506,27 @@ class CloudSyncRepository(
     private suspend fun uploadWalletEventsChunked(
         pendingEvents: List<CurrencyChangeEventEntity>,
         backupVersion: Long,
-        expectedRevision: Long? = null
+        expectedRevision: Long? = null,
+        inventory: List<String> = emptyList()
     ): WalletUploadOutcome {
-        val chunks = if (pendingEvents.isEmpty()) listOf(emptyList()) else pendingEvents.chunked(150)
+        val testInventory = if (com.example.BuildConfig.DEVELOPER_FEATURES &&
+            inventory.any { it.startsWith("dev_grant_") || it.startsWith("secret_unhide_") }) {
+            inventory.take(300)
+        } else emptyList()
+        // Older sessions lack timestamps and need a separate server query per day.
+        val legacySources = setOf("SESSION", "QUEST_FIRST_CLEAR", "QUEST_REPLAY", "BOT_DAILY_WIN",
+            "BOT_REPEAT_WIN", "DAILY_CHALLENGE_MEDAL", "DAILY_ARCADE_BONUS")
+        val chunks = mutableListOf(mutableListOf<CurrencyChangeEventEntity>())
+        val days = mutableSetOf<Long>()
+        for (event in pendingEvents) {
+            val legacy = event.sourceType in legacySources && !event.metadataJson.contains("sessionTimestamp")
+            if (chunks.last().size == 150 || (legacy && days.size == 10 && event.epochDay !in days)) {
+                chunks.add(mutableListOf())
+                days.clear()
+            }
+            if (legacy) days.add(event.epochDay)
+            chunks.last().add(event)
+        }
         val allAccepted = linkedSetOf<String>()
         val allHeld = linkedSetOf<String>()
         var lastMap: Map<*, *> = emptyMap<Any, Any>()
@@ -1522,7 +1551,7 @@ class CloudSyncRepository(
             val map = WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
                 functionName = "syncCloudWallet",
-                payload = hashMapOf("events" to serializedEvents, "backupVersion" to backupVersion),
+                payload = hashMapOf("events" to serializedEvents, "backupVersion" to backupVersion, "testerRewardIds" to testInventory),
                 auth = auth,
                 expectedUid = accountUid
             )

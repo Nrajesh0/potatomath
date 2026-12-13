@@ -174,7 +174,7 @@ fun MascotAvatar2D(
         if (mascotId == "mascot_aurelia") SunLanternBrushCache(coat) else null
     }
     val isLifecycleStarted = if (animated) rememberIsLifecycleStarted() else false
-    val shouldAnimate = animated && isLifecycleStarted
+    val shouldAnimate = animated && isLifecycleStarted && !LocalBatterySaver.current
 
     val breathPeriod = when (mood) {
         PipMood.FEVER, PipMood.VICTORY -> 680
@@ -335,8 +335,8 @@ fun MascotAvatar2D(
     }
 
     // Gameplay reaction bounces (skipped while a tap trick is running)
-    LaunchedEffect(reactionNonce, mood, animated) {
-        if (!animated || isTrickActive) return@LaunchedEffect
+    LaunchedEffect(reactionNonce, mood, shouldAnimate) {
+        if (!shouldAnimate || isTrickActive) return@LaunchedEffect
         when (mood) {
             PipMood.CHEER, PipMood.VICTORY, PipMood.FEVER -> {
                 rig.jumpAnim.snapTo(0f)
@@ -399,10 +399,11 @@ fun MascotAvatar2D(
     Canvas(
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "Animated mascot $mascotId" }
+            .semantics { contentDescription = "Companion " + mascotId.removePrefix("mascot_").replace('_', ' ') }
     ) {
         val w = this.size.width
         val h = this.size.height
+        if (w <= 0f || h <= 0f || !w.isFinite() || !h.isFinite()) return@Canvas
         val cx = w * 0.5f
         val breath = breathState.value
         val fxPhase = fxPhaseState.value

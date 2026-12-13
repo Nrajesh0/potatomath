@@ -173,7 +173,6 @@ async function fetchFirebaseJwks(forceRefresh = false): Promise<Map<string, Json
     return jwkCache.keysByKid;
   }
   // Bound forced refreshes on unknown key IDs, while honoring normal key expiry.
-  nextKeyRefreshMs = Date.now() + 60_000;
   const res = await fetch(
     "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
   );
@@ -188,6 +187,8 @@ async function fetchFirebaseJwks(forceRefresh = false): Promise<Map<string, Json
   for (const k of body.keys ?? []) {
     if (k.kid) keysByKid.set(k.kid, k);
   }
+  if (!keysByKid.size) throw new ApiError("internal", "Signing keys temporarily unavailable.");
+  nextKeyRefreshMs = Date.now() + 60_000;
   jwkCache = { keysByKid, expiresAtMs: Date.now() + maxAgeMs };
   return keysByKid;
 }
@@ -259,14 +260,14 @@ export async function verifyFirebaseIdToken(
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
     false,
     ["verify"]
-  );
+  ).catch(() => { throw new ApiError("internal", "Signing key unavailable."); });
   const enc = new TextEncoder();
   const validSig = await crypto.subtle.verify(
     "RSASSA-PKCS1-v1_5",
     cryptoKey,
     signature,
     enc.encode(`${parts[0]}.${parts[1]}`)
-  );
+  ).catch(() => false);
   if (!validSig) {
     throw new ApiError("unauthenticated", "Invalid authentication signature.");
   }

@@ -11,8 +11,9 @@ export function settleHolds(
   const refundDebtGems = Math.min(priorGems + addedGemDebt, Math.max(0, -rawGems));
   const heldCoins = Math.max(0, Number(before?.heldCoins ?? 0) - priorCoins) + refundDebtCoins;
   const heldGems = Math.max(0, Number(before?.heldGems ?? 0) - priorGems) + refundDebtGems;
-  const pendingSpendConflict = rawCoins < 0 || rawGems < 0;
+  const pendingSpendConflict = rawCoins + refundDebtCoins < 0 || rawGems + refundDebtGems < 0;
   const heldReason = !pendingSpendConflict && heldCoins === 0 && heldGems === 0
-    ? "" : String(before?.heldReason ?? "");
+    ? "" : String(before?.heldReason ?? "") ||
+      (refundDebtCoins || refundDebtGems ? "Keep practicing to cover the remaining refund balance." : "");
   return { refundDebtCoins, refundDebtGems, heldCoins, heldGems, heldReason, pendingSpendConflict };
 }

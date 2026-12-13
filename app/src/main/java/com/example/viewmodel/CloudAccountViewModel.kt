@@ -368,7 +368,9 @@ class CloudAccountViewModel(
                 _isDeletingAccount.value = false
                 initialCheckDone = false
                 if (err is ReauthRequiredForDeleteException) {
+                    val retry = _requiresReauthForDelete.value
                     _requiresReauthForDelete.value = true
+                    if (retry) onError("Verification expired. Verify again or cancel and try later.")
                 } else {
                     _requiresReauthForDelete.value = false
                     val msg = if (err is com.example.cloud.WorkerApiException && err.code == "permission-denied") {

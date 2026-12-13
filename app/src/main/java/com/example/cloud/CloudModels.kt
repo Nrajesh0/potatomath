@@ -41,6 +41,8 @@ data class UserCloudBackup(
     val earnedGems: Long = 0L,
     val spentGems: Long = 0L,
     val heldCoins: Long = 0L,
+    val refundDebtCoins: Long = 0L,
+    val refundDebtGems: Long = 0L,
     val heldGems: Long = 0L,
     val heldReason: String = "",
     val pendingSpendConflict: Boolean = false,
@@ -83,6 +85,7 @@ data class UserCloudBackup(
     val dailySplitDuelBonusEpochDay: Long = 0L,
     val weeklyGemBonusWeekKey: String = "",
     val unlockedRewardIds: List<String> = emptyList(),
+    val testerRewardIds: List<String> = emptyList(),
     val claimedChestIds: List<String> = emptyList(),
     val completedLessonIds: String = "",
     val mascotSavedCoats: String = "",
@@ -127,8 +130,8 @@ data class UserCloudBackup(
         "totalCorrect" to totalCorrect.coerceAtLeast(0L),
         "bestQpm" to bestQpm.coerceIn(0.0, 250.0),
         "bestScore" to bestScore.coerceAtLeast(0L),
-        "streakFreezes" to streakFreezes.coerceIn(0L, 20L),
-        "prestigeStars" to prestigeStars.coerceIn(0L, 5_000L),
+        "streakFreezes" to streakFreezes.coerceIn(0L, 1L),
+        "prestigeStars" to 0L,
         "equippedMascotId" to equippedMascotId.take(64),
         "equippedTitleId" to equippedTitleId.take(64),
         "equippedThemeId" to equippedThemeId.take(64),
@@ -157,7 +160,7 @@ data class UserCloudBackup(
         "dailyArcadeBonusEpochDay" to dailyArcadeBonusEpochDay.coerceAtLeast(0L),
         "dailySplitDuelBonusEpochDay" to dailySplitDuelBonusEpochDay.coerceAtLeast(0L),
         "weeklyGemBonusWeekKey" to weeklyGemBonusWeekKey.take(32),
-        "unlockedRewardIds" to unlockedRewardIds.take(300),
+        "unlockedRewardIds" to listOf("mascot_pip", "title_spark", "hat_none", "color_default", "fx_none", "theme_default"),
         "claimedChestIds" to prioritizeClaimedChests(claimedChestIds, 100),
         "completedLessonIds" to completedLessonIds.take(1500),
         "mascotSavedCoats" to mascotSavedCoats.take(1500),
@@ -182,7 +185,7 @@ data class UserCloudBackup(
         "updatedAt" to FieldValue.serverTimestamp()
     )
 
-    fun toUpdateMap(): Map<String, Any> = linkedMapOf<String, Any>(
+    fun toUpdateMap(maxAllowedStreakFreezes: Long? = null): Map<String, Any> = linkedMapOf<String, Any>(
         "displayName" to displayName.trim().ifBlank { "Speedster" }.take(30),
         "xp" to xp.coerceIn(0L, 100_000_000L),
         "level" to level.coerceIn(1L, 10_000L),
@@ -194,8 +197,8 @@ data class UserCloudBackup(
         "totalCorrect" to totalCorrect.coerceAtLeast(0L),
         "bestQpm" to bestQpm.coerceIn(0.0, 250.0),
         "bestScore" to bestScore.coerceAtLeast(0L),
-        "streakFreezes" to streakFreezes.coerceIn(0L, 20L),
-        "prestigeStars" to prestigeStars.coerceIn(0L, 5_000L),
+        "streakFreezes" to (maxAllowedStreakFreezes?.let { streakFreezes.coerceIn(0L, it.coerceIn(0L, 20L)) }
+            ?: streakFreezes.coerceIn(0L, 1L)),
         "equippedMascotId" to equippedMascotId.take(64),
         "equippedTitleId" to equippedTitleId.take(64),
         "equippedThemeId" to equippedThemeId.take(64),
@@ -224,7 +227,6 @@ data class UserCloudBackup(
         "dailyArcadeBonusEpochDay" to dailyArcadeBonusEpochDay.coerceAtLeast(0L),
         "dailySplitDuelBonusEpochDay" to dailySplitDuelBonusEpochDay.coerceAtLeast(0L),
         "weeklyGemBonusWeekKey" to weeklyGemBonusWeekKey.take(32),
-        "unlockedRewardIds" to unlockedRewardIds.take(300),
         "claimedChestIds" to prioritizeClaimedChests(claimedChestIds, 100),
         "completedLessonIds" to completedLessonIds.take(1500),
         "mascotSavedCoats" to mascotSavedCoats.take(1500),

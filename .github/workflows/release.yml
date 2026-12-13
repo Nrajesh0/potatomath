@@ -124,9 +124,8 @@ jobs:
           if [[ -n "$DEV_KEYSTORE_BASE64" ]]; then
             printf '%s' "$DEV_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > debug.keystore
           else
-            keytool -genkeypair -keystore debug.keystore -storepass android -keypass android \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 \
-              -dname "CN=Potato Math Developer"
+            echo "::error::Restore DEV_KEYSTORE_BASE64 to keep developer updates and Google sign-in compatible."
+            exit 1
           fi
 
       - name: Prepare Firebase configuration

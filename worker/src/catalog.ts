@@ -138,6 +138,15 @@ export const BOT_REWARD_COINS: Record<string, number> = {
   bot_quantum: 165,
 };
 
+export const BOT_NAMES: Record<string, string> = {
+  bot_beeper: "Beeper",
+  bot_zappy: "Zappy",
+  bot_prism: "Prism-7",
+  bot_nova: "Nova Core",
+  bot_cipher: "Cipher X",
+  bot_quantum: "Quantum Apex",
+};
+
 export const CHAPTER_CHESTS: Record<string, { coins: number; gems: number }> = {
   chest_c1: { coins: 150, gems: 10 },
   chest_c2: { coins: 200, gems: 10 },
@@ -697,8 +706,13 @@ export function matchesSession(ev: IncomingCurrencyEvent, session: DocData): boo
     case "QUEST_REPLAY":
       return session.mode === "QUEST" && session.questNodeId === ev.sourceId;
     case "BOT_DAILY_WIN":
-    case "BOT_REPEAT_WIN":
-      return session.mode === "BOT_DUEL" && session.wonBotMatch === true;
+    case "BOT_REPEAT_WIN": {
+      if (session.mode !== "BOT_DUEL" || session.wonBotMatch !== true) return false;
+      const expectedBotName = Object.hasOwn(BOT_NAMES, ev.sourceId) ? BOT_NAMES[ev.sourceId] : undefined;
+      if (!expectedBotName) return false;
+      if (session.botName && session.botName !== expectedBotName) return false;
+      return true;
+    }
     case "DAILY_ARCADE_BONUS":
       return (
         session.mode === ev.sourceId &&
@@ -717,11 +731,12 @@ export function validateActivity(
   profile: DocData | undefined,
   evidence: Map<string, DocData>,
   fallbackSessions: DocData[]
-): { claimKey: string | null; reason?: string } {
+): { claimKey: string | null; extraClaimKey?: string; reason?: string } {
   const reject = (reason: string) => ({ claimKey: null, reason });
-  const claim = (claimKey: string | null = null) => ({ claimKey });
+  const claim = (claimKey: string | null = null, extraClaimKey?: string) => ({ claimKey, extraClaimKey });
   if (ev.direction === "SPEND") {
-    if (ev.sourceType === "LEGACY_SPEND") return claim("legacy_spend_v21");
+    if (ev.sourceType === "LEGACY_SPEND") return ev.eventId === "legacy_spend_v21" && ev.sourceId === "v21"
+      ? claim("legacy_spend_v21") : reject("Invalid legacy spending record.");
     return claim(["MASCOT_PURCHASE", "REWARD_PURCHASE"].includes(ev.sourceType) ? `unlock:${ev.sourceId}` : null);
   }
   if (ev.sourceType !== "LEGACY_BALANCE") {
@@ -741,8 +756,23 @@ export function validateActivity(
     if (!session || !matchesSession(ev, session)) return reject("Reward did not match a backed-up session.");
   }
   switch (ev.sourceType) {
-    case "SESSION":
+    case "SESSION": {
+      const mascotId = String(ev.metadata.mascotId ?? "mascot_pip").trim();
+      const unlocked = Array.isArray(profile?.unlockedRewardIds) ? (profile.unlockedRewardIds as unknown[]) : null;
+      if (
+        mascotId !== "mascot_pip" &&
+        profile &&
+        (!unlocked || !unlocked.includes(mascotId))
+      ) {
+        return reject("Session companion bonus did not match unlocked companions.");
+      }
+      const savedDuration = Number(session?.durationSeconds ?? 0);
+      const elapsedSeconds = Number(ev.metadata.elapsedSeconds ?? 0);
+      if (Number.isSafeInteger(savedDuration) && savedDuration > 0 && Math.abs(elapsedSeconds - savedDuration) > 10) {
+        return reject("Session duration did not match backed-up activity.");
+      }
       return claim(`session:${session?.timestampMillis}:${session?.mode}`);
+    }
     case "QUEST_FIRST_CLEAR":
     case "QUEST_REPLAY": {
       const quest = evidence.get(`quests/${ev.sourceId}`);
@@ -754,7 +784,10 @@ export function validateActivity(
       );
     }
     case "BOT_DAILY_WIN":
-      return claim(`bot_daily:${ev.epochDay}:${ev.sourceId}`);
+      return claim(
+        `bot_daily:${ev.epochDay}:${ev.sourceId}`,
+        session?.timestampMillis ? `bot_repeat:${session.timestampMillis}` : undefined
+      );
     case "BOT_REPEAT_WIN":
       return claim(`bot_repeat:${session?.timestampMillis}`);
     case "DAILY_CHALLENGE_MEDAL":
@@ -772,6 +805,7 @@ export function validateActivity(
     case "ONBOARDING_WELCOME":
       return profile?.onboardingCompleted === true ? claim("onboarding") : reject("Onboarding is incomplete.");
     case "STREAK_DAY": {
+      if (!/^[1-7]$/.test(ev.sourceId)) return reject("Invalid streak calendar day.");
       const streak = Number(ev.metadata.streak);
       const day = Number(ev.sourceId);
       return Number.isSafeInteger(streak) &&
@@ -782,12 +816,16 @@ export function validateActivity(
         ? claim(`streak_day:${ev.epochDay}`)
         : reject("Streak reward did not match backed-up progress.");
     }
-    case "STREAK_MILESTONE":
-      return Number(profile?.bestStreak ?? 0) >= Number(ev.sourceId)
-        ? claim(`streak_milestone:${ev.sourceId}`)
+    case "STREAK_MILESTONE": {
+      if (!/^(14|30|60|100)$/.test(ev.sourceId)) return reject("Invalid streak milestone.");
+      const days = Number(ev.sourceId);
+      return Number(profile?.bestStreak ?? 0) >= days
+        ? claim(`streak_milestone:${days}`)
         : reject("The streak milestone has not been reached.");
+    }
     case "LEVEL_UP":
     case "LEVEL_UP_BONUS": {
+      if (!/^[1-9]\d{0,3}$/.test(ev.sourceId)) return reject("Invalid level-up value.");
       const level = Number(ev.sourceId);
       const steps = level - 1;
       const requiredXp = 120 * steps + 40 * steps * (steps - 1);
@@ -801,7 +839,7 @@ export function validateActivity(
       const group = ev.sourceType === "DAILY_MISSION" ? "D" : "W";
       const expectedPeriod = group === "D" ? ev.epochDay : Math.floor((ev.epochDay + 3) / 7);
       const missionPeriod = match ? Number(match[2]) : NaN;
-      const periodMatches = missionPeriod === expectedPeriod || missionPeriod === expectedPeriod - 1;
+      const periodMatches = match?.[2] === String(missionPeriod) && (missionPeriod === expectedPeriod || missionPeriod === expectedPeriod - 1);
       if (
         match?.[1] !== group ||
         !periodMatches ||
@@ -813,6 +851,7 @@ export function validateActivity(
       return claim(`mission:${ev.sourceId}`);
     }
     case "WEEKLY_ALL_MISSIONS_GEM": {
+      if (!/^(0|[1-9]\d{0,5})$/.test(ev.sourceId)) return reject("Invalid weekly mission period.");
       const week = Math.floor((ev.epochDay + 3) / 7);
       const sourceWeek = Number(ev.sourceId);
       const weekMatches = Number.isInteger(sourceWeek) && (sourceWeek === week || sourceWeek === week - 1);
@@ -833,42 +872,55 @@ export function validateActivity(
       return stars >= required ? claim(`chapter_chest:${ev.sourceId}`) : reject("The chapter chest has insufficient stars.");
     }
     case "DAILY_MILESTONE_CHEST": {
+      if (!/^[123]$/.test(ev.sourceId)) return reject("Invalid daily milestone chest tier.");
+      const tier = Number(ev.sourceId);
       const mask = Number(profile?.dailyWorkoutStepsMask ?? 0);
       const steps = Number(Boolean(mask & 1)) + Number(Boolean(mask & 2)) + Number(Boolean(mask & 4));
       const completedMissions = (["1_solve", "2_accuracy", "3_game"] as const).filter((mission) => {
         const saved = evidence.get(`missions/D_${ev.epochDay}_${mission}`);
         return Number(saved?.currentCount ?? 0) >= MISSION_TARGETS[`D:${mission}`];
       }).length;
-      const chestKey = `daily_milestone_${ev.epochDay}_${ev.sourceId}`;
+      const chestKey = `daily_milestone_${ev.epochDay}_${tier}`;
       const recordedInChests =
         Array.isArray(profile?.claimedChestIds) && profile.claimedChestIds.includes(chestKey);
       const matchingWorkoutDay = Number(profile?.dailyWorkoutEpochDay ?? 0) === ev.epochDay;
-      const tier = Number(ev.sourceId);
       const totalMilestones = Math.max(matchingWorkoutDay ? steps : 0, completedMissions);
       const chestEligible =
         totalMilestones >= tier ||
         (recordedInChests && !matchingWorkoutDay);
       return chestEligible
-        ? claim(`daily_milestone:${ev.epochDay}:${ev.sourceId}`)
+        ? claim(`daily_milestone:${ev.epochDay}:${tier}`)
         : reject("The daily milestone is incomplete.");
     }
     case "EXAM_LESSON_FIRST":
     case "EXAM_LESSON_REPLAY":
       return String(profile?.completedLessonIds ?? "").split(",").includes(ev.sourceId)
-        ? claim(ev.sourceType === "EXAM_LESSON_FIRST" ? `exam_first:${ev.sourceId}` : null)
+        ? claim(
+            ev.sourceType === "EXAM_LESSON_FIRST"
+              ? `exam_first:${ev.sourceId}`
+              : `exam_replay:${ev.sourceId}:${ev.epochDay}`
+          )
         : reject("The exam lesson is incomplete.");
     case "MISTAKE_MASTERY":
       return ev.sourceIdHash && evidence.get(`mistakes/m_${ev.sourceIdHash.slice(0, 24)}`)?.mastered === true
         ? claim(`mastery:${ev.sourceIdHash}`)
         : reject("Mistake mastery did not match the backed-up record.");
-    case "TRAINING_BONUS":
-      return Number.isSafeInteger(Number(ev.metadata.solvedCount)) &&
-        Number(ev.metadata.solvedCount) > 0 &&
-        Number(profile?.totalSolved ?? 0) >= Number(ev.metadata.solvedCount)
-        ? claim()
-        : reject("Training reward did not match backed-up practice.");
+    case "TRAINING_BONUS": {
+      const solvedCount = Number(ev.metadata.solvedCount);
+      const stepBit = Number(ev.metadata.workoutStepBit ?? 0);
+      if (
+        !Number.isSafeInteger(solvedCount) ||
+        solvedCount <= 0 ||
+        solvedCount > 600 ||
+        Number(profile?.totalSolved ?? 0) < solvedCount
+      ) {
+        return reject("Training reward did not match backed-up practice.");
+      }
+      return stepBit === 3 ? claim(`training_warmup:${ev.epochDay}`) : claim();
+    }
     case "LEGACY_BALANCE":
-      return claim("legacy_wallet_v21");
+      return ev.eventId === "wallet_legacy_v21" && ev.sourceId === "v21"
+        ? claim("legacy_wallet_v21") : reject("Invalid legacy transfer record.");
     default:
       return claim();
   }
@@ -1056,10 +1108,17 @@ export function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent
         return { valid: true, serverCoins: 10, serverGems: 0 };
       case "LEGACY_BALANCE":
         return { valid: true, serverCoins: 0, serverGems: 0 };
-      case "TRAINING_BONUS":
-        return ev.gemsDelta > 0 || ev.coinsDelta < 1 || ev.coinsDelta > 220
+      case "TRAINING_BONUS": {
+        const solvedCount = Number(m.solvedCount ?? 0);
+        const stepBit = Number(m.workoutStepBit ?? 0);
+        if (!Number.isInteger(solvedCount) || solvedCount < 1 || solvedCount > 600) {
+          return { valid: false, heldReason: "Training bonus missed valid solved count.", serverCoins: 0, serverGems: 0 };
+        }
+        const maxCoins = stepBit === 3 ? Math.min(220, 80 + solvedCount) : Math.min(220, Math.max(50, solvedCount * 4));
+        return ev.gemsDelta > 0 || ev.coinsDelta < 1 || ev.coinsDelta > maxCoins
           ? { valid: false, heldReason: "Training bonus exceeded valid range.", serverCoins: 0, serverGems: 0 }
-          : { valid: true, serverCoins: ev.coinsDelta, serverGems: 0 };
+          : { valid: true, serverCoins: Math.min(ev.coinsDelta, maxCoins), serverGems: 0 };
+      }
       default:
         return { valid: false, heldReason: `Unrecognized currency earn source "${ev.sourceType}".`, serverCoins: 0, serverGems: 0 };
     }

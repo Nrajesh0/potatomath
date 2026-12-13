@@ -87,3 +87,16 @@ Rank by weekly XP, then best pace, then descending Firestore document ID. The gl
 Before redeeming test coins, deploy the updated Worker with TESTER_COIN_UIDS set to a comma-separated list of disposable Firebase Auth UIDs. An empty list disables new credits. Unapproved grants are held and replaying the same event after approval does not release them. Approved accounts can repeatedly add test coins. Use separate test accounts because the wallet and inventory also sync to the Play package.
 
 Before public release, remove TESTER_COIN_UIDS, verify new grants receive no credit, disable signed-in developer grants and review test balances and inventory. Disabling grants does not remove earlier credits.
+
+## Inventory transition from Android 1.1.12
+
+Treat this change as a coordinated migration. Do not deploy the stricter rules on their own. Older clients submit their own inventory, stars and freeze counts. Their writes may be denied after enforcement. New clients depend on the new Worker to persist purchases. An old Worker paired with the new client can lose unlocks on restore.
+
+1. In staging, use disposable UIDs with a copy of the old client and a new build. Run the rules suite on the demo database and test the Room 22 to 23 upgrade on a copy of a tester save. The Room version is independent of the Android version code.
+2. Verify the developer signing secret matches the installed APK. The release job now stops if DEV_KEYSTORE_BASE64 is missing. A newly generated key would break updates.
+3. Verify the new Worker first in staging. Use TESTER_COIN_UIDS only for approved testers. The same list authorizes developer inventory uploads. These are stored in testerRewardIds and only restored by developer builds. The old unlockedRewardIds list is preserved. Do not classify historical mixed grants automatically. Existing developer coins still share the account wallet.
+4. Exercise Guest transfer, buying a companion offline, using its bonus, then syncing and restoring to another installation. Check that a lost reply, a repeated wallet batch and a stale backup cannot grant another entitlement. Confirm a direct inventory edit fails. Check an old device cannot reclaim a revoked item. Verify that new preview equipment stays out of Play even if the shared profile references it.
+5. Before enabling enforcement on the shared project, coordinate a tester update and verify pending old saves have synced. Roll forward the Worker, Android clients and then rules. Retain the previous release artifacts. If recovery is necessary, freeze new spending and review already accepted ledger events before rollback. Do not silently discard a phone's pending progress.
+6. Confirm refund-only debt is repaid by practice without an empty return-items dialog. Inspect needsReview records in play_delivery_jobs and play_refund_retry_jobs when Play reports a gone or repeatedly missing order. Resolve against Play order history before changing balances.
+
+Keep checkout and ranked competitions closed through the above checks. Local gameplay statistics and legacy migration inputs remain partly client supplied. Bounds and duplicate-claim checks do not prove offline gameplay took place. A competitive mode should use server-issued challenges. No historical migration for Room versions before 7 has been inferred without an actual schema.

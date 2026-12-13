@@ -222,6 +222,7 @@ fun ExamEliminationScreen(
     }
 
     fun advanceQuestion() {
+        if (pickedOption == null || isPaused || phase != ElimPhase.PLAY) return
         val cap = selectedFormat.questionCap
         if (cap != null && answeredCount >= cap) {
             finishRun()

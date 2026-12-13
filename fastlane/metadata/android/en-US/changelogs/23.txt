@@ -1,0 +1,1 @@
+Improved cloud save recovery, account deletion feedback and level-up rewards. Fixed several practice timers and game controls.

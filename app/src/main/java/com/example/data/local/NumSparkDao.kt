@@ -282,11 +282,14 @@ interface NumSparkDao {
             p.earnedGems
         }
 
-        val walletCoins = (100 + effectivePurchasedCoins + impliedEarnedCoins - p.spentCoins).coerceAtLeast(0)
+        // A pre-ledger save can have spent some of its original starter coins.
+        val effectiveSpent = if (p.earnedCoins == 0 && p.spentCoins == 0 && p.purchasedCoinsSynced == 0)
+            (100 - p.sparkCoins).coerceIn(0, 100) else p.spentCoins
+        val walletCoins = (100 + effectivePurchasedCoins + impliedEarnedCoins - effectiveSpent).coerceAtLeast(0)
         val walletGems = (effectivePurchasedGems + impliedEarnedGems - p.spentGems).coerceAtLeast(0)
         // Play verification does not include spends still waiting for wallet sync.
         val pendingSpends = getPendingCurrencyEventsOnce().filter { it.direction == "SPEND" }
-        val nextCoins = maxOf(walletCoins, serverSparkCoins - pendingSpends.sumOf { it.coinsDelta })
+        val nextCoins = if (effectiveSpent > p.spentCoins) walletCoins else maxOf(walletCoins, serverSparkCoins - pendingSpends.sumOf { it.coinsDelta })
         val nextGems = maxOf(walletGems, serverSparkGems - pendingSpends.sumOf { it.gemsDelta })
 
         upsertProfile(
@@ -294,6 +297,7 @@ interface NumSparkDao {
                 purchasedCoinsSynced = effectivePurchasedCoins,
                 purchasedGemsSynced = effectivePurchasedGems,
                 earnedCoins = impliedEarnedCoins,
+                spentCoins = effectiveSpent,
                 earnedGems = impliedEarnedGems,
                 sparkCoins = nextCoins,
                 sparkGems = nextGems,

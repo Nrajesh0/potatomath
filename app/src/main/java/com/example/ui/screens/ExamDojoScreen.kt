@@ -722,6 +722,7 @@ fun ExamDojoScreen(
                     )
 
                     fun checkSubmission(candidate: String, autoCheck: Boolean) {
+                        if (stage != DojoStage.PRACTICE || practiceProblem !== prob) return
                         val parsed = candidate.toIntOrNull() ?: return
                         if (parsed == prob.answer) {
                             feedbackState = true
@@ -738,7 +739,7 @@ fun ExamDojoScreen(
                                 practiceIndex++
                                 practiceProblem = nextUniquePractice(lesson)
                             }
-                        } else if (!autoCheck) {
+                        } else if (!autoCheck || candidate.length >= prob.answer.toString().length) {
                             feedbackState = false
                             showHint = true
                             SoundEffectEngine.playWrong()
@@ -864,7 +865,7 @@ fun ExamDojoScreen(
                                     SoundEffectEngine.playTap()
                                     val next = typedInput + d
                                     typedInput = next
-                                    if (profile.autoSubmitEnabled && next == prob.answer.toString()) {
+                                    if (profile.autoSubmitEnabled && next.length >= prob.answer.toString().length) {
                                         checkSubmission(next, autoCheck = true)
                                     }
                                 }

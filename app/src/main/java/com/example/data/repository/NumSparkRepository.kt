@@ -28,6 +28,7 @@ import com.example.data.model.OperationType
 import com.example.data.model.RewardCategory
 import com.example.data.model.RewardItem
 import com.example.data.model.SessionSummaryResult
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.TimeZone
@@ -184,8 +185,8 @@ class NumSparkRepository(
         serverSpentCoins: Int,
         serverEarnedGems: Int,
         serverSpentGems: Int
-    ) {
-        val p = dao.getProfileOnce() ?: return
+    ) = walletMutation {
+        val p = dao.getProfileOnce() ?: return@walletMutation
         val updated = p.copy(
             purchasedCoinsSynced = maxOf(p.purchasedCoinsSynced, serverPurchasedCoins),
             purchasedGemsSynced = maxOf(p.purchasedGemsSynced, serverPurchasedGems),
@@ -322,21 +323,24 @@ class NumSparkRepository(
         return reward.exclusiveMascotId == null || reward.exclusiveMascotId == mascotId
     }
 
-    private fun UserProfileEntity.withAvailableEquipment(): UserProfileEntity {
+    private suspend fun UserProfileEntity.withAvailableEquipment(): UserProfileEntity =
+        withAvailableEquipment(starterRewards + dao.getAllUnlockedRewardsOnce().map { it.rewardId })
+
+    private fun UserProfileEntity.withAvailableEquipment(owned: Set<String>): UserProfileEntity {
         fun rewardId(id: String, category: RewardCategory, fallback: String): String =
-            id.takeIf { it == fallback || GameCatalog.rewards.any { reward ->
+            id.takeIf { it == fallback || it in owned && GameCatalog.rewards.any { reward ->
                 reward.id == id && reward.category == category &&
                     reward.exclusiveMascotId?.let(GameCatalog::isMascotEnabled) != false
             } } ?: fallback
 
         val safeMascotId = equippedMascotId.takeIf { id ->
-            GameCatalog.isMascotEnabled(id) &&
+            id in owned && GameCatalog.isMascotEnabled(id) &&
                 GameCatalog.mascots.any { it.id == id }
         } ?: "mascot_pip"
         val savedCoats = parseSavedCoats(mascotSavedCoats)
         val safeColorId = when {
-            isCoatValidForMascot(equippedColorId, safeMascotId) -> equippedColorId
-            else -> savedCoats[safeMascotId]?.takeIf { isCoatValidForMascot(it, safeMascotId) } ?: "color_default"
+            equippedColorId in owned && isCoatValidForMascot(equippedColorId, safeMascotId) -> equippedColorId
+            else -> savedCoats[safeMascotId]?.takeIf { it in owned && isCoatValidForMascot(it, safeMascotId) } ?: "color_default"
         }
 
         return copy(
@@ -356,8 +360,8 @@ class NumSparkRepository(
         )
     }
 
-    val profile: Flow<UserProfileEntity> = dao.observeProfile().map {
-        (it ?: UserProfileEntity()).withAvailableEquipment()
+    val profile: Flow<UserProfileEntity> = combine(dao.observeProfile(), dao.observeUnlockedRewards()) { p, items ->
+        (p ?: UserProfileEntity()).withAvailableEquipment(starterRewards + items.map { it.rewardId })
     }
     val recentSessions: Flow<List<SessionHistoryEntity>> = dao.observeRecentSessions()
     val modeRecords: Flow<Map<String, ModeRecordSummary>> =
@@ -1850,7 +1854,7 @@ class NumSparkRepository(
         ensureInitialized()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
-        val firstToday = p.lastMascotGiftDay != today
+        val firstToday = p.lastMascotGiftDay != today && claimSingleKey("high_five:$today")
         val bonusCoins = if (firstToday) GameCatalog.DAILY_HIGH_FIVE_COINS else 0
         val bondAdd = if (firstToday) 20 else 3
         recordCurrencyEvent("EARN", "HIGH_FIVE", claimKey = "high_five:$today", coinsDelta = bonusCoins, epochDay = today)
@@ -1936,6 +1940,7 @@ class NumSparkRepository(
         val completed = dao.getMissionsOnce(today, "DAILY").count { it.currentCount >= it.targetCount }
         if (maxOf(steps, completed) < chest.requiredSteps) return@walletMutation false
         val chestId = "daily_milestone_${today}_$tier"
+        if (!claimSingleKey("daily_milestone:$today:$tier")) return@walletMutation false
         if (dao.insertClaimedChest(ClaimedChestEntity(chestId)) == -1L) return@walletMutation false
         val newXp = p.xp + rewardXp
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
@@ -1979,7 +1984,7 @@ class NumSparkRepository(
         val today = currentEpochDay()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
-        val bonus = if (p.dailySplitDuelBonusEpochDay != today) {
+        val bonus = if (p.dailySplitDuelBonusEpochDay != today && claimSingleKey("split_duel:$today")) {
             GameCatalog.DAILY_SPLIT_DUEL_BONUS_COINS
         } else 0
         recordCurrencyEvent("EARN", "SPLIT_DUEL_BONUS", claimKey = "split_duel:$today", coinsDelta = bonus, epochDay = today)
@@ -2005,6 +2010,8 @@ class NumSparkRepository(
             .filter { it.isNotEmpty() }
             .toMutableSet()
         val firstTime = completed.add(lessonId)
+        val key = if (firstTime) "exam_first:$lessonId" else "exam_replay:$lessonId:$today"
+        if (!claimSingleKey(key)) return@walletMutation false
         val grantedCoins = if (firstTime) rewardCoins else 15
         val grantedXp = if (firstTime) rewardXp else 20
         val newXp = p.xp + grantedXp
@@ -2013,7 +2020,7 @@ class NumSparkRepository(
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
         recordCurrencyEvent(
             "EARN", if (firstTime) "EXAM_LESSON_FIRST" else "EXAM_LESSON_REPLAY",
-            sourceId = lessonId, claimKey = if (firstTime) "exam_first:$lessonId" else null,
+            sourceId = lessonId, claimKey = key,
             coinsDelta = grantedCoins, epochDay = today
         )
         dao.upsertLocalProfileMutation(
@@ -2252,9 +2259,11 @@ class NumSparkRepository(
         solvedCount: Int = 0,
         workoutStepBit: Int = 1,
         masteredExpression: String? = null
-    ): Unit = walletMutation {
+    ): Boolean = walletMutation {
         ensureInitialized()
         val today = currentEpochDay()
+        val warmupKey = if (workoutStepBit == 3) "training_warmup:$today" else null
+        if (warmupKey != null && !claimSingleKey(warmupKey)) return@walletMutation false
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val newXp = p.xp + xp.coerceAtLeast(0)
         val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
@@ -2273,7 +2282,7 @@ class NumSparkRepository(
         recordCurrencyEvent(
             "EARN", if (masteredExpression == null) "TRAINING_BONUS" else "MISTAKE_MASTERY",
             sourceId = masteredExpression.orEmpty(),
-            claimKey = masteredExpression?.let { "mastery:$it" },
+            claimKey = masteredExpression?.let { "mastery:$it" } ?: warmupKey,
             coinsDelta = coins, epochDay = today,
             metadataJson = buildMetadataJson("solvedCount" to solvedCount, "workoutStepBit" to workoutStepBit)
         )
@@ -2296,6 +2305,7 @@ class NumSparkRepository(
                 dailyWorkoutStepsMask = curMask or workoutStepBit
             )
         )
+        true
     }
 
     private suspend fun grantLevelUpRewards(

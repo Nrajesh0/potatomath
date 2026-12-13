@@ -63,7 +63,15 @@ service cloud.firestore {
     }
 
     function isValidUserOptionals(data) {
-      return (!('lastPlayedEpochDay' in data) || (data.lastPlayedEpochDay is int && data.lastPlayedEpochDay >= 0)) &&
+      // Leave expression headroom for versioned, staged profile writes.
+      return data.get('equippedMascotId', '') is string &&
+        data.get('equippedMascotId', '').size() <= 64 &&
+        data.get('dailyWorkoutStepsMask', 0) is int &&
+        data.get('dailyWorkoutStepsMask', 0) >= 0 &&
+        data.get('dailyWorkoutStepsMask', 0) <= 7 &&
+        data.get('dailyBotWinsIds', '') is string &&
+        data.get('dailyBotWinsIds', '').size() <= 300 &&
+        (!('lastPlayedEpochDay' in data) || (data.lastPlayedEpochDay is int && data.lastPlayedEpochDay >= 0)) &&
         (!('botElo' in data) || (data.botElo is int && data.botElo >= 0 && data.botElo <= 10000)) &&
         (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 20)) &&
         (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
@@ -96,8 +104,8 @@ service cloud.firestore {
         data.difficulty is string && data.difficulty.size() >= 1 && data.difficulty.size() <= 24 &&
         (!('durationSeconds' in data) || (data.durationSeconds is int && data.durationSeconds >= 0 && data.durationSeconds <= 3600)) &&
         (!('totalAnswered' in data) || (data.totalAnswered is int && data.totalAnswered >= 0 && data.totalAnswered <= 1500)) &&
-        (!('correctCount' in data) || (data.correctCount is int && data.correctCount >= 0)) &&
-        (!('wrongCount' in data) || (data.wrongCount is int && data.wrongCount >= 0)) &&
+        (!('correctCount' in data) || (data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 1500)) &&
+        (!('wrongCount' in data) || (data.wrongCount is int && data.wrongCount >= 0 && data.wrongCount <= 1500)) &&
         (!('totalAnswered' in data) || !('correctCount' in data) || !('wrongCount' in data) || (data.correctCount + data.wrongCount == data.totalAnswered)) &&
         data.accuracyPercent is int && data.accuracyPercent >= 0 && data.accuracyPercent <= 100 &&
         data.score is int && data.score >= 0 &&
@@ -108,7 +116,7 @@ service cloud.firestore {
         (!('coinsEarned' in data) || (data.coinsEarned is int && data.coinsEarned >= 0 && data.coinsEarned <= 3000)) &&
         (!('botName' in data) || (data.botName is string && data.botName.size() <= 48)) &&
         (!('botScore' in data) || (data.botScore is int && data.botScore >= 0)) &&
-        (!('wonBotMatch' in data) || data.wonBotMatch is bool) &&
+        (data.get('wonBotMatch', false) is bool) &&
         (!('questNodeId' in data) || (data.questNodeId is string && data.questNodeId.size() <= 64)) &&
         isValidTimestamp(data.createdAt) &&
         isValidTimestamp(data.updatedAt);
@@ -259,29 +267,35 @@ service cloud.firestore {
         ]) &&
         request.resource.data.sparkCoins == 100 &&
         request.resource.data.sparkGems == 0 &&
-        (!('purchasedCoins' in request.resource.data) || request.resource.data.purchasedCoins == 0) &&
-        (!('purchasedGems' in request.resource.data) || request.resource.data.purchasedGems == 0) &&
-        (!('earnedCoins' in request.resource.data) || request.resource.data.earnedCoins == 0) &&
-        (!('spentCoins' in request.resource.data) || request.resource.data.spentCoins == 0) &&
-        (!('earnedGems' in request.resource.data) || request.resource.data.earnedGems == 0) &&
-        (!('spentGems' in request.resource.data) || request.resource.data.spentGems == 0) &&
-        (!('heldCoins' in request.resource.data) || request.resource.data.heldCoins == 0) &&
-        (!('heldGems' in request.resource.data) || request.resource.data.heldGems == 0) &&
-        (!('heldReason' in request.resource.data) || request.resource.data.heldReason == '') &&
-        (!('pendingSpendConflict' in request.resource.data) || request.resource.data.pendingSpendConflict == false) &&
+        (incoming().get('purchasedCoins', 0) == 0) &&
+        (incoming().get('purchasedGems', 0) == 0) &&
+        (incoming().get('earnedCoins', 0) == 0) &&
+        (incoming().get('spentCoins', 0) == 0) &&
+        (incoming().get('earnedGems', 0) == 0) &&
+        (incoming().get('spentGems', 0) == 0) &&
+        (incoming().get('heldCoins', 0) == 0) &&
+        (incoming().get('heldGems', 0) == 0) &&
+        (incoming().get('heldReason', '') == '') &&
+        (incoming().get('pendingSpendConflict', false) == false) &&
+        (!('streakFreezes' in request.resource.data) || (request.resource.data.streakFreezes >= 0 && request.resource.data.streakFreezes <= 1)) &&
+        (incoming().get('prestigeStars', 0) == 0) &&
+        incoming().get('unlockedRewardIds', []).hasOnly([
+          'mascot_pip', 'title_spark', 'hat_none', 'color_default', 'fx_none', 'theme_default'
+        ]) &&
         isValidUserStats(request.resource.data, userId) &&
         isValidUserOptionals(request.resource.data) && validBackupPointer(userId, incoming());
 
-      // Cloud coin & gem balances, wallet ledger, held currency, deletion lock, and spend conflict flag are server-only.
+      // Cloud coin & gem balances, wallet ledger, held currency, deletion lock, prestige stars, freeze grants, and spend conflict flag are server-only.
       allow update: if isOwner(userId) && isValidId(userId) &&
         resource.data.get('deletingAccount', false) != true &&
         (!('backupSnapshotId' in existing()) ||
           ('backupSnapshotId' in incoming() && incoming().syncVersion == existing().syncVersion + 1)) &&
+        incoming().get('streakFreezes', 1) <= existing().get('streakFreezes', 1) &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'displayName', 'xp', 'level',
           'currentStreak', 'bestStreak', 'lastPlayedEpochDay', 'botElo',
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
-          'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedTitleId', 'equippedThemeId',
+          'streakFreezes', 'equippedMascotId', 'equippedTitleId', 'equippedThemeId',
           'equippedHatId', 'equippedColorId', 'equippedFxId',
           'mascotBondXp', 'lastMascotGiftDay', 'dailyBotWinsEpochDay', 'dailyBotWinsIds',
           'dailyChallengeDay', 'dailyChallengeBestScore', 'dailyChallengeMedal',
@@ -291,7 +305,7 @@ service cloud.firestore {
           'frostThemeUpgradeChecked', 'frostThemeTourEligible', 'frostThemeTourCompleted',
           'aureliaPromoPopupShownCount', 'dailyArcadeBonusEpochDay',
           'dailySplitDuelBonusEpochDay', 'weeklyGemBonusWeekKey',
-          'unlockedRewardIds', 'claimedChestIds', 'completedLessonIds',
+          'claimedChestIds', 'completedLessonIds',
           'mascotSavedCoats', 'claimedStreakMilestones', 'lastStreakRewardEpochDay',
           'dailyGoalMinutes', 'autoSubmitEnabled', 'hapticsEnabled', 'soundEnabled',
           'musicEnabled', 'musicVolume', 'sfxVolume', 'musicStyleId', 'darkThemeEnabled',

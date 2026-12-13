@@ -1,5 +1,16 @@
 import { ApiError } from "./googleAuth";
 
+export class PlayQueryError extends ApiError {
+  constructor(readonly playStatus: number, operation: string) {
+    super(playStatus === 404 ? "not-found" : "failed-precondition", `${operation} failed (${playStatus}).`);
+  }
+}
+
+// Preserve evidence for review rather than repeatedly retrying a missing order.
+export function reviewOrder(error: unknown, attempts: number) {
+  return error instanceof PlayQueryError && (error.playStatus === 410 || (error.playStatus === 404 && attempts >= 3));
+}
+
 export interface PlayProductPurchase {
   orderId?: string;
   purchaseState?: number;
@@ -34,10 +45,7 @@ export async function getPlayProductPurchase(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) {
-    throw new ApiError(
-      res.status === 404 ? "not-found" : "failed-precondition",
-      `Google Play verification failed (${res.status}).`
-    );
+    throw new PlayQueryError(res.status, "Google Play verification");
   }
   return (await res.json()) as PlayProductPurchase;
 }
@@ -81,7 +89,7 @@ export async function listPlayVoidedPurchases(
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!res.ok) {
-    throw new ApiError("internal", `Play voidedpurchases query failed (${res.status})`);
+    throw new PlayQueryError(res.status, "Play voidedpurchases query");
   }
   return (await res.json()) as VoidedPurchasesResponse;
 }

@@ -265,8 +265,7 @@ class PlayBillingManager(
             .mapNotNull { it.products.firstOrNull() }.toSet()
         _uiState.value = _uiState.value.copy(
             ordersUnavailable = false,
-            pendingProductIds = productsIn(Purchase.PurchaseState.PENDING),
-            verifyingProductIds = productsIn(Purchase.PurchaseState.PURCHASED)
+            pendingProductIds = productsIn(Purchase.PurchaseState.PENDING)
         )
         owned.forEach { handlePurchase(it) }
         return owned.mapNotNull { p -> p.products.firstOrNull()?.let { it to p.purchaseToken } }

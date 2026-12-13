@@ -204,7 +204,8 @@ data class CreditedPurchaseEntity(
 @Entity(
     tableName = "currency_events",
     indices = [
-        Index(name = "idx_currency_events_sync_status", value = ["syncStatus"])
+        Index(name = "idx_currency_events_sync_status", value = ["syncStatus"]),
+        Index(name = "idx_currency_events_source", value = ["sourceType", "sourceId"])
     ]
 )
 data class CurrencyChangeEventEntity(

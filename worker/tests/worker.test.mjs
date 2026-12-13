@@ -658,6 +658,8 @@ test("repaying refund debt clears only that hold and an old dialog cannot revoke
   assert.equal(db.docs.get("users/alice").heldGems,65);
   const debt = await workerMod.handleSyncCloudWallet(db,"alice",{revertEventIds:["spend_123"]});
   assert.equal(debt.refundDebtGems,60);
+  assert.equal(debt.overspendConflict,false);
+  assert.ok(debt.heldReason);
   assert.deepEqual(debt.conflictingEvents,[]);
   assert.deepEqual(debt.revertedEventIds,[]);
   await verifySample(db,"new");
@@ -947,8 +949,182 @@ test("rate limits block excess calls and allow allowWhileDeleting routes while d
   );
   await workerMod.enforceRateLimit(db, "alice", "deleteUserAccountData", 2, 60_000, true);
   await workerMod.enforceRateLimit(db, "alice", "deleteUserAccountData", 2, 60_000, true);
+  assert.equal(db.docs.has("users/alice/rate_limits/deleteUserAccountData"),false);
   await assert.rejects(
     workerMod.enforceRateLimit(db, "alice", "deleteUserAccountData", 2, 60_000, true),
     /Too many requests right now/
   );
+});
+
+test("Phase A hardening blocks training/replay farming, non-canonical milestone IDs, and unowned mascot spoofing", async () => {
+  const today = Math.floor(Date.now() / 86400000);
+  const now = Date.now();
+  const db = memoryFirestore({
+    "users/alice": {
+      sparkCoins: 100,
+      sparkGems: 0,
+      totalSolved: 5,
+      bestStreak: 100,
+      completedLessonIds: "trick_scale25",
+      equippedMascotId: "mascot_pip",
+      unlockedRewardIds: ["mascot_pip"],
+    },
+    [`users/alice/sessions/s_${now}_SPEED_DRILL`]: {
+      timestampMillis: now,
+      epochDay: today,
+      mode: "SPEED_DRILL",
+      difficulty: "EASY",
+      durationSeconds: 30,
+      correctCount: 10,
+      wrongCount: 0,
+      maxCombo: 10,
+    },
+  });
+
+  const res = await workerMod.handleSyncCloudWallet(db, "alice", {
+    events: [
+      {
+        eventId: "ev_train_over",
+        direction: "EARN",
+        sourceType: "TRAINING_BONUS",
+        sourceId: "",
+        coinsDelta: 220,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: now,
+        metadataJson: JSON.stringify({ solvedCount: 1 }),
+      },
+      {
+        eventId: "ev_train_ok",
+        direction: "EARN",
+        sourceType: "TRAINING_BONUS",
+        sourceId: "",
+        coinsDelta: 24,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: now,
+        metadataJson: JSON.stringify({ solvedCount: 5 }),
+      },
+      {
+        eventId: "ev_train_exceed_total",
+        direction: "EARN",
+        sourceType: "TRAINING_BONUS",
+        sourceId: "",
+        coinsDelta: 24,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: now,
+        metadataJson: JSON.stringify({ solvedCount: 1 }),
+      },
+      {
+        eventId: "ev_exam_1",
+        direction: "EARN",
+        sourceType: "EXAM_LESSON_REPLAY",
+        sourceId: "trick_scale25",
+        coinsDelta: 15,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: now,
+        metadataJson: "{}",
+      },
+      {
+        eventId: "ev_exam_2",
+        direction: "EARN",
+        sourceType: "EXAM_LESSON_REPLAY",
+        sourceId: "trick_scale25",
+        coinsDelta: 15,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: now,
+        metadataJson: "{}",
+      },
+      {
+        eventId: "ev_ms_bad",
+        direction: "EARN",
+        sourceType: "STREAK_MILESTONE",
+        sourceId: "0100",
+        coinsDelta: 0,
+        gemsDelta: 120,
+        epochDay: today,
+        createdAtMillis: now,
+        metadataJson: "{}",
+      },
+      {
+        eventId: "ev_sess_bad_mascot",
+        direction: "EARN",
+        sourceType: "SESSION",
+        sourceId: "SPEED_DRILL",
+        coinsDelta: 50,
+        gemsDelta: 0,
+        epochDay: today,
+        createdAtMillis: now,
+        metadataJson: JSON.stringify({
+          sessionTimestamp: now,
+          sessionMode: "SPEED_DRILL",
+          difficulty: "EASY",
+          correctCount: 10,
+          wrongCount: 0,
+          maxCombo: 10,
+          elapsedSeconds: 30,
+          mascotId: "mascot_frost_queen",
+        }),
+      },
+    ],
+  });
+
+  assert.deepEqual(res.acceptedEventIds, ["ev_train_ok", "ev_exam_1"]);
+  assert.deepEqual(res.heldEventIds.sort(), ["ev_exam_2", "ev_ms_bad", "ev_sess_bad_mascot", "ev_train_exceed_total", "ev_train_over"].sort());
+});
+
+test("expired Play page restarts the same window without advancing the watermark", async t => {
+  const path = "billing_jobs/voided_play_purchases";
+  const now = Date.now();
+  const db = memoryFirestore({[path]: {revision: 4, throughMillis: now-90000,
+    pendingStartMillis: now-100000, pendingThroughMillis: now-1000, pendingPageToken: "stale", pendingItemOffset: 7}});
+  t.mock.method(globalThis,"fetch",async url => String(url).includes("token=stale")
+    ? new Response(null, {status:400}) : Response.json({}));
+  await workerMod.runReconcileVoidedPlayPurchases(playEnv, db, async()=>"test");
+  assert.equal(db.docs.get(path).pendingPageToken, "");
+  assert.equal(db.docs.get(path).pendingItemOffset, 0);
+  assert.equal(db.docs.get(path).throughMillis, now-90000);
+  await workerMod.runReconcileVoidedPlayPurchases(playEnv, db, async()=>"test");
+  assert.equal(db.docs.get(path).throughMillis, now-1000);
+});
+
+test("missing delivery is retained for review after bounded retries", async t => {
+  const path = "play_delivery_jobs/missing";
+  const db = memoryFirestore({[path]: {attempts:2, productId:"pack_gems_starter",purchaseToken:"missing",nextAttemptMillis:0}});
+  t.mock.method(globalThis,"fetch",async()=>new Response(null,{status:404}));
+  await delivery.runPlayDeliveryJobs(db,async()=>"test","com.byrj.potato");
+  assert.equal(db.docs.get(path).needsReview,true);
+  assert.equal(db.docs.get(path).nextAttemptMillis,Number.MAX_SAFE_INTEGER);
+});
+
+test("versioned backups require a matching version for non-empty wallet batches", async () => {
+  const db = memoryFirestore({"users/alice": {syncVersion:3}});
+  await assert.rejects(workerMod.handleSyncCloudWallet(db,"alice",{events:[{
+    eventId:"daily_test",direction:"EARN",sourceType:"HIGH_FIVE",coinsDelta:5
+  }]}),{code:"failed-precondition"});
+  assert.deepEqual(db.docs.get("users/alice"), {syncVersion:3});
+  assert.ok(![...db.docs.keys()].some(path => path.includes("/currency_events/")));
+});
+
+test("tester rewards require approval and never become Play ownership", async () => {
+  const db = memoryFirestore({"users/alice": {syncVersion:4, unlockedRewardIds:["mascot_pip"]}});
+  const request = {events:[],backupVersion:4,testerRewardIds:["mascot_frost_queen","dev_grant_freya","unexpected"]};
+  await workerMod.handleSyncCloudWallet(db,"alice",request,"bob");
+  assert.equal(db.docs.get("users/alice").testerRewardIds,undefined);
+  await workerMod.handleSyncCloudWallet(db,"alice",request,"alice");
+  assert.deepEqual(db.docs.get("users/alice").testerRewardIds,["mascot_frost_queen","dev_grant_freya"]);
+  assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,["mascot_pip"]);
+});
+
+test("verified mascot spending adds ownership once and retains previous rewards", async () => {
+  const db = memoryFirestore({"users/alice": {syncVersion:1,earnedCoins:1000,sparkCoins:1100,unlockedRewardIds:["mascot_pip"]}});
+  const request = {backupVersion:1,events:[{eventId:"purchase_mochi",direction:"SPEND",sourceType:"MASCOT_PURCHASE",
+    sourceId:"mascot_mochi",coinsDelta:500,gemsDelta:0,createdAtMillis:Date.now()}]};
+  await workerMod.handleSyncCloudWallet(db,"alice",request);
+  await workerMod.handleSyncCloudWallet(db,"alice",request);
+  assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,["mascot_pip","mascot_mochi"]);
+  assert.equal(db.docs.get("users/alice").sparkCoins,600);
 });

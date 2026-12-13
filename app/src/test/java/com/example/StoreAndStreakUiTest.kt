@@ -69,7 +69,7 @@ class StoreAndStreakUiTest {
                         MistakeNotebookScreen(
                             profile = UserProfileEntity(autoSubmitEnabled = true),
                             mistakes = listOf(MistakeRecordEntity("3 − 8", -5)),
-                            onRecordRedemption = { _, ok, _ -> correct = ok },
+                            onRecordRedemption = { _, ok, done -> correct = ok; done(false) },
                             onDeleteMistake = {}, onBack = {}
                         )
                     }

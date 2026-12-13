@@ -83,7 +83,7 @@ private enum class MistakeScreenMode { LIST, DRILL, DONE }
 fun MistakeNotebookScreen(
     profile: UserProfileEntity,
     mistakes: List<MistakeRecordEntity>,
-    onRecordRedemption: (expression: String, isCorrect: Boolean, onMastered: () -> Unit) -> Unit,
+    onRecordRedemption: (expression: String, isCorrect: Boolean, onSaved: (Boolean) -> Unit) -> Unit,
     onDeleteMistake: (expression: String) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -100,6 +100,8 @@ fun MistakeNotebookScreen(
     var drillIdx by remember { mutableIntStateOf(0) }
     var typedInput by remember { mutableStateOf("") }
     var feedbackCorrect by remember { mutableStateOf<Boolean?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    var generation by remember { mutableIntStateOf(0) }
     var clearedInRun by remember { mutableIntStateOf(0) }
     var correctInRun by remember { mutableIntStateOf(0) }
 
@@ -114,6 +116,8 @@ fun MistakeNotebookScreen(
     fun startRedemptionDrill() {
         val batch = activeMistakes.take(10).shuffled()
         if (batch.isEmpty()) return
+        generation++
+        saving = false
         drillQueue = batch
         drillIdx = 0
         typedInput = ""
@@ -125,6 +129,9 @@ fun MistakeNotebookScreen(
     }
 
     fun evaluateAttempt(record: MistakeRecordEntity, isCorrect: Boolean) {
+        if (saving || feedbackCorrect != null || drillQueue.getOrNull(drillIdx) != record) return
+        val run = generation
+        saving = true
         feedbackCorrect = isCorrect
         if (isCorrect) {
             correctInRun++
@@ -132,12 +139,16 @@ fun MistakeNotebookScreen(
         } else {
             SoundEffectEngine.playWrong()
         }
-        onRecordRedemption(record.expression, isCorrect) {
-            clearedInRun++
+        onRecordRedemption(record.expression, isCorrect) { mastered ->
+            if (run == generation) {
+                if (mastered) clearedInRun++
+                saving = false
+            }
         }
     }
 
-    LaunchedEffect(screenMode, feedbackCorrect, drillIdx) {
+    LaunchedEffect(screenMode, feedbackCorrect, drillIdx, saving) {
+        if (saving) return@LaunchedEffect
         if (screenMode != MistakeScreenMode.DRILL) return@LaunchedEffect
         val fb = feedbackCorrect ?: return@LaunchedEffect
         delay(if (fb) 520L else 1350L)

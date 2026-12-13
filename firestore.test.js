@@ -612,3 +612,23 @@ test("takeover fences the old login across profile, legacy and staged backups", 
   await assertSucceeds(next.doc(path).update({xp:500, syncVersion:2, updatedAt:serverTimestamp()}));
   await assertSucceeds(next.doc(staged.path).delete());
 });
+
+test("prestigeStars and streakFreezes inflation and unbounded session counts are denied", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const user = aliceDb.collection("users").doc(ALICE_UID);
+  const old = new Date(Date.now() - 5000);
+  await assertFails(user.set({ ...validUserPayload(ALICE_UID, old), unlockedRewardIds: ["mascot_mochi"] }));
+  await assertFails(user.set({ ...validUserPayload(ALICE_UID, old), prestigeStars: 5 }));
+  await assertFails(user.set({ ...validUserPayload(ALICE_UID, old), streakFreezes: 3 }));
+  await assertSucceeds(user.set(validUserPayload(ALICE_UID, old)));
+  await assertFails(user.update({ unlockedRewardIds: ["mascot_mochi"], syncVersion: 2, updatedAt: serverTimestamp() }));
+  await assertFails(user.update({ testerRewardIds: ["mascot_mochi"], syncVersion: 2, updatedAt: serverTimestamp() }));
+  await assertFails(user.update({ prestigeStars: 1, syncVersion: 2, updatedAt: serverTimestamp() }));
+  await assertFails(user.update({ streakFreezes: 2, syncVersion: 2, updatedAt: serverTimestamp() }));
+  await assertSucceeds(user.update({ streakFreezes: 0, syncVersion: 2, updatedAt: serverTimestamp() }));
+  await assertFails(user.collection("sessions").doc("bad").set({
+    userId: ALICE_UID, timestampMillis: Date.now() - 1000, epochDay: 20800,
+    mode: "SPEED_DRILL", difficulty: "EASY", accuracyPercent: 100, score: 10, qpm: 10,
+    correctCount: 99999, createdAt: old, updatedAt: old,
+  }));
+});

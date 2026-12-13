@@ -13,7 +13,7 @@
 #}
 
 # Preserve line number information for Play Console crash symbolication
--keepattributes SourceFile,LineNumberTable
+-keepattributes SourceFile,LineNumberTable,Signature,RuntimeVisibleAnnotations,RuntimeVisibleParameterAnnotations,AnnotationDefault
 -renamesourcefileattribute SourceFile
 
 # Preserve Firestore CustomClassMapper reflection models (classes, properties, accessors, and constructors)

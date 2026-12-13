@@ -26,19 +26,19 @@ object MathExpressionEvaluator {
         Regex("""^(\d+(?:\.\d+)?)%\s+of\s+(-?\d+)$""").matchEntire(expr)?.let { m ->
             val pct = m.groupValues[1].toDoubleOrNull() ?: return null
             val base = m.groupValues[2].toDoubleOrNull() ?: return null
-            return ((pct * base) / 100.0).roundToInt()
+            return ((pct * base) / 100.0).takeIf { it.isFinite() && it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }?.roundToInt()
         }
 
         // Cube root: "³√1728"
         if (expr.startsWith("³√")) {
             val v = expr.removePrefix("³√").trim().toDoubleOrNull() ?: return null
-            return cbrt(v).roundToInt()
+            return cbrt(v).takeIf { it.isFinite() && it >= Int.MIN_VALUE && it <= Int.MAX_VALUE }?.roundToInt()
         }
 
         // Square root: "√625"
         if (expr.startsWith("√")) {
             val v = expr.removePrefix("√").trim().toDoubleOrNull() ?: return null
-            return sqrt(v).roundToInt()
+            return sqrt(v).takeIf { it.isFinite() && it <= Int.MAX_VALUE }?.roundToInt()
         }
 
         // Square: "24²"
@@ -104,8 +104,8 @@ object MathExpressionEvaluator {
             return when (m.groupValues[2]) {
                 "+" -> rhs - a
                 "-" -> a - rhs
-                "*" -> if (a != 0) rhs / a else null
-                "/" -> if (rhs != 0) a / rhs else null
+                "*" -> if (a != 0 && rhs % a == 0 && !(rhs == Int.MIN_VALUE && a == -1)) rhs / a else null
+                "/" -> if (rhs != 0 && a != 0 && a % rhs == 0 && !(a == Int.MIN_VALUE && rhs == -1)) a / rhs else null
                 else -> null
             }
         }
@@ -116,8 +116,8 @@ object MathExpressionEvaluator {
             return when (m.groupValues[1]) {
                 "+" -> rhs - b
                 "-" -> rhs + b
-                "*" -> if (b != 0) rhs / b else null
-                "/" -> rhs * b
+                "*" -> if (b != 0 && rhs % b == 0 && !(rhs == Int.MIN_VALUE && b == -1)) rhs / b else null
+                "/" -> (rhs.toLong() * b).takeIf { b != 0 && it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
                 else -> null
             }
         }

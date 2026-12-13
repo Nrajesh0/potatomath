@@ -38,6 +38,8 @@ export async function deliverPlayPurchase(
   await db.deleteDocs([jobPath]);
 }
 
+import { reviewOrder } from "./playApi";
+
 export async function runPlayDeliveryJobs(
   db: FirestoreRestClient,
   getToken: () => Promise<string>,
@@ -54,15 +56,17 @@ export async function runPlayDeliveryJobs(
     const data = job.data()!;
     try {
       await deliverPlayPurchase(db, accessToken, packageName, job.path, String(data.productId), String(data.purchaseToken));
-    } catch {
+    } catch (error) {
       const attempts = Number(data.attempts ?? 0) + 1;
-      console.warn("Google Play delivery will retry", { attempts });
+      const review = reviewOrder(error, attempts);
+      console.warn("Google Play delivery incomplete", { attempts, review });
       await db.runTransaction(async (tx) => {
         const existing = await tx.get(job.path);
         if (existing.exists) {
           tx.update(job.path, {
             attempts,
-            nextAttemptMillis: Date.now() + Math.min(6 * 60, 10 * 2 ** Math.min(attempts - 1, 6)) * 60_000,
+            needsReview: review,
+            nextAttemptMillis: review ? Number.MAX_SAFE_INTEGER : Date.now() + Math.min(6 * 60, 10 * 2 ** Math.min(attempts - 1, 6)) * 60_000,
           });
         }
       });
