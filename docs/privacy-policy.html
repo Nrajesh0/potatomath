@@ -134,6 +134,7 @@
       <ul>
         <li><strong>Account identifiers:</strong> Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (UID).</li>
         <li><strong>Active installation:</strong> To keep one installation active per account, we receive an app installation key and store its hash with your account ID, sign-in time, and session number.</li>
+        <li><strong>Private duels (invitation-only testing):</strong> We check eligibility for signed-in accounts. For approved players, we use account IDs, friend codes, requests, friend connections, invitations, game settings, answers, timing and scores to run matches. Players see each other’s friend codes and match scores. You can remove a friend. If you enable invitation alerts, we store a device messaging token linked to your active installation. Turning off alerts in the game removes that registration. Account deletion removes your friendships, invitations, match state and alert registration.</li>
         <li><strong>Weekly league:</strong> For a ranked sprint, we process question IDs, your answers, and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP, and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal, and completed weekly boards are pruned after 30 days.</li>
         <li><strong>Cloud backup snapshot:</strong> Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, saved mistakes, claimed chests, wallet ledger, receipts, and unlocked companions/themes so you can sync and restore your progress across devices.</li>
       </ul>
@@ -150,7 +151,8 @@
       <p>Potato Math has <strong>no third-party advertising networks, no data-broker tracking, and never sells your personal information</strong>. We rely only on essential platform services when you use the corresponding feature:</p>
       <ul>
         <li><strong>Google Firebase (Authentication &amp; Cloud Firestore):</strong> Used only if you choose to sign in or back up your progress to the cloud.</li>
-        <li><strong>Cloudflare Workers (API &amp; Verification):</strong> Processes authenticated server requests such as wallet synchronization, ranked leaderboard grading, Play purchase/refund verification, and account deletion on your behalf.</li>
+        <li><strong>Firebase Remote Config and Installations:</strong> Used for feature availability checks. Firebase Cloud Messaging delivers optional private game alerts.</li>
+        <li><strong>Cloudflare Workers (API &amp; Verification):</strong> Processes authenticated server requests such as wallet synchronization, private duels, ranked leaderboard grading, Play purchase/refund verification, and account deletion on your behalf.</li>
         <li><strong>Google Play Services &amp; Google Play Billing:</strong> Used for app updates and optional in-app purchases.</li>
         <li><strong>Android Text-to-Speech (TTS):</strong> Used on your device when you play Audio Drill.</li>
       </ul>
