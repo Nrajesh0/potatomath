@@ -163,14 +163,20 @@ export class FirestoreTx {
     private readonly transactionId: string
   ) {}
 
+  // A transaction reads a single snapshot, including the device guard.
+  private readonly snapshots = new Map<string, FirestoreDocSnapshot>();
+
   async get(relPath: string): Promise<FirestoreDocSnapshot> {
-    const snaps = await this.client.batchGet([relPath], this.transactionId);
-    return snaps[0];
+    return (await this.getAll(relPath))[0];
   }
 
   async getAll(...relPaths: string[]): Promise<FirestoreDocSnapshot[]> {
-    if (relPaths.length === 0) return [];
-    return this.client.batchGet(relPaths, this.transactionId);
+    const missing = [...new Set(relPaths.filter(path => !this.snapshots.has(path)))];
+    if (missing.length) {
+      const docs = await this.client.batchGet(missing, this.transactionId);
+      missing.forEach((path, i) => this.snapshots.set(path, docs[i]));
+    }
+    return relPaths.map(path => this.snapshots.get(path)!);
   }
 
   async query(

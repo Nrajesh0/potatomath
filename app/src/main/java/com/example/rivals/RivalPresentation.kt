@@ -6,7 +6,7 @@ internal fun StateMap.text(name: String) = this[name] as? String ?: ""
 internal fun StateMap.number(name: String) = (this[name] as? Number)?.toInt() ?: 0
 internal fun StateMap.people() = (get("friends") as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
 internal val modes = linkedMapOf("Mixed" to "Mixed", "+" to "Addition", "−" to "Subtraction", "×" to "Multiplication", "÷" to "Division")
-internal fun StateMap.rules() = "${modes[text("mode")] ?: "Mixed"}  ·  ${text("level")}  ·  60s"
+internal fun StateMap.rules() = "${modes[text("mode")] ?: "Mixed"}  ·  ${text("level")}  ·  ${number("seconds").takeIf { it > 0 } ?: 60}s  ·  ${text("format").ifBlank { "Sprint" }}"
 
 internal fun StateMap.friendCodeProblem(code: String): String = when {
     code.isEmpty() -> ""
@@ -19,9 +19,14 @@ internal fun StateMap.friendCodeProblem(code: String): String = when {
 internal fun StateMap.canRequest(code: String) =
     code.length == 6 && code.all { it in '0'..'9' } && friendCodeProblem(code).isEmpty()
 
-// The server gives +2 for a correct answer and -1 for a mistake.
-// Adding the number attempted cancels the mistakes, leaving three per correct answer.
 internal fun StateMap.correctCount(): Int {
     val attempts = number("index").coerceAtLeast(0)
-    return ((number("score") + attempts) / 3).coerceIn(0, attempts)
+    val penalty = if (text("format") == "Accuracy") 3 else 1
+    return ((number("score") + attempts * penalty) / (2 + penalty)).coerceIn(0, attempts)
 }
+
+@Suppress("UNCHECKED_CAST")
+internal fun StateMap.records(key: String) = (this[key] as? List<*>)?.mapNotNull { it as? StateMap }.orEmpty()
+
+internal fun StateMap.incomingRef(): String = if (text("phase") == "invited") text("id")
+    else records("friends").firstOrNull { it.text("status") == "received" }?.text("linkId").orEmpty()

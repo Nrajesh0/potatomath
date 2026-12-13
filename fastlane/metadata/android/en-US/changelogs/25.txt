@@ -1,0 +1,1 @@
+Private Rivals testing now includes a ready check, adjustable rounds, friend controls and recent duel reviews. Both players need this update. Improved recovery after interrupted connections.

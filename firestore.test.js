@@ -635,6 +635,12 @@ test("prestigeStars and streakFreezes inflation and unbounded session counts are
 
 test("private duels are Worker-only even for verified accounts", async () => {
   const db = testEnv.authenticatedContext(ALICE_UID, { email_verified: true }).firestore();
+  for (const name of ["links","invites","matches","history","players","devices"]) {
+    const ref = db.doc("rivals_"+name+"/"+ALICE_UID);
+    await assertFails(ref.get());
+    await assertFails(ref.set({enabled:true}));
+    await assertFails(ref.delete());
+  }
   const room = db.doc("private_rivals/room");
   await assertFails(room.get());
   await assertFails(room.set({ state: "{}" }));

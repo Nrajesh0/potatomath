@@ -5,13 +5,13 @@ import type { Env } from "./index";
 // A bounded private room. There is deliberately no open-access mode.
 const path = "private_rivals/room";
 type Player = { id: string; index: number; points: number };
-type Match = {
+type LegacyMatch = {
   id: string; a: Player; b: Player; mode: string; level: string;
   expires: number; start: number; seed: number; left: string;
 };
 type Room = {
   friends: { from: string; to: string; accepted: boolean }[];
-  games: Match[];
+  games: LegacyMatch[];
   alerts: Record<string, { token: string; generation: string }>;
 };
 function readRoom(doc?: DocData): Room {
@@ -23,7 +23,16 @@ function prune(room: Room, keep: (id: string) => boolean) {
   for (const id of Object.keys(room.alerts)) if (!keep(id)) delete room.alerts[id];
 }
 export async function eraseRival(tx: FirestoreTx, uid: string) {
-  const doc = (await tx.get(path)).data();
+  const player = "rivals_players/"+uid;
+  const [legacy, profile, device] = await tx.getAll(path, player, "rivals_devices/"+uid);
+  const pair = profile.data()?.pair;
+  if (typeof pair === "string" && /^[a-f0-9]{64}$/.test(pair)) {
+    for (const name of pairPaths(pair)) tx.delete(name);
+  }
+  if (profile.exists) tx.delete(player);
+  if (device.exists) tx.delete("rivals_devices/"+uid);
+  const doc = legacy.data();
+  if (!String(doc?.state).includes(uid)) return;
   if (!doc) return;
   const room = readRoom(doc);
   prune(room, id => id !== uid);
@@ -35,139 +44,230 @@ export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER">): Map<s
   if (env.RIVALS_ACCESS !== "private") return closed;
   try {
     const entries = Object.entries(JSON.parse(env.RIVALS_ROSTER || "{}"));
-    if (entries.length > 10 || new Set(entries.map(e => e[1])).size !== entries.length ||
+    if (entries.length !== 2 || new Set(entries.map(e => e[1])).size !== entries.length ||
       entries.some(([uid, code]) => !/^[a-zA-Z0-9_-]{10,128}$/.test(uid) ||
         typeof code !== "string" || !/^[1-9][0-9]{5}$/.test(code))) return closed;
     return new Map(entries as [string,string][]);
   } catch { return closed; }
 }
 
-function puzzle(g: Match, index: number) {
-  let n = (g.seed + Math.imul(index + 1, 2654435761)) >>> 0;
-  const roll = (max: number) => {
-    n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
-    return 1 + Math.floor(n / 4294967296 * max);
-  };
-  const op = g.mode === "Mixed" ? ["+", "−", "×", "÷"][roll(4)-1] : g.mode;
-  const cap = g.level === "Easy" ? 10 : g.level === "Medium" ? 30 : 99;
-  const size = op === "×" || op === "÷" ? Math.min(cap, g.level === "Hard" ? 19 : 12) : cap;
-  let x = roll(size), y = roll(size);
-  if (op === "−" && x < y) [x,y] = [y,x];
-  if (op === "÷") x *= y;
-  const answer = op === "+" ? x+y : op === "−" ? x-y : op === "×" ? x*y : x/y;
-  const options = [answer, answer + 1, answer > 1 ? answer - 1 : answer + 2, answer + roll(6) + 2];
-  for (let i = 3; i > 0; i--) {
-    const j = roll(i+1)-1;
-    [options[i],options[j]] = [options[j],options[i]];
-  }
-  return { question: x+" "+op+" "+y, answer, options };
-}
-function invalid(message = "That invitation changed. Refresh and try again."): never {
-  throw new ApiError("failed-precondition", message);
-}
+import { sha256Hex } from "./catalog";
+import { invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
+export { puzzle };
 
-export async function rivals(db: FirestoreRestClient, ids: Map<string,string>, uid: string, data: DocData) {
-  const code = ids.get(uid);
-  if (!code) return { result: { enabled: false }, push: "" };
-  return db.runTransaction(async tx => {
-    const [saved, account, session] = await tx.getAll(path, "users/"+uid, "device_sessions/"+uid);
-    const generation = session.data()?.generation;
-    if (!generation || !account.exists || account.data()?.deletingAccount) return { result: { enabled: false }, push: "" };
-    const now = Date.now();
-    const room = readRoom(saved.data());
-    const before = JSON.stringify(room);
-    prune(room, id => ids.has(id));
-    room.games = room.games.filter(g => g.expires > now);
-    const other = (g: Match) => g.a.id === uid ? g.b : g.a;
-    const current = (id: string) => room.games.find(g => g.a.id === id || g.b.id === id);
-    let game = current(uid);
-    const action = data.action;
-    let push = "";
-    if (action === "alerts") {
-      if (data.token === "") delete room.alerts[uid];
-      else if (typeof data.token === "string" && /^[a-zA-Z0-9_:-]{40,4096}$/.test(data.token))
-        room.alerts[uid] = { token: data.token, generation: String(generation) };
-      else invalid("Couldn't enable notifications.");
-    } else if (["add","accept","remove","invite"].includes(String(action))) {
-      const target = [...ids].find(e => e[1] === data.code)?.[0];
-      if (!target || target === uid) invalid("Check your friend's six-digit code.");
-      const [peer, device] = await tx.getAll("users/"+target, "device_sessions/"+target);
-      const link = room.friends.find(f => (f.from === uid && f.to === target) || (f.to === uid && f.from === target));
-      if (action === "remove") {
-        if (game && other(game).id === target && game.start && now < game.start+60000) invalid("Finish your duel first.");
-        room.friends = room.friends.filter(f => f !== link);
-        if (game && other(game).id === target) room.games = room.games.filter(g => g !== game);
-      } else {
-        if (!peer.exists || peer.data()?.deletingAccount || !device.exists) invalid("Friend unavailable.");
-        if (action === "add") {
-          if (link) invalid("Already added or waiting for a reply.");
-          room.friends.push({ from: uid, to: target, accepted: false });
-        } else if (action === "accept") {
-          if (!link || link.to !== uid) invalid();
-          link.accepted = true;
-        } else {
-          if (!link?.accepted) invalid("Add each other before playing.");
-          if (![ "Mixed","+","−","×","÷" ].includes(String(data.mode)) ||
-            !["Easy","Medium","Hard"].includes(String(data.level))) invalid("Choose a mode and difficulty.");
-          const busy = (g: Match) => !g.left && (!g.start || now < g.start+60000);
-          if (room.games.some(g => busy(g) && [g.a.id,g.b.id].some(p => p === uid || p === target))) invalid("A duel is already open.");
-          room.games = room.games.filter(g => ![g.a.id,g.b.id].some(p => p === uid || p === target));
-          const player = (id: string) => ({ id, index: 0, points: 0 });
-          room.games.push({ id: crypto.randomUUID(), a: player(uid), b: player(target),
-            mode: String(data.mode), level: String(data.level), expires: now+90000, start: 0,
-            seed: crypto.getRandomValues(new Uint32Array(1))[0], left: "" });
-        }
-        const alert = room.alerts[target];
-        if (action !== "accept" && alert && alert.generation === device.data()?.generation) push = alert.token;
+const day = 86400000;
+const pairPaths = (pair:string) => ["links","invites","matches","history"].map(name=>"rivals_"+name+"/"+pair);
+type Device = {token:string; generation:string; updated:number};
+type Push = Device & {target:string; ref:string};
+type Link = {id:string; from:number; accepted:boolean; notice:string; noticeAt:number;
+  prefs:{alias:string; muted:boolean; blocked:boolean}[]};
+const defaults = () => ({alias:"", muted:false, blocked:false});
+const actions = new Set(["state","alerts","add","withdraw","decline","accept","unfriend",
+  "block","unblock","mute","alias","invite","join","ready","cancel","leave","answer","history"]);
+const mascot = (value:unknown) => typeof value==="string" && /^mascot_(pip|mochi|kibo|bloop|astro)$/.test(value) ? value : "mascot_pip";
+
+export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid:string, data:DocData) {
+  const code=ids.get(uid);
+  const disabled={result:{enabled:false},push:null};
+  if (!code || ids.size!==2) return disabled;
+  const action=data.action;
+  if (typeof action!=="string" || !actions.has(action)) invalid();
+  const members=[...ids.keys()].sort();
+  const side=members.indexOf(uid), other=1-side, target=members[other], opponent=ids.get(target);
+  const pair=await sha256Hex(members.join(":"));
+  const [links,invites,matches,history]=pairPaths(pair);
+  const players=members.map(id=>"rivals_players/"+id);
+  const devices=members.map(id=>"rivals_devices/"+id);
+  return db.runTransaction(async tx=>{
+    const [account,peer,session,remote,l,i,m,p0,p1,d0,d1]=await tx.getAll(
+      "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
+      links,invites,matches,...players,...devices);
+    const generation=session.data()?.generation;
+    if (!generation || !account.exists || account.data()?.deletingAccount) return disabled;
+    const available=peer.exists && !peer.data()?.deletingAccount && !!remote.data()?.generation;
+    const now=Date.now();
+    const profiles=[p0,p1], registrations=[d0,d1];
+    const tokens=registrations.map(doc=>doc.data() as Device|undefined);
+    const link:Link=structuredClone(l.data() as Link ?? {id:"",from:-1,accepted:false,notice:"",noticeAt:0,prefs:[defaults(),defaults()]});
+    let invite=structuredClone(i.data() as Invitation|undefined);
+    let game=structuredClone(m.data() as Match|undefined);
+    let push:Push|null=null;
+    const notice=(message:string)=>{link.notice=message; link.noticeAt=now;};
+    let migrated=false;
+    if (!l.exists && available) {
+      const legacy=await tx.get(path);
+      if (legacy.exists) {
+        const room=readRoom(legacy.data());
+        const edge=room.friends.find(f=>ids.has(f.from)&&ids.has(f.to)&&f.from!==f.to);
+        if (edge) Object.assign(link,{id:crypto.randomUUID(),from:members.indexOf(edge.from),accepted:edge.accepted});
+        members.forEach((id,n)=>{
+          const old=room.alerts[id];
+          if (old && !tokens[n]) tokens[n]={...old,updated:now};
+        });
+        if (room.games.length) notice("Previous duel closed for the update. Send a new invitation.");
+        migrated=true;
       }
-    } else if (action !== "state") {
-      if (!game || data.id !== game.id) invalid();
-      const mine = game.a.id === uid ? game.a : game.b;
-      if (action === "join" && !game.start && game.b.id === uid) {
-        game.start = now + 5000;
-        game.expires = game.start + 180000;
-      } else if (action === "cancel" && !game.start) {
-        room.games = room.games.filter(g => g !== game);
-      } else if (action === "leave" && game.start) {
-        if (!game.left && now < game.start+60000) game.left = uid;
-      } else if (action === "answer" && game.start && !game.left && now >= game.start && now < game.start+60000) {
-        if (mine.index === data.index) {
-          const q = puzzle(game, mine.index);
-          if (!q.options.includes(data.answer as number)) invalid();
-          mine.points += data.answer === q.answer ? 2 : -1;
-          mine.index++;
-        }
-      } else invalid();
     }
-    const state = JSON.stringify(room);
-    if (before !== state) tx.set(path, { state });
-    game = current(uid);
-    const friends = room.friends.filter(f => f.from === uid || f.to === uid).map(f => ({
-      code: ids.get(f.from === uid ? f.to : f.from), status: f.accepted ? "friend" : f.from === uid ? "sent" : "received"
-    }));
-    const base = { enabled: true, code, friends, alerts: room.alerts[uid]?.generation === generation };
-    if (!game) return { result: base, push };
-    const peer = other(game);
-    const me = game.a.id === uid ? game.a : game.b;
-    const phase = !game.start ? (game.a.id === uid ? "waiting" : "invited") :
-      game.left || now >= game.start+60000 ? "result" : now < game.start ? "countdown" : "playing";
-    const q = phase === "playing" ? puzzle(game, me.index) : null;
-    return { result: { ...base, phase, id: game.id, opponent: ids.get(peer.id), level: game.level,
-      mode: game.mode, score: me.points, rival: peer.points, index: me.index,
-      left: game.left ? (game.left === uid ? "you" : "friend") : "",
-      remaining: (game.start ? game.start + (phase === "countdown" ? 0 : 60000) : game.expires) - now,
-      ...(q ? { question: q.question, options: q.options } : {}) }, push };
+    if (!available && action!=="state" && action!=="alerts") invalid("Friend unavailable.");
+    const mine=link.prefs[side], theirs=link.prefs[other];
+    const active=available && !mine.blocked && !theirs.blocked;
+    const validToken=(n:number)=>tokens[n]?.generation===(n===side?generation:remote.data()?.generation)
+      && Number(tokens[n]?.updated)>now-30*day;
+    const notify=(ref:string)=>{
+      if (!theirs.muted && validToken(other)) push={...tokens[other]!,target,ref};
+    };
+    if (invite && now>=invite.expires) { invite=undefined; notice("Invitation expired."); }
+    const ready=(n:number)=>!!invite && invite.ready[n]>now &&
+      invite.sessions[n]===(n===side?generation:remote.data()?.generation);
+    const busy=()=>!!invite || (!!game && game.end>now);
+    const requireLink=()=>{
+      if (!link.id || data.linkId!==link.id || data.code!==opponent) invalid();
+    };
+    const clear=()=>{
+      link.from=-1; link.accepted=false; link.id=crypto.randomUUID();
+      link.prefs=[defaults(),defaults()]; notice("");
+    };
+    switch (action) {
+      case "alerts":
+        if (data.token==="") tokens[side]=undefined;
+        else if (typeof data.token==="string" && /^[a-zA-Z0-9_:-]{40,4096}$/.test(data.token))
+          tokens[side]={token:data.token,generation:String(generation),updated:now};
+        else invalid("Couldn't enable notifications.");
+        break;
+      case "add":
+        if (!active || data.code!==opponent) invalid("Check your friend's six-digit code.");
+        if (link.from!==-1) invalid("Already added or waiting for a reply.");
+        link.from=side; link.id=crypto.randomUUID(); notice(""); notify(link.id);
+        break;
+      case "accept": case "withdraw": case "decline":
+        requireLink();
+        if (!active || link.accepted || link.from!==(action==="withdraw"?side:other)) invalid();
+        if (action==="accept") {link.accepted=true; link.id=crypto.randomUUID();}
+        else { clear(); notice(action==="withdraw"?"Request cancelled.":"Request declined."); }
+        break;
+      case "unfriend": case "block": case "unblock":
+        requireLink();
+        if (busy()) invalid("Close your invitation or finish the duel first.");
+        if (action==="unblock" ? !mine.blocked : !active || link.from<0 || (action==="unfriend" && !link.accepted)) invalid();
+        clear(); link.prefs[side].blocked=action==="block";
+        break;
+      case "alias": case "mute":
+        requireLink();
+        if (!active || !link.accepted) invalid();
+        if (action==="alias" && typeof data.alias==="string" && /^[^\x00-\x1f\x7f]{0,24}$/.test(data.alias)) mine.alias=data.alias.trim();
+        else if (action==="mute" && typeof data.muted==="boolean") mine.muted=data.muted;
+        else invalid();
+        break;
+      case "invite":
+        requireLink();
+        if (!active || !link.accepted) invalid("Add each other before playing.");
+        if (busy()) invalid("A duel is already open.");
+        invite={...settings(data),id:crypto.randomUUID(),from:side,expires:now+90000,joined:false,ready:[0,0],sessions:["",""]};
+        notice(""); notify(invite.id);
+        break;
+      case "join": case "cancel": case "ready":
+        if (!active || !invite || invite.id!==data.id) invalid("Invitation closed or expired.");
+        if (action==="cancel") {
+          notice(!invite.joined && invite.from!==side?"Invitation declined.":"Invitation cancelled.");
+          invite=undefined;
+        } else if (action==="join") {
+          if (invite.from===side || invite.joined) invalid();
+          invite.joined=true; invite.expires=now+30000;
+        } else {
+          if (!invite.joined) invalid();
+          invite.ready[side]=now+12000; invite.sessions[side]=String(generation);
+          if (ready(other)) { game=startMatch(invite,now); invite=undefined; }
+        }
+        break;
+      case "answer": case "leave":
+        if (!active || !game || game.id!==data.id) invalid();
+        if (action==="answer") submit(game,side,data,now);
+        else if (game.end>now) {game.left=side; game.end=now;}
+        break;
+    }
+
+    const finished=game && game.end<=now ? game : undefined;
+    const showHistory=action==="history";
+    const purge=action==="unfriend" || action==="block";
+    let recent:Match[]=[];
+    if (finished || showHistory) {
+      const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
+      recent=[...(finished?[finished]:[]),...(saved??[])]
+        .filter(g=>g.end>now-30*day).slice(0,12);
+      if (!purge && (finished || recent.length!==saved?.length)) tx.set(history,{games:recent});
+      if (finished) game=undefined;
+    }
+    if (purge) tx.delete(history);
+    if (migrated) tx.delete(path);
+    function save(key:string, before:DocData|undefined, after:DocData|undefined) {
+      if (JSON.stringify(before)===JSON.stringify(after)) return;
+      if (after) tx.set(key,after); else tx.delete(key);
+    }
+    if (available) {
+      save(links,l.data(),link);
+      save(invites,i.data(),invite);
+      save(matches,m.data(),game);
+      profiles.forEach((doc,n)=>{
+        const seen=Number(doc.data()?.seen??0);
+        if (doc.data()?.pair!==pair || (side===n && data.foreground===true && now-seen>=20000))
+          tx.set(players[n],{pair,seen:side===n && data.foreground===true?now:seen});
+      });
+    }
+    registrations.forEach((doc,n)=>{
+      if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
+    });
+    const status=mine.blocked && action!=="unblock" || action==="block" ? "blocked" :
+      link.accepted?"friend":link.from===side?"sent":"received";
+    const friends=available && (link.from>=0 || link.prefs[side].blocked) ? [{
+      code:opponent,status,linkId:link.id,alias:link.prefs[side].alias,muted:link.prefs[side].muted,
+      ...(link.accepted?{online:Number(profiles[other].data()?.seen)>now-55000,mascot:mascot(peer.data()?.equippedMascotId)}:{})
+    }]:[];
+    const result:DocData={enabled:true,code,friends,alerts:validToken(side)};
+    if (!active || purge) return {result,push};
+    if (link.noticeAt>now-120000) result.notice=link.notice;
+    if (!link.accepted) return {result,push};
+    Object.assign(result,{opponent,mascot:mascot(account.data()?.equippedMascotId),peerMascot:mascot(peer.data()?.equippedMascotId)});
+    if (showHistory) result.history=recent.map(g=>({...summary(g,side),review:review(g,side)}));
+    if (invite) Object.assign(result,settings({...invite}),{id:invite.id,phase:invite.joined?"ready":invite.from===side?"waiting":"invited",
+      remaining:invite.expires-now,ready:ready(side),peerReady:ready(other)});
+    else if (game) {
+      const countdown=now<game.start;
+      Object.assign(result,summary(game,side),{phase:countdown?"countdown":"playing",remaining:(countdown?game.start:game.end)-now});
+      if (!countdown) {
+        const questions=Array.from({length:4},(_,offset)=>{
+          const index=game!.runs[side].answers.length+offset;
+          const {question,options}=puzzle(game!,index);
+          return {index,question,options};
+        });
+        Object.assign(result,questions[0],{questions});
+      }
+    } else {
+      const latest=finished ?? (!showHistory && m.exists ? undefined :
+        ((await tx.get(history)).data()?.games as Match[]|undefined)?.[0]);
+      if (latest && latest.end>now-120000 && latest.end>link.noticeAt)
+        Object.assign(result,summary(latest,side),{phase:"result",review:review(latest,side)});
+    }
+    return {result,push};
   });
 }
 
-export async function notifyRival(env: Env, token: string) {
+export async function notifyRival(env: Env, db: FirestoreRestClient, push: Push) {
   try {
     const access = await getGoogleAccessToken(parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT_JSON),
       ["https://www.googleapis.com/auth/firebase.messaging"]);
     const response = await fetch("https://fcm.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/messages:send", {
       method: "POST", headers: { Authorization: "Bearer "+access, "Content-Type":"application/json" },
-      body: JSON.stringify({message:{token, data:{rivals:"refresh"}, android:{ttl:"60s",priority:"high"}}})
+      body: JSON.stringify({message:{token:push.token, data:{rivals:"refresh",ref:push.ref}, android:{ttl:"90s",priority:"high"}}})
     });
-    if (!response.ok) console.warn("Private invitation delivery failed", response.status);
+    if (!response.ok) {
+      const body=await response.json() as {error?:{details?:{errorCode?:string}[]}};
+      if (body.error?.details?.some(e=>e.errorCode==="UNREGISTERED")) {
+        await db.runTransaction(async tx=>{
+          const key="rivals_devices/"+push.target;
+          const device=(await tx.get(key)).data();
+          if (device?.token===push.token && device.generation===push.generation) tx.delete(key);
+        });
+      }
+    }
   } catch { console.warn("Private invitation delivery unavailable"); }
 }

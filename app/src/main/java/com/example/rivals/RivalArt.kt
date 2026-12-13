@@ -138,7 +138,7 @@ internal fun Arena(modifier: Modifier = Modifier, celebrate: Boolean = false, co
 }
 
 @Composable
-internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE) {
+internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE, mascot: String = "") {
     val color = if (mine) Mint else Peach
     Box(Modifier.size(diameter).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
@@ -149,7 +149,7 @@ internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE
             drawOval(Night.copy(.52f), Offset(.12f*d,.83f*d), Size(.76f*d,.13f*d))
             drawOval(color, Offset(.12f*d,.83f*d), Size(.76f*d,.13f*d),style = Stroke(1.5.dp.toPx()))
         }
-        MascotAvatar2D(if (mine) "mascot_pip" else "mascot_mochi", mood = mood, size = diameter*.96f,
+        MascotAvatar2D(mascot.ifBlank { if (mine) "mascot_pip" else "mascot_mochi" }, mood = mood, size = diameter*.96f,
             animated = diameter >= 70.dp, modifier = Modifier.graphicsLayer { rotationZ = if (mine) 7f else -7f })
     }
 }

@@ -49,6 +49,8 @@ class RivalsScreenshotTest {
     @Test fun results() = render(Scene("08-results", duel, "result"))
     @Test fun emptyLobby() = render(Scene("09-no-friends", lobby + ("friends" to emptyList<Map<String,String>>())))
     @Test fun waiting() = render(Scene("10-waiting", duel, "waiting", seconds = 64))
+    @Test fun readiness() = render(Scene("12-ready", duel, "ready", seconds = 22))
+    @Test fun history() = render(Scene("13-history", duel + ("history" to listOf(duel)), page = "history"))
 
     @Test @Config(qualifiers = "w892dp-h412dp-land-xhdpi", sdk = [34])
     fun landscape() = render(Scene("11-landscape", duel, "playing", seconds = 36))

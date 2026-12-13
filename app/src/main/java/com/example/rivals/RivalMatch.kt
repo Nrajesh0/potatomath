@@ -47,6 +47,7 @@ private fun ClockFace(seconds: Int, duration: Int, large: Boolean = false) {
 internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
     val phase = s.text("phase")
     val countdown = phase == "countdown"
+    val ready = phase == "ready"
     val invited = phase == "invited"
     LaunchedEffect(seconds, countdown) {
         if (countdown && seconds in 1..5) SoundEffectEngine.playCountdownTick()
@@ -54,21 +55,26 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
     Arena(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 26.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Caption(when { countdown -> "STARTING IN"; invited -> "DUEL INVITATION"; else -> "INVITE SENT" },Gold)
+            Caption(when { ready -> "READY CHECK"; countdown -> "STARTING IN"; invited -> "DUEL INVITATION"; else -> "INVITE SENT" },Gold)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                FaceOff(minOf(104.dp,maxWidth*.29f)) { ClockFace(seconds,if (countdown) 5 else 90,countdown) }
+                FaceOff(minOf(104.dp,maxWidth*.29f)) { ClockFace(seconds,if (countdown) 5 else if (ready) 30 else 90,countdown) }
             }
-            Headline(when { countdown -> "Get ready!"; invited -> "#${s["opponent"]} invited you"; else -> "Waiting for #${s["opponent"]}" },22)
+            Headline(when { ready -> if (s["peerReady"] == true) "Your friend is ready" else "Waiting for your friend"; countdown -> "Get ready!"; invited -> "#${s["opponent"]} invited you"; else -> "Waiting for #${s["opponent"]}" },22)
             Text(s.rules(),color = Color.White)
         }
     }
     Tile {
         Headline(if (countdown) "Race the clock" else "Friendly duel",20)
-        Text("Both players get the same questions. Earn 2 points for each correct answer and lose 1 for a mistake.",color = Mist)
+        Text("Both players get the same questions. Earn 2 points for each correct answer and lose ${if (s["format"] == "Accuracy") 3 else 1} for a mistake.",color = Mist)
         Text(if (countdown) "Stay here. The clock keeps running if you leave the app."
             else "No coins or weekly ranking points are at stake.",color = Gold)
     }
-    if (invited) RivalButton("Accept and play", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
+    if (ready) {
+        Text("Both players must tap Ready within 12 seconds of each other. Stay here for the countdown.",color = Mist)
+        RivalButton(if (s["ready"] == true) "Ready · waiting…" else "Ready", Icons.Rounded.Check,
+            Modifier.fillMaxWidth(),enabled = s["ready"] != true && !busy && seconds > 0) { send("ready",emptyMap()) }
+    }
+    if (invited) RivalButton("Accept invitation", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
         send("join",emptyMap())
     }
     if (!countdown) RivalButton(if (invited) "Decline" else "Cancel invitation",Icons.Rounded.Close,
@@ -78,7 +84,7 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
 @Composable
 private fun SideScore(mine: Boolean, s: StateMap, compact: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        if (!compact) RivalFace(mine,62.dp)
+        if (!compact) RivalFace(mine,62.dp,mascot = s.text(if (mine) "mascot" else "peerMascot"))
         Caption(if (mine) "YOU" else "#${s["opponent"]}",if (mine) Mint else Peach)
         AnimatedContent(s.number(if (mine) "score" else "rival"),
             transitionSpec = { (slideInVertically { it/2 } + fadeIn()) togetherWith fadeOut(tween(80)) },
@@ -93,7 +99,7 @@ private fun Scoreboard(s: StateMap, seconds: Int, compact: Boolean) {
     Column(Modifier.fillMaxWidth(),horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly,verticalAlignment = Alignment.CenterVertically) {
             SideScore(true,s,compact)
-            ClockFace(seconds,60)
+            ClockFace(seconds,s.number("seconds").takeIf { it > 0 } ?: 60)
             SideScore(false,s,compact)
         }
         Row(Modifier.fillMaxWidth().height(6.dp).padding(horizontal = 8.dp),horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -105,7 +111,7 @@ private fun Scoreboard(s: StateMap, seconds: Int, compact: Boolean) {
 
 @Composable
 private fun Question(s: StateMap, feedback: String, compact: Boolean) {
-    Arena(Modifier.fillMaxWidth()) {
+    Surface(Modifier.fillMaxWidth(),shape = RoundedCornerShape(22.dp),color = Panel) {
         Column(Modifier.fillMaxWidth().padding(vertical = if (compact) 10.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Caption("QUESTION ${s.number("index")+1}",Color.White)
@@ -153,16 +159,16 @@ private fun Answers(s: StateMap, busy: Boolean, seconds: Int, compact: Boolean, 
 
 @Composable
 internal fun LiveDuel(s: StateMap, seconds: Int, busy: Boolean, send: Send, leave: () -> Unit) {
-    var previous by remember { mutableStateOf(s.number("index") to s.number("score")) }
+    val index = (s["confirmed"] as? Number)?.toInt() ?: s.number("index")
+    var previous by remember { mutableStateOf(index to s.number("score")) }
     var feedback by remember { mutableStateOf("") }
-    val index = s.number("index")
     LaunchedEffect(index) {
         val score = s.number("score")
         val diff = score - previous.second
         val advanced = index == previous.first + 1
         previous = index to score
-        if (advanced && (diff == 2 || diff == -1)) {
-            feedback = if (diff == 2) "+2   CORRECT" else "−1   TRY THE NEXT ONE"
+        if (advanced && (diff == 2 || diff == -1 || diff == -3)) {
+            feedback = if (diff == 2) "+2   CORRECT" else "$diff   TRY THE NEXT ONE"
             if (diff == 2) SoundEffectEngine.playCorrect() else SoundEffectEngine.playWrong()
             delay(950)
             feedback = ""
@@ -208,12 +214,12 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
             Headline(title,30)
             Row(Modifier.fillMaxWidth(),horizontalArrangement = Arrangement.SpaceEvenly,verticalAlignment = Alignment.CenterVertically) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    RivalFace(true,82.dp,if (win) PipMood.VICTORY else PipMood.IDLE)
+                    RivalFace(true,82.dp,if (win) PipMood.VICTORY else PipMood.IDLE,s.text("mascot"))
                     SideScore(true,s,true)
                 }
                 Headline("VS",18,Gold)
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    RivalFace(false,82.dp,if (left.isEmpty() && rival>score) PipMood.VICTORY else PipMood.IDLE)
+                    RivalFace(false,82.dp,if (left.isEmpty() && rival>score) PipMood.VICTORY else PipMood.IDLE,s.text("peerMascot"))
                     SideScore(false,s,true)
                 }
             }
@@ -231,8 +237,44 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
             }
         }
     }
+    Review(s)
     RivalButton("Invite to rematch",Icons.Rounded.Replay,Modifier.fillMaxWidth(),enabled = !busy) {
-        send("invite",mapOf("code" to s.text("opponent"),"mode" to s.text("mode"),"level" to s.text("level")))
+        send("invite",mapOf("code" to s.text("opponent"),"mode" to s.text("mode"),"level" to s.text("level"),"seconds" to s.number("seconds"),"format" to s.text("format")))
     }
     RivalButton("Back to friends",Icons.Rounded.Group,Modifier.fillMaxWidth(),Panel,!busy,lobby)
+}
+
+@Composable
+private fun Review(s: StateMap) {
+    val answers = s.records("review")
+    if (answers.isEmpty()) return
+    var expanded by remember(s["id"]) { mutableStateOf(false) }
+    TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Hide answers" else "Review answers", color = Mint) }
+    if (expanded) for (q in answers) {
+        val correct = q.number("answer") == q.number("selected")
+        Text("${q.text("question")} = ${q.number("answer")}" + if (correct) "  ✓" else "   ·   You chose ${q.number("selected")}",
+            color = if (correct) Mint else Peach)
+    }
+}
+
+@Composable
+internal fun History(s: StateMap) {
+    val games = s.records("history")
+    val complete = games.filter { it.text("left").isEmpty() }
+    val wins = complete.count { it.number("score") > it.number("rival") }
+    val draws = complete.count { it.number("score") == it.number("rival") }
+    Headline("You vs #${s.text("opponent")}",22)
+    Text("Last 12 duels within 30 days. Early exits don’t count.",color = Mist)
+    if (games.isEmpty()) Text("No duels yet.",color = Mist)
+    else Text("$wins wins  ·  $draws draws  ·  ${complete.size-wins-draws} losses",color = Mint)
+    for (g in games) key(g["id"]) {
+        Tile {
+            val time = (g["endedAt"] as? Number)?.toLong() ?: 0L
+            Caption(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(time)))
+            Headline("You ${g.number("score")}   ·   Friend ${g.number("rival")}",20)
+            Text(g.rules(),color = Mist)
+            if (g.text("left").isNotEmpty()) Text(if (g["left"] == "you") "You left" else "Your friend left",color = Gold)
+            Review(g)
+        }
+    }
 }

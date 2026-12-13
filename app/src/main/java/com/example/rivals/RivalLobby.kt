@@ -71,14 +71,18 @@ private fun FriendCode(code: String, add: (() -> Unit)? = null) {
 internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, challenge: (String) -> Unit, alerts: () -> Unit) {
     val people = s.people().sortedBy { when (it["status"]) { "received" -> 0; "friend" -> 1; else -> 2 } }
     val count = people.count { it["status"] == "friend" }
-    var remove by remember { mutableStateOf("") }
+    var requests by remember(people.firstOrNull()?.get("status")) {
+        mutableStateOf(people.any { it["status"] == "received" || it["status"] == "sent" })
+    }
+    val visible = people.filter { (it["status"] in listOf("received","sent")) == requests }
+    if (s.text("notice").isNotBlank()) Text(s.text("notice"), color = Gold)
     Arena(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Caption("FRIENDLY DUEL   /   60 SEC", Gold)
+            Caption("FRIENDLY DUEL   /   30–90 SEC", Gold)
             BoxWithConstraints(Modifier.fillMaxWidth()) { FaceOff(minOf(105.dp,maxWidth*.30f)) }
-            Headline("One minute. Two rivals.",22)
-            Text("Same questions  ·  +2 correct  ·  −1 wrong",color = Color.White,fontSize = 14.sp)
+            Headline("One clock. Two rivals.",22)
+            Text("Same questions  ·  Sprint or Accuracy",color = Color.White,fontSize = 14.sp)
         }
     }
     FriendCode(s.text("code"),add)
@@ -92,7 +96,12 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             colors = SwitchDefaults.colors(checkedTrackColor = Mint,checkedThumbColor = Night,
                 uncheckedTrackColor = Panel,uncheckedThumbColor = Mist))
     }
-    if (people.isEmpty()) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Choice("All friends", "All friends", !requests, Mint) { requests = false }
+        Choice("Requests (${people.count { it["status"] == "received" || it["status"] == "sent" }})", "Requests", requests, Gold) { requests = true }
+    }
+    if (visible.isEmpty() && requests) Text("No pending requests.",color = Mist)
+    if (visible.isEmpty() && !requests) {
         Tile {
             Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Icon(Icons.Rounded.Group,null,Modifier.size(32.dp),tint = Iris)
@@ -103,31 +112,57 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             }
         }
     }
-    for (person in people) key(person["code"]) {
+    for (person in visible) key(person["linkId"]) {
         val peer = person["code"].toString()
         val status = person["status"]
-        val data = mapOf("code" to peer)
+        val data = mapOf("code" to peer, "linkId" to person["linkId"])
+        var confirmation by remember { mutableStateOf("") }
+        var editing by remember { mutableStateOf(false) }
+        var alias by remember(person["alias"]) { mutableStateOf(person["alias"] as? String ?: "") }
         Tile {
             Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RivalFace(false,54.dp)
+                RivalFace(false,54.dp,mascot = person["mascot"] as? String ?: "")
                 Column(Modifier.weight(1f)) {
-                    Caption(when (status) { "received" -> "FRIEND REQUEST"; "sent" -> "REQUEST SENT"; else -> "FRIEND" },if (status == "received") Gold else Mist)
-                    Headline("#$peer",20)
+                    Caption(when (status) { "received" -> "FRIEND REQUEST"; "sent" -> "REQUEST SENT"; "blocked" -> "BLOCKED"; else -> if (person["online"] == true) "ONLINE" else "OFFLINE" },if (status == "received") Gold else Mist)
+                    Headline((person["alias"] as? String).orEmpty().ifBlank { "#$peer" },20)
                 }
-                if (status == "friend") RoundAction(Icons.Rounded.PersonRemove,"Remove friend #$peer",Peach) { remove = peer }
+                if (status == "friend") RoundAction(Icons.Rounded.PersonRemove,"Remove friend #$peer",Peach) { confirmation = "unfriend" }
             }
             when (status) {
-                "friend" -> RivalButton("Challenge", Icons.Rounded.Bolt,Modifier.fillMaxWidth(), enabled = !busy) { challenge(peer) }
+                "friend" -> {
+                    RivalButton("Challenge", Icons.Rounded.Bolt,Modifier.fillMaxWidth(), enabled = !busy) { challenge(peer) }
+                    RivalButton("Duel history", Icons.Rounded.History,Modifier.fillMaxWidth(),Panel,!busy) { send("history",data) }
+                    TextButton(onClick = { editing = !editing }) { Text("Manage friend  ·  #$peer",color = Mint) }
+                    if (editing) {
+                        OutlinedTextField(alias, { alias = it.take(24) }, singleLine = true,
+                            label = { Text("Nickname only you see",color = Mist) },
+                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White,unfocusedTextColor = Color.White))
+                        TextButton(enabled = !busy, onClick = { send("alias",data + ("alias" to alias)) }) { Text("Save nickname",color = Mint) }
+                        val muted = person["muted"] == true
+                        TextButton(enabled = !busy, onClick = { send("mute",data + ("muted" to !muted)) }) {
+                            Text(if (muted) "Unmute invites" else "Mute invites",color = Mint)
+                        }
+                    }
+                }
                 "received" -> {
                     RivalButton("Accept request",Icons.Rounded.Check, Modifier.fillMaxWidth(),enabled = !busy) { send("accept",data) }
-                    RivalButton("Decline",Icons.Rounded.Close,Modifier.fillMaxWidth(),Panel,!busy) { send("remove",data) }
+                    RivalButton("Decline",Icons.Rounded.Close,Modifier.fillMaxWidth(),Panel,!busy) { send("decline",data) }
                 }
-                else -> RivalButton("Cancel request", Icons.Rounded.Close,Modifier.fillMaxWidth(),Panel,!busy) { send("remove",data) }
+                "blocked" -> RivalButton("Unblock",Icons.Rounded.Check,Modifier.fillMaxWidth(),Panel,!busy) { send("unblock",data) }
+                else -> RivalButton("Cancel request", Icons.Rounded.Close,Modifier.fillMaxWidth(),Panel,!busy) { send("withdraw",data) }
+            }
+            if (editing || status == "received") TextButton(onClick = { confirmation = "block" }) { Text("Block player",color = Peach) }
+        }
+        if (confirmation.isNotEmpty()) {
+            val block = confirmation == "block"
+            ConfirmRival(if (block) "Block #$peer?" else "Remove #$peer?",
+                "This clears your shared duel history and friendship." + if (block) " They can’t send requests until you unblock them." else " You’ll need to add each other again.",
+                if (block) "Block" else "Remove friend", { confirmation = "" }) {
+                send(confirmation,data)
+                confirmation = ""
             }
         }
     }
-    if (remove.isNotEmpty()) ConfirmRival("Remove #$remove?", "You’ll need to add each other again to play.", "Remove friend",
-        { remove = "" }) { send("remove",mapOf("code" to remove)); remove = "" }
 }
 
 @Composable
@@ -161,6 +196,8 @@ internal fun AddFriend(s: StateMap, busy: Boolean, send: Send) {
 
 @Composable
 internal fun Challenge(peer: String, busy: Boolean, send: Send) {
+    var duration by remember(peer) { mutableIntStateOf(60) }
+    var format by remember(peer) { mutableStateOf("Sprint") }
     var mode by remember(peer) { mutableStateOf("Mixed") }
     var level by remember(peer) { mutableStateOf("Easy") }
     Arena(Modifier.fillMaxWidth()) {
@@ -181,9 +218,19 @@ internal fun Challenge(peer: String, busy: Boolean, send: Send) {
             listOf("Easy","Medium","Hard").forEach { value -> Choice(value,value,level == value,Gold) { level = value } }
         }
     }
-    Text("60 seconds  ·  +2 correct  ·  −1 wrong\nFriendly duels don’t affect coins or weekly rankings.",color = Mist)
+    Tile {
+        Caption("DURATION",Mint)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (n in listOf(30,60,90)) Choice("${n}s","$n seconds",duration == n,Mint) { duration = n }
+        }
+        Caption("SCORING",Gold)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (f in listOf("Sprint","Accuracy")) Choice(f,f,format == f,Gold) { format = f }
+        }
+    }
+    Text("$duration seconds  ·  +2 correct  ·  −${if (format == "Sprint") 1 else 3} wrong\nFriendly duels don’t affect coins or weekly rankings.",color = Mist)
     RivalButton("Send duel invite", Icons.Rounded.Bolt, Modifier.fillMaxWidth(),enabled = !busy) {
-        send("invite",mapOf("code" to peer,"mode" to mode,"level" to level))
+        send("invite",mapOf("code" to peer,"mode" to mode,"level" to level,"seconds" to duration,"format" to format))
     }
 }
 

@@ -16,12 +16,33 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
 internal val refreshInvites = MutableStateFlow(0L)
+internal val pendingInvite = MutableStateFlow<Pair<String,String>?>(null)
+internal fun captureInvite(intent: Intent) {
+    val ref = intent.getStringExtra("rivalRef") ?: return
+    val uid = intent.getStringExtra("rivalAccount") ?: return
+    intent.removeExtra("rivalRef")
+    if (ref.length != 36 || FirebaseAuth.getInstance().currentUser?.uid != uid) return
+    pendingInvite.value = uid to ref
+    refreshInvites.value++
+}
+
+internal fun Context.canNotifyRivals(): Boolean {
+    val manager = getSystemService(NotificationManager::class.java) ?: return false
+    return manager.areNotificationsEnabled() && (Build.VERSION.SDK_INT < 26 ||
+        manager.getNotificationChannel("private_duels")?.importance != NotificationManager.IMPORTANCE_NONE)
+}
+
 internal const val INVITE_NOTIFICATION = 8437
 
 internal suspend fun Context.rivalCall(uid: String, payload: Map<String, Any?>) =
-    WorkerApiClient.callFunction(getString(R.string.cloud_worker_base_url), "rivals", payload, expectedUid = uid)
+    WorkerApiClient.callFunction(getString(R.string.cloud_worker_base_url), "rivals", payload + ("protocol" to 2), expectedUid = uid)
 
 class RivalMessages : FirebaseMessagingService() {
+    override fun onNewToken(token: String) {
+        // Reconcile with the current account on its next authenticated refresh.
+        refreshInvites.value++
+    }
+
     override fun onMessageReceived(message: RemoteMessage) {
         if (message.data["rivals"] != "refresh") return
         refreshInvites.value++
@@ -31,15 +52,18 @@ class RivalMessages : FirebaseMessagingService() {
             runBlocking { withTimeout(6000) { rivalCall(uid, mapOf("action" to "state")) } }
         }.getOrNull() ?: return
         if (state["alerts"] != true || FirebaseAuth.getInstance().currentUser?.uid != uid) return
+        val ref = message.data["ref"] ?: return
+        if (state.incomingRef() != ref || state.people().any { it["muted"] == true }) return
         val invite = state["phase"] == "invited"
         if (!invite && (state["friends"] as? List<*>)?.none { (it as? Map<*, *>)?.get("status") == "received" } != false) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
-        if (!manager.areNotificationsEnabled() || foreground) return
+        if (!canNotifyRivals() || foreground) return
         val channel = "private_duels"
         if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(
             NotificationChannel(channel, "Duel invitations", NotificationManager.IMPORTANCE_HIGH)
         )
         val intent = Intent(this, MainActivity::class.java)
+            .putExtra("rivalAccount", uid).putExtra("rivalRef", ref)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         val tap = PendingIntent.getActivity(this, INVITE_NOTIFICATION, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)

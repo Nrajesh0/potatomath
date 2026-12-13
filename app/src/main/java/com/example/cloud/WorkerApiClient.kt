@@ -90,8 +90,8 @@ object WorkerApiClient {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             requestMethod = "POST"
-            connectTimeout = 15_000
-            readTimeout = 30_000
+            connectTimeout = if (functionName == "rivals") 4_000 else 15_000
+            readTimeout = if (functionName == "rivals") 5_000 else 30_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")

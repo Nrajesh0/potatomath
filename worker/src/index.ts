@@ -1644,7 +1644,6 @@ export async function handleDeleteUserAccountData(
   await db.runTransaction(async (tx) => {
     const job = await tx.get(jobPath);
     if (!job.exists) {
-      await eraseRival(tx, uid);
       tx.set(`users/${uid}`, { deletingAccount: true }, { merge: true });
       tx.create(jobPath, { nextAttemptMillis: 0 });
     }
@@ -1684,6 +1683,7 @@ export async function advanceAccountDeletion(
       return { deleted: true, continuationRequired: false };
     }
 
+    await db.runTransaction(tx => eraseRival(tx, uid));
     if (!(await cleanDeletedAccountData(db, uid))) {
       await db.updateDoc(jobPath, { nextAttemptMillis: 0 });
       return { deleted: false, continuationRequired: true };
@@ -2092,9 +2092,10 @@ export default {
       let result: unknown;
       switch (route) {
         case "rivals": {
+          if (data.protocol !== 2) return jsonResponse({ result: { enabled: false, updateRequired: true } });
           if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
           const response = await rivals(db, roster(env), user.uid, data);
-          if (response.push) ctx?.waitUntil(notifyRival(env, response.push));
+          if (response.push) ctx?.waitUntil(notifyRival(env, serviceDb, response.push));
           result = response.result;
           break;
         }
