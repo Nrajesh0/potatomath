@@ -101,9 +101,9 @@ Treat this change as a coordinated migration. Do not deploy the stricter rules o
 
 Keep checkout and ranked competitions closed through the above checks. Local gameplay statistics and legacy migration inputs remain partly client supplied. Bounds and duplicate-claim checks do not prove offline gameplay took place. A competitive mode should use server-issued challenges. No historical migration for Room versions before 7 has been inferred without an actual schema.
 
-## Potato Rivals stays closed
+## Potato Rivals private testing
 
-The owner has approved zero players. Keep `RIVALS_ACCESS = "closed"`. Do not create a roster, send a test notification, or open testing without a new owner request. Previous sync investigations, developer builds and `TESTER_COIN_UIDS` grant no multiplayer access.
+Only the two owner-approved accounts may play. Keep the roster in the Worker secret. Never add testers without explicit approval. Previous sync investigations, developer builds and `TESTER_COIN_UIDS` grant no multiplayer access. Set `RIVALS_ACCESS = "closed"` to suspend testing.
 
 The Worker accepts only the exact private setting plus a separate `RIVALS_ROSTER` secret containing a JSON object mapping approved Firebase UIDs to unique six-digit friend codes. It rejects malformed rosters and rosters larger than ten accounts. Never put actual IDs, codes, or tokens in this repository. A code identifies a peer within that roster. It cannot grant access. There is no open matchmaking or public setting.
 

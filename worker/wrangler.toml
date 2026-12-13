@@ -5,7 +5,7 @@ workers_dev = true
 preview_urls = false
 
 [vars]
-RIVALS_ACCESS = "closed"
+RIVALS_ACCESS = "private"
 WEEKLY_LEAGUE_ENABLED = "false"
 FIREBASE_PROJECT_ID = "gen-lang-client-0320073518"
 FIRESTORE_DATABASE_ID = "ai-studio-android-potatoma-3c20f765-b19e-425b-9dc3-94909886f158"
