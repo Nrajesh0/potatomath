@@ -2,7 +2,11 @@ import type { DocData, FirestoreRestClient, FirestoreTx } from "./firestoreRest"
 import { ApiError, getGoogleAccessToken, parseServiceAccount } from "./googleAuth";
 import type { Env } from "./index";
 
-// A bounded private room. There is deliberately no open-access mode.
+import { sha256Hex } from "./catalog";
+import { invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
+export { puzzle };
+
+// Read v1 only for migration or account erasure.
 const path = "private_rivals/room";
 type Player = { id: string; index: number; points: number };
 type LegacyMatch = {
@@ -32,8 +36,7 @@ export async function eraseRival(tx: FirestoreTx, uid: string) {
   if (profile.exists) tx.delete(player);
   if (device.exists) tx.delete("rivals_devices/"+uid);
   const doc = legacy.data();
-  if (!String(doc?.state).includes(uid)) return;
-  if (!doc) return;
+  if (!doc || !String(doc.state).includes(uid)) return;
   const room = readRoom(doc);
   prune(room, id => id !== uid);
   if (JSON.stringify(room) !== doc.state) tx.set(path, { state: JSON.stringify(room) });
@@ -51,15 +54,11 @@ export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER">): Map<s
   } catch { return closed; }
 }
 
-import { sha256Hex } from "./catalog";
-import { invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
-export { puzzle };
-
 const day = 86400000;
 const pairPaths = (pair:string) => ["links","invites","matches","history"].map(name=>"rivals_"+name+"/"+pair);
 type Device = {token:string; generation:string; updated:number};
 type Push = Device & {target:string; ref:string};
-type Link = {id:string; from:number; accepted:boolean; notice:string; noticeAt:number;
+type Link = {lastEnd?:number; id:string; from:number; accepted:boolean; notice:string; noticeAt:number;
   prefs:{alias:string; muted:boolean; blocked:boolean}[]};
 const defaults = () => ({alias:"", muted:false, blocked:false});
 const actions = new Set(["state","alerts","add","withdraw","decline","accept","unfriend",
@@ -124,7 +123,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       if (!link.id || data.linkId!==link.id || data.code!==opponent) invalid();
     };
     const clear=()=>{
-      link.from=-1; link.accepted=false; link.id=crypto.randomUUID();
+      link.lastEnd=0; link.from=-1; link.accepted=false; link.id=crypto.randomUUID();
       link.prefs=[defaults(),defaults()]; notice("");
     };
     switch (action) {
@@ -180,7 +179,14 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         }
         break;
       case "answer": case "leave":
-        if (!active || !game || game.id!==data.id) invalid();
+        if (!active || !game || game.id!==data.id) {
+          // A final tap can race the other phone archiving the result.
+          if (active && link.accepted && action==="answer" && !game && !invite && Number(link.lastEnd)>now-120000) {
+            const last=((await tx.get(history)).data()?.games as Match[]|undefined)?.[0];
+            if (last && last.id===data.id) break;
+          }
+          invalid();
+        }
         if (action==="answer") submit(game,side,data,now);
         else if (game.end>now) {game.left=side; game.end=now;}
         break;
@@ -190,12 +196,12 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     const showHistory=action==="history";
     const purge=action==="unfriend" || action==="block";
     let recent:Match[]=[];
-    if (finished || showHistory) {
+    if (available && (finished || showHistory || (!invite && !game && Number(link.lastEnd)>now-120000))) {
       const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
       recent=[...(finished?[finished]:[]),...(saved??[])]
         .filter(g=>g.end>now-30*day).slice(0,12);
       if (!purge && (finished || recent.length!==saved?.length)) tx.set(history,{games:recent});
-      if (finished) game=undefined;
+      if (finished) { link.lastEnd=finished.end; game=undefined; }
     }
     if (purge) tx.delete(history);
     if (migrated) tx.delete(path);
@@ -216,7 +222,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     registrations.forEach((doc,n)=>{
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
-    const status=mine.blocked && action!=="unblock" || action==="block" ? "blocked" :
+    const status=link.prefs[side].blocked ? "blocked" :
       link.accepted?"friend":link.from===side?"sent":"received";
     const friends=available && (link.from>=0 || link.prefs[side].blocked) ? [{
       code:opponent,status,linkId:link.id,alias:link.prefs[side].alias,muted:link.prefs[side].muted,
@@ -242,8 +248,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         Object.assign(result,questions[0],{questions});
       }
     } else {
-      const latest=finished ?? (!showHistory && m.exists ? undefined :
-        ((await tx.get(history)).data()?.games as Match[]|undefined)?.[0]);
+      const latest=recent[0];
       if (latest && latest.end>now-120000 && latest.end>link.noticeAt)
         Object.assign(result,summary(latest,side),{phase:"result",review:review(latest,side)});
     }
@@ -270,4 +275,25 @@ export async function notifyRival(env: Env, db: FirestoreRestClient, push: Push)
       }
     }
   } catch { console.warn("Private invitation delivery unavailable"); }
+}
+
+// Bounded by the two-person trial. Run independently of the access switch.
+// Re-read in one transaction so a concurrent refresh cannot lose a new token.
+export async function pruneRivals(db:FirestoreRestClient) {
+  await db.runTransaction(async tx=>{
+    const now=Date.now();
+    const expired=async (name:string,field:string,value:number)=>{
+      const docs=await tx.query("rivals_"+name,[{field,op:"LESS_THAN_OR_EQUAL",value}],8);
+      for (const doc of docs) tx.delete(doc.path);
+    };
+    await expired("devices","updated",now-30*day);
+    await expired("invites","expires",now-120000);
+    await expired("matches","end",now-30*day);
+    for (const doc of await tx.query("rivals_history",[],8)) {
+      const games=doc.data()?.games as Match[];
+      const keep=games.filter(g=>g.end>now-30*day);
+      if (!keep.length) tx.delete(doc.path);
+      else if (keep.length!==games.length) tx.set(doc.path,{games:keep});
+    }
+  });
 }

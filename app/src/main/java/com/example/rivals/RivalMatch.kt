@@ -166,6 +166,7 @@ internal fun LiveDuel(s: StateMap, seconds: Int, busy: Boolean, send: Send, leav
         val score = s.number("score")
         val diff = score - previous.second
         val advanced = index == previous.first + 1
+        feedback = ""
         previous = index to score
         if (advanced && (diff == 2 || diff == -1 || diff == -3)) {
             feedback = if (diff == 2) "+2   CORRECT" else "$diff   TRY THE NEXT ONE"

@@ -47,6 +47,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
     var revision by remember { mutableLongStateOf(0L) }
     var pending by remember { mutableStateOf<List<Int>>(emptyList()) }
     var history by remember { mutableStateOf<List<StateMap>>(emptyList()) }
+    var tokenChecked by remember { mutableStateOf(false) }
     var verifiedTap by remember { mutableStateOf("") }
     val destination by pendingInvite.collectAsState()
     var state by remember { mutableStateOf<StateMap>(emptyMap()) }
@@ -88,6 +89,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
                 page = "history"
             } else if (action == "add" || action == "invite" || reply.text("phase") in listOf("waiting","invited","playing","countdown","ready") ||
                 (page == "history" && reply.people().none { it["status"] == "friend" })) page = ""
+            if (action == "alerts") tokenChecked = true
             if (action == "state") verifiedTap = pendingInvite.value?.takeIf { it.first == uid }?.second.orEmpty()
             if (action != "state" || problem.startsWith("Connection")) problem = ""
         } catch (e: CancellationException) {
@@ -122,19 +124,27 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
         scope.launch { try { request(action, params) } finally { busy = false } }
     }
     LaunchedEffect(id, pending.isNotEmpty()) {
-        while (isActive && pending.isNotEmpty() && state.text("id") == id && state.text("phase") == "playing") {
-            val index = state.number("index")
-            request("answer",mapOf("id" to id,"index" to index,"answers" to pending))
-            if (state.number("index") == index) delay(450)
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var retry = 450L
+            while (isActive && pending.isNotEmpty() && state.text("id") == id && state.text("phase") == "playing") {
+                val index = state.number("index")
+                request("answer",mapOf("id" to id,"index" to index,"answers" to pending))
+                if (state.number("index") == index) {
+                    delay(retry)
+                    retry = minOf(4000L, retry * 2)
+                } else retry = 450L
+            }
         }
     }
     val refresh by refreshInvites.collectAsState()
+    LaunchedEffect(owner, refresh) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { tokenChecked = false }
+    }
     LaunchedEffect(owner, refresh, opened, phase) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             RivalMessages.foreground = true
             try {
                 context.getSystemService(NotificationManager::class.java)?.cancel(INVITE_NOTIFICATION)
-                var reconcile = true
                 while (isActive) {
                     request("state")
                     if (state["enabled"] == false) break
@@ -142,9 +152,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
                         delay(30000)
                         continue
                     }
-                    if (reconcile && !busy && pending.isEmpty() && state["alerts"] == true &&
+                    if (!tokenChecked && !busy && pending.isEmpty() && state["alerts"] == true &&
                         state.text("phase") !in listOf("playing","countdown","ready","invited","waiting")) {
-                        reconcile = false
+                        tokenChecked = true
                         send("alerts",if (context.canNotifyRivals()) emptyMap() else mapOf("token" to ""))
                     }
                     val interval = when (state.text("phase")) {
@@ -162,7 +172,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
     }
     LaunchedEffect(prompt) { if (prompt.isEmpty()) dismissed = "" }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) send("alerts") else problem = "Invites will appear only inside Potato Math."
+        if (granted && context.canNotifyRivals()) send("alerts") else problem = "Enable invitations in Android notification settings. Invites still appear in Potato Math."
     }
     if (!enabled) return null
     var hiddenResult by remember { mutableStateOf("") }

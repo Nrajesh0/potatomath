@@ -55,7 +55,6 @@ class RivalMessages : FirebaseMessagingService() {
         val ref = message.data["ref"] ?: return
         if (state.incomingRef() != ref || state.people().any { it["muted"] == true }) return
         val invite = state["phase"] == "invited"
-        if (!invite && (state["friends"] as? List<*>)?.none { (it as? Map<*, *>)?.get("status") == "received" } != false) return
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (!canNotifyRivals() || foreground) return
         val channel = "private_duels"

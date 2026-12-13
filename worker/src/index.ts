@@ -1,4 +1,4 @@
-import { eraseRival, roster, rivals, notifyRival } from "./rivals";
+import { pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
@@ -2094,6 +2094,8 @@ export default {
         case "rivals": {
           if (data.protocol !== 2) return jsonResponse({ result: { enabled: false, updateRequired: true } });
           if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
+          else if (data.action !== "state" && data.action !== "answer")
+            await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
           const response = await rivals(db, roster(env), user.uid, data);
           if (response.push) ctx?.waitUntil(notifyRival(env, serviceDb, response.push));
           result = response.result;
@@ -2160,6 +2162,9 @@ export default {
       ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {
       ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
+      // Reuse the existing :05 tick, away from Play reconciliation.
+      const tick = new Date(controller.scheduledTime);
+      if (tick.getUTCMinutes() === 5 && tick.getUTCHours() % 6 === 0) ctx.waitUntil(pruneRivals(db));
     }
   },
 };

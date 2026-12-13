@@ -23,4 +23,17 @@ class RivalPresentationTest {
             assertEquals(correct, result.correctCount())
         }
     }
+
+    @Test fun accuracyPenaltyAndHistoryUseTheChosenRules() {
+        val result = mapOf("index" to 5, "score" to -5, "seconds" to 90, "format" to "Accuracy")
+        assertEquals(2, result.correctCount())
+        assertTrue(result.rules().contains("90s"))
+    }
+
+    @Test fun onlyIncomingRequestsCanBeNotificationDestinations() {
+        val lobby: StateMap = mapOf("friends" to listOf(mapOf("status" to "received", "linkId" to "request")))
+        assertEquals("request", lobby.incomingRef())
+        assertEquals("duel", (lobby + mapOf("phase" to "invited", "id" to "duel")).incomingRef())
+        assertEquals("", mapOf("phase" to "waiting", "id" to "outgoing").incomingRef())
+    }
 }

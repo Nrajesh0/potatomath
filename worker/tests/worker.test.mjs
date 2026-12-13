@@ -1130,7 +1130,7 @@ test("verified mascot spending adds ownership once and retains previous rewards"
   assert.equal(db.docs.get("users/alice").sparkCoins,600);
 });
 
-const { rivals, roster, puzzle, eraseRival } = await import(path.join(outDir, "rivals.js"));
+const { rivals, roster, puzzle, eraseRival, pruneRivals } = await import(path.join(outDir, "rivals.js"));
 const alice = "tester_alice", bob = "tester_bobby";
 const privateConfig = { RIVALS_ACCESS:"private", RIVALS_ROSTER:JSON.stringify({[alice]:"123456",[bob]:"654321"}) };
 test("Rivals fails closed even when a roster remains configured", async () => {
@@ -1295,4 +1295,24 @@ test("Rivals migrates accepted links and isolates deletion from malformed legacy
   assert.equal(db.docs.get("users/"+bob).deletingAccount,true);
   await assert.rejects(db.runTransaction(tx=>eraseRival(tx,bob)));
   await db.runTransaction(tx=>eraseRival(tx,"nonparticipant"));
+});
+
+test("Rivals removes expired records even when the private switch is closed",async t=>{
+  let now=100000;
+  t.mock.method(Date,"now",()=>now);
+  const {db,call,connect,invite}=privateRoom();
+  await connect();
+  await call(alice,"alerts",{token:"y".repeat(60)});
+  const {id}=await invite();
+  await call(bob,"join",{id});
+  await call(bob,"ready",{id});
+  await call(alice,"ready",{id});
+  now+=67000;
+  await call(bob);
+  assert.equal((await call(alice,"answer",{id,index:0,answers:[1]})).phase,"result");
+  await invite();
+  now+=31*86400000;
+  await pruneRivals(db);
+  assert.ok(![...db.docs.keys()].some(k=>/^rivals_(history|matches|invites|devices)/.test(k)));
+  assert.equal((await call(bob)).friends[0].status,"friend");
 });

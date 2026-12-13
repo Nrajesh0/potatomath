@@ -6,7 +6,7 @@ Offline by default. Transparent when you sync.
 
 ## 01. About this policy & offline-first promise
 
-This privacy policy applies to Potato Math (Android package `com.byrj.potato`, including developer test package `com.byrj.potato.dev`), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, Weekly Global League leaderboards, and In-App Purchases are completely optional.
+This privacy policy applies to Potato Math (Android package `com.byrj.potato`, including developer test package `com.byrj.potato.dev`), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, private duels, Weekly Global League leaderboards, and In-App Purchases are completely optional.
 
 ## 02. Information stored on your device
 
@@ -17,6 +17,7 @@ When you use Potato Math offline, your chosen nickname, practice history, scores
 If your device is online at launch or settings refresh, the app checks **Firebase Remote Config** (and Firebase Installations) for non-personal feature availability flags without sending your scores or nickname. If you choose to create an account or sign in (via Email/Password or Google Sign-In) to back up your progress or join online leaderboards, we use **Google Firebase** (**Firebase Authentication**, **Cloud Firestore**, and **Firebase Remote Config**) together with our authenticated **Cloudflare Workers** API endpoint. When signed in, we process and store:
 
 - **Account identifiers:** Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (`UID`).
+- **Invitation-only Rivals testing.** Approved players use friend codes to send requests. We store account links, requests, private nicknames, mute and block preferences, recent activity, game settings, answers, timing and scores. Friends see each other’s codes, available companion, approximate online status and scores. You can review your answers and the last 12 duels within 30 days. Removing or blocking a friend clears the shared history. Optional alerts use a Firebase Cloud Messaging token tied to your active installation. Turning alerts off in Rivals removes that registration. We periodically clear expired games and registrations inactive for 30 days. Account deletion removes your Rivals data.
 - **Cloud backup snapshot:** Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, mistakes, wallet ledger balances and events, receipts, claimed chests, and unlocked companions/themes so you can sync and restore your progress across devices.
 - **Active installation:** To keep one installation active per account, we receive an app installation key and store its hash with your account ID, sign-in time, and session number.
 - **Weekly league:** For a ranked sprint, we process question IDs, your answers, and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP, and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal, and completed weekly boards are pruned after 30 days.
@@ -40,9 +41,9 @@ Each network service processes technical identifiers (such as IP address or Fire
 
 ## 06. Optional permissions & audio
 
-- **Notifications (`POST_NOTIFICATIONS`):** Used only for daily practice reminders that you explicitly enable, and can be turned off at any time in Settings or Android system settings.
+- **Notifications (`POST_NOTIFICATIONS`):** Used for optional daily reminders and private invitations. Turn them off in Settings, Rivals or Android notification settings.
 - **Vibration (`VIBRATE`):** Used for optional haptic feedback.
-- **Network access (`INTERNET`, `ACCESS_NETWORK_STATE`):** Used only for optional sign-in, Cloud Backup, Weekly Global League, Remote Config, and Google Play Billing.
+- **Network access (`INTERNET`, `ACCESS_NETWORK_STATE`):** Used only for optional sign-in, Cloud Backup, private duels, Weekly Global League, Remote Config, and Google Play Billing.
 - **Audio Drill:** Sends generated math problems to your device’s built-in Android text-to-speech engine to read them aloud and never records your microphone.
 
 Potato Math does not request access to your camera, microphone, contacts, precise/coarse location, or photos/media files.

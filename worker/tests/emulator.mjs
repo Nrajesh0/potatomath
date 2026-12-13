@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { rivals } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { rivals, pruneRivals } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -237,4 +237,15 @@ test("private duel checks the current device again after an invitation", async t
   assert.equal((await worker.rivals(one,roster,a,{action:"state"})).result.phase,"countdown");
   await worker.handleDeleteUserAccountData(current,b,now);
   assert.deepEqual((await worker.rivals(one,roster,a,{action:"state"})).result.friends,[]);
+});
+
+test("Rivals sweep cleans expired items without removing active devices",async t=>{
+  const {db}=fixture(t,crypto.randomUUID());
+  await db.createDoc("rivals_devices/stale",{updated:1});
+  await db.createDoc("rivals_devices/current",{updated:Date.now()});
+  await db.createDoc("rivals_history/old",{games:[{end:1}]});
+  await worker.pruneRivals(db);
+  assert.equal((await db.getDoc("rivals_devices/stale")).exists,false);
+  assert.equal((await db.getDoc("rivals_devices/current")).exists,true);
+  assert.equal((await db.getDoc("rivals_history/old")).exists,false);
 });
