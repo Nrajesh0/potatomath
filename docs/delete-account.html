@@ -102,17 +102,17 @@
     <p class="nav"><a href="/">&larr; Home</a> &middot; <a href="/privacy-policy.html">Privacy Policy</a> &middot; <a href="/terms.html">Terms of Service</a></p>
     <div class="badge">Account Deletion</div>
     <h1>Delete Your Potato Math Account</h1>
-    <p class="lead">Applies to Potato Math (<strong>com.byrj.potato</strong>) by By Rj.</p>
+    <p class="lead">Applies to Potato Math (<strong>com.byrj.potato</strong> and <strong>com.byrj.potato.dev</strong>) by By Rj.</p>
 
     <section>
-      <h2>Option 1: Instant deletion inside the app</h2>
+      <h2>Option 1: Instant lock &amp; deletion inside the app</h2>
       <p>If Potato Math is installed on your Android device:</p>
       <ol>
         <li>Open <strong>Potato Math</strong> and go to <strong>Settings</strong> &rarr; <strong>Cloud Account &amp; Sync</strong>.</li>
         <li>Scroll down and tap <strong>Delete Cloud Account &amp; Data</strong>.</li>
         <li>Choose whether to keep or erase offline progress on your phone, then confirm <strong>Delete Forever</strong>.</li>
       </ol>
-      <p style="margin-top: 10px;">Your Firebase login and cloud records are removed immediately.</p>
+      <p style="margin-top: 10px;">Your cloud account is locked from further sync and purchases immediately, and automated cleanup removes your Firebase login and cloud records right away (or finishes in background sweeps every 10 minutes for large play histories).</p>
     </section>
 
     <section>
@@ -125,8 +125,8 @@
     <section>
       <h2>What data is deleted vs. retained</h2>
       <ul>
-        <li><strong>Permanently deleted:</strong> Your Firebase Authentication user record (email and UID), cloud profile, quest progress, session history, daily/weekly missions, operation stats, memory mastery, saved mistakes, wallet event logs, pending purchases, receipts, and weekly leaderboard rows.</li>
-        <li><strong>Retained only as anonymized compliance records:</strong> Anonymized SHA-256 purchase token hashes have your user ID and order ID scrubbed (marked deleted) and are kept without personal identity solely for Google Play anti-replay and refund/chargeback compliance.</li>
+        <li><strong>Permanently deleted:</strong> Your Firebase Authentication user record (email and UID), cloud profile, quest progress, session history, daily/weekly missions, operation stats, memory mastery, saved mistakes, wallet event logs, claimed chests, pending purchases, receipts, weekly leaderboard rows, and active installation lock (once cleanup finishes, up to a 65-minute authentication token expiry safety window).</li>
+        <li><strong>Retained as minimal compliance/anti-abuse records:</strong> Anonymized SHA-256 purchase token hashes have your user ID and order ID scrubbed and are kept solely for Google Play anti-replay and refund/chargeback compliance. Completed weekly leaderboard archives are pruned after 30 days, while non-personal settlement markers prevent duplicate weekly prize payouts.</li>
         <li><strong>Offline device data:</strong> If you only used offline mode without an account, uninstalling the app or clearing app storage in Android Settings deletes all local progress.</li>
       </ul>
     </section>

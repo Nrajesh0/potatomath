@@ -1664,6 +1664,91 @@ class NumSparkRepositoryTest {
         assertFalse(ready.copy(pendingProductIds = setOf(id)).canStartCheckout(id))
         assertFalse(ready.copy(isPurchasingProductId = "pack_gems_starter").canStartCheckout(id))
     }
+
+    @Test
+    fun nonSessionXpRewards_grantUnifiedLevelUpCoinsAndFiveLevelGems() = runBlocking {
+        repo.ensureInitialized()
+        var xpJustBelowLv5 = 0
+        while (GameCatalog.calculateLevelFromXp(xpJustBelowLv5 + 1).first < 5) {
+            xpJustBelowLv5++
+        }
+        dao.upsertProfile(
+            dao.currentProfile().copy(
+                level = 4,
+                xp = xpJustBelowLv5,
+                coins = 0,
+                sparkGems = 0
+            )
+        )
+        val chest = GameCatalog.activeChapterChests.first()
+        GameCatalog.activeQuestNodes.filter { it.chapter == chest.chapter }.forEach {
+            dao.upsertQuestProgress(QuestProgressEntity(it.id, 3, 1000, 100))
+        }
+
+        assertTrue(repo.claimChapterChest(chest))
+        val afterChest = dao.currentProfile()
+        val expectedLvAfterChest = GameCatalog.calculateLevelFromXp(xpJustBelowLv5 + chest.rewardXp).first
+        assertEquals(expectedLvAfterChest, afterChest.level)
+        assertEquals(chest.rewardCoins + (expectedLvAfterChest - 4) * 50, afterChest.coins)
+        assertEquals(chest.rewardGems + 10, afterChest.sparkGems)
+        assertTrue(
+            repo.pendingCurrencyEvents().any {
+                it.source == "LEVEL_UP" && it.claimKey == "level_five_gem:5" && it.gemsDelta == 10
+            }
+        )
+
+        var xpJustBelowNext = afterChest.xp
+        val nextLevel = afterChest.level + 1
+        while (GameCatalog.calculateLevelFromXp(xpJustBelowNext + 1).first < nextLevel) {
+            xpJustBelowNext++
+        }
+        dao.upsertProfile(afterChest.copy(xp = xpJustBelowNext, coins = 0))
+        repo.grantTrainingBonus(coins = 10, xp = 1)
+        assertEquals(nextLevel, dao.currentProfile().level)
+        assertEquals(10 + 50, dao.currentProfile().coins)
+
+        var xpJustBelowLessonLv = dao.currentProfile().xp
+        val lessonNextLevel = dao.currentProfile().level + 1
+        while (GameCatalog.calculateLevelFromXp(xpJustBelowLessonLv + 1).first < lessonNextLevel) {
+            xpJustBelowLessonLv++
+        }
+        dao.upsertProfile(dao.currentProfile().copy(xp = xpJustBelowLessonLv, coins = 0))
+        assertTrue(repo.completeExamLesson("exam_levelup_test", rewardCoins = 25, rewardXp = 1))
+        assertEquals(lessonNextLevel, dao.currentProfile().level)
+        assertEquals(25 + 50, dao.currentProfile().coins)
+    }
+
+    @Test
+    fun observeModeRecords_tracksLifetimeBotWinsBeyondSixtySessions() = runBlocking {
+        val sessions = (1..65).map { idx ->
+            SessionHistoryEntity(
+                epochDay = 20_000L + idx,
+                mode = GameMode.BOT_ARENA.name,
+                difficulty = Difficulty.MEDIUM.name,
+                durationSeconds = 60,
+                totalAnswered = 15,
+                correctCount = 14,
+                wrongCount = 1,
+                accuracyPercent = 93,
+                score = 400 + idx,
+                qpm = 14.0,
+                maxCombo = 8,
+                peakTier = 1,
+                xpEarned = 30,
+                coinsEarned = 20,
+                botName = "Bit",
+                botScore = 300,
+                wonBotMatch = idx <= 62
+            )
+        }
+        dao.insertSessions(sessions)
+
+        val recent = dao.observeRecentSessions().first()
+        val botSummary = dao.observeModeRecords().first().first { it.mode == GameMode.BOT_ARENA.name }
+        assertEquals(60, recent.size)
+        assertEquals(65, botSummary.runCount)
+        assertEquals(62, botSummary.wonCount)
+    }
 }
 
 /**
@@ -1716,7 +1801,8 @@ private class FakeNumSparkDao : NumSparkDao {
                     runCount = runs.size,
                     bestCombo = runs.maxOf { it.maxCombo },
                     bestAccuracy = runs.maxOf { it.accuracyPercent },
-                    bestQpm = runs.maxOf { it.qpm }
+                    bestQpm = runs.maxOf { it.qpm },
+                    wonCount = runs.count { it.wonBotMatch }
                 )
             }
         }

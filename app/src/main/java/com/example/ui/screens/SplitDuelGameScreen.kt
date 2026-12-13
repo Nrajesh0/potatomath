@@ -265,8 +265,8 @@ fun SplitDuelGameScreen(
         }
     }
 
-    fun handleAnswer(isPlayerOne: Boolean, choice: Int) {
-        if (stage != SplitDuelStage.PLAYING) return
+    fun handleAnswer(isPlayerOne: Boolean, choice: Int, expectedRoundId: Int) {
+        if (stage != SplitDuelStage.PLAYING || expectedRoundId != roundId) return
         val now = System.nanoTime() / 1_000_000L
         if (isPlayerOne && now < p1LockUntil) return
         if (!isPlayerOne && now < p2LockUntil) return
@@ -533,6 +533,7 @@ fun SplitDuelGameScreen(
                     .testTag("split_duel_arena")
             ) {
                 // TOP HALF: PLAYER 2 (ROTATED 180 DEGREES!)
+                val currentRoundId = roundId
                 SplitPlayerHalf(
                     playerName = p2Name.ifBlank { "Player 2" },
                     score = p2Score,
@@ -543,7 +544,7 @@ fun SplitDuelGameScreen(
                     flash = p2Flash,
                     locked = p2Locked,
                     tagPrefix = "p2",
-                    onPick = { handleAnswer(isPlayerOne = false, choice = it) },
+                    onPick = { handleAnswer(isPlayerOne = false, choice = it, expectedRoundId = currentRoundId) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
@@ -651,7 +652,7 @@ fun SplitDuelGameScreen(
                     flash = p1Flash,
                     locked = p1Locked,
                     tagPrefix = "p1",
-                    onPick = { handleAnswer(isPlayerOne = true, choice = it) },
+                    onPick = { handleAnswer(isPlayerOne = true, choice = it, expectedRoundId = currentRoundId) },
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()

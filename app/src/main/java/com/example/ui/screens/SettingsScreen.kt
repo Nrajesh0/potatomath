@@ -104,6 +104,7 @@ import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
 import com.example.ui.components.ThemeAtmosphereBackdrop
+import com.example.ui.components.rememberIsLifecycleStarted
 import com.example.ui.theme.AccentColorPreset
 import com.example.ui.theme.AppThemeAtmosphere
 import com.example.ui.theme.BricolageFontFamily
@@ -519,6 +520,15 @@ fun SettingsScreen(
                 }
 
                 item {
+                    val lifecycleStarted = rememberIsLifecycleStarted()
+                    val needsNotificationPermission = profile.reminderEnabled &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        lifecycleStarted.let {
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        }
                     SettingsToggleRow(
                         icon = Icons.Rounded.NotificationsActive,
                         title = "Daily Reminder",
@@ -554,6 +564,20 @@ fun SettingsScreen(
                         },
                         testTag = "setting_daily_reminder"
                     )
+                    if (needsNotificationPermission && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            },
+                            modifier = Modifier.padding(start = 26.dp, bottom = 4.dp)
+                        ) {
+                            Text(
+                                text = "Notifications blocked — tap to grant permission",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = palette.coralDeep
+                            )
+                        }
+                    }
                     reminderNotice?.let { notice ->
                         Text(
                             text = notice,

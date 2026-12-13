@@ -207,6 +207,7 @@ fun UnlockCelebrationOverlay(
             contentAlignment = Alignment.Center
         ) {
             // 1. Backdrop animation (mascot-specific reveal or showcase spotlight)
+            val silkPath = remember { Path() }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width / 2f
                 val cy = size.height * 0.41f
@@ -226,7 +227,7 @@ fun UnlockCelebrationOverlay(
                         "mascot_aurelia" ->
                             drawSunLanternFestivalReveal(cx, cy, wave, loopAngle, pulse)
                         "mascot_wukong" ->
-                            drawWukongHavocReveal(cx, cy, wave, loopAngle, pulse)
+                            drawWukongHavocReveal(cx, cy, wave, loopAngle, pulse, silkPath)
                         else -> drawStudioShowcaseReveal(cx, cy, accent, brightAccent, wave, pulse)
                     }
                 } else {
@@ -1098,7 +1099,8 @@ private fun DrawScope.drawWukongHavocReveal(
     cy: Float,
     wave: Float,
     loopAngle: Float,
-    pulse: Float
+    pulse: Float,
+    silkPath: Path = Path()
 ) {
     val phase = loopAngle / 360f
 
@@ -1120,7 +1122,8 @@ private fun DrawScope.drawWukongHavocReveal(
 
     // 2. Sweeping crimson-and-gold heavenly cloud silk ribbon
     val ribbonShift = sin(phase * 2.0 * PI).toFloat() * 18.dp.toPx()
-    val silkPath = Path().apply {
+    silkPath.apply {
+        reset()
         moveTo(0f, cy + 72.dp.toPx() + ribbonShift)
         cubicTo(
             size.width * 0.28f, cy - 35.dp.toPx() - ribbonShift,

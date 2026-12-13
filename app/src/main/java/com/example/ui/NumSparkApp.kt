@@ -1021,10 +1021,9 @@ fun NumSparkApp(
 
                         composable(ROUTE_BOT_ARENA) {
                             val beatenBotNames by appViewModel.beatenBotNames.collectAsStateWithLifecycle()
-                            val recentSessions by appViewModel.recentSessions.collectAsStateWithLifecycle()
                             BotArenaScreen(
                                 profile = profile,
-                                recentSessions = recentSessions,
+                                botRecord = modeRecords[GameMode.BOT_DUEL.name],
                                 beatenBotNames = beatenBotNames,
                                 todayEpochDay = today,
                                 onChallengeBot = { bot ->
@@ -1429,7 +1428,7 @@ fun NumSparkApp(
                                     refreshEmailVerificationStatus(
                                         scope = appScope,
                                         onResult = { verified ->
-                                            cloudViewModel?.refreshEmailVerification()
+                                            cloudViewModel?.refreshEmailVerification(force = true)
                                             if (verified) {
                                                 authNotice = "Your email address is verified."
                                                 appViewModel.showToast("Email verified!")
@@ -1947,6 +1946,8 @@ fun NumSparkApp(
                         onError = { err ->
                             isReauthenticating = false
                             reauthError = err
+                            authError = err
+                            appViewModel.showToast(err)
                         }
                     )
                 }

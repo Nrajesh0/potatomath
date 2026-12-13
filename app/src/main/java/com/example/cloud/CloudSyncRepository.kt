@@ -726,28 +726,11 @@ class CloudSyncRepository(
             }.await()
 
             requireUserId()
-            val walletOutcome = uploadWalletEventsChunked(pendingEvents, committedVersion)
+            cachedSyncSnapshot = null
+            val walletOutcome = uploadWalletEventsChunked(pendingEvents, committedVersion, revisionSnapshot)
             requireUserId()
-            val walletReconciled = localDao.reconcileServerWalletAtomically(
-                expectedRevision = revisionSnapshot,
-                acceptedEventIds = walletOutcome.acceptedEventIds,
-                heldEventIds = walletOutcome.heldEventIds,
-                serverSparkCoins = walletOutcome.serverSparkCoins,
-                serverSparkGems = walletOutcome.serverSparkGems,
-                serverPurchasedCoins = walletOutcome.serverPurchasedCoins,
-                serverPurchasedGems = walletOutcome.serverPurchasedGems,
-                serverEarnedCoins = walletOutcome.serverEarnedCoins,
-                serverSpentCoins = walletOutcome.serverSpentCoins,
-                serverEarnedGems = walletOutcome.serverEarnedGems,
-                serverSpentGems = walletOutcome.serverSpentGems,
-                serverHeldCoins = walletOutcome.heldCoins,
-                serverHeldGems = walletOutcome.heldGems,
-                serverHeldReason = walletOutcome.heldReason,
-                hasOverspendConflict = walletOutcome.overspendConflict
-            )
-
             val postSyncRevision = localDao.getProfileOnce()?.localRevision
-            cachedSyncSnapshot = if (walletReconciled && postSyncRevision == revisionSnapshot) {
+            cachedSyncSnapshot = if (walletOutcome.reconciledCleanly && postSyncRevision == revisionSnapshot) {
                 SubcollectionSyncSnapshot(
                     uid = uid,
                     cloudSyncVersion = committedVersion,
@@ -806,9 +789,6 @@ class CloudSyncRepository(
             val deviceAtStart = localDao.getProfileOnce() ?: UserProfileEntity()
             check(deviceAtStart.ownerUid == uid)
             if (selectedDevice != null && deviceAtStart != selectedDevice) throw CloudSyncVersionConflictException()
-            if (strategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL) {
-                return pushBackupToCloudInternal(expectedCloudVersion = expectedVersion, replaceRecords = true)
-            }
 
             val cloudSnap = userDocRef.get(Source.SERVER).await()
             check(cloudSnap.getBoolean("deletingAccount") != true) { "Account deletion is in progress. Sign out to continue offline." }
@@ -821,6 +801,7 @@ class CloudSyncRepository(
                 return pushBackupToCloud(expectedCloudVersion = 0L)
             }
 
+            val fetchGameplayCollections = strategy != CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL
             val recordsRoot = backupRoot(userDocRef, cloudSnap.getString("backupSnapshotId"))
             val (
                 cloudQuests,
@@ -833,27 +814,33 @@ class CloudSyncRepository(
                 cloudEventsSnap
             ) = coroutineScope {
                 val questsDeferred = async {
-                    recordsRoot.collection("quests").get(Source.SERVER).await()
+                    if (!fetchGameplayCollections) emptyList()
+                    else recordsRoot.collection("quests").get(Source.SERVER).await()
                         .toObjects(CloudQuestNode::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val sessionsDeferred = async {
-                    recordsRoot.collection("sessions").get(Source.SERVER).await()
+                    if (!fetchGameplayCollections) emptyList()
+                    else recordsRoot.collection("sessions").get(Source.SERVER).await()
                         .toObjects(CloudSessionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val missionsDeferred = async {
-                    recordsRoot.collection("missions").get(Source.SERVER).await()
+                    if (!fetchGameplayCollections) emptyList()
+                    else recordsRoot.collection("missions").get(Source.SERVER).await()
                         .toObjects(CloudMissionRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val opStatsDeferred = async {
-                    recordsRoot.collection("op_stats").get(Source.SERVER).await()
+                    if (!fetchGameplayCollections) emptyList()
+                    else recordsRoot.collection("op_stats").get(Source.SERVER).await()
                         .toObjects(CloudOperationStat::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val memoryDeferred = async {
-                    recordsRoot.collection("memory_facts").get(Source.SERVER).await()
+                    if (!fetchGameplayCollections) emptyList()
+                    else recordsRoot.collection("memory_facts").get(Source.SERVER).await()
                         .toObjects(CloudMemoryFact::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val mistakesDeferred = async {
-                    recordsRoot.collection("mistakes").get(Source.SERVER).await()
+                    if (!fetchGameplayCollections) emptyList()
+                    else recordsRoot.collection("mistakes").get(Source.SERVER).await()
                         .toObjects(CloudMistakeRecord::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                 }
                 val receiptsDeferred = async {
@@ -940,14 +927,14 @@ class CloudSyncRepository(
             }) - removedUnlocks
 
             val mergedProfile = applyCloudRevocations(baseProfile, cloud, cloudEvents, unconfirmedEvents, removedUnlocks)
-            val mergedChestIds = if (strategy == CloudRestoreStrategy.USE_CLOUD) {
-                cloud.claimedChestIds.toSet()
-            } else {
-                localChests + cloud.claimedChestIds
+            val mergedChestIds = when (strategy) {
+                CloudRestoreStrategy.USE_CLOUD -> cloud.claimedChestIds.toSet()
+                CloudRestoreStrategy.MERGE_BOTH -> localChests + cloud.claimedChestIds
+                CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL -> localChests
             }
 
             val mergedQuestsMap = LinkedHashMap<String, QuestProgressEntity>()
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) mergedQuestsMap.putAll(localQuests)
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) mergedQuestsMap.putAll(localQuests)
             cloudQuests.forEach { cq ->
                 val nodeId = cq.nodeId.ifBlank { cq.id }
                 val incoming = QuestProgressEntity(
@@ -1002,7 +989,7 @@ class CloudSyncRepository(
             }
 
             val missionsMap = LinkedHashMap<String, DailyMissionEntity>()
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) localMissions.forEach { missionsMap[it.missionKey] = it }
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) localMissions.forEach { missionsMap[it.missionKey] = it }
             cloudMissions.forEach { cm ->
                 val key = cm.missionKey.ifBlank { cm.id }
                 val incoming = DailyMissionEntity(
@@ -1025,7 +1012,7 @@ class CloudSyncRepository(
             }
 
             val opStatsMap = LinkedHashMap<String, OperationStatEntity>()
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) localOpStats.forEach { opStatsMap[it.operation] = it }
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) localOpStats.forEach { opStatsMap[it.operation] = it }
             cloudOpStats.forEach { cs ->
                 val op = cs.operation.ifBlank { cs.id }
                 val incoming = OperationStatEntity(
@@ -1039,7 +1026,7 @@ class CloudSyncRepository(
             }
 
             val memoryMap = LinkedHashMap<String, MemoryFactEntity>()
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) localMemory.forEach { memoryMap[it.factKey] = it }
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) localMemory.forEach { memoryMap[it.factKey] = it }
             cloudMemory.forEach { cf ->
                 val incoming = MemoryFactEntity(
                     factKey = cf.factKey,
@@ -1057,7 +1044,7 @@ class CloudSyncRepository(
             }
 
             val mistakeMap = LinkedHashMap<String, MistakeRecordEntity>()
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) localMistakes.forEach { mistakeMap[it.expression] = it }
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) localMistakes.forEach { mistakeMap[it.expression] = it }
             cloudMistakes.forEach { cm ->
                 val incoming = MistakeRecordEntity(
                     expression = cm.expression,
@@ -1087,12 +1074,12 @@ class CloudSyncRepository(
 
             val eventsMap = LinkedHashMap<String, CurrencyChangeEventEntity>()
             cloudEvents.forEach { eventsMap[it.eventId] = it }
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) {
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) {
                 localPendingEvents.forEach { if (!eventsMap.containsKey(it.eventId)) eventsMap[it.eventId] = it }
             }
 
             val claimKeySet = linkedSetOf<ClaimedRewardKeyEntity>()
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) claimKeySet.addAll(localClaimedKeys)
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) claimKeySet.addAll(localClaimedKeys)
             eventsMap.values.forEach { ev ->
                 if (!ev.claimKey.isNullOrBlank() && (ev.syncStatus == "ACCEPTED" || ev.syncStatus == "PENDING")) {
                     claimKeySet.add(ClaimedRewardKeyEntity(ev.claimKey))
@@ -1163,12 +1150,13 @@ class CloudSyncRepository(
                 cloudMemory = cloudMemory,
                 cloudMistakes = cloudMistakes
             ).copy(localRevision = postRestoreRevision)
-            if (strategy == CloudRestoreStrategy.MERGE_BOTH) {
+            if (strategy == CloudRestoreStrategy.MERGE_BOTH || strategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL) {
                 val pushRes = pushBackupToCloudInternal(
                     expectedCloudVersion = cloud.syncVersion,
-                    preloadedBaseline = loadedCloudBaseline
+                    preloadedBaseline = if (strategy == CloudRestoreStrategy.MERGE_BOTH) loadedCloudBaseline else null,
+                    replaceRecords = strategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL
                 )
-                return pushRes.map { it.copy(restoredFromCloud = true) }
+                return pushRes.map { it.copy(restoredFromCloud = strategy == CloudRestoreStrategy.MERGE_BOTH) }
             }
 
             val walletCheck = requireNotNull(preCheckedWallet)
@@ -1278,7 +1266,7 @@ class CloudSyncRepository(
             val incomingChunks = if (activePlayPurchases.isEmpty()) {
                 listOf(emptyList())
             } else {
-                activePlayPurchases.chunked(6)
+                activePlayPurchases.chunked(4)
             }
             var response: Map<String, Any?> = emptyMap()
             val checked = linkedSetOf<String>()
@@ -1500,14 +1488,20 @@ class CloudSyncRepository(
         val refundDebtGems: Int = 0,
         val heldReason: String = "",
         val overspendConflict: Boolean = false,
-        val conflictingSpends: List<ConflictingSpendItem> = emptyList()
+        val conflictingSpends: List<ConflictingSpendItem> = emptyList(),
+        val reconciledCleanly: Boolean = true
     )
 
-    private suspend fun uploadWalletEventsChunked(pendingEvents: List<CurrencyChangeEventEntity>, backupVersion: Long): WalletUploadOutcome {
+    private suspend fun uploadWalletEventsChunked(
+        pendingEvents: List<CurrencyChangeEventEntity>,
+        backupVersion: Long,
+        expectedRevision: Long? = null
+    ): WalletUploadOutcome {
         val chunks = if (pendingEvents.isEmpty()) listOf(emptyList()) else pendingEvents.chunked(150)
         val allAccepted = linkedSetOf<String>()
         val allHeld = linkedSetOf<String>()
         var lastMap: Map<*, *> = emptyMap<Any, Any>()
+        var reconciledCleanly = true
 
         for (chunk in chunks) {
             val serializedEvents = chunk.map { ev ->
@@ -1539,6 +1533,25 @@ class CloudSyncRepository(
             lastMap = map
             allAccepted.addAll(accepted)
             allHeld.addAll(held)
+            if (expectedRevision != null) {
+                reconciledCleanly = localDao.reconcileServerWalletAtomically(
+                    expectedRevision = expectedRevision,
+                    acceptedEventIds = accepted.toSet(),
+                    heldEventIds = held.toSet(),
+                    serverSparkCoins = (map["sparkCoins"] as? Number)?.toInt() ?: 100,
+                    serverSparkGems = (map["sparkGems"] as? Number)?.toInt() ?: 0,
+                    serverPurchasedCoins = (map["purchasedCoins"] as? Number)?.toInt() ?: 0,
+                    serverPurchasedGems = (map["purchasedGems"] as? Number)?.toInt() ?: 0,
+                    serverEarnedCoins = (map["earnedCoins"] as? Number)?.toInt() ?: 0,
+                    serverSpentCoins = (map["spentCoins"] as? Number)?.toInt() ?: 0,
+                    serverEarnedGems = (map["earnedGems"] as? Number)?.toInt() ?: 0,
+                    serverSpentGems = (map["spentGems"] as? Number)?.toInt() ?: 0,
+                    serverHeldCoins = (map["heldCoins"] as? Number)?.toInt() ?: 0,
+                    serverHeldGems = (map["heldGems"] as? Number)?.toInt() ?: 0,
+                    serverHeldReason = (map["heldReason"] as? String).orEmpty(),
+                    hasOverspendConflict = map["overspendConflict"] as? Boolean ?: false
+                ) && reconciledCleanly
+            }
         }
 
         return WalletUploadOutcome(
@@ -1558,7 +1571,8 @@ class CloudSyncRepository(
             refundDebtGems = (lastMap["refundDebtGems"] as? Number)?.toInt() ?: 0,
             heldReason = (lastMap["heldReason"] as? String).orEmpty(),
             overspendConflict = lastMap["overspendConflict"] as? Boolean ?: false,
-            conflictingSpends = parseConflictingSpends(lastMap["conflictingEvents"])
+            conflictingSpends = parseConflictingSpends(lastMap["conflictingEvents"]),
+            reconciledCleanly = reconciledCleanly
         )
     }
 

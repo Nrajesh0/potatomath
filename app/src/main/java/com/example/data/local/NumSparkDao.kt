@@ -31,7 +31,7 @@ interface NumSparkDao {
     @Query("SELECT * FROM session_history ORDER BY timestampMillis DESC LIMIT 60")
     fun observeRecentSessions(): Flow<List<SessionHistoryEntity>>
 
-    @Query("SELECT mode, MAX(score) as bestScore, COUNT(*) as runCount, MAX(maxCombo) as bestCombo, MAX(accuracyPercent) as bestAccuracy, MAX(qpm) as bestQpm FROM session_history GROUP BY mode")
+    @Query("SELECT mode, MAX(score) as bestScore, COUNT(*) as runCount, MAX(maxCombo) as bestCombo, MAX(accuracyPercent) as bestAccuracy, MAX(qpm) as bestQpm, SUM(CASE WHEN wonBotMatch = 1 THEN 1 ELSE 0 END) as wonCount FROM session_history GROUP BY mode")
     fun observeModeRecords(): Flow<List<ModeRecordSummary>>
 
     @Query("SELECT DISTINCT botName FROM session_history WHERE wonBotMatch = 1 AND botName IS NOT NULL")

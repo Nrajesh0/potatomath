@@ -70,7 +70,9 @@ import com.example.data.model.MemoryCatalog
 import com.example.data.model.MemoryDeckType
 import com.example.data.model.MemoryFactItem
 import com.example.data.model.TableTierGroup
+import com.example.domain.ActiveGameClock
 import com.example.ui.components.AtmosphericScreenCanvas
+import com.example.ui.components.rememberIsLifecycleStarted
 import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
 import com.example.ui.components.CleanSpeedNumpad
@@ -114,14 +116,21 @@ fun MemoryVaultScreen(
     var queue by remember { mutableStateOf<List<MemoryFactItem>>(emptyList()) }
     var drillIdx by remember { mutableIntStateOf(0) }
     var typedInput by remember { mutableStateOf("") }
-    var questionShownAt by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val drillClock = remember { ActiveGameClock() }
+    val isLifecycleStarted = rememberIsLifecycleStarted()
+    var questionShownAt by remember { mutableLongStateOf(0L) }
     var feedbackCorrect by remember { mutableStateOf<Boolean?>(null) }
     var drillCorrect by remember { mutableIntStateOf(0) }
     var drillInstantCount by remember { mutableIntStateOf(0) }
     var drillTotalMs by remember { mutableLongStateOf(0L) }
 
+    LaunchedEffect(mode, isLifecycleStarted) {
+        drillClock.setPaused(mode != VaultMode.DRILL || !isLifecycleStarted)
+    }
+
     BackHandler {
         if (mode != VaultMode.BROWSE) {
+            feedbackCorrect = null
             mode = VaultMode.BROWSE
         } else {
             onBack()
@@ -137,7 +146,8 @@ fun MemoryVaultScreen(
         drillCorrect = 0
         drillInstantCount = 0
         drillTotalMs = 0L
-        questionShownAt = System.currentTimeMillis()
+        drillClock.reset()
+        questionShownAt = 0L
         mode = VaultMode.DRILL
         SoundEffectEngine.playSprintStart()
     }
@@ -160,7 +170,7 @@ fun MemoryVaultScreen(
     }
 
     fun handleDrillAnswer(item: MemoryFactItem, isCorrect: Boolean) {
-        val elapsed = (System.currentTimeMillis() - questionShownAt).coerceIn(200L, 12_000L)
+        val elapsed = (drillClock.elapsedMs() - questionShownAt).coerceIn(200L, 12_000L)
         onRecordFactAttempt(item.key, item.deck.id, isCorrect, elapsed)
         feedbackCorrect = isCorrect
         if (isCorrect) {
@@ -173,14 +183,16 @@ fun MemoryVaultScreen(
         }
     }
 
-    LaunchedEffect(feedbackCorrect, drillIdx) {
+    LaunchedEffect(feedbackCorrect, drillIdx, mode) {
+        if (mode != VaultMode.DRILL) return@LaunchedEffect
         val fb = feedbackCorrect ?: return@LaunchedEffect
         delay(if (fb) 480L else 1250L)
+        if (mode != VaultMode.DRILL) return@LaunchedEffect
         if (drillIdx + 1 < queue.size) {
             drillIdx++
             typedInput = ""
             feedbackCorrect = null
-            questionShownAt = System.currentTimeMillis()
+            questionShownAt = drillClock.elapsedMs()
         } else {
             if (drillCorrect > 0) {
                 val coins = (drillCorrect * 2 + drillInstantCount).coerceAtLeast(8)
@@ -188,6 +200,7 @@ fun MemoryVaultScreen(
                 onGrantBonus(coins, xp, drillCorrect, 2, null)
                 SoundEffectEngine.playVictory()
             }
+            feedbackCorrect = null
             mode = VaultMode.SUMMARY
         }
     }
@@ -774,6 +787,7 @@ fun MemoryVaultScreen(
                             IconButton(
                                 onClick = {
                                     SoundEffectEngine.playTap()
+                                    feedbackCorrect = null
                                     mode = VaultMode.BROWSE
                                 },
                                 modifier = Modifier.size(48.dp)

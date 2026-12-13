@@ -483,7 +483,12 @@ fun MathDropGameScreen(
         if (!matched) {
             val maxAnswerLen = blocks.maxOfOrNull { it.question.correctAnswer.toString().length } ?: 3
             if (input.length > maxAnswerLen) {
-                typedInput = ""
+                val tail = input.takeLast(1)
+                val tailParsed = tail.toIntOrNull()
+                if (tailParsed != null && blastMatchingAnswer(tailParsed)) {
+                    return
+                }
+                typedInput = tail
             }
         }
     }

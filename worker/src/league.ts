@@ -101,13 +101,15 @@ export async function submitSprint(db: FirestoreRestClient, uid: string, data: D
 }
 
 // Settle after the last Sunday sprint can arrive. Each division and its marker commit together.
-export async function settlePreviousWeek(db: FirestoreRestClient, now = Date.now()) {
+export async function settlePreviousWeek(db: FirestoreRestClient, now = Date.now()): Promise<boolean> {
   const week = serverUtcWeekNumber(now);
-  if (now - (week * WEEK_MS - 3 * 86400000) < 120_000) return;
+  if (now - (week * WEEK_MS - 3 * 86400000) < 120_000) return false;
   const weekKey = "w_" + (week - 1);
+  let ranSettlement = false;
   for (const division of DIVISIONS) {
     const marker = `league_settlements/${weekKey}_${division}`;
     if ((await db.getDoc(marker)).exists) continue;
+    ranSettlement = true;
     await db.runTransaction(async tx => {
       if ((await tx.get(marker)).exists) return;
       const rows = await tx.query("weekly_leaderboard", [
@@ -119,8 +121,14 @@ export async function settlePreviousWeek(db: FirestoreRestClient, now = Date.now
         const profile = user.data();
         if (!profile || profile.deletingAccount === true || Number(rows[i].data()?.weeklyXp) <= 0) return;
         const { coins, gems } = PRIZES[i];
-        const earnedCoins = Number(profile.earnedCoins ?? 0) + coins;
-        const earnedGems = Number(profile.earnedGems ?? 0) + gems;
+        const baseEarnedCoins = profile.earnedCoins !== undefined
+          ? Number(profile.earnedCoins)
+          : Math.max(0, Number(profile.sparkCoins ?? 100) - 100 - Number(profile.purchasedCoins ?? 0));
+        const baseEarnedGems = profile.earnedGems !== undefined
+          ? Number(profile.earnedGems)
+          : Math.max(0, Number(profile.sparkGems ?? 0) - Number(profile.purchasedGems ?? 0));
+        const earnedCoins = baseEarnedCoins + coins;
+        const earnedGems = baseEarnedGems + gems;
         const eventId = "league_" + weekKey;
         const rawCoins = 100 + earnedCoins + Number(profile.purchasedCoins ?? 0) - Number(profile.spentCoins ?? 0);
         const rawGems = earnedGems + Number(profile.purchasedGems ?? 0) - Number(profile.spentGems ?? 0);
@@ -140,6 +148,7 @@ export async function settlePreviousWeek(db: FirestoreRestClient, now = Date.now
       tx.create(marker, { settledAt: SERVER_TIMESTAMP, weekKey, division });
     });
   }
+  return ranSettlement;
 }
 
 // Only share the ranked portion, never a caller's own row or prize receipt.

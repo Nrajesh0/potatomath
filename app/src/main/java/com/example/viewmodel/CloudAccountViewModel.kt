@@ -353,7 +353,6 @@ class CloudAccountViewModel(
         viewModelScope.launch {
             pendingDeleteEraseLocal = eraseLocalData
             pendingDeleteOverwriteGuest = overwriteExistingGuest
-            _requiresReauthForDelete.value = false
             activeSyncJob?.cancel()
             purchaseReconcileJob?.cancel()
             _isSyncing.value = true
@@ -363,6 +362,7 @@ class CloudAccountViewModel(
             if (Firebase.auth.currentUser?.uid != currentUserId) return@launch
             _isSyncing.value = false
             res.onSuccess {
+                _requiresReauthForDelete.value = false
                 onDeleted(eraseLocalData)
             }.onFailure { err ->
                 _isDeletingAccount.value = false
@@ -370,7 +370,14 @@ class CloudAccountViewModel(
                 if (err is ReauthRequiredForDeleteException) {
                     _requiresReauthForDelete.value = true
                 } else {
-                    onError(err.localizedMessage ?: "Unable to delete cloud account right now. Please try again.")
+                    _requiresReauthForDelete.value = false
+                    val msg = if (err is com.example.cloud.WorkerApiException && err.code == "permission-denied") {
+                        "This device is no longer active. Sign in again before deleting your account."
+                    } else {
+                        "Unable to delete cloud account right now. Check your connection and try again."
+                    }
+                    _syncMessage.value = msg
+                    onError(msg)
                 }
             }
         }

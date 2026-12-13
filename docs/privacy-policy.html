@@ -116,28 +116,28 @@
     <div class="badge">Privacy Policy</div>
     <h1>Potato Math</h1>
     <p class="lead">Offline by default. Transparent when you sync.</p>
-    <p class="meta">Last updated December 12, 2026</p>
+    <p class="meta">Last updated December 13, 2026</p>
 
     <section>
       <h2><span>01</span> About this policy &amp; offline-first promise</h2>
-      <p>This privacy policy applies to Potato Math (Android package <strong>com.byrj.potato</strong>), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, leaderboards, and In-App Purchases are completely optional.</p>
+      <p>This privacy policy applies to Potato Math (Android packages <strong>com.byrj.potato</strong> and <strong>com.byrj.potato.dev</strong>), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, Weekly Global League leaderboards, and In-App Purchases are completely optional.</p>
     </section>
 
     <section>
       <h2><span>02</span> Information stored on your device</h2>
-      <p>When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed, mistakes saved for review, quest stars, streaks, coins, gems, unlocked companions/themes, and app preferences stay in Android’s app-private storage on your device. This data runs your training sessions and tracks your progress locally.</p>
+      <p>When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed, mistakes saved for review, memory vault fact mastery, daily and weekly missions, claimed chests, quest stars, streaks, coins, gems, unlocked companions/themes, and app preferences stay in Android’s app-private storage on your device. This data runs your training sessions and tracks your progress locally.</p>
     </section>
 
     <section>
-      <h2><span>03</span> Optional account &amp; Firebase cloud backup</h2>
-      <p>If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore). When signed in, we collect and store:</p>
+      <h2><span>03</span> Optional account, Firebase cloud backup &amp; non-personal remote flags</h2>
+      <p>If your device is online at launch or settings refresh, the app checks Firebase Remote Config (and Firebase Installations) for non-personal feature availability flags, while keeping all local training progress on your device. If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore) and Cloudflare Workers. When signed in, we collect and store:</p>
       <ul>
-        <li><strong>Account identifiers:</strong> Your email address, display nickname, and unique Firebase authentication ID (UID).</li>
-        <li><strong>Active installation</strong> To keep one installation active, we receive an app installation key and store its hash with your account ID, sign-in time and session number.</li>
-        <li><strong>Weekly league</strong> For a ranked sprint, we process question IDs, your answers and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal.</li>
-        <li><strong>Cloud backup snapshot:</strong> Your streaks, quest progress, scores, arena rating, currency balances, and unlocked companions/themes so you can sync and restore your progress across devices.</li>
+        <li><strong>Account identifiers:</strong> Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (UID).</li>
+        <li><strong>Active installation:</strong> To keep one installation active per account, we receive an app installation key and store its hash with your account ID, sign-in time, and session number.</li>
+        <li><strong>Weekly league:</strong> For a ranked sprint, we process question IDs, your answers, and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP, and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal, and completed weekly boards are pruned after 30 days.</li>
+        <li><strong>Cloud backup snapshot:</strong> Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, saved mistakes, claimed chests, wallet ledger, receipts, and unlocked companions/themes so you can sync and restore your progress across devices.</li>
       </ul>
-      <p style="margin-top: 10px;">If you stay offline, none of this information leaves your device.</p>
+      <p style="margin-top: 10px;">If you play offline or without an account, none of your training data or identity leaves your device.</p>
     </section>
 
     <section>
@@ -169,7 +169,7 @@
 
     <section id="deletion">
       <h2><span>08</span> Data retention &amp; account deletion</h2>
-      <p>Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all personal cloud data at any time using <strong>Delete Cloud Account &amp; Data</strong> inside the app (which removes your Firebase Auth user, profile/subcollections, and leaderboard entries while scrubbing user identifiers from anonymized purchase token hashes retained solely for anti-replay/refund compliance), or by emailing <a href="mailto:support@potatomath.net">support@potatomath.net</a> from your registered email address. See full instructions on our <a href="/delete-account.html">Account Deletion page</a>. Email deletion requests are completed within 7 days.</p>
+      <p>Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all personal cloud data at any time using <strong>Delete Cloud Account &amp; Data</strong> inside the app (which locks further sync immediately, deletes your Firebase Auth user, profile/subcollections, and leaderboard entries in background batch sweeps every 10 minutes until complete while respecting up to a 65-minute authentication token window, and scrubs user identifiers from anonymized purchase token hashes retained for anti-replay/refund compliance alongside non-personal weekly settlement markers), or by emailing <a href="mailto:support@potatomath.net">support@potatomath.net</a> from your registered email address. Completed weekly leaderboard archives are pruned after 30 days. See full instructions on our <a href="/delete-account.html">Account Deletion page</a>. Email deletion requests are completed within 7 days.</p>
     </section>
 
     <section>

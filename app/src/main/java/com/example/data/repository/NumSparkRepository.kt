@@ -1122,30 +1122,9 @@ class NumSparkRepository(
         val oldLevel = profile.level
         val newXp = profile.xp + xpEarned
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
-        val leveledUp = newLevel > oldLevel
-        if (leveledUp) {
-            for (lv in (oldLevel + 1)..newLevel) {
-                val lvlClaimKey = "level_up:$lv"
-                if (claimSingleKey(lvlClaimKey)) {
-                    coinsEarned += 50
-                    val bonusGems = if (lv % 5 == 0) GameCatalog.LEVEL_FIVE_MILESTONE_GEMS else 0
-                    gemsEarned += bonusGems
-                    sessionEvents += CurrencyChangeEventEntity(
-                        eventId = "ev_lv_${lv}_${UUID.randomUUID().toString().take(6)}",
-                        direction = "EARN",
-                        sourceType = "LEVEL_UP",
-                        sourceId = lv.toString(),
-                        claimKey = lvlClaimKey,
-                        coinsDelta = 50,
-                        gemsDelta = bonusGems,
-                        epochDay = today,
-                        createdAtMillis = System.currentTimeMillis(),
-                        metadataJson = buildMetadataJson("level" to lv),
-                        syncStatus = "PENDING"
-                    )
-                }
-            }
-        }
+        val (lvCoins, lvGems) = grantLevelUpRewards(oldLevel, newLevel, today, sessionEvents)
+        coinsEarned += lvCoins
+        gemsEarned += lvGems
 
         val isNewBest = score > profile.bestScore && score > 0
         val newBestScore = maxOf(profile.bestScore, score)
@@ -1464,25 +1443,8 @@ class NumSparkRepository(
             metadataJson = buildMetadataJson("missionType" to latest.missionType, "periodId" to latest.epochDay)
         )
 
-        var bonusGems = 0
-        for (lv in (oldLevel + 1)..newLevel) {
-            if (lv % 5 == 0) {
-                val lvGemKey = "level_gem:$lv"
-                if (claimSingleKey(lvGemKey)) {
-                    bonusGems += GameCatalog.LEVEL_FIVE_MILESTONE_GEMS
-                    recordCurrencyEvent(
-                        direction = "EARN",
-                        sourceType = "LEVEL_UP_BONUS",
-                        sourceId = lv.toString(),
-                        claimKey = lvGemKey,
-                        coinsDelta = 0,
-                        gemsDelta = GameCatalog.LEVEL_FIVE_MILESTONE_GEMS,
-                        epochDay = currentEpochDay(),
-                        metadataJson = buildMetadataJson("level" to lv)
-                    )
-                }
-            }
-        }
+        val (lvCoins, lvGems) = grantLevelUpRewards(oldLevel, newLevel, currentEpochDay())
+        var bonusGems = lvGems
 
         var nextWeeklyGemKey = profile.weeklyGemBonusWeekKey
         if (latest.periodType == "WEEKLY") {
@@ -1513,8 +1475,8 @@ class NumSparkRepository(
             profile.copy(
                 xp = newXp,
                 level = newLevel,
-                sparkCoins = profile.sparkCoins + latest.rewardCoins,
-                earnedCoins = profile.earnedCoins + latest.rewardCoins.coerceAtLeast(0),
+                sparkCoins = profile.sparkCoins + latest.rewardCoins + lvCoins,
+                earnedCoins = profile.earnedCoins + latest.rewardCoins.coerceAtLeast(0) + lvCoins,
                 sparkGems = profile.sparkGems + bonusGems,
                 earnedGems = profile.earnedGems + bonusGems.coerceAtLeast(0),
                 weeklyGemBonusWeekKey = nextWeeklyGemKey
@@ -1538,25 +1500,7 @@ class NumSparkRepository(
         val oldLevel = profile.level
         val newXp = profile.xp + chest.rewardXp
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
-        var bonusLevelGems = 0
-        for (lv in (oldLevel + 1)..newLevel) {
-            if (lv % 5 == 0) {
-                val lvGemKey = "level_gem:$lv"
-                if (claimSingleKey(lvGemKey)) {
-                    bonusLevelGems += GameCatalog.LEVEL_FIVE_MILESTONE_GEMS
-                    recordCurrencyEvent(
-                        direction = "EARN",
-                        sourceType = "LEVEL_UP_BONUS",
-                        sourceId = lv.toString(),
-                        claimKey = lvGemKey,
-                        coinsDelta = 0,
-                        gemsDelta = GameCatalog.LEVEL_FIVE_MILESTONE_GEMS,
-                        epochDay = currentEpochDay(),
-                        metadataJson = buildMetadataJson("level" to lv)
-                    )
-                }
-            }
-        }
+        val (lvCoins, bonusLevelGems) = grantLevelUpRewards(oldLevel, newLevel, currentEpochDay())
         recordCurrencyEvent(
             direction = "EARN",
             sourceType = "CHAPTER_CHEST",
@@ -1571,8 +1515,8 @@ class NumSparkRepository(
             profile.copy(
                 xp = newXp,
                 level = newLevel,
-                sparkCoins = profile.sparkCoins + chest.rewardCoins,
-                earnedCoins = profile.earnedCoins + chest.rewardCoins.coerceAtLeast(0),
+                sparkCoins = profile.sparkCoins + chest.rewardCoins + lvCoins,
+                earnedCoins = profile.earnedCoins + chest.rewardCoins.coerceAtLeast(0) + lvCoins,
                 sparkGems = profile.sparkGems + chest.rewardGems + bonusLevelGems,
                 earnedGems = profile.earnedGems + (chest.rewardGems + bonusLevelGems).coerceAtLeast(0)
             )
@@ -1938,6 +1882,7 @@ class NumSparkRepository(
         val bonusXp = if (welcomeGranted) welcomeXp else 0
         val newXp = p.xp + bonusXp
         val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val (lvCoins, lvGems) = grantLevelUpRewards(p.level, newLv, currentEpochDay())
         recordCurrencyEvent("EARN", "ONBOARDING_WELCOME", claimKey = "onboarding", coinsDelta = bonusCoins)
         dao.upsertLocalProfileMutation(
             p.copy(
@@ -1947,8 +1892,10 @@ class NumSparkRepository(
                 reminderHour = reminderHour.coerceIn(0, 23),
                 reminderMinute = reminderMinute.coerceIn(0, 59),
                 onboardingCompleted = true,
-                sparkCoins = p.sparkCoins + bonusCoins,
-                earnedCoins = p.earnedCoins + bonusCoins.coerceAtLeast(0),
+                sparkCoins = p.sparkCoins + bonusCoins + lvCoins,
+                earnedCoins = p.earnedCoins + bonusCoins.coerceAtLeast(0) + lvCoins,
+                sparkGems = p.sparkGems + lvGems,
+                earnedGems = p.earnedGems + lvGems,
                 xp = newXp,
                 level = newLv
             )
@@ -1991,6 +1938,7 @@ class NumSparkRepository(
         if (dao.insertClaimedChest(ClaimedChestEntity(chestId)) == -1L) return@walletMutation false
         val newXp = p.xp + rewardXp
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val (lvCoins, lvGems) = grantLevelUpRewards(p.level, newLevel, today)
         recordCurrencyEvent(
             "EARN", "DAILY_MILESTONE_CHEST", tier.toString(), "daily_milestone:$today:$tier",
             coinsDelta = rewardCoins, epochDay = today
@@ -1999,8 +1947,10 @@ class NumSparkRepository(
             p.copy(
                 xp = newXp,
                 level = newLevel,
-                sparkCoins = p.sparkCoins + rewardCoins,
-                earnedCoins = p.earnedCoins + rewardCoins.coerceAtLeast(0),
+                sparkCoins = p.sparkCoins + rewardCoins + lvCoins,
+                earnedCoins = p.earnedCoins + rewardCoins.coerceAtLeast(0) + lvCoins,
+                sparkGems = p.sparkGems + lvGems,
+                earnedGems = p.earnedGems + lvGems,
                 mascotBondXp = (p.mascotBondXp + 12).coerceAtMost(9999)
             )
         )
@@ -2058,6 +2008,7 @@ class NumSparkRepository(
         val grantedXp = if (firstTime) rewardXp else 20
         val newXp = p.xp + grantedXp
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val (lvCoins, lvGems) = grantLevelUpRewards(p.level, newLevel, today)
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
         recordCurrencyEvent(
             "EARN", if (firstTime) "EXAM_LESSON_FIRST" else "EXAM_LESSON_REPLAY",
@@ -2067,8 +2018,10 @@ class NumSparkRepository(
         dao.upsertLocalProfileMutation(
             p.copy(
                 completedLessonIds = completed.joinToString(","),
-                sparkCoins = p.sparkCoins + grantedCoins,
-                earnedCoins = p.earnedCoins + grantedCoins.coerceAtLeast(0),
+                sparkCoins = p.sparkCoins + grantedCoins + lvCoins,
+                earnedCoins = p.earnedCoins + grantedCoins.coerceAtLeast(0) + lvCoins,
+                sparkGems = p.sparkGems + lvGems,
+                earnedGems = p.earnedGems + lvGems,
                 xp = newXp,
                 level = newLevel,
                 mascotBondXp = (p.mascotBondXp + if (firstTime) 25 else 8).coerceAtMost(9999),
@@ -2304,6 +2257,7 @@ class NumSparkRepository(
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val newXp = p.xp + xp.coerceAtLeast(0)
         val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val (lvCoins, lvGems) = grantLevelUpRewards(p.level, newLv, today)
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
         var nextStreakFreezes = p.streakFreezes
         val newStreak = when {
@@ -2326,8 +2280,10 @@ class NumSparkRepository(
             p.copy(
                 xp = newXp,
                 level = newLv,
-                sparkCoins = p.sparkCoins + coins.coerceAtLeast(0),
-                earnedCoins = p.earnedCoins + coins.coerceAtLeast(0),
+                sparkCoins = p.sparkCoins + coins.coerceAtLeast(0) + lvCoins,
+                earnedCoins = p.earnedCoins + coins.coerceAtLeast(0) + lvCoins,
+                sparkGems = p.sparkGems + lvGems,
+                earnedGems = p.earnedGems + lvGems,
                 totalSolved = p.totalSolved + solvedCount.coerceAtLeast(0),
                 totalCorrect = p.totalCorrect + solvedCount.coerceAtLeast(0),
                 currentStreak = newStreak,
@@ -2339,5 +2295,43 @@ class NumSparkRepository(
                 dailyWorkoutStepsMask = curMask or workoutStepBit
             )
         )
+    }
+
+    private suspend fun grantLevelUpRewards(
+        oldLevel: Int,
+        newLevel: Int,
+        today: Long,
+        sink: MutableList<CurrencyChangeEventEntity>? = null
+    ): Pair<Int, Int> {
+        var coins = 0
+        var gems = 0
+        for (lv in (oldLevel + 1)..newLevel) {
+            val lvlClaimKey = "level_up:$lv"
+            if (claimSingleKey(lvlClaimKey)) {
+                val claimMilestoneGems = if (lv % 5 == 0) claimSingleKey("level_gem:$lv") else false
+                val bonusGems = if (claimMilestoneGems) GameCatalog.LEVEL_FIVE_MILESTONE_GEMS else 0
+                coins += 50
+                gems += bonusGems
+                val event = CurrencyChangeEventEntity(
+                    eventId = "ev_lv_${lv}_${UUID.randomUUID().toString().take(6)}",
+                    direction = "EARN",
+                    sourceType = "LEVEL_UP",
+                    sourceId = lv.toString(),
+                    claimKey = lvlClaimKey,
+                    coinsDelta = 50,
+                    gemsDelta = bonusGems,
+                    epochDay = today,
+                    createdAtMillis = System.currentTimeMillis(),
+                    metadataJson = buildMetadataJson("level" to lv),
+                    syncStatus = "PENDING"
+                )
+                if (sink != null) {
+                    sink += event
+                } else {
+                    dao.upsertCurrencyEvent(event)
+                }
+            }
+        }
+        return coins to gems
     }
 }

@@ -1,6 +1,6 @@
 # Potato Math Privacy Policy
 
-**Last updated December 12, 2026**
+**Last updated December 13, 2026**
 
 Offline by default. Transparent when you sync.
 
@@ -14,15 +14,14 @@ When you use Potato Math offline, your chosen nickname, practice history, scores
 
 ## 03. Optional account, Firebase cloud backup & leaderboards
 
-If you choose to create an account or sign in (via Email/Password or Google Sign-In) to back up your progress or join online leaderboards, we use **Google Firebase** (**Firebase Authentication**, **Cloud Firestore**, and **Firebase Remote Config**) together with our authenticated **Cloudflare Workers** API endpoint. When signed in, we process and store:
+If your device is online at launch or settings refresh, the app checks **Firebase Remote Config** (and Firebase Installations) for non-personal feature availability flags without sending your scores or nickname. If you choose to create an account or sign in (via Email/Password or Google Sign-In) to back up your progress or join online leaderboards, we use **Google Firebase** (**Firebase Authentication**, **Cloud Firestore**, and **Firebase Remote Config**) together with our authenticated **Cloudflare Workers** API endpoint. When signed in, we process and store:
 
 - **Account identifiers:** Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (`UID`).
-- **Cloud backup snapshot:** Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, mistakes, wallet ledger balances, claimed chests, and unlocked companions/themes so you can sync and restore your progress across devices.
-- **Active installation** To keep one installation active, we receive an app installation key and store its hash with your account ID, sign-in time and session number.
-- **Weekly league** For a ranked sprint, we process question IDs, your answers and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal.
-- **Remote configuration:** When online, the app may fetch non-personal feature flags (such as store banner text or seasonal preview availability) via Firebase Remote Config.
+- **Cloud backup snapshot:** Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, mistakes, wallet ledger balances and events, receipts, claimed chests, and unlocked companions/themes so you can sync and restore your progress across devices.
+- **Active installation:** To keep one installation active per account, we receive an app installation key and store its hash with your account ID, sign-in time, and session number.
+- **Weekly league:** For a ranked sprint, we process question IDs, your answers, and response times to calculate your score. We link results and prize records to your account. Other verified players can see a generated weekly alias, division, weekly XP, and best pace. Your nickname and account ID stay off the board. Regular practice does not publish scores. A cached score may remain visible for about a minute after removal, and completed weekly boards are pruned after 30 days.
 
-If you stay offline, none of this information leaves your device.
+If you stay offline or without an account, none of your training data or identity leaves your device.
 
 ## 04. In-app purchases & Google Play verification
 
@@ -54,7 +53,7 @@ Local progress is stored inside Android’s sandboxed app-private storage (`allo
 
 ## 08. Data retention & complete account deletion
 
-Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can permanently delete your cloud account and all personal cloud data at any time using **Delete Cloud Account & Data** inside the app (which requires a recent sign-in for your security and deletes your Firebase Auth user, `/users/{uid}` profile and all subcollections, and all `/weekly_leaderboard` rows, while scrubbing user identifiers from anonymized purchase token hashes retained solely for anti-replay/refund compliance), or by emailing [support@potatomath.net](mailto:support@potatomath.net) from your registered email address. Email deletion requests are completed within 7 days.
+Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can permanently delete your cloud account and all personal cloud data at any time using **Delete Cloud Account & Data** inside the app (which locks your account immediately, deletes your Firebase Auth user, `/users/{uid}` profile and all subcollections, and all `/weekly_leaderboard` rows automatically across resumable background sweeps every 10 minutes until complete while honoring up to a 65-minute authentication token expiry safety window, and scrubs user identifiers from anonymized purchase token hashes retained for anti-replay/refund compliance alongside non-personal `league_settlements` markers), or by emailing [support@potatomath.net](mailto:support@potatomath.net) from your registered email address (also documented at https://potatomath.net/delete-account.html). Completed weekly leaderboard archives are pruned after 30 days. Email deletion requests are completed within 7 days.
 
 ## 09. Children & families
 
@@ -62,4 +61,4 @@ Potato Math can be used completely offline with a nickname and requires no perso
 
 ## 10. Contact & policy updates
 
-By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email [support@potatomath.net](mailto:support@potatomath.net). When we update this policy to reflect new features, we revise the "Last updated" date above and publish the updated text in the app and in this repository.
+By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email [support@potatomath.net](mailto:support@potatomath.net). When we update this policy to reflect new features, we revise the "Last updated" date above and publish the updated text in the app, on https://potatomath.net/privacy-policy.html, and in this repository.

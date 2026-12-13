@@ -864,7 +864,8 @@ fun TargetMatrixScreen(
                                         .scale(scale)
                                         .testTag("matrix_tile_$idx")
                                         .clip(RoundedCornerShape(20.dp))
-                                        .clickable(enabled = !wrongFlash && !isPaused) {
+                                        .clickable(enabled = !wrongFlash && !isPaused && p === puzzle) {
+                                            if (p !== puzzle) return@clickable
                                             if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (idx in selectedIndices) {
                                                 SoundEffectEngine.playTap()

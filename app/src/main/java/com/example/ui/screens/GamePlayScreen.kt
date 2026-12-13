@@ -806,12 +806,28 @@ private fun MinimalModeStrip(
 
             GameMode.QUEST -> {
                 val node = state.questNode ?: return
-                val liveStars = node.evaluateStars(
-                    correctCount = state.correctCount,
-                    accuracyPercent = state.accuracyPercent,
-                    maxCombo = state.maxCombo
-                )
-                val targetForBar = if (liveStars >= 1) node.threeStarTarget else node.targetCorrect
+                val baseNode = remember(node.id) { QuestCampaignCatalog.activeNodes.firstOrNull { it.id == node.id } ?: node }
+                val liveStars = if (node.assistActive) {
+                    maxOf(
+                        baseNode.evaluateStars(
+                            correctCount = state.correctCount,
+                            accuracyPercent = state.accuracyPercent,
+                            maxCombo = state.maxCombo
+                        ),
+                        node.evaluateStars(
+                            correctCount = state.correctCount,
+                            accuracyPercent = state.accuracyPercent,
+                            maxCombo = state.maxCombo
+                        ).coerceAtMost(1)
+                    )
+                } else {
+                    node.evaluateStars(
+                        correctCount = state.correctCount,
+                        accuracyPercent = state.accuracyPercent,
+                        maxCombo = state.maxCombo
+                    )
+                }
+                val targetForBar = if (liveStars >= 1) baseNode.threeStarTarget else node.targetCorrect
                 val progress by animateFloatAsState(
                     targetValue = (state.correctCount.toFloat() / targetForBar.coerceAtLeast(1).toFloat()).coerceIn(0f, 1f),
                     label = "q_bar"

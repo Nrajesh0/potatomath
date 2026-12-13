@@ -284,6 +284,7 @@ fun LimitedAureliaPromoDialog(
             val starY = remember { floatArrayOf(0.08f, 0.17f, 0.06f, 0.11f, 0.07f, 0.15f, 0.09f, 0.22f, 0.32f, 0.36f, 0.25f, 0.28f) }
             val farX = remember { floatArrayOf(0.07f, 0.16f, 0.27f, 0.39f, 0.62f, 0.74f, 0.85f, 0.93f, 0.11f, 0.89f, 0.48f, 0.55f) }
             val farOff = remember { floatArrayOf(0.08f, 0.52f, 0.24f, 0.78f, 0.15f, 0.62f, 0.36f, 0.88f, 0.43f, 0.71f, 0.31f, 0.94f) }
+            val silhouettePath = remember { Path() }
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val orbitPhase = orbitPhaseState.value
                 val glowPhase = glowPhaseState.value
@@ -324,7 +325,8 @@ fun LimitedAureliaPromoDialog(
                     topLeft = Offset(0f, waterY),
                     size = Size(size.width, size.height - waterY)
                 )
-                val silhouette = Path().apply {
+                silhouettePath.apply {
+                    reset()
                     moveTo(0f, waterY + 2f)
                     lineTo(0f, waterY - 26.dp.toPx())
                     lineTo(size.width * 0.08f, waterY - 18.dp.toPx())
@@ -340,7 +342,7 @@ fun LimitedAureliaPromoDialog(
                     lineTo(size.width, waterY + 2f)
                     close()
                 }
-                drawPath(path = silhouette, color = Color(0xFF0E041E).copy(alpha = 0.90f))
+                drawPath(path = silhouettePath, color = Color(0xFF0E041E).copy(alpha = 0.90f))
 
                 for (r in 0 until 5) {
                     val ry = waterY + (10 + r * 9).dp.toPx()
@@ -433,6 +435,8 @@ fun LimitedAureliaPromoDialog(
                             val nearX = remember { floatArrayOf(0.14f, 0.86f, 0.24f, 0.76f, 0.10f, 0.90f) }
                             val nearOff = remember { floatArrayOf(0.12f, 0.38f, 0.65f, 0.84f, 0.48f, 0.05f) }
                             val nearScales = remember { floatArrayOf(1.12f, 1.04f, 0.82f, 0.90f, 0.72f, 0.76f) }
+                            val rayPath = remember { Path() }
+                            val sparklePath = remember { Path() }
                             Canvas(modifier = Modifier.matchParentSize()) {
                                 val orbitPhase = orbitPhaseState.value
                                 val glowPhase = glowPhaseState.value
@@ -452,7 +456,8 @@ fun LimitedAureliaPromoDialog(
                                     radius = ringR * 1.05f,
                                     rotationRad = orbitPhase * 2f * PI.toFloat(),
                                     color = Color(0xFFFBBF24).copy(alpha = 0.18f),
-                                    strokeWidth = 1.1.dp.toPx()
+                                    strokeWidth = 1.1.dp.toPx(),
+                                    rayPath = rayPath
                                 )
                                 drawBloomingSunLotus(
                                     center = heroCenter,
@@ -533,7 +538,8 @@ fun LimitedAureliaPromoDialog(
                                                 Color(0xFFFFFBEB).copy(alpha = 0.95f * fade)
                                             } else {
                                                 Color(0xFFFBBF24).copy(alpha = 0.90f * fade)
-                                            }
+                                            },
+                                            path = sparklePath
                                         )
                                     }
                                 }
@@ -952,7 +958,8 @@ private fun DrawScope.drawCoronaSunburst(
     radius: Float,
     rotationRad: Float,
     color: Color,
-    strokeWidth: Float
+    strokeWidth: Float,
+    rayPath: Path = Path()
 ) {
     val rayCount = 16
     val innerR = radius * 0.56f
@@ -973,7 +980,8 @@ private fun DrawScope.drawCoronaSunburst(
             center.x + cos(angle + halfSpread) * innerR,
             center.y + sin(angle + halfSpread) * innerR
         )
-        val rayPath = Path().apply {
+        rayPath.apply {
+            reset()
             moveTo(leftBase.x, leftBase.y)
             lineTo(tip.x, tip.y)
             lineTo(rightBase.x, rightBase.y)
@@ -1005,10 +1013,12 @@ private fun DrawScope.drawFestivalLantern(
 private fun DrawScope.drawSunSparkle(
     center: Offset,
     radius: Float,
-    color: Color
+    color: Color,
+    path: Path = Path()
 ) {
     val inner = radius * 0.28f
-    val path = Path().apply {
+    path.apply {
+        reset()
         moveTo(center.x, center.y - radius)
         lineTo(center.x + inner, center.y - inner)
         lineTo(center.x + radius, center.y)

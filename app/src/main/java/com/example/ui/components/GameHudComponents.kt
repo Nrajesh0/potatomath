@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -195,12 +197,13 @@ fun GamePauseOverlay(
                             },
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .heightIn(min = 46.dp)
                                 .testTag("pause_toggle_sound"),
                             shape = RoundedCornerShape(12.dp),
                             color = if (soundEnabled) palette.emeraldSoft else palette.subtleSurface
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -215,7 +218,8 @@ fun GamePauseOverlay(
                                     text = if (soundEnabled) "Sound On" else "Muted",
                                     color = if (soundEnabled) palette.emeraldDeep else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -224,12 +228,13 @@ fun GamePauseOverlay(
                             onClick = onToggleHaptics,
                             modifier = Modifier
                                 .weight(1f)
-                                .height(46.dp)
+                                .heightIn(min = 46.dp)
                                 .testTag("pause_toggle_haptics"),
                             shape = RoundedCornerShape(12.dp),
                             color = if (hapticsEnabled) palette.emeraldSoft else palette.subtleSurface
                         ) {
                             Row(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.Center
                             ) {
@@ -244,7 +249,8 @@ fun GamePauseOverlay(
                                     text = if (hapticsEnabled) "Haptics On" else "Haptics Off",
                                     color = if (hapticsEnabled) palette.emeraldDeep else MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.labelMedium,
-                                    maxLines = 1
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }

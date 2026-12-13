@@ -601,6 +601,7 @@ class PlayBillingManager(
                 Log.w(TAG, "Server verification error for $productId")
                 onBillingMessage("Checking your purchase. Reopen the app online. Please don’t buy again.")
             } finally {
+                _uiState.value = _uiState.value.copy(verifyingProductIds = _uiState.value.verifyingProductIds - productId)
                 processingTokens.remove(purchase.purchaseToken)
             }
         }

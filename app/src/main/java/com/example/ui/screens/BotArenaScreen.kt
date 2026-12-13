@@ -60,7 +60,7 @@ import java.util.Locale
 @Composable
 fun BotArenaScreen(
     profile: UserProfileEntity,
-    recentSessions: List<SessionHistoryEntity>,
+    botRecord: com.example.data.local.ModeRecordSummary?,
     beatenBotNames: Set<String>,
     todayEpochDay: Long,
     onChallengeBot: (BotOpponent) -> Unit,
@@ -69,9 +69,8 @@ fun BotArenaScreen(
 ) {
     BackHandler { onBack() }
     val palette = LocalNumSparkPalette.current
-    val botMatches = recentSessions.filter { it.mode == GameMode.BOT_DUEL.name }
-    val wins = botMatches.count { it.wonBotMatch }
-    val losses = botMatches.size - wins
+    val wins = botRecord?.wonCount ?: 0
+    val losses = ((botRecord?.runCount ?: 0) - wins).coerceAtLeast(0)
     val beatenTodayIds = if (profile.dailyBotWinsEpochDay == todayEpochDay && profile.dailyBotWinsIds.isNotBlank()) {
         profile.dailyBotWinsIds.split(",").toSet()
     } else emptySet()

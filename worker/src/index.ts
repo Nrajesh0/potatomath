@@ -72,18 +72,19 @@ function createClients(env: Env) {
   return { db, getToken };
 }
 
-async function enforceRateLimit(
+export async function enforceRateLimit(
   db: FirestoreRestClient,
   uid: string,
   fnName: string,
   maxRequests: number,
-  windowMs: number
+  windowMs: number,
+  allowWhileDeleting = false
 ): Promise<void> {
   const ratePath = `users/${uid}/rate_limits/${fnName}`;
   const now = Date.now();
   await db.runTransaction(async (tx) => {
     const [snap, account] = await tx.getAll(ratePath, `users/${uid}`);
-    if (account.data()?.deletingAccount === true) {
+    if (!allowWhileDeleting && account.data()?.deletingAccount === true) {
       throw new ApiError("failed-precondition", "Account deletion is in progress.");
     }
     const data = snap.exists ? snap.data() : undefined;
@@ -566,7 +567,7 @@ export async function handleVerifyPlayPurchase(
   };
 }
 
-export const MAX_RECONCILE_TOKENS_PER_CALL = 6;
+export const MAX_RECONCILE_TOKENS_PER_CALL = 4;
 
 export async function handleReconcilePlayPurchases(
   env: Env,
@@ -595,7 +596,10 @@ export async function handleReconcilePlayPurchases(
     const productId = String(item?.productId ?? "").trim();
     const purchaseToken = String(item?.purchaseToken ?? "").trim();
     if (Object.hasOwn(PACK_REWARDS, productId) && purchaseToken) {
-      candidateTokens.set(await sha256Hex(purchaseToken), { productId, purchaseToken });
+      const tokenHash = await sha256Hex(purchaseToken);
+      if (!checked.has(tokenHash)) {
+        candidateTokens.set(tokenHash, { productId, purchaseToken });
+      }
     }
   }
 
@@ -1777,7 +1781,7 @@ export async function runReconcileVoidedPlayPurchases(
     });
   }
 
-  for (let scannedPages = 0; scannedPages < 3; scannedPages++) {
+  for (let scannedPages = 0; scannedPages < 2; scannedPages++) {
     const response = await listPlayVoidedPurchases(accessToken, env.PLAY_PACKAGE_NAME, start, through, page);
     const items = await Promise.all((response.voidedPurchases ?? [])
       .filter((item): item is typeof item & { purchaseToken: string } => !!item.purchaseToken)
@@ -1796,7 +1800,7 @@ export async function runReconcileVoidedPlayPurchases(
       if (!saved || saved.refunded === true || saved.userId === "__deleted__" ||
           savedByPath.get(item.retryPath) ||
           (item.voidedMillis > 0 && Number(saved.lastVoidedTimeMillis ?? 0) >= item.voidedMillis)) continue;
-      if (processed >= 5) {
+      if (processed >= 3) {
         await savePosition(page, index);
         return;
       }
@@ -1935,6 +1939,7 @@ export default {
       }
       const { db: serviceDb, getToken } = createClients(env);
       if (route === "claimDevice") {
+        await enforceRateLimit(serviceDb, user.uid, route, 15, 60_000, true);
         return jsonResponse({ result: await claimDevice(serviceDb, user.uid, user.authTime, data) });
       }
       const guard = await deviceGuard(user.uid, user.authTime, data.deviceKey);
@@ -1965,6 +1970,7 @@ export default {
           result = await submitSprint(db, user.uid, data);
           break;
         case "deleteUserAccountData":
+          await enforceRateLimit(db, user.uid, route, 5, 60_000, true);
           result = await handleDeleteUserAccountData(db, user.uid, user.authTime);
           ctx?.waitUntil(advanceAccountDeletion(env, serviceDb, getToken, user.uid));
           break;
@@ -1985,15 +1991,20 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
     const { db, getToken } = createClients(env);
     // Reuse the reconciliation trigger for missed Mondays. Settlement markers
-    // make a repeated pass safe and refunds must still run independently.
-    if ((controller.cron === "10 * * * MON" || controller.cron === "0 */6 * * *") &&
-        (env.WEEKLY_LEAGUE_ENABLED === "true" || env.WEEKLY_LEAGUE_ENABLED === "draining")) {
+    // make a repeated pass safe; defer void scans on settlement ticks to stay under 50 subrequests.
+    const leagueRunning = env.WEEKLY_LEAGUE_ENABLED === "true" || env.WEEKLY_LEAGUE_ENABLED === "draining";
+    if (controller.cron === "10 * * * MON" && leagueRunning) {
       ctx.waitUntil(settlePreviousWeek(db));
     }
     if (controller.cron === "55 23 * * SUN") {
       ctx.waitUntil(runArchiveWeeklyLeaderboard(db));
     } else if (controller.cron === "0 */6 * * *") {
-      ctx.waitUntil(runReconcileVoidedPlayPurchases(env, db, getToken));
+      ctx.waitUntil((async () => {
+        const ranSettlement = leagueRunning ? await settlePreviousWeek(db) : false;
+        if (!ranSettlement) {
+          await runReconcileVoidedPlayPurchases(env, db, getToken);
+        }
+      })());
     } else if (controller.cron === "*/10 * * * *") {
       ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {

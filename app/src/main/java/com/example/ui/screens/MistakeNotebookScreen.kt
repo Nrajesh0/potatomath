@@ -610,7 +610,7 @@ fun MistakeNotebookScreen(
                             onClear = { if (feedbackCorrect == null) typedInput = "" },
                             onSubmit = {
                                 if (feedbackCorrect == null && typedInput.toIntOrNull() != null) {
-                                    evaluateAttempt(item, typedInput == targetStr)
+                                    evaluateAttempt(item, typedInput.toIntOrNull() == item.correctAnswer)
                                 }
                             },
                             autoSubmitEnabled = profile.autoSubmitEnabled,

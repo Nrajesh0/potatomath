@@ -490,8 +490,8 @@ test("ranked run stays in its issue week, rejects another player and credits onc
   await league.settlePreviousWeek(db);
   assert.equal(db.docs.get("users/a").earnedCoins,10);
   now += 600000;
-  await league.settlePreviousWeek(db);
-  await league.settlePreviousWeek(db);
+  assert.equal(await league.settlePreviousWeek(db), true);
+  assert.equal(await league.settlePreviousWeek(db), false);
   assert.equal(db.docs.get("users/a").sparkCoins,480);
   assert.equal(db.docs.get("users/a").sparkGems,15);
   assert.equal(db.docs.get("users/a/currency_events/league_"+run.weekKey).rank,1);
@@ -813,13 +813,13 @@ test("reconcilePlayPurchases processes bounded batches and reports remaining wor
   assert.equal(first.processedPendingCount, workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
   assert.equal(first.newlyCreditedCount, workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
   assert.equal(first.hasMore, true);
-  assert.equal(first.remainingCount, 2);
+  assert.equal(first.remainingCount, 8 - workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
 
   const second = await workerMod.handleReconcilePlayPurchases(playEnv, db, async () => "test", "alice", {
     purchases: [],
   });
-  assert.equal(second.processedPendingCount, 2);
-  assert.equal(second.newlyCreditedCount, 2);
+  assert.equal(second.processedPendingCount, 8 - workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
+  assert.equal(second.newlyCreditedCount, 8 - workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
   assert.equal(second.hasMore, false);
   assert.equal(second.remainingCount, 0);
   assert.equal(db.docs.get("users/alice").purchasedGems, 8 * 80);
@@ -874,12 +874,18 @@ test("digest-bound purchases credit once and a mixed batch reports every failed 
     return playResponse(0,{obfuscatedExternalAccountId:id});
   });
   await verifySample(db,"paid");
-  const reply = await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{
-    purchases:["offline","wrong","unknown","paid","second"].map(purchaseToken=>({purchaseToken,productId:"pack_gems_starter"}))
+  const allPurchases = ["offline","wrong","unknown","paid","second"].map(purchaseToken=>({purchaseToken,productId:"pack_gems_starter"}));
+  const firstReply = await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{
+    purchases: allPurchases
   });
-  assert.equal(reply.failedCount,3);
-  assert.equal(reply.newlyCreditedCount,1);
-  assert.equal(reply.serverSparkGems,160);
+  assert.equal(firstReply.failedCount,3);
+  assert.equal(firstReply.hasMore,true);
+  const secondReply = await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{
+    purchases: allPurchases,
+    checkedHashes: firstReply.checkedHashes,
+  });
+  assert.equal(secondReply.newlyCreditedCount,1);
+  assert.equal(secondReply.serverSparkGems,160);
 });
 
 test("a full page of still pending orders cannot hide the next order", async t => {
@@ -892,9 +898,9 @@ test("a full page of still pending orders cannot hide the next order", async t =
   t.mock.method(globalThis,"fetch",async()=>playResponse(2));
   const sweep = checkedHashes => workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{checkedHashes});
   const page = await sweep([]);
-  assert.equal(page.pendingCount,6);
+  assert.equal(page.pendingCount, workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
   const next = await sweep(page.checkedHashes);
-  assert.equal(next.pendingCount,1);
+  assert.equal(next.pendingCount, 7 - workerMod.MAX_RECONCILE_TOKENS_PER_CALL);
   assert.equal(next.hasMore,false);
   assert.equal(new Set([...page.checkedHashes,...next.checkedHashes]).size,7);
 });
@@ -931,4 +937,18 @@ test("a failed leaderboard query is evicted and the next request can recover", a
   assert.equal(board.refreshAfterMillis,2000);
   assert.deepEqual(board.entries,[]);
   assert.equal(queries,2);
+});
+
+test("rate limits block excess calls and allow allowWhileDeleting routes while deletion is active", async () => {
+  const db = memoryFirestore({"users/alice":{deletingAccount:true}});
+  await assert.rejects(
+    workerMod.enforceRateLimit(db, "alice", "syncCloudWallet", 5, 60_000, false),
+    /Account deletion is in progress/
+  );
+  await workerMod.enforceRateLimit(db, "alice", "deleteUserAccountData", 2, 60_000, true);
+  await workerMod.enforceRateLimit(db, "alice", "deleteUserAccountData", 2, 60_000, true);
+  await assert.rejects(
+    workerMod.enforceRateLimit(db, "alice", "deleteUserAccountData", 2, 60_000, true),
+    /Too many requests right now/
+  );
 });

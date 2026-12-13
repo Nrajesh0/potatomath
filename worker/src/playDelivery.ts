@@ -46,7 +46,7 @@ export async function runPlayDeliveryJobs(
   const jobs = await db.queryCollection(
     PLAY_DELIVERY_JOBS,
     [{ field: "nextAttemptMillis", op: "LESS_THAN_OR_EQUAL", value: Date.now() }],
-    5
+    3
   );
   if (jobs.length === 0) return;
   const accessToken = await getToken();

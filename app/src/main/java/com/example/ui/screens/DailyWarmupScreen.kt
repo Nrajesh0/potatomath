@@ -110,18 +110,19 @@ fun DailyWarmupScreen(
 ) {
     val palette = LocalNumSparkPalette.current
     val generator = remember { MathQuestionGenerator() }
-    val memoryPool = remember {
+    var runGeneration by remember { mutableIntStateOf(0) }
+    val memoryPool = remember(memoryFacts.keys.toSet(), runGeneration) {
         MemoryCatalog.buildDrillQueue(null, memoryFacts, count = 24)
             .filter { it.numericAnswer != null }
     }
     val activeMistakes = remember(mistakes) { mistakes.filter { !it.mastered } }
+    val seenMistakes = remember(runGeneration) { mutableSetOf<String>() }
 
     var started by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf(WarmupStage.MEMORY) }
     var stageRemaining by remember { mutableIntStateOf(60) }
     var memoryCursor by remember { mutableIntStateOf(0) }
-    var mistakeCursor by remember { mutableIntStateOf(0) }
     var typedInput by remember { mutableStateOf("") }
     var feedbackCorrect by remember { mutableStateOf<Boolean?>(null) }
     var totalCorrect by remember { mutableIntStateOf(0) }
@@ -148,8 +149,11 @@ fun DailyWarmupScreen(
             }
             WarmupStage.MISTAKES -> {
                 if (activeMistakes.isNotEmpty()) {
-                    val m = activeMistakes[mistakeCursor % activeMistakes.size]
-                    mistakeCursor++
+                    val m = activeMistakes.firstOrNull { it.expression !in seenMistakes } ?: run {
+                        seenMistakes.clear()
+                        activeMistakes.first()
+                    }
+                    seenMistakes.add(m.expression)
                     WarmupPrompt(
                         expression = m.expression,
                         answer = m.correctAnswer,
@@ -280,6 +284,9 @@ fun DailyWarmupScreen(
                 stageRemaining = WarmupStage.MEMORY.durationSec
                 totalCorrect = 0
                 totalAttempts = 0
+                memoryCursor = 0
+                runGeneration++
+                seenMistakes.clear()
                 typedInput = ""
                 feedbackCorrect = null
                 currentPrompt = nextPromptFor(WarmupStage.MEMORY)
@@ -556,7 +563,7 @@ fun DailyWarmupScreen(
                         onClear = { if (feedbackCorrect == null) typedInput = "" },
                         onSubmit = {
                             if (feedbackCorrect == null && typedInput.toIntOrNull() != null) {
-                                submitAttempt(typedInput == targetStr)
+                                submitAttempt(typedInput.toIntOrNull() == currentPrompt.answer)
                             }
                         },
                         autoSubmitEnabled = profile.autoSubmitEnabled,

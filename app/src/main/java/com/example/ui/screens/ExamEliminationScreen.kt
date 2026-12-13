@@ -74,6 +74,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
+import com.example.domain.ActiveGameClock
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.AutoPauseOnBackground
 import com.example.ui.components.ChunkyButton
@@ -165,6 +166,7 @@ fun ExamEliminationScreen(
     var selectedFormat by remember { mutableStateOf(BlitzFormat.BLITZ_60) }
     var phase by remember { mutableStateOf(ElimPhase.SETUP) }
     var isPaused by remember { mutableStateOf(false) }
+    val elimClock = remember { ActiveGameClock() }
 
     var questionSeq by remember { mutableIntStateOf(1) }
     var remainingSec by remember { mutableIntStateOf(60) }
@@ -198,6 +200,7 @@ fun ExamEliminationScreen(
     }
 
     fun startRun() {
+        elimClock.reset()
         questionSeq = 1
         remainingSec = selectedFormat.durationSec
         elapsedSec = 0
@@ -245,12 +248,14 @@ fun ExamEliminationScreen(
 
     // Lifecycle-aware clock (countdown for timed formats, elapsed stopwatch for 10-Q Sprint)
     LaunchedEffect(phase, isPaused, isLifecycleStarted, selectedFormat) {
+        elimClock.setPaused(phase != ElimPhase.PLAY || isPaused || !isLifecycleStarted)
         if (phase != ElimPhase.PLAY || isPaused || !isLifecycleStarted) return@LaunchedEffect
+        val durationSec = selectedFormat.durationSec
         if (selectedFormat.questionCap == null) {
             while (remainingSec > 0 && phase == ElimPhase.PLAY && !isPaused && isLifecycleStarted) {
-                delay(1000L)
-                remainingSec--
-                elapsedSec++
+                val sec = elimClock.awaitNextSecond()
+                elapsedSec = sec
+                remainingSec = (durationSec - sec).coerceAtLeast(0)
                 if (remainingSec in 1..3) SoundEffectEngine.playCountdownTick(urgent = remainingSec <= 2)
             }
             if (phase == ElimPhase.PLAY && remainingSec == 0) {
@@ -258,18 +263,18 @@ fun ExamEliminationScreen(
             }
         } else {
             while (phase == ElimPhase.PLAY && !isPaused && isLifecycleStarted) {
-                delay(1000L)
-                elapsedSec++
+                elapsedSec = elimClock.awaitNextSecond()
             }
         }
     }
 
-    // Auto-advance after option tap (snappy on right, readable pause on wrong)
-    LaunchedEffect(pickedOption, currentQ.id) {
+    // Auto-advance after option tap (snappy on right, readable pause on wrong; paused when menu opens)
+    LaunchedEffect(pickedOption, currentQ.id, phase, isPaused, isLifecycleStarted) {
+        if (phase != ElimPhase.PLAY || isPaused || !isLifecycleStarted) return@LaunchedEffect
         val picked = pickedOption ?: return@LaunchedEffect
         val ok = picked == currentQ.correctOption
         delay(if (ok) 460L else 1750L)
-        if (phase == ElimPhase.PLAY && pickedOption == picked) {
+        if (phase == ElimPhase.PLAY && !isPaused && isLifecycleStarted && pickedOption == picked) {
             advanceQuestion()
         }
     }

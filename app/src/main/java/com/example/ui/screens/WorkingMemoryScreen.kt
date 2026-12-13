@@ -176,7 +176,8 @@ fun WorkingMemoryScreen(
             onDispose { }
         } else {
             var engine: TextToSpeech? = null
-            engine = TextToSpeech(context) { status ->
+            val appContext = context.applicationContext
+            engine = TextToSpeech(appContext) { status ->
                 if (status == TextToSpeech.SUCCESS) {
                     engine?.language = Locale.US
                     ttsReady = true
@@ -265,8 +266,12 @@ fun WorkingMemoryScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
-                        ttsEngine?.stop()
                         SoundEffectEngine.playTap()
+                        if (activeTab == WorkingMemoryTab.AUDIO_DRILL && audioActive) {
+                            finishAudioSession()
+                        } else {
+                            ttsEngine?.stop()
+                        }
                         onBack()
                     },
                     modifier = Modifier
@@ -312,10 +317,17 @@ fun WorkingMemoryScreen(
             if (activeTab == WorkingMemoryTab.FLASH_ANZAN) {
                 when (flashState) {
                     FlashState.CONFIG -> {
-                        ObsidianHeroCard(
-                            glowColor = palette.sky,
-                            contentPadding = PaddingValues(22.dp)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
+                            ObsidianHeroCard(
+                                glowColor = palette.sky,
+                                contentPadding = PaddingValues(22.dp)
+                            ) {
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = "FLASH ANZAN · MENTAL SUM",
@@ -406,6 +418,7 @@ fun WorkingMemoryScreen(
                                     }
                                 )
                             }
+                        }
                         }
                     }
 
@@ -585,10 +598,17 @@ fun WorkingMemoryScreen(
             } else {
                 // Eyes-free audio drill (TextToSpeech)
                 if (!audioActive) {
-                    ObsidianHeroCard(
-                        glowColor = palette.emerald,
-                        contentPadding = PaddingValues(22.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
+                        ObsidianHeroCard(
+                            glowColor = palette.emerald,
+                            contentPadding = PaddingValues(22.dp)
+                        ) {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text(
                                 text = "AUDITORY MENTAL MATH",
@@ -664,6 +684,7 @@ fun WorkingMemoryScreen(
                                 }
                             )
                         }
+                    }
                     }
                 } else {
                     val targetStr = audioQuestion.correctAnswer.toString()

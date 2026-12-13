@@ -64,7 +64,7 @@ private data class ThemeTourStop(
 private val themeTourStops = listOf(
     ThemeTourStop(
         title = "Themes Tab",
-        description = "Full-app themes live in Studio → Themes! Freya unlocks Aurora Night UI right away, plus more themes to collect with coins."
+        description = "Full-app themes live in Studio → Themes! Freya unlocks Aurora Night UI right away, plus more themes to collect with Gems."
     ),
     ThemeTourStop(
         title = "Try & Apply",

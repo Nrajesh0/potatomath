@@ -1,6 +1,6 @@
 # Potato Math Terms of Service
 
-**Last updated December 12, 2026**
+**Last updated December 13, 2026**
 
 Clear rules for offline practice, cloud accounts, and Play Store purchases.
 
@@ -42,4 +42,4 @@ Potato Math is provided **"as is"** and **"as available"** for educational pract
 
 ## 09. Updates to these terms & contact
 
-We may update these Terms as Potato Math evolves by updating the "Last updated" date above and publishing the revised Terms in the app and on GitHub. Questions about these Terms, purchases, or account support can be sent to [support@potatomath.net](mailto:support@potatomath.net).
+We may update these Terms as Potato Math evolves by updating the "Last updated" date above and publishing the revised Terms in the app, on https://potatomath.net/terms.html, and on GitHub. Questions about these Terms, purchases, or account support can be sent to [support@potatomath.net](mailto:support@potatomath.net).

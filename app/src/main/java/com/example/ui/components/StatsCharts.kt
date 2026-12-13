@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -357,7 +358,7 @@ private fun RadarLabelBadge(
 ) {
     val palette = LocalNumSparkPalette.current
     Column(
-        modifier = modifier,
+        modifier = modifier.widthIn(max = 104.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -368,8 +369,8 @@ private fun RadarLabelBadge(
             ),
             color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
         )
         Text(
             text = if (axis.isTested) "${(axis.valueFraction * 100).roundToInt()}%" else "—",

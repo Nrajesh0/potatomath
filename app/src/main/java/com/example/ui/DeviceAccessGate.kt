@@ -57,11 +57,15 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
     var consent by remember(uid) { mutableStateOf<String?>(null) }
     LaunchedEffect(uid, attempt) {
         access = try {
-            val cached = DeviceSession.cached(uid, user.metadata?.lastSignInTimestamp ?: 0L)
+            val pendingDeletion = withContext(Dispatchers.IO) { DeletionRecovery.pending(appContext, uid) }
+            val cached = if (pendingDeletion) null else DeviceSession.cached(uid, user.metadata?.lastSignInTimestamp ?: 0L)
             val decision = cached ?: withTimeoutOrNull(20_000L) {
                 DeviceSession.claim(uid, consent)
             } ?: DeviceAccess.Retry
             if (decision is DeviceAccess.Active) {
+                if (pendingDeletion) {
+                    withContext(Dispatchers.IO) { DeletionRecovery.forgetUnconfirmed(appContext, uid) }
+                }
                 if (consent != null) switched = true
                 consent = null
                 val reviewed = guest

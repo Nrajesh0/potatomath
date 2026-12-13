@@ -7,7 +7,7 @@ Potato Math is an Android app for students preparing for banking, government rec
 - **Speed Sprint** runs for 1, 2, or 5 minutes. Pick from four difficulty levels and ten operation modes, including mixed arithmetic, percentages, squares, roots and cubes, missing numbers, and two-step calculations. Correct streaks raise the pace, and missed questions can come back for another try.
 - **Daily Gauntlet** gives you a new two-minute challenge each day. **Endless Surge** keeps going until you run out of lives, and **Smart Drill** picks an operation you’ve been struggling with.
 - **Custom Drill Lab** lets you set number ranges, choose operations, and allow negative answers. Presets include two-digit multiplication, squares from 11 to 50, and percentage practice.
-- **Exam Tricks Dojo** teaches 16 shortcuts with worked examples and practice. Topics include reverse percentages, Base-100 multiplication, divisibility, alligation, and work-rate problems.
+- **Exam Tricks Dojo** teaches 17 shortcuts with worked examples and practice. Topics include reverse percentages, Base-100 multiplication, divisibility, alligation, and work-rate problems.
 - **Exam MCQ** gives you practice using unit digits and approximation to rule out answers. **Flash & Audio** lets you work from numbers shown in quick succession or questions read aloud by Android.
 - **3-Minute Warm-Up** combines recall, mistakes, and a short mixed drill. **Memory Vault** helps you review tables, squares, cubes, and fraction-to-percentage conversions. **Mistake Notebook** saves missed questions and hints so you can try them again.
 

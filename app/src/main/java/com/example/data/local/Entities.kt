@@ -238,5 +238,6 @@ data class ModeRecordSummary(
     val runCount: Int,
     val bestCombo: Int,
     val bestAccuracy: Int = 0,
-    val bestQpm: Double = 0.0
+    val bestQpm: Double = 0.0,
+    val wonCount: Int = 0
 )
