@@ -1676,7 +1676,7 @@ class NumSparkRepositoryTest {
             dao.currentProfile().copy(
                 level = 4,
                 xp = xpJustBelowLv5,
-                coins = 0,
+                sparkCoins = 0,
                 sparkGems = 0
             )
         )
@@ -1689,11 +1689,11 @@ class NumSparkRepositoryTest {
         val afterChest = dao.currentProfile()
         val expectedLvAfterChest = GameCatalog.calculateLevelFromXp(xpJustBelowLv5 + chest.rewardXp).first
         assertEquals(expectedLvAfterChest, afterChest.level)
-        assertEquals(chest.rewardCoins + (expectedLvAfterChest - 4) * 50, afterChest.coins)
+        assertEquals(chest.rewardCoins + (expectedLvAfterChest - 4) * 50, afterChest.sparkCoins)
         assertEquals(chest.rewardGems + 10, afterChest.sparkGems)
         assertTrue(
             repo.pendingCurrencyEvents().any {
-                it.source == "LEVEL_UP" && it.claimKey == "level_five_gem:5" && it.gemsDelta == 10
+                it.sourceType == "LEVEL_UP" && it.claimKey == "level_five_gem:5" && it.gemsDelta == 10
             }
         )
 
@@ -1702,20 +1702,20 @@ class NumSparkRepositoryTest {
         while (GameCatalog.calculateLevelFromXp(xpJustBelowNext + 1).first < nextLevel) {
             xpJustBelowNext++
         }
-        dao.upsertProfile(afterChest.copy(xp = xpJustBelowNext, coins = 0))
+        dao.upsertProfile(afterChest.copy(xp = xpJustBelowNext, sparkCoins = 0))
         repo.grantTrainingBonus(coins = 10, xp = 1)
         assertEquals(nextLevel, dao.currentProfile().level)
-        assertEquals(10 + 50, dao.currentProfile().coins)
+        assertEquals(10 + 50, dao.currentProfile().sparkCoins)
 
         var xpJustBelowLessonLv = dao.currentProfile().xp
         val lessonNextLevel = dao.currentProfile().level + 1
         while (GameCatalog.calculateLevelFromXp(xpJustBelowLessonLv + 1).first < lessonNextLevel) {
             xpJustBelowLessonLv++
         }
-        dao.upsertProfile(dao.currentProfile().copy(xp = xpJustBelowLessonLv, coins = 0))
+        dao.upsertProfile(dao.currentProfile().copy(xp = xpJustBelowLessonLv, sparkCoins = 0))
         assertTrue(repo.completeExamLesson("exam_levelup_test", rewardCoins = 25, rewardXp = 1))
         assertEquals(lessonNextLevel, dao.currentProfile().level)
-        assertEquals(25 + 50, dao.currentProfile().coins)
+        assertEquals(25 + 50, dao.currentProfile().sparkCoins)
     }
 
     @Test
@@ -1723,7 +1723,7 @@ class NumSparkRepositoryTest {
         val sessions = (1..65).map { idx ->
             SessionHistoryEntity(
                 epochDay = 20_000L + idx,
-                mode = GameMode.BOT_ARENA.name,
+                mode = GameMode.BOT_DUEL.name,
                 difficulty = Difficulty.MEDIUM.name,
                 durationSeconds = 60,
                 totalAnswered = 15,
@@ -1744,7 +1744,7 @@ class NumSparkRepositoryTest {
         dao.insertSessions(sessions)
 
         val recent = dao.observeRecentSessions().first()
-        val botSummary = dao.observeModeRecords().first().first { it.mode == GameMode.BOT_ARENA.name }
+        val botSummary = dao.observeModeRecords().first().first { it.mode == GameMode.BOT_DUEL.name }
         assertEquals(60, recent.size)
         assertEquals(65, botSummary.runCount)
         assertEquals(62, botSummary.wonCount)

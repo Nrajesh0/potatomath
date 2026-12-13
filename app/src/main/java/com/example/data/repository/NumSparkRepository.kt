@@ -1122,6 +1122,7 @@ class NumSparkRepository(
         val oldLevel = profile.level
         val newXp = profile.xp + xpEarned
         val (newLevel, _) = GameCatalog.calculateLevelFromXp(newXp)
+        val leveledUp = newLevel > oldLevel
         val (lvCoins, lvGems) = grantLevelUpRewards(oldLevel, newLevel, today, sessionEvents)
         coinsEarned += lvCoins
         gemsEarned += lvGems
