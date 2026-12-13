@@ -1693,7 +1693,7 @@ class NumSparkRepositoryTest {
         assertEquals(chest.rewardGems + 10, afterChest.sparkGems)
         assertTrue(
             repo.pendingCurrencyEvents().any {
-                it.sourceType == "LEVEL_UP" && it.claimKey == "level_five_gem:5" && it.gemsDelta == 10
+                it.sourceType == "LEVEL_UP" && it.claimKey == "level_up:5" && it.coinsDelta == 50 && it.gemsDelta == 10
             }
         )
 
