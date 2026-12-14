@@ -21,6 +21,8 @@ class WorkerApiClientTest {
             assertThrows(WorkerApiException::class.java) { parse(body) }
         }
         assertEquals(true, parse("""{"result":{"deleted":true}}""")["deleted"])
+        assertEquals("unavailable", assertThrows(WorkerApiException::class.java) { parse("", 503) }.code)
+        assertEquals("permission-denied", assertThrows(WorkerApiException::class.java) { parse("", 403) }.code)
         assertEquals("unauthenticated", assertThrows(WorkerApiException::class.java) { parse("", 401) }.code)
     }
 

@@ -330,14 +330,14 @@ fun AuthScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = "Lv ${profile.level} · ${profile.xp} XP · ${profile.currentStreak}d streak",
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         color = palette.heroInk
                                     )
                                     Text(
-                                        text = if (backupPending) "Backup pending" else lastSyncLabel ?: "Waiting for a confirmed backup",
+                                        text = lastSyncLabel ?: if (backupPending) "Backup pending" else "Waiting for a confirmed backup",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.heroMutedInk
                                     )

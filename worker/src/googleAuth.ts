@@ -1,6 +1,7 @@
 export class ApiError extends Error {
   constructor(
     public readonly code:
+      | "unavailable"
       | "unauthenticated"
       | "permission-denied"
       | "invalid-argument"
@@ -21,6 +22,8 @@ export function codeToStatus(code: ApiError["code"]): number {
   switch (code) {
     case "invalid-argument":
       return 400;
+    case "unavailable":
+      return 503;
     case "unauthenticated":
       return 401;
     case "permission-denied":

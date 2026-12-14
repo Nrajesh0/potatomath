@@ -291,10 +291,23 @@ test("Two Rivals clients collecting the same result credit each profile once",as
   await call(a,"ready",{id});
   await call(b,"ready",{id});
   now+=6500;
+  const beforeFull=db.usage.lookups;
   const answers=(await call(a)).questions.map(q=>q.question.split(" + ").map(Number).reduce((x,y)=>x+y));
-  for(const uid of [a,b]) await call(uid,"answer",{id,index:0,answers});
+  assert.equal(db.usage.lookups-beforeFull,11);
+  const beforeLive={...db.usage};
+  for(const uid of [a,b]) {
+    const frame=await call(uid,"answer",{liveId:id,id,index:0,answers});
+    assert.equal(frame.liveOnly,true);
+    assert.equal(frame.index,4);
+  }
+  assert.equal(db.usage.lookups-beforeLive.lookups,12);
+  assert.equal(db.usage.committedWrites-beforeLive.committedWrites,2);
+  const beforeRetry={...db.usage};
+  await call(a,"answer",{liveId:id,id,index:0,answers});
+  assert.equal(db.usage.lookups-beforeRetry.lookups,6);
+  assert.equal(db.usage.committedWrites,beforeRetry.committedWrites);
   now+=61000;
-  const results=await Promise.all([call(a),call(b)]);
+  const results=await Promise.all([call(a,"state",{liveId:id}),call(b)]);
   assert.deepEqual(results.map(r=>r.xp),[30,30]);
   for(const uid of [a,b]){
     const p=(await db.getDoc("users/"+uid)).data();

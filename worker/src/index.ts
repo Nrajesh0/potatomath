@@ -40,6 +40,7 @@ import {
 import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
 export interface Env {
+  LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
   RIVALS_REWARDS?: string;
   RIVALS_ROSTER?: string;
@@ -603,10 +604,8 @@ export async function handleReconcilePlayPurchases(
   await enforceRateLimit(db, uid, "reconcilePlayPurchases", 10, 60_000);
 
   const userPath = `users/${uid}`;
-  const preUserSnap = await db.getDoc(userPath);
-  if (preUserSnap.data()?.deletingAccount === true) {
-    throw new ApiError("failed-precondition", "Account deletion is in progress.");
-  }
+  // enforceRateLimit just checked the account deletion lock in a guarded
+  // transaction. Preserve the final balance read and each order's own guard.
   // Skip already checked pending orders within this sweep, even if none changed state.
   const checked = new Set(Array.isArray(data.checkedHashes)
     ? data.checkedHashes.slice(0, 54).filter(h => typeof h === "string" && /^[a-f0-9]{64}$/.test(h)) : []);
@@ -1045,25 +1044,7 @@ export async function handleSyncCloudWallet(
       revertPaths.push(rp);
     }
 
-    const needActiveSpends =
-      rawRevertIds.length > 0 ||
-      profileSnapshot.data()?.pendingSpendConflict === true ||
-      orderedEvents.length > 0;
-    const staticPaths = [userPath, ...eventPaths, ...claimPaths];
-    const [activeSpendsSnap, flatSnaps] = await Promise.all([
-      needActiveSpends
-        ? tx.query(
-            `${userPath}/currency_events`,
-            [
-              { field: "direction", op: "EQUAL", value: "SPEND" },
-              { field: "syncStatus", op: "EQUAL", value: "ACCEPTED" },
-            ],
-            100,
-            ["createdAtMillis"]
-          )
-        : Promise.resolve([]),
-      staticPaths.length > 0 ? tx.getAll(...staticPaths) : Promise.resolve([]),
-    ]);
+    const flatSnaps = await tx.getAll(userPath, ...eventPaths, ...claimPaths);
 
     const snapByPath = new Map<string, FirestoreDocSnapshot>();
     flatSnaps.forEach((s) => snapByPath.set(s.path, s));
@@ -1151,18 +1132,7 @@ export async function handleSyncCloudWallet(
         createdAtMillis: number;
       }
     >();
-    activeSpendsSnap.forEach((d) => {
-      const sd = d.data() ?? {};
-      if (sd.sourceType === "LEGACY_SPEND") return;
-      activeSpendMap.set(d.id, {
-        eventId: String(sd.eventId ?? d.id),
-        sourceType: String(sd.sourceType ?? ""),
-        sourceId: String(sd.sourceId ?? ""),
-        coinsDelta: Math.max(0, Math.floor(Number(sd.coinsDelta ?? 0))),
-        gemsDelta: Math.max(0, Math.floor(Number(sd.gemsDelta ?? 0))),
-        createdAtMillis: Math.max(0, Math.floor(Number(sd.createdAtMillis ?? 0))),
-      });
-    });
+    const revertedPaths = new Set<string>();
 
     for (const revId of rawRevertIds) {
       const docId = await safeFirestoreDocId(revId);
@@ -1190,7 +1160,7 @@ export async function handleSyncCloudWallet(
           (revData.sourceType === "PRESTIGE_STAR_BUY" && prestigeStars === 0)) continue;
       spentCoins = Math.max(0, spentCoins - cDelta);
       spentGems = Math.max(0, spentGems - gDelta);
-      activeSpendMap.delete(docId);
+      revertedPaths.add(revPath);
 
       const sType = String(revData.sourceType ?? "");
       const sId = String(revData.sourceId ?? "");
@@ -1531,6 +1501,32 @@ export async function handleSyncCloudWallet(
       heldReason = "Recent spending exceeded your balance. Choose which unlocks to return.";
     }
 
+    // Only a remaining shortfall needs a list of purchases to offer for return.
+    // FirestoreTx buffers writes until commit. This query sees the original
+    // snapshot, so exclude actual reversals and preserve new in-batch spends.
+    if (overspendConflict) {
+      const activeSpendsSnap = await tx.query(
+        `${userPath}/currency_events`,
+        [
+          { field: "direction", op: "EQUAL", value: "SPEND" },
+          { field: "syncStatus", op: "EQUAL", value: "ACCEPTED" },
+        ],
+        100, ["createdAtMillis"]
+      );
+      activeSpendsSnap.forEach((d) => {
+        const sd = d.data() ?? {};
+        if (sd.sourceType === "LEGACY_SPEND" || revertedPaths.has(d.path) || activeSpendMap.has(d.id)) return;
+        activeSpendMap.set(d.id, {
+          eventId: String(sd.eventId ?? d.id),
+          sourceType: String(sd.sourceType ?? ""),
+          sourceId: String(sd.sourceId ?? ""),
+          coinsDelta: Math.max(0, Math.floor(Number(sd.coinsDelta ?? 0))),
+          gemsDelta: Math.max(0, Math.floor(Number(sd.gemsDelta ?? 0))),
+          createdAtMillis: Math.max(0, Math.floor(Number(sd.createdAtMillis ?? 0))),
+        });
+      });
+    }
+
     const userPatch: DocData = {
       userId: uid,
       sparkCoins: nextSparkCoins,
@@ -1567,7 +1563,12 @@ export async function handleSyncCloudWallet(
       if (uData?.backupSnapshotId) userPatch.backupSnapshotVersion = userPatch.syncVersion;
     }
     if (userSnap?.exists) {
-      tx.update(userPath, userPatch);
+      // Keep the timestamp stable on a pure balance check. Ledger changes
+      // must still invalidate a concurrent restore even if the net is zero.
+      const changed = orderedEvents.length || rawRevertIds.length ||
+        Object.entries(userPatch).some(([field,value]) => field !== "updatedAt" &&
+          JSON.stringify(uData?.[field]) !== JSON.stringify(value));
+      if (changed) tx.update(userPath, userPatch);
     } else {
       tx.set(userPath, {
         ...userPatch,
@@ -2110,7 +2111,9 @@ export default {
       const { db: serviceDb, getToken } = createClients(env);
       if (route === "claimDevice") {
         await enforceRateLimit(serviceDb, user.uid, route, 15, 60_000, true);
-        return jsonResponse({ result: await claimDevice(serviceDb, user.uid, user.authTime, data) });
+        const result = await claimDevice(serviceDb, user.uid, user.authTime, data);
+        if (env.LOG_DB_USAGE === "true") console.info("db-usage", {route, ...serviceDb.usage});
+        return jsonResponse({ result });
       }
       const guard = await deviceGuard(user.uid, user.authTime, data.deviceKey);
       // Recheck inside the transaction on every attempt, including retries.
@@ -2162,8 +2165,16 @@ export default {
           throw new ApiError("not-found", `Unknown endpoint: ${route}`);
       }
 
+      if (env.LOG_DB_USAGE === "true") {
+        const action = route === "rivals" && (data.action === "state" || data.action === "answer")
+          ? data.action : "other";
+        console.info("db-usage", {route, action, ...db.usage});
+      }
       return jsonResponse({ result });
     } catch (err) {
+      if (err instanceof ApiError && err.code === "unavailable") {
+        return jsonResponse({error:{code:"unavailable", message:"Cloud storage is unavailable. Try again later."}},503);
+      }
       if (err instanceof ApiError && err.status < 500) {
         return jsonResponse({ error: { code: err.code, message: err.message } }, err.status);
       }

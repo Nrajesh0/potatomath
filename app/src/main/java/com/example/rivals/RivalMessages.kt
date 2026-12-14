@@ -45,7 +45,10 @@ class RivalMessages : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         if (message.data["rivals"] != "refresh") return
+        val alreadyOpen = foreground
         refreshInvites.value++
+        // The resumed screen handles refreshInvites and verifies the request.
+        if (alreadyOpen || !canNotifyRivals()) return
         val uid = FirebaseAuth.getInstance().currentUser?.uid ?: return
         // A token may outlive a sign-out or device transfer. Never display the payload.
         val state = runCatching {

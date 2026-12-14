@@ -697,6 +697,7 @@ test("daily milestone chest accepts completed daily missions without workout ste
     [`users/alice/missions/D_${today}_2_accuracy`]: { claimed: false, currentCount: 1, targetCount: 1 },
     [`users/alice/missions/D_${today}_3_game`]: { claimed: false, currentCount: 0, targetCount: 1 },
   });
+  db.queryCollection = async () => assert.fail("An earning-only sync must not query historical spends");
   const ok = await workerMod.handleSyncCloudWallet(db, "alice", {
     events: [{
       eventId: "ev_chest_2",
@@ -1593,4 +1594,87 @@ test("Private Rivals pays both accounts once, caps rematches and tracks distinct
   now+=5*86400000;
   assert.equal((await play()).a.rewardDays,1);
   assert.ok(![...db.docs.keys()].some(k=>k.includes("weekly_leaderboard") || k.includes("potato_groups")));
+});
+
+test("Rivals live frames keep access checks, skip lobby reads and settle on the full path", async t => {
+  let now=200000;
+  t.mock.method(Date,"now",()=>now);
+  const {db,call,connect,invite}=privateRoom(true);
+  await connect();
+  const {id}=await invite();
+  await call(bob,"join",{id});
+  await call(bob,"ready",{id,rewardVersion:1});
+  await call(alice,"ready",{id,rewardVersion:1});
+  const paths=new Set();
+  let writes=0;
+  const run=db.runTransaction.bind(db);
+  db.runTransaction=fn=>run(tx=>fn({...tx,
+    get:async path=>{paths.add(path);return tx.get(path);},
+    getAll:async (...keys)=>{keys.forEach(k=>paths.add(k));return tx.getAll(...keys);},
+    set:(...args)=>{writes++;return tx.set(...args);}
+  }));
+  const hint={liveId:id,foreground:true,rewardVersion:1};
+  assert.equal((await call(alice,"state",hint)).phase,"countdown");
+  now+=5100;
+  paths.clear();
+  const full=await call(alice);
+  assert.equal(paths.size,11);
+  paths.clear();
+  const frame=await call(alice,"state",hint);
+  assert.equal(paths.size,6);
+  for (const uid of [alice,bob]) for(const collection of ["users","device_sessions"])
+    assert.ok(paths.has(collection+"/"+uid));
+  assert.equal(frame.liveOnly,true);
+  assert.deepEqual(frame.questions,full.questions);
+  assert.ok(!JSON.stringify(frame).includes(bob));
+  const answer={...hint,id,index:0,answer:frame.options[0]};
+  writes=0;
+  await call(alice,"answer",answer);
+  await call(alice,"answer",answer);
+  assert.equal(writes,1);
+  assert.equal(paths.size,6);
+  assert.equal((await call(alice,"state",{liveId:"wrong"})).liveOnly,undefined);
+  db.docs.get("users/"+bob).deletingAccount=true;
+  assert.equal((await call(alice,"state",hint)).questions,undefined);
+  await assert.rejects(call(alice,"answer",answer));
+  db.docs.get("users/"+bob).deletingAccount=false;
+  now+=60000;
+  const ended=await call(alice,"state",hint);
+  assert.equal(ended.phase,"result");
+  assert.equal(ended.liveOnly,undefined);
+  assert.equal(ended.reason,"practice");
+});
+
+test("repeated notification registration and balance checks keep unchanged documents", async t=>{
+  let now=1700000000000;
+  t.mock.method(Date,"now",()=>now);
+  const {db,call,connect}=privateRoom();
+  await connect();
+  const token="t".repeat(80);
+  await call(alice,"alerts",{token});
+  const path="rivals_devices/"+alice;
+  const before=db.docs.get(path);
+  now+=60000;
+  await call(alice,"alerts",{token});
+  assert.equal(db.docs.get(path),before);
+  await call(alice,"alerts",{token:"n".repeat(80)});
+  assert.notEqual(db.docs.get(path),before);
+  const query=t.mock.method(db,"queryCollection");
+  await workerMod.handleSyncCloudWallet(db,alice,{events:[]});
+  const profile=db.docs.get("users/"+alice);
+  await workerMod.handleSyncCloudWallet(db,alice,{events:[]});
+  assert.equal(db.docs.get("users/"+alice),profile);
+  assert.equal(query.mock.callCount(),0);
+});
+
+test("a Firestore service denial is not a player device rejection", async t => {
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  for (const [status,code] of [[403,"PERMISSION_DENIED"],[401,"UNAUTHENTICATED"],
+                              [429,"RESOURCE_EXHAUSTED"],[503,"UNAVAILABLE"]]) {
+    const mock=t.mock.method(globalThis,"fetch", async()=>Response.json(
+      {error:{status:code,message:"internal project information"}},{status}));
+    await assert.rejects(db.getDoc("users/alice"),err=>
+      err.status===503 && err.code==="unavailable" && !err.message.includes("internal project"));
+    mock.mock.restore();
+  }
 });

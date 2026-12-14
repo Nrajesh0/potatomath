@@ -472,7 +472,8 @@ class CloudSyncRepository(
     private suspend fun pushBackupToCloudInternal(
         expectedCloudVersion: Long? = null,
         preloadedBaseline: SubcollectionSyncSnapshot? = null,
-        replaceRecords: Boolean = false
+        replaceRecords: Boolean = false,
+        verifiedRoot: DocumentSnapshot? = null
     ): Result<CloudSyncSummary> {
         var path = "users/unauthenticated"
         return try {
@@ -495,7 +496,11 @@ class CloudSyncRepository(
             path = userDocRef.path
             val payload = profile.toCloudBackup(uid = uid, unlockedIds = unlocked, chestIds = chests)
             requireUserId()
-            val existingBeforePush = userDocRef.get(Source.SERVER).await()
+            // A merge just verified this root. Use it only for preparing the diff.
+            // The transaction below re-reads it before any change can go live.
+            val existingBeforePush = verifiedRoot?.takeIf {
+                !replaceRecords && it.reference == userDocRef && !it.metadata.isFromCache && !it.metadata.hasPendingWrites()
+            } ?: userDocRef.get(Source.SERVER).await()
             check(existingBeforePush.getBoolean("deletingAccount") != true) { "Account deletion is in progress." }
             val observedVersion = if (existingBeforePush.exists()) {
                 existingBeforePush.getLong("syncVersion") ?: 1L
@@ -710,6 +715,7 @@ class CloudSyncRepository(
             val committedVersion = db.runTransaction { transaction ->
                 requireUserId()
                 val existing = transaction.get(userDocRef)
+                check(existing.getBoolean("deletingAccount") != true) { "Account deletion is in progress." }
                 val version = if (existing.exists()) existing.getLong("syncVersion") ?: 1L else 0L
                 if (version != observedVersion || existing.getString("backupSnapshotId") != cloudSnapshotId) {
                     throw CloudSyncVersionConflictException()
@@ -729,7 +735,12 @@ class CloudSyncRepository(
                 }
                 if (existing.exists()) {
                     val serverFreezes = existing.getLong("streakFreezes") ?: 1L
-                    transaction.update(userDocRef, nextPayload.toUpdateMap(maxAllowedStreakFreezes = serverFreezes) + snapshotUpdate)
+                    val update = nextPayload.toUpdateMap(maxAllowedStreakFreezes = serverFreezes) + snapshotUpdate
+                    if (canReuseBackupVersion(existing.data, update,
+                            replaceRecords || stagedRoot != null || batchOps.isNotEmpty() || pendingEvents.isNotEmpty())) {
+                        return@runTransaction version
+                    }
+                    transaction.update(userDocRef, update)
                 } else {
                     transaction.set(userDocRef, nextPayload.toCreateMap() + snapshotUpdate)
                 }
@@ -1167,7 +1178,8 @@ class CloudSyncRepository(
                 val pushRes = pushBackupToCloudInternal(
                     expectedCloudVersion = cloud.syncVersion,
                     preloadedBaseline = if (strategy == CloudRestoreStrategy.MERGE_BOTH) loadedCloudBaseline else null,
-                    replaceRecords = strategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL
+                    replaceRecords = strategy == CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL,
+                    verifiedRoot = latestCloud
                 )
                 return pushRes.map { it.copy(restoredFromCloud = strategy == CloudRestoreStrategy.MERGE_BOTH) }
             }

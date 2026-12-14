@@ -66,6 +66,21 @@ const actions = new Set(["state","alerts","add","withdraw","decline","accept","u
   "block","unblock","mute","alias","invite","join","ready","cancel","leave","answer","history"]);
 const mascot = (value:unknown) => typeof value==="string" && /^mascot_(pip|mochi|kibo|bloop|astro)$/.test(value) ? value : "mascot_pip";
 
+function liveRound(game:Match,side:number,now:number) {
+  const result:DocData={};
+  const countdown=now<game.start;
+  Object.assign(result,summary(game,side),{phase:countdown?"countdown":"playing",remaining:(countdown?game.start:game.end)-now});
+  if (!countdown) {
+    const questions=Array.from({length:4},(_,offset)=>{
+      const index=game.runs[side].answers.length+offset;
+      const {question,options}=puzzle(game,index);
+      return {index,question,options};
+    });
+    Object.assign(result,questions[0],{questions});
+  }
+  return result;
+}
+
 export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid:string, data:DocData, rewards=false) {
   const code=ids.get(uid);
   const disabled={result:{enabled:false},push:null};
@@ -79,6 +94,28 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
   const players=members.map(id=>"rivals_players/"+id);
   const devices=members.map(id=>"rivals_devices/"+id);
   return db.runTransaction(async tx=>{
+    // An ID is only a hint. Retain both account, session and friendship
+    // checks on every transaction. Ended or changed rounds use the full
+    // settlement path below, reusing this transaction's snapshot cache.
+    if ((action==="state" || action==="answer") && typeof data.liveId==="string" && data.liveId) {
+      const [self,friend,local,otherSession,edge,round]=await tx.getAll(
+        "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,links,matches);
+      const current=round.data() as Match|undefined;
+      const relationship=edge.data() as Link|undefined;
+      const at=Date.now();
+      if (current && current.id===data.liveId && current.end>at &&
+          (action==="state" || data.id===current.id) &&
+          self.exists && friend.exists && !self.data()?.deletingAccount && !friend.data()?.deletingAccount &&
+          local.data()?.generation && otherSession.data()?.generation &&
+          relationship?.accepted && !relationship.prefs.some(p=>p.blocked)) {
+        if (action==="answer") {
+          const before=current.runs[side].answers.length;
+          submit(current,side,data,at);
+          if (current.runs[side].answers.length!==before) tx.set(matches,current);
+        }
+        return {result:{enabled:true,liveOnly:true,...liveRound(current,side,at)} as DocData,push:null};
+      }
+    }
     const [account,peer,session,remote,l,i,m,p0,p1,d0,d1]=await tx.getAll(
       "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
       links,invites,matches,...players,...devices);
@@ -130,9 +167,11 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     switch (action) {
       case "alerts":
         if (data.token==="") tokens[side]=undefined;
-        else if (typeof data.token==="string" && /^[a-zA-Z0-9_:-]{40,4096}$/.test(data.token))
-          tokens[side]={token:data.token,generation:String(generation),updated:now};
-        else invalid("Couldn't enable notifications.");
+        else if (typeof data.token==="string" && /^[a-zA-Z0-9_:-]{40,4096}$/.test(data.token)) {
+          const prior=tokens[side];
+          if (!validToken(side) || prior?.token!==data.token || now-prior.updated>=day)
+            tokens[side]={token:data.token,generation:String(generation),updated:now};
+        } else invalid("Couldn't enable notifications.");
         break;
       case "add":
         if (!active || data.code!==opponent) invalid("Check your friend's six-digit code.");
@@ -251,16 +290,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     if (invite) Object.assign(result,settings({...invite}),{id:invite.id,phase:invite.joined?"ready":invite.from===side?"waiting":"invited",
       remaining:invite.expires-now,ready:ready(side),peerReady:ready(other)});
     else if (game) {
-      const countdown=now<game.start;
-      Object.assign(result,summary(game,side),{phase:countdown?"countdown":"playing",remaining:(countdown?game.start:game.end)-now});
-      if (!countdown) {
-        const questions=Array.from({length:4},(_,offset)=>{
-          const index=game!.runs[side].answers.length+offset;
-          const {question,options}=puzzle(game!,index);
-          return {index,question,options};
-        });
-        Object.assign(result,questions[0],{questions});
-      }
+      Object.assign(result,liveRound(game,side,now));
     } else {
       const latest=recent[0];
       if (latest && latest.end>now-120000 && latest.end>link.noticeAt)

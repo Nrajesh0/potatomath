@@ -56,6 +56,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
     var dismissed by remember { mutableStateOf("") }
+    var pollFailures by remember { mutableIntStateOf(0) }
+    var lastRoundReply by remember { mutableLongStateOf(-1L) }
     var deadline by remember { mutableLongStateOf(0L) }
     val enabled = state["enabled"] == true
     val phase = state.text("phase")
@@ -75,10 +77,16 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
                 mapOf("token" to FirebaseMessaging.getInstance().token.await())
             } else extra
             val started = SystemClock.elapsedRealtime()
-            val reply = context.rivalCall(uid, payload + mapOf("action" to action, "foreground" to true))
+            val live = state.text("phase") in listOf("countdown", "playing") &&
+                (action == "state" || action == "answer")
+            val hint = if (live) mapOf("liveId" to state.text("id")) else emptyMap()
+            val response = context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true))
             currentCoroutineContext().ensureActive()
             if (ticket != revision) return
+            val reply = state.withRivalReply(response)
+            pollFailures = 0
             val received = SystemClock.elapsedRealtime()
+            lastRoundReply = if (reply.text("phase") in listOf("playing", "countdown")) received else -1L
             deadline = received + ((reply["remaining"] as? Number)?.toLong() ?: 0L) - (received-started)/2
             val prior = state
             pending = if (reply.text("phase") == "playing" && reply["id"] == prior["id"])
@@ -100,6 +108,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
             throw e
         } catch (e: Exception) {
             if (ticket != revision) return
+            if (action == "state") pollFailures = (pollFailures + 1).coerceAtMost(6)
             if (action == "answer" && e is WorkerApiException && e.code == "failed-precondition" &&
                 !e.message.contains("slow down")) pending = emptyList()
             if (e is WorkerApiException && e.code in listOf("permission-denied", "unauthenticated", "not-found")) {
@@ -135,7 +144,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
                 request("answer",mapOf("id" to id,"index" to index,"answers" to pending))
                 if (state.number("index") == index) {
                     delay(retry)
-                    retry = minOf(4000L, retry * 2)
+                    val cap = if (SystemClock.elapsedRealtime() < deadline) 4000L else 30000L
+                    retry = minOf(cap, retry * 2)
                 } else retry = 450L
             }
         }
@@ -150,10 +160,15 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
             try {
                 context.getSystemService(NotificationManager::class.java)?.cancel(INVITE_NOTIFICATION)
                 while (isActive) {
-                    request("state")
+                    val now = SystemClock.elapsedRealtime()
+                    // An answer already includes the latest opponent score and clock.
+                    if (pendingInvite.value != null || lastRoundReply < 0L ||
+                        needsRivalPoll(state.text("phase"), now - lastRoundReply, deadline - now)) {
+                        request("state")
+                    }
                     if (state["enabled"] == false) break
                     if (state.isEmpty()) {
-                        delay(30000)
+                        delay(maxOf(30000L, rivalRetryDelay(pollFailures)))
                         continue
                     }
                     if (!tokenChecked && !busy && pending.isEmpty() && state["alerts"] == true &&
@@ -161,15 +176,14 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
                         tokenChecked = true
                         send("alerts",if (context.canNotifyRivals()) emptyMap() else mapOf("token" to ""))
                     }
-                    val interval = when (state.text("phase")) {
-                        "countdown", "ready" -> 1100L
-                        "playing" -> 2200L
-                        "waiting", "invited" -> 2400L
-                        else -> if (opened) 6000L else 30000L
-                    }
+                    val currentPhase = state.text("phase")
+                    val age = SystemClock.elapsedRealtime() - lastRoundReply
+                    val interval = if (currentPhase == "playing" && lastRoundReply >= 0L && age in 0L..2199L)
+                        2200L - age else rivalPollInterval(currentPhase, opened, state["alerts"] == true)
                     val untilChange = deadline - SystemClock.elapsedRealtime()
-                    delay(if (state.text("phase") in listOf("playing","countdown","waiting","invited","ready") && untilChange > 0)
-                        minOf(interval,untilChange + 80L) else interval)
+                    val normalDelay = if (state.text("phase") in listOf("playing","countdown","waiting","invited","ready") && untilChange > 0)
+                        minOf(interval,untilChange + 80L) else interval
+                    delay(maxOf(normalDelay, rivalRetryDelay(pollFailures)))
                 }
             } finally { RivalMessages.foreground = false }
         }

@@ -319,11 +319,6 @@ fun NumSparkApp(
         ?: remember { mutableStateOf(false) })
     val emailVerified by (cloudViewModel?.emailVerified?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(true) })
-    LaunchedEffect(cloudViewModel) {
-        cloudViewModel?.runInitialSignInSyncCheck()
-        cloudViewModel?.refreshEmailVerification()
-    }
-
     LaunchedEffect(cloudSyncMessage) {
         val msg = cloudSyncMessage
         if (msg != null) {
@@ -354,37 +349,44 @@ fun NumSparkApp(
         }
     }.collectAsStateWithLifecycle(initialValue = false)
 
-    var resumeGeneration by remember { mutableStateOf(0) }
-    // Debounced auto-sync when connectivity returns or a saved profile changes while signed in;
-    // paused whenever an account switch, conflict resolution, overspend selection, or delete is active.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val backupNotice = when {
+        currentUser == null || isCloudSyncing -> null
+        !internetAvailable -> "Offline. Keep practising on this device. We’ll check for changes when you reconnect."
+        syncPending -> "Cloud sync paused. Your progress stays on this device. We’ll retry automatically."
+        else -> null
+    }
+    LaunchedEffect(cloudViewModel, internetAvailable) {
+        if (internetAvailable) {
+            cloudViewModel?.runInitialSignInSyncCheck()
+            cloudViewModel?.refreshEmailVerification()
+        }
+    }
+
+    // Do not restart the outage timer on every local XP change. The recovery
+    // attempt reads the most recent Room revision when it actually runs.
     LaunchedEffect(
-        cloudViewModel,
-        internetAvailable,
-        resumeGeneration,
-        pendingAccountSwitch,
-        pendingConflict,
-        overspendConflict,
-        isDeletingAccount,
-        loadedProfile?.localRevision
+        cloudViewModel, lifecycleOwner, internetAvailable, syncPending,
+        pendingAccountSwitch, pendingConflict, overspendConflict, isDeletingAccount,
+        loadedProfile != null, if (syncPending) null else loadedProfile?.localRevision
     ) {
-        if (
-            cloudViewModel != null &&
-            internetAvailable &&
-            loadedProfile != null &&
-            pendingAccountSwitch == null &&
-            pendingConflict == null &&
-            overspendConflict.isEmpty() &&
-            !isDeletingAccount
+        if (cloudViewModel != null && internetAvailable && loadedProfile != null &&
+            pendingAccountSwitch == null && pendingConflict == null &&
+            overspendConflict.isEmpty() && !isDeletingAccount
         ) {
-            delay(8000L)
-            cloudViewModel.isSyncing.first { !it }
-            cloudViewModel.syncNow(silent = true)
-            for (waitMillis in listOf(30_000L, 90_000L)) {
-                cloudViewModel.isSyncing.first { !it }
-                if (!cloudViewModel.retryNeeded.value) break
-                delay(waitMillis)
-                if (!cloudViewModel.retryNeeded.value) break
-                cloudViewModel.syncNow(silent = true)
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                if (!syncPending) delay(8000L)
+                do {
+                    cloudViewModel.isSyncing.first { !it }
+                    val wait = cloudViewModel.retryDelayMillis()
+                    if (wait > 0L) delay(wait)
+                    cloudViewModel.isSyncing.first { !it }
+                    if (syncPending && !cloudViewModel.retryNeeded.value) break
+                    cloudViewModel.syncNow(silent = true, automatic = true)
+                    cloudViewModel.isSyncing.first { !it }
+                    // Let account/conflict state propagate even if a sync was refused.
+                    if (cloudViewModel.retryNeeded.value) delay(1000L)
+                } while (cloudViewModel.retryNeeded.value)
             }
         }
     }
@@ -440,7 +442,6 @@ fun NumSparkApp(
     }
 
     val today by appViewModel.calendarDay.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(lifecycleOwner, remoteConfigManager, internetAvailable) {
         if (!internetAvailable) {
             remoteConfigManager.closeLaunchControls()
@@ -490,7 +491,6 @@ fun NumSparkApp(
     DisposableEffect(lifecycleOwner, currentUser?.uid, cloudViewModel, billingManager) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                resumeGeneration++
                 appScope.launch { appViewModel.refreshCalendarDay() }
                 if (currentUser != null) {
                     cloudViewModel?.refreshEmailVerification(force = false)
@@ -1310,6 +1310,7 @@ fun NumSparkApp(
                                 },
                                 onRedeemCode = appViewModel::redeemCode,
                                 backupPending = syncPending || syncedRevision != profile.localRevision,
+                                backupNotice = backupNotice,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 emailVerified = emailVerified,
@@ -1336,7 +1337,7 @@ fun NumSparkApp(
                                 it.name == entry.arguments?.getString("mode")
                             } ?: AuthMode.LOGIN
                             val needsBackup = syncPending || syncedRevision != profile.localRevision
-                            val lastSyncLabel = if (needsBackup) "Changes waiting to sync" else lastSyncSummary?.let { summary ->
+                            val lastSyncLabel = backupNotice ?: if (needsBackup) "Changes waiting to sync" else lastSyncSummary?.let { summary ->
                                 "Last sync · Lv ${summary.level} · ${summary.questCount} quests"
                             }
                             var hasSavedGuestProgress by remember(currentUser?.uid) { mutableStateOf<Boolean?>(null) }

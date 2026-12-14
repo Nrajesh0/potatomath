@@ -104,7 +104,7 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
         } catch (error: WorkerApiException) {
             when (error.code) {
                 "unauthenticated" -> DeviceAccess.Reauthenticate
-                "not-found", "internal" -> DeviceAccess.ServiceUnavailable
+                "not-found", "internal", "unavailable", "resource-exhausted" -> DeviceAccess.ServiceUnavailable
                 else -> DeviceAccess.Retry
             }
         } catch (_: Exception) {

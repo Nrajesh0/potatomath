@@ -139,6 +139,7 @@ object WorkerApiClient {
                 409 -> "already-exists"
                 412 -> "failed-precondition"
                 429 -> "resource-exhausted"
+                502, 503 -> "unavailable"
                 504 -> "deadline-exceeded"
                 else -> "internal"
             }

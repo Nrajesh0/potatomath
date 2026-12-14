@@ -30,16 +30,6 @@ import kotlinx.coroutines.tasks.await
 internal fun quietInitialSync(success: Boolean, announceSuccess: Boolean = false): Boolean =
     success && !announceSuccess
 
-internal fun backupError(error: Throwable?): String {
-    val causes = generateSequence(error) { it.cause }
-    val denied = causes.any {
-        (it is FirebaseFirestoreException && it.code == FirebaseFirestoreException.Code.PERMISSION_DENIED) ||
-            (it is com.example.cloud.WorkerApiException && it.code == "permission-denied")
-    }
-    return if (denied) "This device can’t sync. Update Potato Math and sign in again to check which device is active."
-        else "Couldn’t finish syncing. Your progress stays on this device. Check your connection and try again."
-}
-
 class CloudAccountViewModel(
     private val syncRepository: CloudSyncRepository,
     private val leaderboardRepository: LeaderboardRepository,
@@ -90,6 +80,17 @@ class CloudAccountViewModel(
     val retryNeeded = _retryNeeded.asStateFlow()
     private val _syncedRevision = MutableStateFlow<Long?>(null)
     val syncedRevision = _syncedRevision.asStateFlow()
+    private val recovery = BackupRecovery()
+    private fun now() = android.os.SystemClock.elapsedRealtime()
+    internal fun retryDelayMillis() = recovery.waitMillis(now())
+
+    private fun backupFailed(error: Throwable?, manual: Boolean) {
+        if (manual || !_retryNeeded.value) _syncMessage.value = backupError(error)
+        _retryNeeded.value = true
+        _syncedRevision.value = null
+        recovery.failed(now())
+    }
+
     private var initialCheckDone = false
     private var purchaseReconcileJob: Job? = null
     private var activeSyncJob: Job? = null
@@ -159,7 +160,7 @@ class CloudAccountViewModel(
     }
 
     fun runInitialSignInSyncCheck() {
-        if (initialCheckDone || _pendingConflict.value != null || _isDeletingAccount.value) return
+        if (initialCheckDone || _retryNeeded.value || _pendingConflict.value != null || _isDeletingAccount.value) return
         launchSync {
             val previousOwner = syncRepository.getLocalOwnerMismatchUid(currentUserId)
             if (previousOwner != null) {
@@ -176,11 +177,9 @@ class CloudAccountViewModel(
         }
         val conflictResult = syncRepository.inspectSignIn()
         if (conflictResult.isFailure) {
-            _retryNeeded.value = true
-            _syncMessage.value = backupError(conflictResult.exceptionOrNull())
+            backupFailed(conflictResult.exceptionOrNull(), manual = announceSuccess)
             return
         }
-        _retryNeeded.value = false
         val inspection = conflictResult.getOrThrow()
         val conflict = inspection.conflict
         if (conflict != null) {
@@ -195,7 +194,8 @@ class CloudAccountViewModel(
         }
         initialCheckDone = res.isSuccess
         // Startup reconciles even when nothing changed. Keep actionable failures visible.
-        handleSyncResult(res, silent = quietInitialSync(res.isSuccess, announceSuccess))
+        handleSyncResult(res, silent = quietInitialSync(res.isSuccess, announceSuccess) ||
+            (!announceSuccess && _retryNeeded.value))
     }
 
     fun resolveConflict(strategy: CloudRestoreStrategy) {
@@ -228,7 +228,7 @@ class CloudAccountViewModel(
         }
     }
 
-    fun syncNow(silent: Boolean = false, afterBackup: (() -> Unit)? = null) {
+    fun syncNow(silent: Boolean = false, automatic: Boolean = false, afterBackup: (() -> Unit)? = null) {
         if (_isSyncing.value || _isDeletingAccount.value) return
         if (_pendingAccountSwitch.value != null || _pendingConflict.value != null || _overspendConflict.value.isNotEmpty()) {
             return
@@ -238,6 +238,11 @@ class CloudAccountViewModel(
             if (mismatch != null) {
                 _pendingAccountSwitch.value = mismatch
                 return@launchSync
+            }
+            if (automatic) {
+                if (retryDelayMillis() > 0L) return@launchSync
+                if (initialCheckDone && !_retryNeeded.value &&
+                    recovery.justSynced(now(), syncRepository.backupIsCurrent())) return@launchSync
             }
             if (!initialCheckDone) {
                 proceedWithInitialCloudCheck(announceSuccess = !silent && afterBackup == null)
@@ -255,6 +260,7 @@ class CloudAccountViewModel(
                 if (initialCheckDone && !_retryNeeded.value && syncRepository.backupIsCurrent()) {
                     afterBackup()
                 } else {
+                    if (!_retryNeeded.value) recovery.failed(now())
                     _retryNeeded.value = true
                     _syncMessage.value = "Still signed in. Some changes haven’t synced. Try again or choose Sign out anyway."
                 }
@@ -320,8 +326,9 @@ class CloudAccountViewModel(
         explicitPrefix: String? = null
     ) {
         _syncedRevision.value = if (res.isSuccess) syncRepository.syncedRevision else null
-        _retryNeeded.value = res.isFailure
         res.onSuccess { summary ->
+            recovery.succeeded(now())
+            _retryNeeded.value = false
             _lastSyncSummary.value = summary
             showHold(summary.heldCoins, summary.heldGems, summary.heldReason, summary.refundDebtCoins, summary.refundDebtGems)
             if (summary.overspendConflict && summary.conflictingSpends.isNotEmpty()) {
@@ -337,9 +344,7 @@ class CloudAccountViewModel(
                 }
             }
         }.onFailure { err ->
-            if (!silent) {
-                _syncMessage.value = backupError(err)
-            }
+            backupFailed(err, manual = !silent)
         }
     }
 

@@ -143,6 +143,7 @@ fun SettingsScreen(
     onRedeemCode: (String) -> Unit,
     currentUser: FirebaseUser? = null,
     backupPending: Boolean = false,
+    backupNotice: String? = null,
     isSyncing: Boolean = false,
     emailVerified: Boolean? = true,
     onSyncNow: () -> Unit = {},
@@ -311,6 +312,7 @@ fun SettingsScreen(
                                         text = when {
                                             currentUser == null -> "GUEST · ON THIS DEVICE"
                                             isSyncing -> "SYNCING…"
+                                            backupNotice != null -> "SAVED ON DEVICE"
                                             backupPending -> "SYNC PENDING"
                                             else -> "CLOUD SYNCED"
                                         },
@@ -372,6 +374,14 @@ fun SettingsScreen(
                                 }
                             }
 
+                            if (backupNotice != null) {
+                                Text(
+                                    text = backupNotice,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.heroMutedInk,
+                                    modifier = Modifier.testTag("settings_backup_notice")
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -619,6 +629,7 @@ fun SettingsScreen(
                     val cloudValue = when {
                         currentUser == null -> "Sign in to sync"
                         isSyncing -> "Syncing..."
+                        backupNotice != null -> "Saved on device"
                         backupPending -> "Sync pending"
                         else -> currentUser.email ?: "Signed in"
                     }
@@ -626,7 +637,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Backup,
                         title = "Cloud Backup",
                         value = cloudValue,
-                        leadingValueDotColor = if (currentUser != null) palette.emerald else null,
+                        leadingValueDotColor = if (currentUser != null && !backupPending && backupNotice == null) palette.emerald else null,
                         onClick = {
                             SoundEffectEngine.playTap()
                             onOpenAuth()

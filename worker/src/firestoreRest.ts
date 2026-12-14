@@ -216,6 +216,8 @@ export class FirestoreTx {
 }
 
 export class FirestoreRestClient {
+  // Per-client counters for this request, not billed units. Never collect paths or payloads.
+  readonly usage = { lookups: 0, queries: 0, returnedRows: 0, committedWrites: 0, transactions: 0 };
   private readonly baseDocsPath: string;
   private readonly baseUrl: string;
 
@@ -274,8 +276,12 @@ export class FirestoreRestClient {
       if (status === "FAILED_PRECONDITION") {
         throw new ApiError("failed-precondition", message, 412);
       }
-      if (status === "PERMISSION_DENIED") {
-        throw new ApiError("permission-denied", message, 403);
+      // Firestore receives the Worker's service credential, never the player's.
+      // A rejected service credential must not tell a client it lost its device.
+      if (res.status === 401 || res.status === 403 || res.status === 429 ||
+          status === "PERMISSION_DENIED" || status === "UNAUTHENTICATED" ||
+          status === "RESOURCE_EXHAUSTED" || status === "UNAVAILABLE") {
+        throw new ApiError("unavailable", "Cloud storage is unavailable. Try again later.");
       }
       throw new ApiError("internal", `Firestore error (${status || res.status}): ${message}`);
     }
@@ -293,6 +299,7 @@ export class FirestoreRestClient {
 
     for (let i = 0; i < relPaths.length; i += 100) {
       const chunk = relPaths.slice(i, i + 100);
+      this.usage.lookups += chunk.length;
       const body: Record<string, unknown> = {
         documents: chunk.map((p) => this.docResourceName(p)),
       };
@@ -355,6 +362,7 @@ export class FirestoreRestClient {
     const body: Record<string, unknown> = { structuredQuery };
     if (transactionId) body.transaction = transactionId;
 
+    this.usage.queries++;
     const rows = await this.requestJson<Array<{ document?: FirestoreRestDocument }>>(
       `${parentUrl}:runQuery`,
       {
@@ -363,6 +371,7 @@ export class FirestoreRestClient {
       }
     );
 
+    this.usage.returnedRows += rows.filter(r => r.document).length;
     return rows
       .filter((r): r is { document: FirestoreRestDocument } => Boolean(r.document))
       .map((r) => makeSnapshot(this.relPathFromName(r.document.name), r.document));
@@ -406,12 +415,14 @@ export class FirestoreRestClient {
       method: "POST",
       body: JSON.stringify(body),
     });
+    this.usage.committedWrites += writes.length;
   }
 
   async runTransaction<T>(fn: (tx: FirestoreTx) => Promise<T>): Promise<T> {
     let attempt = 0;
     while (true) {
       attempt++;
+      this.usage.transactions++;
       const beginRes = await this.requestJson<{ transaction: string }>(
         `${this.baseUrl}:beginTransaction`,
         {
