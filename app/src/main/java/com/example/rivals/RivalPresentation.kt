@@ -28,7 +28,9 @@ internal fun StateMap.correctCount(): Int {
 @Suppress("UNCHECKED_CAST")
 internal fun StateMap.records(key: String) = (this[key] as? List<*>)?.mapNotNull { it as? StateMap }.orEmpty()
 
-internal fun StateMap.incomingRef(): String = if (text("phase") == "invited") text("id")
+internal fun StateMap.incomingRef(): String = if (text("phase") == "invited") {
+    if (friendFor(text("opponent"))?.get("muted") == true) "" else text("id")
+}
     else records("friends").firstOrNull { it.text("status") == "received" }?.text("linkId").orEmpty()
 
 // Only live frames omit lobby metadata. A full reply always replaces the
@@ -62,4 +64,34 @@ internal fun rivalRetryDelay(failures: Int): Long = when {
     failures <= 0 -> 0L
     failures >= 6 -> 60_000L
     else -> 2_000L shl (failures - 1)
+}
+
+internal fun StateMap.friendFor(code: String) =
+    records("friends").firstOrNull { it.text("code") == code && it.text("status") == "friend" }
+
+internal fun StateMap.friendName(code: String = text("opponent")): String {
+    val friend = friendFor(code) ?: return "Friend"
+    return friend.text("alias").ifBlank { friend.text("name") }.ifBlank { "Friend" }
+}
+
+internal data class RoundStats(val attempts: Int, val correct: Int) {
+    val mistakes get() = attempts - correct
+    val accuracy get() = if (attempts == 0) "—" else "${(100 * correct + attempts / 2) / attempts}%"
+}
+
+internal fun StateMap.stats(mine: Boolean): RoundStats? {
+    val attempts = (get(if (mine) "index" else "rivalIndex") as? Number)?.toInt()?.coerceAtLeast(0) ?: return null
+    val correct = (get(if (mine) "correct" else "rivalCorrect") as? Number)?.toInt()
+        ?: if (mine) correctCount() else return null
+    return RoundStats(attempts, correct.coerceIn(0, attempts))
+}
+
+// Keep an open recap after the server's two-minute discovery window.
+// A new invitation, revoked friendship or disabled account always takes priority.
+internal fun StateMap.keepOpenRecap(next: StateMap): StateMap {
+    if (text("phase") != "result" || next["enabled"] != true || next.text("phase").isNotEmpty()) return next
+    val peer = text("opponent")
+    val link = friendFor(peer)?.text("linkId")?.takeIf { it.isNotEmpty() } ?: return next
+    if (next.friendFor(peer)?.text("linkId") != link) return next
+    return this + next.filterKeys { it in setOf("friends","alerts","rewardDays","rewardCount","mascot") }
 }

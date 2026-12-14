@@ -1186,6 +1186,12 @@ test("Rivals requires mutual friendship, verified game recipient and one answer 
   assert.equal((await call(alice,"answer",{...payload,index:1})).phase,"result");
   assert.equal((await call(bob)).phase,"result");
   assert.equal((await call(bob)).rival,2);
+  const result=await call(bob);
+  assert.equal(result.rivalIndex,1);
+  assert.equal(result.rivalCorrect,1);
+  assert.equal(result.index,0);
+  assert.deepEqual(result.review,[]);
+  assert.equal((await call(alice)).rivalIndex,0);
 });
 test("Rivals expires invitations and removes revoked peers and stale device notifications", async t => {
   let now = 100000;
@@ -1692,4 +1698,33 @@ test("Optional third slot preserves the original pair, stays private and cannot 
     assert.deepEqual(roster({...config,RIVALS_THIRD:slot}),roster(privateConfig));
   }
   assert.equal((await rivals(null,ids,"unlisted_tester",{action:"state"})).result.enabled,false);
+});
+
+test("Rivals shows profile first names and equipped companions only after acceptance", async()=>{
+  const {db,call}=privateRoom();
+  db.docs.set("users/"+bob,{displayName:"Neha Rao",equippedMascotId:"mascot_frost_queen"});
+  db.docs.set("users/"+alice,{displayName:"Mira Shah",equippedMascotId:"mascot_wukong"});
+  const request=await call(alice,"add",{code:"654321"});
+  assert.equal(request.mascot,"mascot_wukong");
+  assert.equal(request.friends[0].name,undefined);
+  assert.equal((await call(bob)).friends[0].mascot,undefined);
+  const accepted=await call(bob,"accept",{code:"123456",linkId:request.friends[0].linkId});
+  assert.equal(accepted.friends[0].name,"Mira");
+  assert.equal(accepted.peerMascot,"mascot_pip");
+  for (const preview of ["mascot_wukong","mascot_cinderella","mascot_aurelia"]) {
+    db.docs.set("users/"+alice,{displayName:"Mira Shah",equippedMascotId:preview});
+    const friend=await call(bob);
+    assert.equal(friend.friends[0].mascot,"mascot_pip");
+    assert.equal(friend.peerMascot,"mascot_pip");
+    assert.equal(JSON.stringify(friend).includes(preview),false);
+    assert.equal((await call(alice)).mascot,preview);
+  }
+  const a=await call(alice);
+  assert.equal(a.friends[0].name,"Neha");
+  assert.equal(a.friends[0].mascot,"mascot_frost_queen");
+  db.docs.set("users/"+bob,{displayName:"private@example.com",equippedMascotId:"invalid"});
+  assert.equal((await call(alice)).friends[0].name,"");
+  assert.equal((await call(alice)).peerMascot,"mascot_pip");
+  await call(bob,"block",{code:"123456",linkId:accepted.friends[0].linkId});
+  assert.deepEqual((await call(alice)).friends,[]);
 });

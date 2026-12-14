@@ -82,8 +82,10 @@ export function submit(g: Match, side: number, data: DocData, now: number) {
 
 export function summary(g: Match, side: number) {
   const me=g.runs[side], peer=g.runs[1-side];
+  const penalty=g.format==="Accuracy"?3:1;
+  const correct=(run:Run)=>(run.score+run.answers.length*penalty)/(2+penalty);
   return { ...settings({...g}), id:g.id, score:me.score, rival:peer.score, index:me.answers.length,
-    correct: (me.score + me.answers.length*(g.format==="Accuracy"?3:1))/(g.format==="Accuracy"?5:3),
+    correct:correct(me), rivalIndex:peer.answers.length, rivalCorrect:correct(peer),
     rewardRound:g.rewards===true, ...(g.awards?.[side]??{}),
     left:g.left===-1?"":g.left===side?"you":"friend", endedAt:g.end };
 }

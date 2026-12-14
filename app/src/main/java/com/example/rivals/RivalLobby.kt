@@ -80,7 +80,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
         Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Caption("FRIENDLY DUEL   /   30–90 SEC", Gold)
-            BoxWithConstraints(Modifier.fillMaxWidth()) { FaceOff(minOf(105.dp,maxWidth*.30f)) }
+            BoxWithConstraints(Modifier.fillMaxWidth()) { FaceOff(minOf(74.dp,maxWidth*.25f),s.text("mascot"),s.records("friends").firstOrNull { it.text("status")=="friend" }?.text("mascot").orEmpty()) }
             Headline("One clock. Two rivals.",22)
             Text("Same questions  ·  Sprint or Accuracy",color = Color.White,fontSize = 14.sp)
         }
@@ -89,30 +89,35 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
     if (s["rewards"]==true) {
         val count=s.number("rewardCount").coerceIn(0,3)
         val days=s.number("rewardDays").coerceIn(0,3)
-        Tile {
-            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-                Caption("DAILY DUELS",Mint)
-                Spacer(Modifier.weight(1f))
-                Caption("$count / 3",Gold)
-            }
-            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-                repeat(3) { i ->
-                    Box(Modifier.weight(1f).height(6.dp).background(if(i<count) Mint else Line,RoundedCornerShape(3.dp)))
+        var details by remember { mutableStateOf(false) }
+        Surface(onClick = { details = true },modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp),color = Panel,contentColor = Color.White) {
+            Row(Modifier.padding(horizontal = 14.dp,vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Caption("DAILY DUELS  $count/3",Mint)
+                    Text(when (count) {
+                        0 -> "Next · 30 XP + 20 coins"
+                        3 -> "Daily rewards complete"
+                        else -> "Next · 10 XP + 5 coins"
+                    },fontWeight = FontWeight.SemiBold,fontSize = 15.sp)
                 }
-            }
-            Headline(when(count) {
-                0 -> "Next duel · 30 XP + 20 coins"
-                3 -> "Daily rewards complete"
-                else -> "Next duel · 10 XP + 5 coins"
-            },18)
-            Text(if(count<3) "Both players must finish with 3 or more correct answers. Win for 5 extra XP."
-                else "Keep playing for fun. Rewards reset at 00:00 UTC.",color=Mist)
-            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Rounded.EmojiEvents,null,tint=if(days==3) Gold else Mist)
-                Text(if(days==3) "Duo badge earned this week" else "Duo badge · $days of 3 days together this week",
-                    color=if(days==3) Gold else Color.White)
+                Icon(Icons.Rounded.EmojiEvents,"Duo badge",Modifier.size(18.dp),tint = Gold)
+                Text("$days/3",color = Gold,fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.ChevronRight,"Reward details",Modifier.size(18.dp),tint = Mist)
             }
         }
+        if (details) AlertDialog(onDismissRequest = { details = false },
+            title = { Text("Daily duels · $count/3") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Finish a duel with at least 3 correct answers each.")
+                    Text("The first duel earns 30 XP and 20 coins. The next two earn 10 XP and 5 coins each. Each win adds 5 XP on those three duels.")
+                    Text("Play as often as you like. Rewards reset at 00:00 UTC.")
+                    Text("Duo badge · $days/3 days",fontWeight = FontWeight.Bold)
+                    Text(if (days == 3) "You earned this week’s badge!" else "Earn duel rewards on three different days this week.")
+                }
+            },confirmButton = { TextButton(onClick = { details = false }) { Text("Got it") } })
     }
     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
@@ -147,43 +152,71 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
         var confirmation by remember { mutableStateOf("") }
         var editing by remember { mutableStateOf(false) }
         var alias by remember(person["alias"]) { mutableStateOf(person["alias"] as? String ?: "") }
-        Tile {
-            Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                RivalFace(false,54.dp,mascot = person["mascot"] as? String ?: "")
-                Column(Modifier.weight(1f)) {
-                    Caption(when (status) { "received" -> "FRIEND REQUEST"; "sent" -> "REQUEST SENT"; "blocked" -> "BLOCKED"; else -> if (person["online"] == true) "ONLINE" else "OFFLINE" },if (status == "received") Gold else Mist)
-                    Headline((person["alias"] as? String).orEmpty().ifBlank { "#$peer" },20)
-                }
-                if (status == "friend") RoundAction(Icons.Rounded.PersonRemove,"Remove friend #$peer",Peach) { confirmation = "unfriend" }
-            }
-            when (status) {
-                "friend" -> {
-                    RivalButton("Challenge", Icons.Rounded.Bolt,Modifier.fillMaxWidth(), enabled = !busy) { challenge(peer) }
-                    RivalButton("Duel history", Icons.Rounded.History,Modifier.fillMaxWidth(),Panel,!busy) { send("history",data) }
-                    TextButton(onClick = { editing = !editing }) { Text("Manage friend  ·  #$peer",color = Mint) }
-                    if (editing) {
-                        OutlinedTextField(alias, { alias = it.take(24) }, singleLine = true,
-                            label = { Text("Nickname only you see",color = Mist) },
-                            colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White,unfocusedTextColor = Color.White))
-                        TextButton(enabled = !busy, onClick = { send("alias",data + ("alias" to alias)) }) { Text("Save nickname",color = Mint) }
-                        val muted = person["muted"] == true
-                        TextButton(enabled = !busy, onClick = { send("mute",data + ("muted" to !muted)) }) {
-                            Text(if (muted) "Unmute invites" else "Mute invites",color = Mint)
+        val name = if (status == "friend") s.friendName(peer) else "#$peer"
+        var menu by remember { mutableStateOf(false) }
+        val muted = person["muted"] == true
+        Surface(Modifier.fillMaxWidth(),color = Panel,contentColor = Color.White,shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(horizontal = 12.dp,vertical = 8.dp)) {
+                Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RivalFace(false,44.dp,mascot = person["mascot"] as? String ?: "")
+                    Column(Modifier.weight(1f)) {
+                        Text(name,fontWeight = FontWeight.Bold,fontSize = 17.sp,maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        val online = person["online"] == true
+                        Text(when (status) {
+                            "received" -> "Friend request"
+                            "sent" -> "Request sent"
+                            "blocked" -> "Blocked"
+                            else -> if (online) "Online" else "Offline"
+                        },color = if (online) Mint else Mist,fontSize = 13.sp)
+                    }
+                    if (status == "friend") {
+                        FilledIconButton(onClick = { challenge(peer) },enabled = !busy,
+                            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Mint,contentColor = Night)) {
+                            Icon(Icons.Rounded.Bolt,"Challenge $name")
+                        }
+                        Box {
+                            IconButton(onClick = { menu = true }) { Icon(Icons.Rounded.MoreVert,"Options for $name") }
+                            DropdownMenu(expanded = menu,onDismissRequest = { menu = false }) {
+                                fun choose(action: () -> Unit) { menu = false; action() }
+                                DropdownMenuItem(text = { Text("Duel history") }, enabled = !busy,
+                                    onClick = { choose { send("history",data) } })
+                                DropdownMenuItem(text = { Text("Edit nickname") },
+                                    onClick = { choose { alias = person["alias"] as? String ?: ""; editing = true } })
+                                DropdownMenuItem(text = { Text(if (muted) "Unmute invites" else "Mute invites") },
+                                    enabled = !busy,onClick = { choose { send("mute",data + ("muted" to !muted)) } })
+                                DropdownMenuItem(text = { Text("Remove friend") },onClick = { choose { confirmation = "unfriend" } })
+                                DropdownMenuItem(text = { Text("Block player") },onClick = { choose { confirmation = "block" } })
+                            }
                         }
                     }
                 }
-                "received" -> {
-                    RivalButton("Accept request",Icons.Rounded.Check, Modifier.fillMaxWidth(),enabled = !busy) { send("accept",data) }
-                    RivalButton("Decline",Icons.Rounded.Close,Modifier.fillMaxWidth(),Panel,!busy) { send("decline",data) }
+                if (status != "friend") Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    when (status) {
+                        "received" -> {
+                            TextButton(enabled = !busy,onClick = { send("accept",data) }) { Text("Accept",color = Mint) }
+                            TextButton(enabled = !busy,onClick = { send("decline",data) }) { Text("Decline",color = Mist) }
+                            TextButton(onClick = { confirmation = "block" }) { Text("Block",color = Peach) }
+                        }
+                        "blocked" -> TextButton(enabled = !busy,onClick = { send("unblock",data) }) { Text("Unblock",color = Mint) }
+                        else -> TextButton(enabled = !busy,onClick = { send("withdraw",data) }) { Text("Cancel request",color = Mint) }
+                    }
                 }
-                "blocked" -> RivalButton("Unblock",Icons.Rounded.Check,Modifier.fillMaxWidth(),Panel,!busy) { send("unblock",data) }
-                else -> RivalButton("Cancel request", Icons.Rounded.Close,Modifier.fillMaxWidth(),Panel,!busy) { send("withdraw",data) }
             }
-            if (editing || status == "received") TextButton(onClick = { confirmation = "block" }) { Text("Block player",color = Peach) }
         }
+        if (editing) AlertDialog(onDismissRequest = { editing = false },
+            title = { Text("Private nickname") },
+            text = { OutlinedTextField(alias,{ alias = it.take(24) },singleLine = true,
+                supportingText = { Text("Leave blank to use your friend’s profile name.") }) },
+            dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
+            confirmButton = { TextButton(enabled = !busy,onClick = {
+                editing = false
+                send("alias",data + ("alias" to alias.trim()))
+            }) { Text("Save") } })
         if (confirmation.isNotEmpty()) {
             val block = confirmation == "block"
-            ConfirmRival(if (block) "Block #$peer?" else "Remove #$peer?",
+            ConfirmRival(if (block) "Block $name?" else "Remove $name?",
                 "This clears your shared duel history and friendship." + if (block) " They can’t send requests until you unblock them." else " You’ll need to add each other again.",
                 if (block) "Block" else "Remove friend", { confirmation = "" }) {
                 send(confirmation,data)
@@ -207,7 +240,7 @@ internal fun AddFriend(s: StateMap, busy: Boolean, send: Send) {
     Tile {
         Caption("PRIVATE INVITE",Mint)
         Headline("Enter a friend code")
-        Text("Ask your friend for the six digits shown in their Rivals lobby.", color = Mist)
+        Text("Enter the six digits from their Rivals lobby. Once you’re friends, you’ll see each other’s profile first name and equipped mascot.", color = Mist)
         OutlinedTextField(value = code, onValueChange = { code = it.filter { c -> c in '0'..'9' }.takeIf { digits -> digits.length <= 6 } ?: code },
             modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Friend code") },
             textStyle = androidx.compose.ui.text.TextStyle(fontFamily = JetBrainsMonoFontFamily,fontSize = 24.sp,letterSpacing = 4.sp),
@@ -223,15 +256,16 @@ internal fun AddFriend(s: StateMap, busy: Boolean, send: Send) {
 }
 
 @Composable
-internal fun Challenge(peer: String, busy: Boolean, send: Send, rewards:Boolean=false) {
+internal fun Challenge(peer: String, busy: Boolean, send: Send, s: StateMap) {
+    val rewards = s["rewards"] == true
     var duration by remember(peer) { mutableIntStateOf(60) }
     var format by remember(peer) { mutableStateOf("Sprint") }
     var mode by remember(peer) { mutableStateOf("Mixed") }
     var level by remember(peer) { mutableStateOf("Easy") }
     Arena(Modifier.fillMaxWidth()) {
         Column(Modifier.fillMaxWidth().padding(vertical = 14.dp),horizontalAlignment = Alignment.CenterHorizontally) {
-            FaceOff(74.dp)
-            Headline("You vs #$peer",22)
+            FaceOff(74.dp,s.text("mascot"),s.friendFor(peer)?.text("mascot").orEmpty())
+            Headline("You vs ${s.friendName(peer)}",22)
         }
     }
     Tile {

@@ -602,6 +602,7 @@ fun NumSparkApp(
             currentUser?.uid?.takeIf { emailVerified == true },
             loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
                 currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
+            equippedMascot = profile.equippedMascotId,
             refreshRewards = {
                 cloudViewModel?.let { account ->
                     account.isSyncing.first { !it }

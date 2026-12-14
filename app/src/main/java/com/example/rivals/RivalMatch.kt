@@ -57,9 +57,9 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
             verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Caption(when { ready -> "READY CHECK"; countdown -> "STARTING IN"; invited -> "DUEL INVITATION"; else -> "INVITE SENT" },Gold)
             BoxWithConstraints(Modifier.fillMaxWidth()) {
-                FaceOff(minOf(104.dp,maxWidth*.29f)) { ClockFace(seconds,if (countdown) 5 else if (ready) 30 else 90,countdown) }
+                FaceOff(minOf(104.dp,maxWidth*.29f),s.text("mascot"),s.text("peerMascot")) { ClockFace(seconds,if (countdown) 5 else if (ready) 30 else 90,countdown) }
             }
-            Headline(when { ready -> if (s["peerReady"] == true) "Your friend is ready" else "Waiting for your friend"; countdown -> "Get ready!"; invited -> "#${s["opponent"]} invited you"; else -> "Waiting for #${s["opponent"]}" },22)
+            Headline(when { ready -> if (s["peerReady"] == true) "Your friend is ready" else "Waiting for your friend"; countdown -> "Get ready!"; invited -> "${s.friendName()} invited you"; else -> "Waiting for ${s.friendName()}" },22)
             Text(s.rules(),color = Color.White)
         }
     }
@@ -86,7 +86,9 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
 private fun SideScore(mine: Boolean, s: StateMap, compact: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         if (!compact) RivalFace(mine,62.dp,mascot = s.text(if (mine) "mascot" else "peerMascot"))
-        Caption(if (mine) "YOU" else "#${s["opponent"]}",if (mine) Mint else Peach)
+        Text(if (mine) "You" else s.friendName(),Modifier.widthIn(max = 98.dp),
+            fontSize = 14.sp,fontWeight = FontWeight.Bold,color = if (mine) Mint else Peach,
+            maxLines = 1,overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
         AnimatedContent(s.number(if (mine) "score" else "rival"),
             transitionSpec = { (slideInVertically { it/2 } + fadeIn()) togetherWith fadeOut(tween(80)) },
             label = "points") { score -> Headline(score.toString(),30) }
@@ -117,7 +119,7 @@ private fun Question(s: StateMap, feedback: String, compact: Boolean) {
             horizontalAlignment = Alignment.CenterHorizontally,verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Caption("QUESTION ${s.number("index")+1}",Color.White)
             AnimatedContent(s.number("index") to s.text("question"), label = "equation",
-                transitionSpec = { (slideInHorizontally { it/3 } + fadeIn()) togetherWith (slideOutHorizontally { -it/3 } + fadeOut()) }) {
+                transitionSpec = { (slideInHorizontally(tween(115)) { it/9 } + fadeIn(tween(90))) togetherWith fadeOut(tween(45)) }) {
                 Headline(it.second,if (compact) 38 else 48)
             }
             AnimatedContent(feedback,label = "feedback") {
@@ -172,7 +174,7 @@ internal fun LiveDuel(s: StateMap, seconds: Int, busy: Boolean, send: Send, leav
         if (advanced && (diff == 2 || diff == -1 || diff == -3)) {
             feedback = if (diff == 2) "+2   CORRECT" else "$diff   TRY THE NEXT ONE"
             if (diff == 2) SoundEffectEngine.playCorrect() else SoundEffectEngine.playWrong()
-            delay(950)
+            delay(500)
             feedback = ""
         }
     }
@@ -228,6 +230,7 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
             Text(s.rules(),color = Color.White)
         }
     }
+    DuelComparison(s,s.friendName())
     if(s["rewards"]==true || s.text("reason").isNotEmpty()) Tile {
         Caption("DUEL REWARDS",Mint)
         when(s.text("reason")) {
@@ -242,22 +245,37 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
             else -> Text("Practice match. Both players need 1.1.18 or newer for rewards.",color=Mist)
         }
     }
-    val total = s.number("index")
-    if (total > 0) {
-        val correct = s.correctCount()
-        Tile {
-            Caption("YOUR ROUND")
-            Headline("$correct of $total correct",22)
-            Box(Modifier.fillMaxWidth().height(8.dp).background(Peach,CircleShape)) {
-                Spacer(Modifier.fillMaxWidth(correct.toFloat()/total).fillMaxHeight().background(Mint,CircleShape))
-            }
-        }
-    }
     Review(s)
     RivalButton("Invite to rematch",Icons.Rounded.Replay,Modifier.fillMaxWidth(),enabled = !busy) {
         send("invite",mapOf("code" to s.text("opponent"),"mode" to s.text("mode"),"level" to s.text("level"),"seconds" to s.number("seconds"),"format" to s.text("format")))
     }
     RivalButton("Back to friends",Icons.Rounded.Group,Modifier.fillMaxWidth(),Panel,!busy,lobby)
+}
+
+@Composable
+private fun DuelComparison(s: StateMap, friend: String) {
+    val mine = s.stats(true)
+    val peer = s.stats(false)
+    @Composable
+    fun metric(label: String, left: String, right: String, header: Boolean = false) {
+        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+            Text(left,Modifier.weight(1f),color = Mint,fontWeight = FontWeight.Bold,
+                maxLines = 1,overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            Text(label,Modifier.weight(1.25f),fontSize = 13.sp,color = if (header) Color.White else Mist,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            Text(right,Modifier.weight(1f),color = Peach,fontWeight = FontWeight.Bold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,maxLines = 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        }
+    }
+    Tile {
+        metric("Round stats","You",friend,true)
+        HorizontalDivider(color = Line)
+        metric("Answered",mine?.attempts?.toString() ?: "—",peer?.attempts?.toString() ?: "—")
+        metric("Correct",mine?.correct?.toString() ?: "—",peer?.correct?.toString() ?: "—")
+        metric("Missed",mine?.mistakes?.toString() ?: "—",peer?.mistakes?.toString() ?: "—")
+        metric("Accuracy",mine?.accuracy ?: "—",peer?.accuracy ?: "—")
+    }
 }
 
 @Composable
@@ -279,7 +297,8 @@ internal fun History(s: StateMap) {
     val complete = games.filter { it.text("left").isEmpty() }
     val wins = complete.count { it.number("score") > it.number("rival") }
     val draws = complete.count { it.number("score") == it.number("rival") }
-    Headline("You vs #${s.text("opponent")}",22)
+    val friend = s.friendName(s.text("historyPeer"))
+    Headline("You vs $friend",22)
     Text("Last 12 duels within 30 days. Early exits don’t count.",color = Mist)
     if (games.isEmpty()) Text("No duels yet.",color = Mist)
     else Text("$wins wins  ·  $draws draws  ·  ${complete.size-wins-draws} losses",color = Mint)
@@ -287,8 +306,11 @@ internal fun History(s: StateMap) {
         Tile {
             val time = (g["endedAt"] as? Number)?.toLong() ?: 0L
             Caption(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(time)))
-            Headline("You ${g.number("score")}   ·   Friend ${g.number("rival")}",20)
+            Headline("You ${g.number("score")}   ·   $friend ${g.number("rival")}",20)
             Text(g.rules(),color = Mist)
+            val mine = g.stats(true)
+            val peer = g.stats(false)
+            if (mine != null && peer != null) Text("Accuracy   ${mine.accuracy}  ·  ${peer.accuracy}",color = Mint)
             if (g.text("left").isNotEmpty()) Text(if (g["left"] == "you") "You left" else "Your friend left",color = Gold)
             if(g.text("reason")=="earned") Text("+${g.number("xp")} XP  ·  +${g.number("coins")} coins",color=Gold)
             Review(g)

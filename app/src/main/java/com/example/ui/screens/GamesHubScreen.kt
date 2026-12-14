@@ -145,7 +145,7 @@ fun GamesHubScreen(
                 )
             }
 
-            if (onRivals != null) item { com.example.rivals.RivalsCard(onRivals) }
+            if (onRivals != null) item { com.example.rivals.RivalsCard(onRivals, profile.equippedMascotId) }
 
             // Capsule Difficulty Selector
             item {

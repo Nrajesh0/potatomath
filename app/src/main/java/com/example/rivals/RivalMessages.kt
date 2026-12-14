@@ -56,7 +56,7 @@ class RivalMessages : FirebaseMessagingService() {
         }.getOrNull() ?: return
         if (state["alerts"] != true || FirebaseAuth.getInstance().currentUser?.uid != uid) return
         val ref = message.data["ref"] ?: return
-        if (state.incomingRef() != ref || state.people().any { it["muted"] == true }) return
+        if (state.incomingRef() != ref) return
         val invite = state["phase"] == "invited"
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (!canNotifyRivals() || foreground) return

@@ -34,18 +34,21 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
 
 @Composable
-fun PrivateRivals(uid: String?, canPrompt: Boolean, refreshRewards: suspend () -> Unit): (() -> Unit)? {
+fun PrivateRivals(uid: String?, canPrompt: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
     if (uid == null) return null
-    return key(uid) { RivalSession(uid, canPrompt, refreshRewards) }
+    return key(uid) { RivalSession(uid, canPrompt, equippedMascot, refreshRewards) }
 }
 
 @Composable
-private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspend () -> Unit): (() -> Unit)? {
+private fun RivalSession(uid: String, canPrompt: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var revision by remember { mutableLongStateOf(0L) }
     var pending by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var hiddenResult by remember { mutableStateOf("") }
+    var historyPeer by remember { mutableStateOf("") }
+    var historyLink by remember { mutableStateOf("") }
     var history by remember { mutableStateOf<List<StateMap>>(emptyList()) }
     var tokenChecked by remember { mutableStateOf(false) }
     var verifiedTap by remember { mutableStateOf("") }
@@ -67,7 +70,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
         if(phase=="result" && state.text("reason")=="earned") refreshBalance()
     }
     val friend = state.people().firstOrNull { it["status"] == "received" }?.get("code")?.toString().orEmpty()
-    val prompt = if (state.people().any { it["muted"] == true }) "" else state.incomingRef()
+    val prompt = state.incomingRef()
     suspend fun request(action: String, extra: StateMap = emptyMap()) {
         // Polls never hold up a tap. Discard an older response after a mutation.
         if (action == "state" && (busy || pending.isNotEmpty())) return
@@ -83,7 +86,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
             val response = context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true))
             currentCoroutineContext().ensureActive()
             if (ticket != revision) return
-            val reply = state.withRivalReply(response)
+            val fresh = state.withRivalReply(response)
+            val reply = if ((action == "state" || action == "alerts") && opened && hiddenResult != state.text("id"))
+                state.keepOpenRecap(fresh) else fresh
             pollFailures = 0
             val received = SystemClock.elapsedRealtime()
             lastRoundReply = if (reply.text("phase") in listOf("playing", "countdown")) received else -1L
@@ -96,11 +101,16 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
                 opened = false
                 history = emptyList()
             }
-            if (action == "history") {
+            if (action == "history" && reply.friendFor(extra.text("code"))?.text("linkId") == extra.text("linkId")) {
+                historyPeer = extra.text("code")
+                historyLink = extra.text("linkId")
                 history = reply.records("history")
                 page = "history"
             } else if (action == "add" || action == "invite" || reply.text("phase") in listOf("waiting","invited","playing","countdown","ready") ||
-                (page == "history" && reply.people().none { it["status"] == "friend" })) page = ""
+                (page == "history" && reply.friendFor(historyPeer)?.text("linkId") != historyLink)) {
+                page = ""
+                history = emptyList()
+            }
             if (action == "alerts") tokenChecked = true
             if (action == "state") verifiedTap = pendingInvite.value?.takeIf { it.first == uid }?.second.orEmpty()
             if (action != "state" || problem.startsWith("Connection")) problem = ""
@@ -193,9 +203,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
         if (granted && context.canNotifyRivals()) send("alerts") else problem = "Enable invitations in Android notification settings. Invites still appear in Potato Math."
     }
     if (!enabled) return null
-    var hiddenResult by remember { mutableStateOf("") }
     fun show() {
-        if (phase == "result" && friend.isNotEmpty()) hiddenResult = id
         page = ""
         opened = true
     }
@@ -209,17 +217,19 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
             if (state.incomingRef() != tap.second) problem = "That invitation is no longer available."
         }
     }
-    if (!opened && canPrompt && phase in listOf("ready","waiting","playing","countdown")) {
+    val recap = phase == "result" && hiddenResult != id
+    if (!opened && canPrompt && (phase in listOf("ready","waiting","playing","countdown") || recap)) {
         androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
             Button(onClick = ::show, modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp)) {
-                Text(if (problem.isEmpty()) "Resume duel" else "Reconnecting · Resume duel")
+                Text(if (recap) "View duel results" else if (problem.isEmpty()) "Resume duel" else "Reconnecting · Resume duel")
             }
         }
     }
-    if (!opened && canPrompt && prompt.isNotEmpty() && dismissed != prompt) {
+    if (!opened && canPrompt && !recap && prompt.isNotEmpty() && dismissed != prompt) {
         RivalPrompt(
+            mine = equippedMascot, peer = if (phase == "invited") state.text("peerMascot") else "",
             title = if (phase == "invited") "Ready for a duel?" else "New friend request",
-            message = if (phase == "invited") "#${state["opponent"]} invited you to play.\n${state.rules()}"
+            message = if (phase == "invited") "${state.friendName()} invited you to play.\n${state.rules()}"
                 else "#$friend wants to play Potato Rivals with you.",
             confirm = "Review", cancel = "Later", accent = Mint,
             dismiss = { dismissed = prompt }, accept = ::show
@@ -230,7 +240,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
         val showMatch = phase.isNotBlank() && !(phase == "result" && hiddenResult == id)
         fun back() {
             when {
-                phase == "result" && showMatch -> hiddenResult = id
+                phase == "result" && showMatch -> { hiddenResult = id; page = "" }
                 page.isNotEmpty() && !showMatch -> { page = ""; problem = "" }
                 else -> close()
             }
@@ -244,7 +254,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspen
                 onDispose { if (keepAwake) window?.clearFlags(flag) }
             }
             val question = state.records("questions").getOrNull(pending.size.coerceAtMost(3)).orEmpty()
-            val display = state + question + mapOf("confirmed" to state.number("index"),"history" to history)
+            val display = state + question + mapOf("confirmed" to state.number("index"), "history" to history,
+                "historyPeer" to historyPeer, "mascot" to equippedMascot.ifBlank { state.text("mascot") })
             RivalScreen(display,deadline,busy || pending.size >= 4,problem,if (showMatch) phase else "",page,
                 navigate = { page = it; problem = "" }, back = ::back, send = ::send,
                 dismissProblem = { problem = "" }, alerts = {
@@ -328,7 +339,7 @@ internal fun RivalScreen(
                                 "ready","waiting","invited","countdown" -> Invitation(state,seconds,busy,send)
                                 "add" -> AddFriend(state,busy,send)
                                 "" -> Friends(state,busy,send,{ navigate("add") },navigate,alerts)
-                                else -> Challenge(page,busy,send,state["rewards"]==true)
+                                else -> Challenge(page,busy,send,state)
                             }
                         }
                     }
@@ -349,11 +360,11 @@ internal fun ConfirmRival(title: String, message: String, confirm: String, dismi
 
 @Composable
 private fun RivalPrompt(title: String, message: String, confirm: String, cancel: String, accent: Color,
-                        dismiss: () -> Unit, accept: () -> Unit) {
+                        dismiss: () -> Unit, accept: () -> Unit, mine: String = "", peer: String = "") {
     Dialog(onDismissRequest = dismiss) {
         Surface(shape = RoundedCornerShape(28.dp), color = Night,contentColor = Color.White,border = BorderStroke(1.dp,Line)) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Arena(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { FaceOff(66.dp) }
+                if (peer.isNotEmpty()) Arena(Modifier.fillMaxWidth().padding(vertical = 10.dp)) { FaceOff(66.dp,mine,peer) }
                 Caption("POTATO RIVALS",accent)
                 Headline(title,23)
                 Text(message,color = Mist)

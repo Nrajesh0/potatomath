@@ -149,25 +149,31 @@ internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE
             drawOval(Night.copy(.52f), Offset(.12f*d,.83f*d), Size(.76f*d,.13f*d))
             drawOval(color, Offset(.12f*d,.83f*d), Size(.76f*d,.13f*d),style = Stroke(1.5.dp.toPx()))
         }
-        MascotAvatar2D(mascot.ifBlank { if (mine) "mascot_pip" else "mascot_mochi" }, mood = mood, size = diameter*.96f,
+        val visibleMascot = when {
+            mascot.isBlank() -> if (mine) "mascot_pip" else "mascot_mochi"
+            !mine && com.example.data.model.GameCatalog.isPreviewMascot(mascot) -> "mascot_pip"
+            !com.example.data.model.GameCatalog.isMascotEnabled(mascot) -> "mascot_pip"
+            else -> mascot
+        }
+        MascotAvatar2D(visibleMascot, mood = mood, size = diameter*.96f,
             animated = diameter >= 70.dp, modifier = Modifier.graphicsLayer { rotationZ = if (mine) 7f else -7f })
     }
 }
 
 @Composable
-internal fun FaceOff(size: Dp, center: @Composable () -> Unit = {
+internal fun FaceOff(size: Dp, mine: String, peer: String, center: @Composable () -> Unit = {
     Box(Modifier.size(48.dp).graphicsLayer { rotationZ = -9f }.background(Gold,CircleShape),
         contentAlignment = Alignment.Center) { Headline("VS",22,Night) }
 }) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-        RivalFace(true,size,PipMood.FOCUSED)
+        RivalFace(true,size,PipMood.FOCUSED,mine)
         center()
-        RivalFace(false,size,PipMood.FOCUSED)
+        RivalFace(false,size,PipMood.FOCUSED,peer)
     }
 }
 
 @Composable
-fun RivalsCard(open: () -> Unit) {
+fun RivalsCard(open: () -> Unit, mascot: String) {
     Arena(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable(role = Role.Button, onClick = open)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -180,7 +186,7 @@ fun RivalsCard(open: () -> Unit) {
             }
             Box(Modifier.width(116.dp).height(98.dp)) {
                 Box(Modifier.align(Alignment.TopEnd)) { RivalFace(false,74.dp) }
-                Box(Modifier.align(Alignment.BottomStart)) { RivalFace(true,80.dp,PipMood.CHEER) }
+                Box(Modifier.align(Alignment.BottomStart)) { RivalFace(true,80.dp,PipMood.CHEER,mascot) }
             }
         }
     }

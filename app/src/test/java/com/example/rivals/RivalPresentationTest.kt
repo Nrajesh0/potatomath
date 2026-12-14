@@ -36,4 +36,33 @@ class RivalPresentationTest {
         assertEquals("duel", (lobby + mapOf("phase" to "invited", "id" to "duel")).incomingRef())
         assertEquals("", mapOf("phase" to "waiting", "id" to "outgoing").incomingRef())
     }
+
+    @Test fun twoPlayerStatsHandleZeroAndMissingPeerData() {
+        val result: StateMap = mapOf("index" to 3, "correct" to 2, "rivalIndex" to 0, "rivalCorrect" to 0)
+        assertEquals("67%", result.stats(true)?.accuracy)
+        assertEquals(1, result.stats(true)?.mistakes)
+        assertEquals("—", result.stats(false)?.accuracy)
+        assertNull((result - "rivalIndex").stats(false))
+    }
+
+    @Test fun nicknamesAndMuteApplyToTheSelectedFriend() {
+        val friend = mapOf("code" to "123456", "status" to "friend", "name" to "Neha")
+        val other = friend + mapOf("code" to "654321","muted" to true,"alias" to "Ace")
+        val duel: StateMap = mapOf("phase" to "invited","id" to "match","opponent" to "123456","friends" to listOf(other,friend))
+        assertEquals("Neha",duel.friendName())
+        assertEquals("Ace",duel.friendName("654321"))
+        assertEquals("match",duel.incomingRef())
+        assertEquals("",(duel + ("opponent" to "654321")).incomingRef())
+    }
+
+    @Test fun recapExpiresOnRemovalOrNewInviteButNotIdleRefresh() {
+        val friend = mapOf("code" to "123456", "status" to "friend","linkId" to "active")
+        val idle: StateMap = mapOf("enabled" to true,"friends" to listOf(friend))
+        val result = idle + mapOf("phase" to "result","opponent" to "123456","score" to 15)
+        assertEquals(result,result.keepOpenRecap(idle))
+        for (next in listOf(idle - "friends",idle + ("phase" to "invited"),idle + ("enabled" to false),
+            idle + ("friends" to listOf(friend + ("linkId" to "new"))))) {
+            assertEquals(next,result.keepOpenRecap(next))
+        }
+    }
 }

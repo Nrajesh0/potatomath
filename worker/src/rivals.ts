@@ -3,7 +3,7 @@ import { ApiError, getGoogleAccessToken, parseServiceAccount } from "./googleAut
 import type { Env } from "./index";
 
 import { awardDuel, rewardProgress } from "./rivalRewards";
-import { sha256Hex } from "./catalog";
+import { MASCOT_COSTS, sha256Hex } from "./catalog";
 import { invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
 export { puzzle };
 
@@ -71,7 +71,19 @@ type Link = {lastEnd?:number; id:string; from:number; accepted:boolean; notice:s
 const defaults = () => ({alias:"", muted:false, blocked:false});
 const actions = new Set(["state","alerts","add","withdraw","decline","accept","unfriend",
   "block","unblock","mute","alias","invite","join","ready","cancel","leave","answer","history"]);
-const mascot = (value:unknown) => typeof value==="string" && /^mascot_(pip|mochi|kibo|bloop|astro)$/.test(value) ? value : "mascot_pip";
+const mascot = (value:unknown) => typeof value==="string" && Object.hasOwn(MASCOT_COSTS,value) ? value : "mascot_pip";
+
+// New companions stay private until explicitly released for friends.
+const releasedMascots=new Set(["mascot_pip","mascot_mochi","mascot_kibo","mascot_astro","mascot_bloop","mascot_frost_queen"]);
+const friendMascot=(value:unknown)=>typeof value==="string" && releasedMascots.has(value)?value:"mascot_pip";
+
+// Only an accepted friend receives a profile first name. Never fall back to auth data.
+function friendName(profile?:DocData) {
+  const name=profile?.displayName;
+  if (typeof name!=="string" || name.includes("@")) return "";
+  const first=name.trim().split(/\s+/u)[0];
+  return /^[\p{L}\p{M}][\p{L}\p{M}\p{N}_.’'-]{0,29}$/u.test(first) ? first : "";
+}
 
 function liveRound(game:Match,side:number,now:number) {
   const result:DocData={};
@@ -93,12 +105,12 @@ function playerPairs(doc?:DocData):string[] {
     .filter((v):v is string=>typeof v==="string" && /^[a-f0-9]{64}$/.test(v));
 }
 
-function friendRow(link:Link, side:number, code:string, seen:unknown, equipped:unknown) {
+function friendRow(link:Link, side:number, code:string, seen:unknown, profile?:DocData) {
   const mine=link.prefs[side];
   if (link.from<0 && !mine.blocked) return [];
   const status=mine.blocked?"blocked":link.accepted?"friend":link.from===side?"sent":"received";
   return [{code,status,linkId:link.id,alias:mine.alias,muted:mine.muted,
-    ...(link.accepted?{online:Number(seen)>Date.now()-55000,mascot:mascot(equipped)}:{})}];
+    ...(link.accepted?{online:Number(seen)>Date.now()-55000,name:friendName(profile),mascot:friendMascot(profile?.equippedMascotId)}:{})}];
 }
 
 // Select only among the caller's own pairs. Check both endpoints in the
@@ -322,7 +334,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     registrations.forEach((doc,n)=>{
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
-    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,peer.data()?.equippedMascotId) : [];
+    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,peer.data()) : [];
     const extra=[...ids.keys()].find(id=>!members.includes(id));
     if (extra) {
       const otherMembers=[uid,extra].sort();
@@ -330,10 +342,10 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       if (edge && (edge.from>=0 || edge.prefs[otherMembers.indexOf(uid)].blocked)) {
         const [user,session,profile]=await tx.getAll("users/"+extra,"device_sessions/"+extra,"rivals_players/"+extra);
         if (user.exists && !user.data()?.deletingAccount && session.data()?.generation)
-          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,user.data()?.equippedMascotId));
+          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,user.data()));
       }
     }
-    const result:DocData={enabled:true,code,friends,alerts:validToken(side)};
+    const result:DocData={enabled:true,code,friends,mascot:mascot(account.data()?.equippedMascotId),alerts:validToken(side)};
     if(rewards && data.rewardVersion===1) {
       const progress=rewardProgress(account.data()!,now);
       const earned=finished?.awards?.[side]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;
@@ -343,7 +355,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     if (!active || purge) return {result,push};
     if (link.noticeAt>now-120000) result.notice=link.notice;
     if (!link.accepted) return {result,push};
-    Object.assign(result,{opponent,mascot:mascot(account.data()?.equippedMascotId),peerMascot:mascot(peer.data()?.equippedMascotId)});
+    Object.assign(result,{opponent,peerMascot:friendMascot(peer.data()?.equippedMascotId)});
     if (showHistory) result.history=recent.map(g=>({...summary(g,side),review:review(g,side)}));
     if (invite) Object.assign(result,settings({...invite}),{id:invite.id,phase:invite.joined?"ready":invite.from===side?"waiting":"invited",
       remaining:invite.expires-now,ready:ready(side),peerReady:ready(other)});
@@ -351,7 +363,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       Object.assign(result,liveRound(game,side,now));
     } else {
       const latest=recent[0];
-      if (latest && latest.end>now-120000 && latest.end>link.noticeAt)
+      if (latest && (finished || (latest.end>now-120000 && latest.end>link.noticeAt)))
         Object.assign(result,summary(latest,side),{phase:"result",review:review(latest,side)});
     }
     return {result,push};
