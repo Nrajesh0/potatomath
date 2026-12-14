@@ -119,6 +119,8 @@ After explicit authorization, verify with two disposable accounts and a third un
 
 ## Potato League trial in 1.1.16
 
+Developer-only rollout on December 14 uses Cloudflare overrides `--var WEEKLY_LEAGUE_ENABLED:true --var POTATO_LEAGUE_ENABLED:trial --var LEAGUE_SIMULATED_PLAYERS:true`. Preserve these overrides on redeploy during the trial. Firebase targets the developer app at build 27 only, with the new flag false by default. This is client targeting, not server-side package authentication. The Worker accepts both sprint protocols, routes scores using the stored ticket and disables group payouts and demotion. Play keeps legacy standings. The coordinated transition below applies to full rollout.
+
 Publishing 1.1.16 does not activate group scoring. Wait for confirmation of distribution on both builds and a coordinated Monday UTC transition. The existing live weekly switch was enabled with a Cloudflare override. Preserve its value, all other bindings and the two-person Rivals secret when staging a Worker. The checked-in defaults deliberately close all league entry.
 
 1. Confirm 1.1.16 is installed on both packages. Check the legacy league, real-time flag updates and manual refresh. Verify an unlisted account cannot access Rivals.

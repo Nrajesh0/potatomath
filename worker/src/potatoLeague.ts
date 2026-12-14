@@ -25,6 +25,15 @@ export function controls(env:Partial<Env>) {
     rewards:env.LEAGUE_REWARDS==="true" };
 }
 type Options = ReturnType<typeof controls>;
+
+// During developer testing, Play keeps its own board. Submissions always
+// follow the server-stored ticket, never a client-selected destination.
+export function trialOptions(env:Partial<Env>,route:string,version?:unknown): Options|undefined {
+  if(env.POTATO_LEAGUE_ENABLED==="true") return controls(env);
+  if(env.POTATO_LEAGUE_ENABLED!=="trial") return undefined;
+  if(route==="readStandings" || (route==="startLeaderboardChallenge" && version===1)) return undefined;
+  return {...controls(env),rewards:false,demotion:false};
+}
 type Row = { uid:string; key:string; name:string; face:string; xp:number; best:number; podium:number; champion:boolean };
 type Group = { week:number; tier:number; size:number; seed:number; rows:Row[]; due:number; demotion:boolean; rewards:boolean };
 type Receipt = {week:number; tier:number; next:number; rank:number; xp:number; coins:number; gems:number};

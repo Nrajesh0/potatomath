@@ -1438,3 +1438,28 @@ test("League keeps this week’s offline practice separate while last week settl
   assert.equal(b.history.length,0);
   assert.equal((await read("runner")).entries.find(e=>e.mine).xp,40);
 });
+
+test("Developer trial keeps Play standings and routes submissions by issued ticket",async t=>{
+  const env={POTATO_LEAGUE_ENABLED:"trial",LEAGUE_SIMULATED_PLAYERS:"true",LEAGUE_REWARDS:"true",LEAGUE_DEMOTION:"true"};
+  const route=(r,v)=>cups.trialOptions(env,r,v);
+  assert.equal(route("readStandings"),undefined);
+  assert.equal(route("startLeaderboardChallenge",1),undefined);
+  assert.deepEqual(route("settle"),{...options,rewards:false});
+  assert.ok(cups.trialOptions({POTATO_LEAGUE_ENABLED:"true"},"readStandings"));
+  assert.equal(cups.trialOptions({},"potatoLeague"),undefined);
+  const {db,tick}=cupFixture(t);
+  db.docs.set("users/runner",{});
+  db.docs.set("device_sessions/runner",{authTime:Math.floor(Date.now()/1000)-100});
+  const board=await cups.leagueBoard(db,"runner",{action:"join",name:"Meera"},route("potatoLeague"));
+  assert.equal(board.simulated,19);
+  assert.equal(board.rewards,false);
+  for (const version of [1,3]) {
+    const {weekKey,challengeId}=await league.issueSprint(db,"runner",{...ranked,leagueVersion:version},route("startLeaderboardChallenge",version));
+    const [q]=db.docs.get("users/runner/leaderboard_challenges/active").questions;
+    tick(60000);
+    await league.submitSprint(db,"runner",{weekKey,challengeId,leagueVersion:4-version,answers:[{qid:q.qid,answer:q.expectedAnswer,answeredAtOffsetMs:1000}]},route("publishWeeklyLeaderboard",4-version));
+    assert.equal(db.docs.get("weekly_leaderboard/"+weekKey+"_runner").weeklyXp,9);
+    const data=await cups.leagueBoard(db,"runner",{action:"read"},route("potatoLeague"));
+    assert.equal(data.entries.find(e=>e.mine).xp,version===3?9:0);
+  }
+});

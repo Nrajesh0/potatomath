@@ -1,4 +1,4 @@
-import { leagueBoard, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
+import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
 import { pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
 import { settleHolds } from "./walletHolds";
@@ -2085,7 +2085,7 @@ export default {
       const data = await readRequestData(request);
       if (route === "rivals" && (!user.emailVerified || !roster(env).has(user.uid))) return jsonResponse({ result: { enabled: false } });
 
-      const league=env.POTATO_LEAGUE_ENABLED==="true" && env.WEEKLY_LEAGUE_ENABLED==="true" ? controls(env):undefined;
+      const league=env.WEEKLY_LEAGUE_ENABLED==="true" ? trialOptions(env,route,data.leagueVersion) : undefined;
       if (route === "potatoLeague" && !league) throw new ApiError("failed-precondition","Potato League is paused.");
       if (league && route==="readStandings") throw new ApiError("failed-precondition","Update Potato Math to join Potato League.");
       if (route === "potatoLeague" || route === "startLeaderboardChallenge" || route === "publishWeeklyLeaderboard" || route === "readStandings") {
@@ -2181,7 +2181,8 @@ export default {
       ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {
       ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
-      if (leagueRunning && env.POTATO_LEAGUE_ENABLED==="true") ctx.waitUntil(sweepGroups(db,controls(env)));
+      const groups=trialOptions(env,"settle");
+      if (leagueRunning && groups) ctx.waitUntil(sweepGroups(db,groups));
       // Reuse the existing :05 tick, away from Play reconciliation.
       const tick = new Date(controller.scheduledTime);
       if (tick.getUTCMinutes() === 5 && tick.getUTCHours() % 6 === 0) ctx.waitUntil(pruneRivals(db));
