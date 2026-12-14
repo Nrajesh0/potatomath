@@ -124,16 +124,19 @@ internal val metals = listOf(Color(0xffffac77),Color(0xffcaf0ff),Color(0xffffd06
         Box(Modifier.size(29.dp).background(if(rank<=3) accent else Color.Transparent,CircleShape),contentAlignment=Alignment.Center) {
             Label(rank.toString(),16,if(mine || rank<=3) ink else haze)
         }
-        Box(contentAlignment=Alignment.TopCenter) {
+        val ribbon=row.num("podium")
+        val frame=if(ribbon in 1..3) Modifier.border(2.dp,metals[3-ribbon],CircleShape).background(ink.copy(.28f),CircleShape) else Modifier
+        Box(frame,contentAlignment=Alignment.TopCenter) {
             MascotAvatar2D(row.str("face"),mood=if(mine && delta>0) PipMood.CHEER else PipMood.IDLE,
                 size=44.dp,animated=mine,modifier=Modifier.graphicsLayer { scaleX=1+lift.value;scaleY=1+lift.value })
-            if(rank==1 || row["champion"]==true)
+            if((rank==1 && row.num("xp")>0) || row["champion"]==true)
                 Icon(Icons.Rounded.WorkspacePremium,if(rank==1) "Leader" else "Last week’s winner",
                     Modifier.offset(y=(-8).dp).size(20.dp).background(ink,CircleShape),tint=metals[2])
         }
         Column(Modifier.weight(1f)) {
             Label(row.str("name"),16,if(mine) ink else Color.White,lines=1)
-            if(mine) Label("YOU",11,ink)
+            val title=when(ribbon) { 1->"Champion";2->"Pace setter";3->"Rising star";else->"" }
+            if(mine || title.isNotEmpty()) Label(listOfNotNull(if(mine) "YOU" else null,title.takeIf { it.isNotEmpty() }).joinToString(" · "),11,if(mine) ink else haze)
         }
         if(delta!=0) Label(if(delta>0) "▲$delta" else "▼${-delta}",12,if(mine) ink else if(delta>0) lime else pink)
         Label("$xp XP",15,if(mine) ink else accent)
@@ -146,11 +149,12 @@ internal val metals = listOf(Color(0xffffac77),Color(0xffcaf0ff),Color(0xffffd06
     val target=b.num("target")
     val xp=b.me().num("xp")
     val rank=b.num("rank")
-    val raised=b.num("next")>tier
+    val projected=(b["next"] as? Number)?.toInt() ?: tier
+    val raised=projected>tier && tier<tiers.lastIndex
     val heading=when {
         xp==0 -> "Complete practice to start scoring"
         raised -> "On track for ${tiers[tier+1]}"
-        b.num("next")<tier -> "In the drop zone"
+        projected<tier -> "In the drop zone"
         tier==6 && rank==1 -> "You’re defending the crown"
         target>xp && tier<6 -> "${target-xp} XP to ${tiers[tier+1]}"
         rank==1 -> "You’re leading the group"
@@ -174,7 +178,7 @@ internal val metals = listOf(Color(0xffffac77),Color(0xffcaf0ff),Color(0xffffd06
             Crest(tier,112.dp,celebrate=true)
         }
         Label(tiers[tier]+" League",28,accent)
-        Label(heading,16,if(b.num("next")<tier) pink else lime)
+        Label(heading,16,if(projected<tier) pink else lime)
         if(target>0 && tier<6) {
             val progress by animateFloatAsState((xp.toFloat()/target).coerceIn(0f,1f),tween(650),label="Promotion")
             Box(Modifier.widthIn(max=310.dp).fillMaxWidth(.86f).height(7.dp).background(slate,CircleShape)) {

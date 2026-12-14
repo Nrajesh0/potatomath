@@ -15,6 +15,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.example.ui.components.MascotAvatar2D
+import com.example.ui.components.PipMood
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -134,8 +136,12 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                 Label(if(age<60000) "Updated just now" else "Updated ${age/60000}m ago",12,haze)
                                 IconButton(onClick={send("read","")},enabled=!snapshot.loading) { Icon(Icons.Rounded.Refresh,"Refresh standings",tint=haze) }
                             }
-                            if(b.num("rank")>0 && b.num("simulated")>0)
-                                Label("Prize rank  #${b.num("rank")}  ·  ${b.num("humanCount")} eligible",13,metals[2])
+                            if(b.num("rank")>0 && b.num("simulated")>0) {
+                                val rank=b.num("rank")
+                                val prize=if(b["rewards"]==true && rank in 1..3)
+                                    "  ·  ${(4-rank)*100} coins + ${(4-rank)*5} gems if you hold" else ""
+                                Label("Eligible rank #$rank$prize",13,metals[2])
+                            }
                         }
                         itemsIndexed(entries,key={_,r->r.str("key")}) { i,row ->
                             Column(Modifier.animateItem()) {
@@ -207,14 +213,19 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
     var selected by remember { mutableStateOf(b.me().str("name").ifBlank { "Mango Wizard" }) }
     Column(Modifier.widthIn(max=540.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-        Crest(b.num("tier"),104.dp,celebrate=true)
+        Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.Center,
+            verticalAlignment=Alignment.Bottom) {
+            MascotAvatar2D("mascot_pip",mood=PipMood.CHEER,size=72.dp)
+            Crest(b.num("tier"),110.dp,celebrate=true)
+            MascotAvatar2D("mascot_mochi",mood=PipMood.VICTORY,size=72.dp)
+        }
         Label(if(edit) "Choose a player name" else "Start your climb",26)
         if(b["locked"]==true) {
             Label("You left this week’s league. Come back Monday at 00:00 UTC.",16,haze,lines=4)
             return@Column
         }
-        Label("Your chosen name, mascot and weekly score are visible to your group.",15,haze,lines=4)
-        if(!edit) Label("Only new practice after joining counts. Sync before Monday at 00:00 UTC.",15,haze,lines=4)
+        Label("Your group sees your chosen name, mascot and weekly XP.",15,haze,lines=4)
+        if(!edit) Label("Start fresh when you join. Sync your practice before Monday at 00:00 UTC.",15,haze,lines=4)
         OutlinedTextField(query,{query=it.take(28)},singleLine=true,modifier=Modifier.fillMaxWidth(),
             label={Text("Find a name or nickname")},trailingIcon={
                 IconButton(onClick={names.randomOrNull()?.let { selected=it;query="" }}) { Icon(Icons.Rounded.Shuffle,"Suggest a name",tint=lime) }
@@ -258,6 +269,11 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
     Label("Highest league · ${tiers[b.num("highest")]}",17,metals[b.num("highest")])
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         tiers.indices.forEach { Crest(it,54.dp,it<=b.num("highest")) }
+    }
+    val last=b.rows("history").firstOrNull()
+    if(last!=null && last.num("week")==b.num("week")-1 && last.num("rank") in 1..3) {
+        val title=listOf("Champion","Pace setter","Rising star")[last.num("rank")-1]
+        Label("$title · Podium frame equipped this week",15,metals[2])
     }
     if(b.num("streak")>0) Label("Royal Potato · ${b.num("streak")} weeks running",16,lime)
     val history=b.rows("history")

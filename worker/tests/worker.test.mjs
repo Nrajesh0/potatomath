@@ -1387,6 +1387,7 @@ test("League simulated leaders never take prizes or demote a person and rollover
   assert.equal(db.docs.get("users/runner").earnedCoins,300);
   assert.equal(b.entries.find(e=>e.mine).xp,0);
   assert.equal(b.entries.find(e=>e.mine).champion,true);
+  assert.equal(b.entries.find(e=>e.mine).podium,1);
 });
 test("League promotions and demotions use human slots and respect tier boundaries",()=>{
   const people=Array.from({length:20},(_,i)=>({uid:String(i),xp:20-i}));

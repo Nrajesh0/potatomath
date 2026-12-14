@@ -24,7 +24,7 @@ import org.robolectric.annotation.GraphicsMode
 class LeagueScreenTest {
     @get:Rule val ui=createComposeRule()
     private val board:Data=mapOf(
-        "joined" to true, "tier" to 2, "highest" to 2, "target" to 800, "rank" to 1,
+        "joined" to true, "tier" to 2, "highest" to 2, "next" to 2, "rewards" to true, "target" to 800, "rank" to 1,
         "simulated" to 19, "humanCount" to 1, "week" to 5, "ends" to 348000000L,
         "entries" to listOf("Aarav","Kavya","Mango Wizard","Dev","Tara","Rohan","Priya","Kiran").mapIndexed { i,n ->
             mapOf("name" to n,"face" to listOf("mascot_pip","mascot_mochi","mascot_astro")[i%3],
@@ -49,6 +49,7 @@ class LeagueScreenTest {
         ui.mainClock.advanceTimeBy(1200)
         ui.waitForIdle()
         ui.onNodeWithText(expected).assertIsDisplayed()
+        if (name=="standings") ui.onNodeWithText("80 XP to Emerald").assertIsDisplayed()
         ui.runOnIdle {
             val image=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
             host.draw(Canvas(image))

@@ -25,7 +25,7 @@ export function controls(env:Partial<Env>) {
     rewards:env.LEAGUE_REWARDS==="true" };
 }
 type Options = ReturnType<typeof controls>;
-type Row = { uid:string; key:string; name:string; face:string; xp:number; best:number; champion:boolean };
+type Row = { uid:string; key:string; name:string; face:string; xp:number; best:number; podium:number; champion:boolean };
 type Group = { week:number; tier:number; size:number; seed:number; rows:Row[]; due:number; demotion:boolean; rewards:boolean };
 type Receipt = {week:number; tier:number; next:number; rank:number; xp:number; coins:number; gems:number};
 type Member = { joined:number; ticket:string; name:string; tier:number; highest:number; streak:number;
@@ -55,7 +55,7 @@ export function practiceRows(g:Group, now:number):Row[] {
       const active=roll(100)<(weekend?(d>=5?98:30):78);
       if(active && now>=when) xp+=Math.ceil(gain*targets[g.tier]/350);
     }
-    return {uid:"",key:"pace-"+i,name,face:mascot,xp,best:0,champion:false};
+    return {uid:"",key:"pace-"+i,name,face:mascot,xp,best:0,podium:0,champion:false};
   });
 }
 
@@ -127,6 +127,7 @@ async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Option
     m.week=week;
     const last=m.history[0];
     g.rows.push({uid,key:crypto.randomUUID(),name:m.name,face:face(user),xp:0,best:0,
+      podium:last?.week===week-1 && last.rank<=3 ? last.rank:0,
       champion:last?.week===week-1 && last.rank===1});
   }
   const row=g.rows.find(r=>r.uid===uid)!;
