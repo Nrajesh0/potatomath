@@ -1,0 +1,1 @@
+Cloud saves now skip unchanged data and retry less often when the connection is unreliable. Sync messages explain when progress is waiting to upload. Private Rivals uses fewer network requests during duels and in the lobby.
