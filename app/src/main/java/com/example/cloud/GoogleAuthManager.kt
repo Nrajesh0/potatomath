@@ -52,7 +52,7 @@ fun onGoogleSignInClicked(
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        onAuthError("Google sign-in is unavailable in this version. Try updating Potato Math.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -71,7 +71,7 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type returned by Google Sign-In")
+                onAuthError("Google couldn’t confirm this account. Please try again.")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google Sign-In flow cancelled or dismissed")
@@ -84,13 +84,13 @@ fun onGoogleSignInClicked(
                 ?.takeIf { it.matches(Regex("ERROR_[A-Z0-9_]{1,64}")) } ?: stage
             Log.w(AUTH_TAG, "Sign-in stopped at $stage ($code)")
             onAuthError(when (e) {
-                is FirebaseNetworkException -> "Couldn’t reach Firebase. Check your connection and retry."
+                is FirebaseNetworkException -> "Couldn’t reach the sign-in service. Check your connection and retry."
                 is FirebaseTooManyRequestsException -> "Too many sign-in attempts. Wait a while before trying again."
                 is NoCredentialException -> "No Google account is available. Check your phone’s Google accounts."
                 else -> when (stage) {
-                    "GOOGLE" -> "Google couldn’t confirm your account. Check Google Play services and retry. (GOOGLE)"
-                    "TOKEN" -> "Couldn’t read the Google sign-in response. Try again. (TOKEN)"
-                    else -> "Firebase couldn’t complete Google sign-in. If this continues, share this code with support ($code)."
+                    "GOOGLE" -> "Google couldn’t confirm your account. Check Google Play services and retry."
+                    "TOKEN" -> "Couldn’t read the Google sign-in response. Try again."
+                    else -> "Google sign-in didn’t finish. Please try again or contact support."
                 }
             })
         }

@@ -129,6 +129,10 @@ fun AuthScreen(
     onSignOut: () -> Unit = {},
     backupPending: Boolean = false,
     cloudReady: Boolean = true,
+    reviewSaves: Boolean = false,
+    switchRequired: Boolean = false,
+    emailBusy: Boolean = false,
+    deletionCheck: (@Composable () -> Unit)? = null,
     hasPreviewRewards: Boolean = false,
     onSyncAndSignOut: () -> Unit = {},
     hasSavedGuestProgress: Boolean? = null,
@@ -140,7 +144,7 @@ fun AuthScreen(
     initialMode: AuthMode = AuthMode.LOGIN,
     modifier: Modifier = Modifier
 ) {
-    BackHandler(onBack = onBack)
+    BackHandler { if (!isSigningIn) onBack() }
     val palette = LocalNumSparkPalette.current
     val focusManager = LocalFocusManager.current
 
@@ -224,6 +228,7 @@ fun AuthScreen(
                 }
             }
 
+            if (currentUser == null && deletionCheck != null) item { deletionCheck() }
             if (currentUser != null) {
                 item {
                     Column(
@@ -360,7 +365,7 @@ fun AuthScreen(
                             }
 
                             ChunkyButton(
-                                text = if (isSyncing) "Syncing..." else if (!cloudReady) "Check connection" else "Sync Backup Now",
+                                text = if (isSyncing) "Syncing..." else if (switchRequired) "Review device switch" else if (reviewSaves) "Review saves" else if (!cloudReady) "Check connection" else "Sync Backup Now",
                                 leadingIcon = Icons.Rounded.Sync,
                                 enabled = !isSyncing && !isDeletingAccount,
                                 containerColor = palette.heroAccent,
@@ -432,7 +437,7 @@ fun AuthScreen(
                                                 SoundEffectEngine.playTap()
                                                 onResendVerificationEmail()
                                             },
-                                            enabled = !isDeletingAccount,
+                                            enabled = !isDeletingAccount && !emailBusy,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
@@ -452,7 +457,7 @@ fun AuthScreen(
                                                 SoundEffectEngine.playTap()
                                                 onRefreshEmailVerification()
                                             },
-                                            enabled = !isDeletingAccount,
+                                            enabled = !isDeletingAccount && !emailBusy,
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(48.dp)
@@ -556,7 +561,7 @@ fun AuthScreen(
                                     keepAccountSave = null
                                     showDeleteConfirm = true
                                 },
-                                enabled = cloudReady && !isDeletingAccount && !isSyncing && hasSavedGuestProgress != null,
+                                enabled = cloudReady && !reviewSaves && !isDeletingAccount && !isSyncing && hasSavedGuestProgress != null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -572,6 +577,7 @@ fun AuthScreen(
                                 Text(
                                     text = when {
                                         isDeletingAccount -> "Requesting deletion…"
+                                        reviewSaves -> "Review saves before deleting"
                                         !cloudReady -> "Reconnect to delete account"
                                         hasSavedGuestProgress == null -> "Checking Guest save…"
                                         else -> "Delete cloud account"
@@ -1097,14 +1103,28 @@ fun AuthScreen(
         }
     }
 
+    if (isSigningIn && currentUser == null) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text(if (mode == AuthMode.SIGN_UP) "Creating your account" else "Signing in") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                    Text("Please wait while we confirm your account. Your Guest progress stays on this phone.")
+                }
+            },
+            confirmButton = {}
+        )
+    }
+
     if (showSignOutConfirm && currentUser != null) {
-        SignOutChoice(backupPending || isSyncing, isSyncing, hasSavedGuestProgress, canSync = cloudReady,
+        SignOutChoice(backupPending || isSyncing, isSyncing, hasSavedGuestProgress, canSync = cloudReady && !reviewSaves,
             onSync = { showSignOutConfirm = false; onSyncAndSignOut() },
             onLeave = { showSignOutConfirm = false; onSignOut() },
             onStay = { showSignOutConfirm = false })
     }
 
-    if (cloudReady && showDeleteConfirm && currentUser != null && hasSavedGuestProgress != null) {
+    if (cloudReady && !reviewSaves && showDeleteConfirm && currentUser != null && hasSavedGuestProgress != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete cloud account?", fontWeight = FontWeight.Bold) },

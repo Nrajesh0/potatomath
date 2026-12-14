@@ -32,12 +32,19 @@ internal suspend fun monitorDevice(
     databaseId: String,
     uid: String,
     initialGeneration: String?,
+    retries: DeviceRetryWindow,
     onStatus: (CloudAccess) -> Unit,
     onTerminal: (DeviceAccess) -> Unit
 ) {
     var generation = initialGeneration
-    var failures = 0
+    fun now() = android.os.SystemClock.elapsedRealtime()
     while (Firebase.auth.currentUser?.uid == uid) {
+        val wait = retries.waitMillis(now())
+        if (wait > 0) {
+            onStatus(CloudAccess.Paused)
+            delay(wait)
+        }
+        var limited = false
         try {
             if (generation == null) {
                 // No usable login cache. Never submit transfer consent on an automatic retry.
@@ -45,7 +52,11 @@ internal suspend fun monitorDevice(
                 if (Firebase.auth.currentUser?.uid != uid) return
                 when (result) {
                     is DeviceAccess.Active -> generation = result.generation
-                    is DeviceAccess.Confirm, DeviceAccess.Reauthenticate -> {
+                    is DeviceAccess.Confirm -> {
+                        onStatus(CloudAccess.SwitchRequired)
+                        return
+                    }
+                    DeviceAccess.Reauthenticate -> {
                         onStatus(CloudAccess.Reauthenticate)
                         return
                     }
@@ -63,7 +74,7 @@ internal suspend fun monitorDevice(
                         false
                     }
                     MarkerDecision.Verified -> {
-                        failures = 0
+                        retries.verified()
                         onStatus(CloudAccess.Ready)
                         false
                     }
@@ -80,6 +91,8 @@ internal suspend fun monitorDevice(
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (error: Exception) {
+            limited = (error is WorkerApiException && error.code == "resource-exhausted") ||
+                (error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED)
             if (error is FirebaseAuthInvalidUserException ||
                 (error is WorkerApiException && error.code == "unauthenticated") ||
                 (error is FirebaseFirestoreException && error.code == FirebaseFirestoreException.Code.UNAUTHENTICATED)) {
@@ -87,8 +100,6 @@ internal suspend fun monitorDevice(
                 return
             }
         }
-        onStatus(CloudAccess.Paused)
-        delay(deviceRetryDelay(failures))
-        failures = (failures + 1).coerceAtMost(3)
+        retries.failed(now(), limited)
     }
 }

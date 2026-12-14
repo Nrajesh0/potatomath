@@ -79,10 +79,16 @@ object WorkerApiClient {
         val body: String
     )
 
+    internal suspend fun deletionAccepted(base: String, uid: String, receipt: String): Boolean {
+        val response = executePost(base.trimEnd('/'), "deletionStatus", null,
+            mapOf("uid" to uid, "receipt" to receipt))
+        return parseSuccessOrThrow(response)["accepted"] == true
+    }
+
     private suspend fun executePost(
         cleanBase: String,
         functionName: String,
-        idToken: String,
+        idToken: String?,
         payload: Map<String, Any?>
     ): HttpResult = withContext(Dispatchers.IO) {
         val url = URL("$cleanBase/$functionName")
@@ -90,12 +96,12 @@ object WorkerApiClient {
         val conn = (url.openConnection() as HttpURLConnection).apply {
             instanceFollowRedirects = false
             requestMethod = "POST"
-            connectTimeout = if (functionName == "rivals") 4_000 else 15_000
-            readTimeout = if (functionName == "rivals") 5_000 else 30_000
+            connectTimeout = if (functionName in listOf("rivals", "deletionStatus")) 4_000 else 15_000
+            readTimeout = if (functionName in listOf("rivals", "deletionStatus")) 5_000 else 30_000
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=utf-8")
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("Authorization", "Bearer $idToken")
+            if (idToken != null) setRequestProperty("Authorization", "Bearer $idToken")
         }
         try {
             val bodyJson = JSONObject().apply {

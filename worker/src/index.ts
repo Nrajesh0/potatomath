@@ -1,5 +1,7 @@
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
 import { pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
+import { issueReceipt, deletionAccepted } from "./deletionReceipt";
+export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
@@ -1648,7 +1650,8 @@ const DELETION_LEASE_MS = 2 * 60_000;
 export async function handleDeleteUserAccountData(
   db: FirestoreRestClient,
   uid: string,
-  authTimeSec: number
+  authTimeSec: number,
+  receipt?: unknown
 ) {
   const nowSec = Math.floor(Date.now() / 1000);
   if (!authTimeSec || nowSec - authTimeSec > RECENT_AUTH_MAX_AGE_SECONDS) {
@@ -1658,12 +1661,13 @@ export async function handleDeleteUserAccountData(
     );
   }
 
+  const receiptHash = typeof receipt === "string" && receipt.length === 115 ? await sha256Hex(receipt) : null;
   const jobPath = `${ACCOUNT_DELETION_JOBS}/${uid}`;
   await db.runTransaction(async (tx) => {
     const job = await tx.get(jobPath);
     if (!job.exists) {
       tx.set(`users/${uid}`, { deletingAccount: true }, { merge: true });
-      tx.create(jobPath, { nextAttemptMillis: 0 });
+      tx.create(jobPath, { nextAttemptMillis: 0, ...(receiptHash ? {receiptHash} : {}) });
     }
   });
   // Return once the write lock and retry job are durable. A slow sweep or
@@ -1714,7 +1718,8 @@ export async function advanceAccountDeletion(
     const purgeAfterMillis = Date.now() + 65 * 60_000;
     await db.runTransaction(async (tx) => {
       tx.set(userPath, { deletingAccount: true });
-      tx.set(jobPath, { purgeAfterMillis, nextAttemptMillis: purgeAfterMillis });
+      tx.set(jobPath, { purgeAfterMillis, nextAttemptMillis: purgeAfterMillis,
+        ...(job.data?.receiptHash ? { receiptHash: job.data.receiptHash } : {}) });
     });
     return { deleted: true, continuationRequired: false };
   } catch (err) {
@@ -2089,6 +2094,12 @@ export default {
     }
 
     try {
+      if (route === "deletionStatus") {
+        if (Number(request.headers.get("Content-Length")) > 1024) throw tooLarge();
+        const data = await readRequestData(request);
+        const accepted = await deletionAccepted(createClients(env).db, env.GOOGLE_SERVICE_ACCOUNT_JSON, data.uid, data.receipt);
+        return jsonResponse({ result: { accepted } });
+      }
       if (!routes.has(route)) throw new ApiError("not-found", "Unknown endpoint.");
       if (Number(request.headers.get("Content-Length")) > MAX_REQUEST_BYTES) throw tooLarge();
       const user = await verifyFirebaseIdToken(
@@ -2114,6 +2125,9 @@ export default {
         await enforceRateLimit(serviceDb, user.uid, route, 15, 60_000, true);
         const result = await claimDevice(serviceDb, user.uid, user.authTime, data);
         if (env.LOG_DB_USAGE === "true") console.info("db-usage", {route, ...serviceDb.usage});
+        if (result.status === "active" && data.resume === true && data.deletionReceipt === true) {
+          return jsonResponse({result: {...result, receipt: await issueReceipt(env.GOOGLE_SERVICE_ACCOUNT_JSON, user.uid)}});
+        }
         return jsonResponse({ result });
       }
       const guard = await deviceGuard(user.uid, user.authTime, data.deviceKey);
@@ -2159,7 +2173,7 @@ export default {
           break;
         case "deleteUserAccountData":
           await enforceRateLimit(db, user.uid, route, 5, 60_000, true);
-          result = await handleDeleteUserAccountData(db, user.uid, user.authTime);
+          result = await handleDeleteUserAccountData(db, user.uid, user.authTime, data.receipt);
           ctx?.waitUntil(advanceAccountDeletion(env, serviceDb, getToken, user.uid));
           break;
         default:

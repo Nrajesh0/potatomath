@@ -56,6 +56,7 @@ internal fun DeviceAccessGate(
         return
     }
     val uid = user.uid
+    val host = LocalContext.current as? android.app.Activity
     val appContext = LocalContext.current.applicationContext
     var guest by remember(uid) { mutableStateOf<GuestReview?>(null) }
     var cloudSave by remember(uid) { mutableStateOf<UserCloudBackup?>(null) }
@@ -65,15 +66,21 @@ internal fun DeviceAccessGate(
     var resumeLocal by remember(uid) { mutableStateOf(false) }
     var cachedGeneration by remember(uid) { mutableStateOf<String?>(null) }
     var attempt by remember(uid) { mutableIntStateOf(0) }
+    var checkingDeletion by remember(uid) { mutableStateOf(false) }
     var consent by remember(uid) { mutableStateOf<String?>(null) }
     LaunchedEffect(uid, attempt) {
         access = try {
             val pendingDeletion = withContext(Dispatchers.IO) { DeletionRecovery.pending(appContext, uid) }
+            checkingDeletion = pendingDeletion
+            if (pendingDeletion && DeletionRecovery.confirmReceipt(appContext, uid)) {
+                if (Firebase.auth.currentUser?.uid == uid) Firebase.auth.signOut()
+                return@LaunchedEffect
+            }
             val cached = if (pendingDeletion) null else DeviceSession.cached(uid, user.metadata?.lastSignInTimestamp ?: 0L)
             if (attempt == 0 && !pendingDeletion && (cached != null || restoredLogin)) {
                 val local = withContext(Dispatchers.IO) {
                     val owned = NumSparkDatabase.hasOwnedSave(appContext, uid)
-                    val needsReview = owned && cached == null &&
+                    val needsReview = owned && (cached == null || DeviceSession.needsReview(uid)) &&
                         NumSparkDatabase.guestForImport(appContext, uid, compareExisting = true) != null
                     canResumeLocalSave(pendingDeletion, owned, cached != null, restoredLogin, needsReview)
                 }
@@ -94,7 +101,7 @@ internal fun DeviceAccessGate(
                 consent = null
                 val reviewed = guest
                 val candidate = reviewed ?: withContext(Dispatchers.IO) {
-                    NumSparkDatabase.guestForImport(appContext, uid, compareExisting = cached == null || switched)
+                    NumSparkDatabase.guestForImport(appContext, uid, compareExisting = cached == null || switched || DeviceSession.needsReview(uid))
                 }
                 if (candidate != null) {
                     // Never interpret a failed read, offline cache or a pending write as a new account.
@@ -121,10 +128,14 @@ internal fun DeviceAccessGate(
                         }
                     }
                 }
+                DeviceSession.reviewed(uid)
             }
             decision
         } catch (cancel: CancellationException) {
             throw cancel
+        } catch (_: com.example.data.local.GuestChangedException) {
+            host?.recreate()
+            DeviceAccess.Retry
         } catch (error: WorkerApiException) {
             when (error.code) {
                 "unauthenticated" -> DeviceAccess.Reauthenticate
@@ -182,13 +193,14 @@ internal fun DeviceAccessGate(
         val databaseId = LocalContext.current.getString(R.string.firestore_database_id)
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         var status by remember(uid) { mutableStateOf(CloudAccess.Checking) }
+        val window = remember(uid) { com.example.cloud.DeviceRetryWindow() }
         var retry by remember(uid) { mutableIntStateOf(0) }
         LaunchedEffect(uid, retry, lifecycle) {
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 status = CloudAccess.Checking
                 val generation = DeviceSession.cached(uid, user.metadata?.lastSignInTimestamp ?: 0L)?.generation
                     ?: (current as? DeviceAccess.Active)?.generation ?: cachedGeneration
-                monitorDevice(databaseId, uid, generation,
+                monitorDevice(databaseId, uid, generation, window,
                     onStatus = { status = it },
                     onTerminal = { decision ->
                         if (Firebase.auth.currentUser?.uid == uid) {
@@ -201,8 +213,16 @@ internal fun DeviceAccessGate(
         }
         // Keep the same composition, database, navigation and in-progress game across retries.
         content(status) {
-            status = CloudAccess.Checking
-            retry++
+            if (status == CloudAccess.SwitchRequired) {
+                resumeLocal = false
+                access = DeviceAccess.Checking
+                attempt++
+            } else if (window.request(android.os.SystemClock.elapsedRealtime())) {
+                status = CloudAccess.Checking
+                retry++
+            } else {
+                android.widget.Toast.makeText(appContext, "Please wait before checking again.", android.widget.Toast.LENGTH_SHORT).show()
+            }
         }
         return
     }
@@ -214,7 +234,7 @@ internal fun DeviceAccessGate(
         return
     }
     NumSparkTheme {
-        DeviceAccessPrompt(current, user.email, onContinue = {
+        DeviceAccessPrompt(current, user.email, checkingDeletion = checkingDeletion, onContinue = {
             if (access == current) {
                 consent = (current as? DeviceAccess.Confirm)?.generation
                 access = DeviceAccess.Checking
@@ -226,7 +246,7 @@ internal fun DeviceAccessGate(
 
 @Composable
 internal fun DeviceAccessPrompt(
-    state: DeviceAccess, email: String?, onContinue: () -> Unit, onCancel: () -> Unit
+    state: DeviceAccess, email: String?, onContinue: () -> Unit, onCancel: () -> Unit, checkingDeletion: Boolean = false
 ) {
     if (state == DeviceAccess.Checking) {
         // Keep the launch_window logo visible through the cached session check.
@@ -249,7 +269,8 @@ internal fun DeviceAccessPrompt(
     }
     val confirm = state is DeviceAccess.Confirm
     BackHandler(enabled = confirm, onBack = onCancel)
-    val title = when (state) {
+    val uncertain = checkingDeletion && state in listOf(DeviceAccess.Retry, DeviceAccess.ServiceUnavailable, DeviceAccess.Reauthenticate)
+    val title = if (uncertain) "Deletion status unknown" else when (state) {
         is DeviceAccess.Confirm -> "Switch to this device?"
         DeviceAccess.ServiceUnavailable -> "Device checks are unavailable"
         DeviceAccess.Retry -> "Couldn’t check this device"
@@ -265,7 +286,8 @@ internal fun DeviceAccessPrompt(
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(title, style = MaterialTheme.typography.headlineSmall)
                     if (!email.isNullOrBlank()) Text(email, style = MaterialTheme.typography.titleSmall)
-                    when (state) {
+                    if (uncertain) Text("We couldn’t confirm the deletion request. Your saves are still separate. Check again online or sign out to use Guest.")
+                    else when (state) {
                         is DeviceAccess.Confirm -> {
                             Text("This account was last linked to another device. Continuing signs it out when it connects and checks your cloud backup here.")
                             Text("Unsynced progress stays on the other device. To bring it over, cancel and sync there first.", style = MaterialTheme.typography.bodyMedium)
@@ -277,9 +299,9 @@ internal fun DeviceAccessPrompt(
                         DeviceAccess.Deleting -> Text("This account can’t switch devices while its cloud data is being removed.")
                         else -> Unit
                     }
-                    if (confirm || state == DeviceAccess.Retry || state == DeviceAccess.ServiceUnavailable) {
+                    if (uncertain || confirm || state == DeviceAccess.Retry || state == DeviceAccess.ServiceUnavailable) {
                         Button(onClick = onContinue, modifier = Modifier.fillMaxWidth().testTag("device_continue")) {
-                            Text(if (confirm) "Continue on this device" else "Try again")
+                            Text(if (uncertain) "Check status" else if (confirm) "Continue on this device" else "Try again")
                         }
                     }
                     TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("device_cancel")) {

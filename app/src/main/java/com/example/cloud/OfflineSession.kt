@@ -1,7 +1,7 @@
 package com.example.cloud
 
 /** Local play and permission to send account data are separate decisions. */
-internal enum class CloudAccess { Checking, Ready, Paused, Reauthenticate }
+internal enum class CloudAccess { Checking, Ready, Paused, Reauthenticate, SwitchRequired }
 
 internal fun canResumeLocalSave(
     pendingDeletion: Boolean,
@@ -29,4 +29,28 @@ internal fun deviceRetryDelay(failures: Int): Long = when (failures) {
     1 -> 90_000L
     2 -> 300_000L
     else -> 900_000L
+}
+
+// Owned by the account gate, outside the foreground listener's coroutine.
+internal class DeviceRetryWindow {
+    private var failures = 0
+    private var retryAt = 0L
+    private var manualAt = 0L
+
+    fun waitMillis(now: Long) = (retryAt - now).coerceAtLeast(0)
+    fun failed(now: Long, limited: Boolean) {
+        retryAt = now + maxOf(deviceRetryDelay(failures), if (limited) 60000L else 0L)
+        failures = (failures + 1).coerceAtMost(3)
+        if (limited) manualAt = retryAt
+    }
+    fun request(now: Long): Boolean {
+        if (now < manualAt) return false
+        manualAt = now + 5000
+        retryAt = 0
+        return true
+    }
+    fun verified() {
+        failures = 0
+        retryAt = 0
+    }
 }

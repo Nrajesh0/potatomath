@@ -35,6 +35,11 @@ class CloudAccountViewModel(
     val currentUserId: String
 ) : ViewModel() {
 
+    private val _firstSaveChecked = MutableStateFlow(false)
+    val firstSaveChecked = _firstSaveChecked.asStateFlow()
+    private val _deletionUnknown = MutableStateFlow(false)
+    val deletionUnknown = _deletionUnknown.asStateFlow()
+
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
@@ -80,10 +85,15 @@ class CloudAccountViewModel(
     private val _syncedRevision = MutableStateFlow<Long?>(null)
     val syncedRevision = _syncedRevision.asStateFlow()
     private val recovery = BackupRecovery()
+    private var rateLimitedUntil = 0L
     private fun now() = android.os.SystemClock.elapsedRealtime()
-    internal fun retryDelayMillis() = recovery.waitMillis(now())
+    internal fun retryDelayMillis() = maxOf(recovery.waitMillis(now()), rateLimitedUntil - now())
 
     private fun backupFailed(error: Throwable?, manual: Boolean) {
+        if (generateSequence(error) { it.cause }.any {
+                (it is com.example.cloud.WorkerApiException && it.code == "resource-exhausted") ||
+                    (it is FirebaseFirestoreException && it.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED)
+            }) rateLimitedUntil = now() + 60000L
         if (manual) _syncMessage.value = backupError(error)
         _retryNeeded.value = true
         _syncedRevision.value = null
@@ -113,6 +123,13 @@ class CloudAccountViewModel(
                 )
             }
 
+    fun acceptEmailCheck(verified: Boolean) {
+        if (Firebase.auth.currentUser?.uid == currentUserId) {
+            _emailVerified.value = verified
+            lastEmailReloadAtMs = now()
+        }
+    }
+
     fun refreshEmailVerification(force: Boolean = false) {
         val user = Firebase.auth.currentUser ?: return
         val usesPassword = user.providerData.any { it.providerId == "password" }
@@ -134,11 +151,11 @@ class CloudAccountViewModel(
                 user.reload().await()
                 if (Firebase.auth.currentUser?.uid != currentUserId) return@launch
                 if (user.isEmailVerified && _emailVerified.value != true) user.getIdToken(true).await()
-                _emailVerified.value = user.isEmailVerified
+                acceptEmailCheck(user.isEmailVerified)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _emailVerified.value = user.isEmailVerified
+                // Keep the last confirmed state if token refresh failed.
             }
         }
     }
@@ -180,6 +197,7 @@ class CloudAccountViewModel(
             return
         }
         val inspection = conflictResult.getOrThrow()
+        if (inspection.version == 0L) _firstSaveChecked.value = true
         val conflict = inspection.conflict
         if (conflict != null) {
             _pendingConflict.value = conflict
@@ -192,8 +210,23 @@ class CloudAccountViewModel(
             syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
         }
         initialCheckDone = res.isSuccess
+        if (res.isSuccess) _firstSaveChecked.value = true
         // Persistent backup status handles background failures without a startup toast.
         handleSyncResult(res, silent = quietInitialSync(announceSuccess))
+    }
+
+    fun reviewSaves() {
+        if (_pendingConflict.value == null) return
+        launchSync {
+            val refreshed = syncRepository.inspectSignIn()
+            if (refreshed.isFailure) {
+                backupFailed(refreshed.exceptionOrNull(), manual = true)
+                return@launchSync
+            }
+            _conflictResolveError.value = null
+            _pendingConflict.value = refreshed.getOrThrow().conflict
+            if (_pendingConflict.value == null) proceedWithInitialCloudCheck(announceSuccess = true)
+        }
     }
 
     fun resolveConflict(strategy: CloudRestoreStrategy) {
@@ -214,6 +247,7 @@ class CloudAccountViewModel(
                 _pendingConflict.value = null
                 _conflictResolveError.value = null
                 initialCheckDone = true
+                _firstSaveChecked.value = true
             } else {
                 _conflictResolveError.value = backupError(res.exceptionOrNull())
             }
@@ -228,6 +262,10 @@ class CloudAccountViewModel(
 
     fun syncNow(silent: Boolean = false, automatic: Boolean = false, afterBackup: (() -> Unit)? = null) {
         if (_isSyncing.value || _isDeletingAccount.value) return
+        if (now() < rateLimitedUntil) {
+            if (!silent) _syncMessage.value = "Cloud backup is busy. Please try again in a minute."
+            return
+        }
         if (_pendingAccountSwitch.value != null || _pendingConflict.value != null || _overspendConflict.value.isNotEmpty()) {
             return
         }
@@ -372,6 +410,11 @@ class CloudAccountViewModel(
                 _requiresReauthForDelete.value = false
                 onDeleted(eraseLocalData)
             }.onFailure { err ->
+                if (syncRepository.deletionPending()) {
+                    _requiresReauthForDelete.value = false
+                    _deletionUnknown.value = true
+                    return@onFailure
+                }
                 _isDeletingAccount.value = false
                 initialCheckDone = false
                 if (err is ReauthRequiredForDeleteException) {
@@ -385,7 +428,6 @@ class CloudAccountViewModel(
                     } else {
                         "Unable to delete cloud account right now. Check your connection and try again."
                     }
-                    _syncMessage.value = msg
                     onError(msg)
                 }
             }

@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+internal val verificationDeliveryFailure = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
+
 private const val EMAIL_AUTH_TAG = "EmailAuth"
 
 private val EMAIL_REGEX = Regex("^[A-Za-z0-9+_.-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$")
@@ -79,6 +81,7 @@ fun createAccountWithEmail(
                     val user = result.user ?: return@addOnSuccessListener
                     if (Firebase.auth.currentUser?.uid != user.uid) return@addOnSuccessListener
                     user.sendEmailVerification().addOnFailureListener {
+                        if (Firebase.auth.currentUser?.uid == user.uid) verificationDeliveryFailure.value = user.uid
                         Log.w(EMAIL_AUTH_TAG, "Initial verification email could not be sent.")
                     }
                     if (cleanName.isNotBlank()) {
@@ -140,6 +143,8 @@ fun sendEmailVerificationLink(
         try {
             user.sendEmailVerification().await()
             val address = user.email ?: "your email"
+            if (Firebase.auth.currentUser?.uid != user.uid) return@launch
+            verificationDeliveryFailure.compareAndSet(user.uid, null)
             onSuccess("Verification link sent to $address. Check your inbox or spam folder.")
         } catch (e: CancellationException) {
             throw e
@@ -225,14 +230,14 @@ internal fun mapEmailAuthError(error: Exception, isSignUp: Boolean): String {
             "Network error. Check your internet connection and try again."
         is FirebaseAuthException -> when (error.errorCode) {
             "ERROR_OPERATION_NOT_ALLOWED" ->
-                "Email/Password sign-in is not enabled in Firebase Authentication yet."
+                "Email sign-in is temporarily unavailable."
             "ERROR_INVALID_EMAIL" ->
                 "Please enter a valid email address."
             "ERROR_USER_DISABLED" ->
                 "This account has been disabled."
             else ->
-                error.localizedMessage ?: "Authentication failed. Please try again."
+                "We couldn’t complete that request. Please try again."
         }
-        else -> error.localizedMessage ?: "Authentication failed. Please try again."
+        else -> "We couldn’t complete that request. Please try again."
     }
 }

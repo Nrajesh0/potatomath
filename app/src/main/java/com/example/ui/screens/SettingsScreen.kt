@@ -144,6 +144,7 @@ fun SettingsScreen(
     currentUser: FirebaseUser? = null,
     backupPending: Boolean = false,
     backupNotice: String? = null,
+    reviewSaves: Boolean = false,
     isSyncing: Boolean = false,
     emailVerified: Boolean? = true,
     onSyncNow: () -> Unit = {},
@@ -391,6 +392,7 @@ fun SettingsScreen(
                                     text = when {
                                         currentUser == null -> "Sign In"
                                         isSyncing -> "Syncing..."
+                                        reviewSaves -> "Review saves"
                                         else -> "Sync Now"
                                     },
                                     enabled = !isSyncing,
@@ -629,6 +631,7 @@ fun SettingsScreen(
                     val cloudValue = when {
                         currentUser == null -> "Sign in to sync"
                         isSyncing -> "Syncing..."
+                        reviewSaves -> "Review saves"
                         backupNotice != null -> "Saved on device"
                         backupPending -> "Sync pending"
                         else -> currentUser.email ?: "Signed in"

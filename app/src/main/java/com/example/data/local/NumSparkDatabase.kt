@@ -438,6 +438,17 @@ abstract class NumSparkDatabase : RoomDatabase() {
             account
         }
 
+        private suspend fun fingerprint(dao: NumSparkDao): String {
+            val profile = dao.getProfileOnce()
+            val rewards = dao.getAllUnlockedRewardsOnce().map { it.rewardId }.sorted()
+            return accountKey("$profile|$rewards")
+        }
+
+        internal suspend fun guestFingerprint(context: Context): String = slotLock.withLock {
+            val db = guestSlot(context)
+            db.withTransaction { fingerprint(db.numSparkDao()) }
+        }
+
         suspend fun hasSavedGuestProgress(context: Context): Boolean {
             val guest = forAccount(context, null)
             return guest.withTransaction { hasProgress(guest.numSparkDao()) }
@@ -466,7 +477,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             context: Context,
             deletedUid: String,
             eraseLocalData: Boolean = false,
-            overwriteExistingGuest: Boolean = false
+            overwriteExistingGuest: Boolean = false,
+            expectedGuest: String? = null
         ) = slotLock.withLock {
             if (deletedUid.isBlank()) return@withLock
             val account = ownedSlot(context, deletedUid) ?: return@withLock
@@ -483,6 +495,9 @@ abstract class NumSparkDatabase : RoomDatabase() {
                 return@withLock
             }
 
+            if (expectedGuest != null && guest.withTransaction { fingerprint(guest.numSparkDao()) } != expectedGuest) {
+                throw GuestChangedException()
+            }
             val guestAlreadyHasSave = guest.withTransaction { hasProgress(guest.numSparkDao()) }
             if (guestAlreadyHasSave && !overwriteExistingGuest) {
                 // Keep unrelated offline guest progress untouched in its own slot.
@@ -533,8 +548,9 @@ abstract class NumSparkDatabase : RoomDatabase() {
 
             guest.withTransaction {
                 val guestDao = guest.numSparkDao()
-                val expectedGuest = guestDao.getProfileOnce() ?: UserProfileEntity()
-                check(expectedGuest.ownerUid.isBlank())
+                if (expectedGuest != null && fingerprint(guestDao) != expectedGuest) throw GuestChangedException()
+                val reviewedGuest = guestDao.getProfileOnce() ?: UserProfileEntity()
+                check(reviewedGuest.ownerUid.isBlank())
                 check(overwriteExistingGuest || !hasProgress(guestDao))
                 check(guestDao.replaceAllDataAtomically(
                     profile = snapshot.profile,
@@ -550,7 +566,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
                     currencyEvents = snapshot.currencyEvents,
                     claimedRewardKeys = snapshot.claimedRewardKeys.filterNot { it.claimKey == PRIVATE_GUEST } +
                         ClaimedRewardKeyEntity(PRIVATE_GUEST),
-                    expectedProfile = expectedGuest
+                    expectedProfile = reviewedGuest
                 ))
             }
             account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
@@ -584,6 +600,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
         }
     }
 }
+
+internal class GuestChangedException : IllegalStateException("Guest progress changed. Review your local saves.")
 
 internal data class GuestReview(
     val targetUid: String,

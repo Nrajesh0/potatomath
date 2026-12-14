@@ -60,6 +60,29 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun conflictCanBeDeferredWithoutReplacingEitherSave() {
+        val deferred = mutableStateOf(false)
+        var writes = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        if (!deferred.value) com.example.ui.components.CloudBackupConflictDialog(
+                            com.example.cloud.CloudConflictSnapshot(
+                                com.example.cloud.UserCloudBackup(xp = 500L), UserProfileEntity(xp = 120)
+                            ), null, null, { writes++ }, { writes++ }, { deferred.value = true }
+                        ) else com.example.ui.SaveReviewNotice(true, false) { deferred.value = false }
+                    }
+                }
+            }
+            compose.onNodeWithTag("conflict_later").performScrollTo().performClick()
+            compose.onNodeWithText("Review saves").performClick()
+            compose.onNodeWithTag("dialog_backup_conflict").assertExists()
+            compose.runOnIdle { assertEquals(0, writes) }
+        }
+    }
+
+    @Test
     fun backupNoticeOffersRecoveryWithoutForcingSignOut() {
         val needsLogin = mutableStateOf(false)
         var actions = 0

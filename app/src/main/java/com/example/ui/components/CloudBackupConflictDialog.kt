@@ -62,7 +62,8 @@ fun CloudBackupConflictDialog(
     resolvingStrategy: CloudRestoreStrategy?,
     errorMessage: String?,
     onSignOut: () -> Unit,
-    onResolve: (CloudRestoreStrategy) -> Unit
+    onResolve: (CloudRestoreStrategy) -> Unit,
+    onLater: () -> Unit = {}
 ) {
     val palette = LocalNumSparkPalette.current
     val isBusy = resolvingStrategy != null
@@ -106,9 +107,9 @@ fun CloudBackupConflictDialog(
     }
 
     Dialog(
-        onDismissRequest = {},
+        onDismissRequest = { if (!isBusy) onLater() },
         properties = DialogProperties(
-            dismissOnBackPress = false,
+            dismissOnBackPress = !isBusy,
             dismissOnClickOutside = false,
             usePlatformDefaultWidth = false
         )
@@ -168,6 +169,11 @@ fun CloudBackupConflictDialog(
                     }
                 }
 
+                if (conflict.lastSyncMillis > 0) {
+                    val stamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
+                        java.text.DateFormat.SHORT).format(java.util.Date(conflict.lastSyncMillis))
+                    Text("Last backup on this phone · $stamp", style = MaterialTheme.typography.bodySmall)
+                }
                 // Side-by-side comparison cards
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -304,6 +310,12 @@ fun CloudBackupConflictDialog(
                             replacement = CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL
                         }
                     )
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onLater, enabled = !isBusy,
+                        modifier = Modifier.fillMaxWidth().testTag("conflict_later")
+                    ) { Text("Decide later · Keep playing here") }
+                    Text("Backup and purchases will pause until you review both saves.",
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     androidx.compose.material3.TextButton(
                         onClick = onSignOut,
                         enabled = !isBusy,

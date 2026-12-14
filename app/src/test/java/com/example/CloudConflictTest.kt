@@ -18,6 +18,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CloudConflictTest {
+    @Test fun onlyTheSameAccountsUnchangedCloudCanSkipTheOfflineChoice() {
+        val local = UserProfileEntity(ownerUid = "alice", xp = 150, localRevision = 8)
+        val cloud = UserCloudBackup(userId = "alice", xp = 100, syncVersion = 5)
+        fun safe(user: String, version: Long, revision: Long) =
+            com.example.cloud.onlyLocalProgressChanged(local, cloud, user, version, revision)
+        assertTrue(safe("alice", 5, 7))
+        assertFalse(safe("bob", 5, 7))
+        assertFalse(safe("alice", 4, 7))
+        assertFalse(safe("alice", 5, 8))
+        assertFalse(safe("alice", 5, -1))
+        assertFalse(com.example.cloud.onlyLocalProgressChanged(local, cloud.copy(userId = "bob"), "alice", 5, 7))
+    }
+
     @Test fun onlyMatchingServerRewardCanSkipDuelRestorePrompt() {
         val local=UserProfileEntity(ownerUid="a",xp=90)
         val cloud=UserCloudBackup(userId="a",syncVersion=6,xp=125,level=2,rivalBaseXp=90,rivalRewardVersion=6)

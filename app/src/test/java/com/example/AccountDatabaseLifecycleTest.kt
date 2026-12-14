@@ -68,6 +68,37 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun pendingDeletionSurvivesOtherAccountsAndLegacyMigration() = runBlocking {
+        context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE).edit()
+            .putString("uid", "alice").putBoolean("erase", true).commit()
+        DeletionRecovery.begin(context, "bob", erase = true, replace = false)
+        assertTrue(DeletionRecovery.pending(context, "alice"))
+        assertTrue(DeletionRecovery.pending(context, "bob"))
+        assertTrue(runCatching { DeletionRecovery.begin(context, "alice", false, true) }.isFailure)
+        DeletionRecovery.forgetUnconfirmed(context, "bob")
+        assertTrue(DeletionRecovery.pending(context, "alice"))
+        DeletionRecovery.accept(context, "alice")
+        assertTrue(DeletionRecovery.unresolved(context).isEmpty())
+    }
+
+    @Test
+    fun lateDeletionCannotOverwriteNewGuestProgress() = runBlocking {
+        val account = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        account.upsertProfile(UserProfileEntity(ownerUid = "alice", xp = 160))
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 30))
+        DeletionRecovery.begin(context, "alice", erase = false, replace = true)
+        guest.upsertProfile(UserProfileEntity(xp = 55))
+        val result = runCatching { DeletionRecovery.accept(context, "alice") }
+        assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        assertEquals(55, guest.getProfileOnce()!!.xp)
+        assertEquals(160, account.getProfileOnce()!!.xp)
+        DeletionRecovery.reviewGuest(context, replace = false)
+        assertEquals("alice", DeletionRecovery.finishConfirmed(context))
+        assertEquals(55, guest.getProfileOnce()!!.xp)
+    }
+
+    @Test
     fun interruptedDeletionWaitsForConfirmationAndRespectsTheSavedChoice() = runBlocking {
         val dao = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
         dao.upsertProfile(UserProfileEntity(ownerUid = "alice", xp = 280))

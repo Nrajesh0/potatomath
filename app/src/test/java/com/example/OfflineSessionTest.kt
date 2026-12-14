@@ -29,6 +29,19 @@ class OfflineSessionTest {
         assertEquals(MarkerDecision.Recheck, markerDecision("invalid", id, false, false))
     }
 
+    @Test fun rateLimitSurvivesListenerRestartAndManualTaps() {
+        val window = DeviceRetryWindow()
+        window.failed(1000, limited = true)
+        assertEquals(59000L, window.waitMillis(2000))
+        assertEquals(false, window.request(59999))
+        assertEquals(true, window.request(61000))
+        assertEquals(false, window.request(61001))
+        window.failed(62000, limited = false)
+        assertEquals(90000L, window.waitMillis(62000))
+        window.verified()
+        assertEquals(0L, window.waitMillis(62001))
+    }
+
     @Test fun retriesSlowDownAndStayBounded() {
         assertEquals(listOf(30000L, 90000L, 300000L, 900000L, 900000L), (0..4).map(::deviceRetryDelay))
     }

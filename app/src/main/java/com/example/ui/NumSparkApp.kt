@@ -268,6 +268,21 @@ internal fun NumSparkApp(
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var authNotice by remember { mutableStateOf<String?>(null) }
+    val failedEmailUid by com.example.cloud.verificationDeliveryFailure.collectAsStateWithLifecycle()
+    var emailAction by remember { mutableStateOf(false) }
+    var resendUntil by remember { mutableStateOf(0L) }
+    var verifyUntil by remember { mutableStateOf(0L) }
+    fun startEmailAction(send: Boolean): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (emailAction) return false
+        if (now < (if (send) resendUntil else verifyUntil)) {
+            authNotice = if (send) "Wait a moment before requesting another email." else "Please wait a few seconds before checking again."
+            return false
+        }
+        if (send) resendUntil = now + 30000 else verifyUntil = now + 3000
+        emailAction = true
+        return true
+    }
 
     val remoteConfigManager = remember { RemoteConfigManager() }
     val fetchedFlags by remoteConfigManager.flags.collectAsStateWithLifecycle()
@@ -295,6 +310,10 @@ internal fun NumSparkApp(
         }
     } else null
 
+    val firstSaveChecked by (cloudViewModel?.firstSaveChecked?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(true) })
+    val deletionUnknown by (cloudViewModel?.deletionUnknown?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(false) })
     val isCloudSyncing by (cloudViewModel?.isSyncing?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(false) })
     val isDeletingAccount by (cloudViewModel?.isDeletingAccount?.collectAsStateWithLifecycle()
@@ -354,27 +373,55 @@ internal fun NumSparkApp(
     }.collectAsStateWithLifecycle(initialValue = false)
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    val deferredSaves = remember { context.getSharedPreferences("deferred_saves", android.content.Context.MODE_PRIVATE) }
+    val reviewUid = currentUser?.uid.orEmpty()
+    var deferredVersion by remember(reviewUid) { mutableStateOf(deferredSaves.getLong(reviewUid, -1L)) }
+    fun deferUntil(version: Long) {
+        deferredVersion = version
+        if (version < 0) deferredSaves.edit().remove(reviewUid).apply()
+        else deferredSaves.edit().putLong(reviewUid, version).apply()
+    }
+    val reviewDeferred = pendingConflict?.cloudBackup?.syncVersion == deferredVersion
+    LaunchedEffect(pendingConflict, firstSaveChecked) {
+        if (firstSaveChecked && pendingConflict == null && deferredVersion >= 0) deferUntil(-1)
+    }
     val verified = deviceAccess == CloudAccess.Ready
-    val cloudReady = verified && internetAvailable
+    val cloudReady = verified && internetAvailable && !isDeletingAccount
     val onlineFeatures = cloudReady && !syncPending && !isDeletingAccount && pendingConflict == null &&
         pendingAccountSwitch == null && overspendConflict.isEmpty()
     val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
         storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
     )
-    val needsLogin = deviceAccess == CloudAccess.Reauthenticate
+    val needsLogin = deviceAccess == CloudAccess.Reauthenticate || deviceAccess == CloudAccess.SwitchRequired
     val backupNotice = when {
         currentUser == null || isCloudSyncing -> null
+        pendingConflict != null -> "Two saves found. Review them to resume backup."
+        deviceAccess == CloudAccess.SwitchRequired -> "Another device is active. Review the switch to back up here."
         needsLogin -> "Your progress is on this phone. Sign out and sign back in with this account to resume backups."
         !internetAvailable -> "Offline. Keep practising on this device. We’ll check for changes when you reconnect."
         !verified || syncPending -> "Cloud backup is paused. Your progress stays on this phone. We’ll retry automatically."
         else -> null
     }
+    var lastRetry by remember { mutableStateOf(-10000L) }
     val retryBackup: () -> Unit = {
+        val now = android.os.SystemClock.elapsedRealtime()
         when {
             !internetAvailable -> appViewModel.showToast("You’re offline. We’ll retry when you reconnect.")
             !verified -> retryDevice()
-            else -> cloudViewModel?.syncNow(silent = false)
+            pendingConflict != null -> {
+                cloudViewModel?.reviewSaves()
+                deferUntil(-1)
+            }
+            now - lastRetry < 5000L -> appViewModel.showToast("Please wait a few seconds before trying again.")
+            else -> {
+                lastRetry = now
+                cloudViewModel?.syncNow(silent = false)
+            }
         }
+    }
+    fun spend(action: () -> Unit) {
+        if (pendingConflict != null) appViewModel.showToast("Review your saves in Account before spending.")
+        else if (!isDeletingAccount) action()
     }
     var showBackupNotice by remember { mutableStateOf(false) }
     var dismissedBackupNotice by remember { mutableStateOf(false) }
@@ -621,7 +668,7 @@ internal fun NumSparkApp(
             currentUser?.uid?.takeIf { emailVerified == true && !isDeletingAccount },
             loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
                 currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
-            online = cloudReady,
+            online = onlineFeatures,
             equippedMascot = profile.equippedMascotId,
             refreshRewards = {
                 if (cloudReady) cloudViewModel?.let { account ->
@@ -890,10 +937,12 @@ internal fun NumSparkApp(
                                 mistakes.count { !it.mastered }
                             }
                             HomeScreen(
-                                backupStatus = if (showBackupNotice && !dismissedBackupNotice && waitingForBackup &&
+                                backupStatus = if (pendingConflict != null && reviewDeferred) {
+                                    { SaveReviewNotice(cloudReady, isCloudSyncing, retryBackup) }
+                                } else if (showBackupNotice && !dismissedBackupNotice && waitingForBackup &&
                                     internetAvailable && !showAppTour && pendingConflict == null && !isDeletingAccount) {
                                     {
-                                        OfflineNotice(needsLogin, isCloudSyncing,
+                                        OfflineNotice(needsLogin, isCloudSyncing, switchRequired = deviceAccess == CloudAccess.SwitchRequired,
                                             onAction = if (needsLogin) openAuth else retryBackup,
                                             dismiss = { dismissedBackupNotice = true })
                                     }
@@ -1278,10 +1327,10 @@ internal fun NumSparkApp(
                                 canLaunchThemeGuide = canLaunchThemeGuide,
                                 onOpenThemeGuide = appViewModel::openFrostThemeTour,
                                 onOpenAureliaBannerPreview = appViewModel::openAureliaPromoPreview,
-                                onBuyOrEquipMascot = appViewModel::buyOrEquipMascot,
-                                onBuyOrEquipReward = appViewModel::buyOrEquipReward,
-                                onBuyStreakFreeze = appViewModel::buyStreakFreeze,
-                                onBuyPrestigeStar = appViewModel::buyPrestigeStar,
+                                onBuyOrEquipMascot = { spend { appViewModel.buyOrEquipMascot(it) } },
+                                onBuyOrEquipReward = { spend { appViewModel.buyOrEquipReward(it) } },
+                                onBuyStreakFreeze = { spend { appViewModel.buyStreakFreeze() } },
+                                onBuyPrestigeStar = { spend { appViewModel.buyPrestigeStar() } },
                                 onUpdateDisplayName = appViewModel::updateDisplayName,
                                 onOpenStore = openStore,
                                 onOpenSettings = openSettings
@@ -1293,10 +1342,10 @@ internal fun NumSparkApp(
                                 profile = profile,
                                 unlockedRewardIds = unlockedRewards,
                                 todayEpochDay = today,
-                                onBuyOrEquipMascot = appViewModel::buyOrEquipMascot,
-                                onBuyOrEquipReward = appViewModel::buyOrEquipReward,
-                                onBuyStreakFreeze = appViewModel::buyStreakFreeze,
-                                onBuyPrestigeStar = appViewModel::buyPrestigeStar,
+                                onBuyOrEquipMascot = { spend { appViewModel.buyOrEquipMascot(it) } },
+                                onBuyOrEquipReward = { spend { appViewModel.buyOrEquipReward(it) } },
+                                onBuyStreakFreeze = { spend { appViewModel.buyStreakFreeze() } },
+                                onBuyPrestigeStar = { spend { appViewModel.buyPrestigeStar() } },
                                 onOpenStudio = {
                                     navController.popBackStack()
                                     navigateTab(ROUTE_VAULT)
@@ -1340,6 +1389,7 @@ internal fun NumSparkApp(
                                 onRedeemCode = appViewModel::redeemCode,
                                 backupPending = !verified || syncPending || syncedRevision != profile.localRevision,
                                 backupNotice = backupNotice,
+                                reviewSaves = pendingConflict != null,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 emailVerified = emailVerified,
@@ -1390,7 +1440,10 @@ internal fun NumSparkApp(
                                 isDeletingAccount = isDeletingAccount,
                                 emailVerified = emailVerified,
                                 authError = authError,
-                                authNotice = authNotice,
+                                authNotice = authNotice ?: if (currentUser != null && failedEmailUid == currentUser.uid && emailVerified != true)
+                                    "We couldn’t send the verification link. Tap Resend Email to try again." else null,
+                                emailBusy = emailAction,
+                                deletionCheck = { GuestDeletionCheck() },
                                 lastSyncLabel = lastSyncLabel,
                                 hasSavedGuestProgress = hasSavedGuestProgress,
                                 onRetryGuestCheck = if (guestCheckFailed) ({
@@ -1415,11 +1468,10 @@ internal fun NumSparkApp(
                                         onAuthError = { err ->
                                             isSigningIn = false
                                             authError = err
-                                            appViewModel.showToast(err)
                                         },
                                         onAuthCancelled = {
                                             isSigningIn = false
-                                            appViewModel.showToast("Google sign-in didn’t finish. You’re still in Guest mode.")
+                                            authNotice = "Sign-in cancelled. You’re still playing as Guest."
                                         }
                                     )
                                 },
@@ -1456,8 +1508,7 @@ internal fun NumSparkApp(
                                         onAuthSuccess = {
                                             isSigningIn = false
                                             authError = null
-                                            authNotice = "Verification link sent to your email. Confirm it to secure your account."
-                                            appViewModel.showToast("Account created — verification email sent")
+                                            authNotice = null
                                         },
                                         onAuthError = { err ->
                                             isSigningIn = false
@@ -1465,50 +1516,56 @@ internal fun NumSparkApp(
                                         }
                                     )
                                 },
-                                onPasswordReset = { emailInput ->
+                                onPasswordReset = reset@{ emailInput ->
+                                    if (!startEmailAction(true)) return@reset
                                     authError = null
                                     authNotice = null
                                     sendEmailPasswordReset(
                                         email = emailInput,
                                         scope = appScope,
                                         onSuccess = { msg ->
+                                            emailAction = false
                                             authNotice = msg
-                                            appViewModel.showToast("Password reset link sent")
                                         },
                                         onError = { err ->
+                                            emailAction = false
                                             authError = err
                                         }
                                     )
                                 },
-                                onResendVerificationEmail = {
+                                onResendVerificationEmail = resend@{
+                                    if (!startEmailAction(true)) return@resend
                                     authError = null
                                     authNotice = null
                                     sendEmailVerificationLink(
                                         scope = appScope,
                                         onSuccess = { msg ->
+                                            emailAction = false
                                             authNotice = msg
-                                            appViewModel.showToast("Verification email sent")
                                         },
                                         onError = { err ->
+                                            emailAction = false
                                             authError = err
                                         }
                                     )
                                 },
-                                onRefreshEmailVerification = {
+                                onRefreshEmailVerification = verify@{
+                                    if (!startEmailAction(false)) return@verify
                                     authError = null
                                     authNotice = null
                                     refreshEmailVerificationStatus(
                                         scope = appScope,
                                         onResult = { verified ->
-                                            cloudViewModel?.refreshEmailVerification(force = true)
+                                            emailAction = false
+                                            cloudViewModel?.acceptEmailCheck(verified)
                                             if (verified) {
                                                 authNotice = "Your email address is verified."
-                                                appViewModel.showToast("Email verified!")
                                             } else {
                                                 authNotice = "Email is not verified yet. Open the link in your inbox, then tap again."
                                             }
                                         },
                                         onError = { err ->
+                                            emailAction = false
                                             authError = err
                                         }
                                     )
@@ -1519,6 +1576,8 @@ internal fun NumSparkApp(
                                 },
                                 onSyncNow = retryBackup,
                                 cloudReady = cloudReady,
+                                reviewSaves = pendingConflict != null,
+                                switchRequired = deviceAccess == CloudAccess.SwitchRequired,
                                 backupPending = needsBackup,
                                 hasPreviewRewards = com.example.BuildConfig.DEVELOPER_FEATURES &&
                                     unlockedRewards.any { GameCatalog.isPreviewMascot(it) },
@@ -1541,7 +1600,7 @@ internal fun NumSparkApp(
                                     )
                                 },
                                 onDeleteCloudAccount = { eraseLocal, replaceGuest ->
-                                    if (cloudReady) cloudViewModel?.deleteAccountAndCloudData(
+                                    if (cloudReady && pendingConflict == null) cloudViewModel?.deleteAccountAndCloudData(
                                         eraseLocalData = eraseLocal,
                                         overwriteExistingGuest = replaceGuest,
                                         onDeleted = { _ ->
@@ -1557,7 +1616,6 @@ internal fun NumSparkApp(
                                         },
                                         onError = { err ->
                                             authError = err
-                                            appViewModel.showToast(err)
                                         }
                                     )
                                 },
@@ -1717,7 +1775,16 @@ internal fun NumSparkApp(
 
             // Full-Screen Modern Mascot-Guided Onboarding Tour (shown only after Room emits profile)
             val currentLoaded = loadedProfile
-            if (currentLoaded != null && !currentLoaded.onboardingCompleted && !isCloudSyncing && pendingConflict == null) {
+            val waitingForRestore = currentUser != null && currentLoaded?.onboardingCompleted == false &&
+                !firstSaveChecked && pendingConflict == null
+            if (deletionUnknown || waitingForRestore) {
+                RestoreProgressDialog(deletionUnknown, internetAvailable, isCloudSyncing && !deletionUnknown,
+                    retry = {
+                        if (deletionUnknown) (context as? android.app.Activity)?.recreate()
+                        else retryBackup()
+                    },
+                    guest = { signOutGoogleAccount(credentialManager, appScope) })
+            } else if (currentLoaded != null && !currentLoaded.onboardingCompleted && !isCloudSyncing && pendingConflict == null) {
                 OnboardingTourScreen(
                     profile = currentLoaded,
                     onComplete = appViewModel::completeOnboarding
@@ -1816,13 +1883,14 @@ internal fun NumSparkApp(
 
             // Cloud & Local Progress Merge Conflict Dialog
             val activeConflict = pendingConflict
-            if (activeConflict != null && cloudReady && !isFullScreenRoute) {
+            if (activeConflict != null && !reviewDeferred && cloudReady && !isFullScreenRoute) {
                 CloudBackupConflictDialog(
                     conflict = activeConflict,
                     resolvingStrategy = resolvingConflictStrategy,
+                    onLater = { deferUntil(activeConflict.cloudBackup.syncVersion) },
                     errorMessage = conflictResolveError,
                     onSignOut = { signOutGoogleAccount(credentialManager, appScope) },
-                    onResolve = { strategy -> cloudViewModel?.resolveConflict(strategy) }
+                    onResolve = { strategy -> if (!isCloudSyncing) cloudViewModel?.resolveConflict(strategy) }
                 )
             }
 

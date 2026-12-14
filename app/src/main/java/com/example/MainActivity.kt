@@ -56,20 +56,48 @@ class MainActivity : ComponentActivity() {
         setContent {
             var ready by remember { mutableStateOf(false) }
             var failed by remember { mutableStateOf(false) }
-            LaunchedEffect(failed) {
+            var guestChanged by remember { mutableStateOf(false) }
+            var replacement by remember { mutableStateOf<Boolean?>(null) }
+            LaunchedEffect(failed, replacement) {
                 if (!failed) {
                     try {
-                        val deleted = AccountRequests.serial { DeletionRecovery.finishConfirmed(applicationContext) }
-                        if (deleted != null && Firebase.auth.currentUser?.uid == deleted) Firebase.auth.signOut()
+                        AccountRequests.serial {
+                            replacement?.let { DeletionRecovery.reviewGuest(applicationContext, it) }
+                            while (true) {
+                                val deleted = DeletionRecovery.finishConfirmed(applicationContext) ?: break
+                                if (Firebase.auth.currentUser?.uid == deleted) Firebase.auth.signOut()
+                            }
+                        }
                         ready = true
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
+                    } catch (_: com.example.data.local.GuestChangedException) {
+                        guestChanged = true
+                        failed = true
                     } catch (_: Exception) {
                         failed = true
                     }
                 }
             }
-            if (failed) {
+            if (failed && guestChanged) {
+                com.example.ui.theme.NumSparkTheme {
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = {},
+                        title = { androidx.compose.material3.Text("Guest progress changed") },
+                        text = { androidx.compose.material3.Text("Cloud deletion was accepted. Choose which save to keep on this phone. The other save will be erased permanently.") },
+                        confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                            replacement = false
+                            guestChanged = false
+                            failed = false
+                        }) { androidx.compose.material3.Text("Keep current Guest save") } },
+                        dismissButton = { androidx.compose.material3.TextButton(onClick = {
+                            replacement = true
+                            guestChanged = false
+                            failed = false
+                        }) { androidx.compose.material3.Text("Replace Guest with account save") } }
+                    )
+                }
+            } else if (failed) {
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = {},
                     text = { androidx.compose.material3.Text("Local account cleanup could not finish. Check available storage and retry.") },

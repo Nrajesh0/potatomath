@@ -39,7 +39,7 @@ internal object DeviceSession {
 
     fun erase(context: Context, uid: String) {
         check(store(context).edit().remove("key:$uid").remove("generation:$uid")
-            .remove("login:$uid").commit())
+            .remove("login:$uid").remove("review:$uid").commit())
     }
 
     // Separate installation secrets per account. Persist before submitting, so
@@ -53,6 +53,9 @@ internal object DeviceSession {
         return secret
     }
 
+    fun needsReview(uid: String) = prefs.getBoolean("review:$uid", false)
+    fun reviewed(uid: String) { prefs.edit().remove("review:$uid").apply() }
+
     fun forget(uid: String) {
         prefs.edit().remove("generation:$uid").remove("login:$uid").apply()
     }
@@ -64,18 +67,22 @@ internal object DeviceSession {
         prefs.getString("generation:$uid", null)?.let { DeviceAccess.Active(it) }
     }
 
-    suspend fun claim(uid: String, confirm: String? = null, resume: Boolean = false): DeviceAccess {
+    suspend fun claim(uid: String, confirm: String? = null, resume: Boolean = false, onReceipt: ((String) -> Unit)? = null): DeviceAccess {
         val user = Firebase.auth.currentUser
         check(user != null && user.uid == uid)
-        val result = deviceAccess(WorkerApiClient.callFunction(
+        val response = WorkerApiClient.callFunction(
             baseUrl = context.getString(R.string.cloud_worker_base_url),
             functionName = "claimDevice",
             expectedUid = uid,
-            payload = mapOf("confirmGeneration" to confirm, "resume" to resume)
-        ))
+            payload = mapOf("confirmGeneration" to confirm, "resume" to resume, "deletionReceipt" to (onReceipt != null))
+        )
+        val result = deviceAccess(response)
+        (response["receipt"] as? String)?.takeIf { it.length == 115 }?.let { onReceipt?.invoke(it) }
         if (result is DeviceAccess.Active) withContext(Dispatchers.IO) {
             check(Firebase.auth.currentUser?.uid == uid)
-            check(prefs.edit().putString("generation:$uid", result.generation)
+            val edit = prefs.edit()
+            if (!resume) edit.putBoolean("review:$uid", true)
+            check(edit.putString("generation:$uid", result.generation)
                 .putLong("login:$uid", user.metadata?.lastSignInTimestamp ?: 0L).commit())
         }
         return result

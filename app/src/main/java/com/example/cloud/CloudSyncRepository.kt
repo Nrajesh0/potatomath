@@ -96,7 +96,8 @@ data class PlayReconcileSummary(
 
 data class CloudConflictSnapshot(
     val cloudBackup: UserCloudBackup,
-    val localProfile: UserProfileEntity
+    val localProfile: UserProfileEntity,
+    val lastSyncMillis: Long = 0L
 )
 
 class ReauthRequiredForDeleteException(
@@ -150,6 +151,11 @@ internal fun isSameProgressSnapshot(local: UserProfileEntity, cloud: UserCloudBa
 
 internal data class SignInInspection(val version: Long, val conflict: CloudConflictSnapshot?)
 
+internal fun onlyLocalProgressChanged(local: UserProfileEntity, cloud: UserCloudBackup?, uid: String,
+                                      savedVersion: Long, savedRevision: Long): Boolean =
+    uid.isNotBlank() && local.ownerUid == uid && cloud?.userId == uid && savedVersion > 0 &&
+        cloud.syncVersion == savedVersion && savedRevision >= 0 && local.localRevision > savedRevision
+
 internal fun inspectProgress(local: UserProfileEntity, cloud: UserCloudBackup?, hasPending: Boolean): SignInInspection {
     if (cloud == null) return SignInInspection(0, null)
     val hasCloud = cloud.totalSolved > 0 || cloud.xp > 0 || cloud.bestStreak > 0 ||
@@ -188,6 +194,17 @@ class CloudSyncRepository(
         workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url),
         appContext = context.applicationContext
     )
+
+    private val checkpoints get() = appContext?.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE)
+    private fun recordCheckpoint(snapshot: SubcollectionSyncSnapshot) {
+        checkpoints?.edit()?.putLong("cloud:${snapshot.uid}", snapshot.cloudSyncVersion)
+            ?.putLong("local:${snapshot.uid}", snapshot.localRevision)
+            ?.putLong("time:${snapshot.uid}", System.currentTimeMillis())?.apply()
+    }
+
+    suspend fun deletionPending(): Boolean = appContext?.let { context ->
+        accountUid?.let { DeletionRecovery.pending(context, it) }
+    } == true
 
     private fun requireUserId(): String {
         val uid = auth.currentUser?.uid
@@ -410,8 +427,13 @@ class CloudSyncRepository(
     }
 
     internal suspend fun inspectSignIn(): Result<SignInInspection> = checkCloudBackup().map { cloud ->
-        inspectProgress(localDao.getProfileOnce() ?: UserProfileEntity(), cloud,
-            localDao.getPendingCurrencyEventsOnce().isNotEmpty())
+        val local = localDao.getProfileOnce() ?: UserProfileEntity()
+        val uid = requireUserId()
+        val saved = checkpoints
+        val inspection = inspectProgress(local, cloud, localDao.getPendingCurrencyEventsOnce().isNotEmpty())
+        if (onlyLocalProgressChanged(local, cloud, uid, saved?.getLong("cloud:$uid", -1) ?: -1,
+                saved?.getLong("local:$uid", -1) ?: -1)) inspection.copy(conflict = null)
+        else inspection.copy(conflict = inspection.conflict?.copy(lastSyncMillis = saved?.getLong("time:$uid", 0) ?: 0))
     }
 
     suspend fun pushIncrementalBackupIfInSync(forceRefresh: Boolean = false): Result<CloudSyncSummary> {
@@ -768,6 +790,7 @@ class CloudSyncRepository(
                 null
             }
 
+            cachedSyncSnapshot?.let(::recordCheckpoint)
             if (stagedSnapshotId != null) pruneInactiveBackupSnapshot(userDocRef, stagedSnapshotId)
 
             Result.success(
@@ -1186,6 +1209,7 @@ class CloudSyncRepository(
 
             val walletCheck = requireNotNull(preCheckedWallet)
             cachedSyncSnapshot = loadedCloudBaseline
+            recordCheckpoint(loadedCloudBaseline)
             Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),
@@ -1448,17 +1472,19 @@ class CloudSyncRepository(
             val uid = requireUserId()
             // Reauthentication can change Firebase auth_time. Only the already
             // active installation may renew it without a new transfer prompt.
+            var ticket: String? = null
             if (appContext != null) {
-                check(DeviceSession.claim(uid, resume = true) is DeviceAccess.Active) {
+                check(DeviceSession.claim(uid, resume = true, onReceipt = { ticket = it }) is DeviceAccess.Active) {
                     "This device is no longer active. Sign in again before deleting your account."
                 }
-                DeletionRecovery.begin(appContext, uid, eraseLocalData, overwriteExistingGuest)
+                DeletionRecovery.begin(appContext, uid, eraseLocalData, overwriteExistingGuest, ticket)
             }
             // The Worker persists a cleanup job before confirming a continuation.
             // Complete the local choice even for large backups that need several cron runs.
             val res = WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
                 functionName = "deleteUserAccountData",
+                payload = mapOf("receipt" to ticket),
                 auth = auth,
                 expectedUid = accountUid
             )

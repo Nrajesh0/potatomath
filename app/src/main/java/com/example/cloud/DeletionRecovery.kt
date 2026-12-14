@@ -1,56 +1,108 @@
 package com.example.cloud
 
 import android.content.Context
+import android.content.SharedPreferences
 import com.example.data.local.NumSparkDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-/** Only one deletion can run on the device at a time (AccountRequests.serial).
- * Never infer acceptance from a missing profile, expired login or network failure. */
+/** Mutations run under AccountRequests.serial. Only positive acknowledgement authorizes cleanup. */
 internal object DeletionRecovery {
-    private fun store(context: Context) =
-        context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE)
+    private fun store(context: Context): SharedPreferences {
+        val prefs = context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE)
+        val old = prefs.getString("uid", null) ?: return prefs
+        // Migrate the original one-record journal without losing an interrupted decision.
+        check(prefs.edit().putString("op:$old", "legacy")
+            .putBoolean("erase:$old", prefs.getBoolean("erase", false))
+            .putBoolean("replace:$old", prefs.getBoolean("replace", false))
+            .putBoolean("accepted:$old", prefs.getBoolean("accepted", false))
+            .remove("uid").remove("erase").remove("replace").remove("accepted").commit())
+        return prefs
+    }
 
-    suspend fun begin(context: Context, uid: String, erase: Boolean, replace: Boolean) =
+    suspend fun begin(context: Context, uid: String, erase: Boolean, replace: Boolean, receipt: String? = null) =
         withContext(Dispatchers.IO) {
             val prefs = store(context)
-            check(!prefs.getBoolean("accepted", false)) { "Restart to finish local cleanup first." }
-            check(prefs.edit().clear().putString("uid", uid)
-                .putBoolean("erase", erase).putBoolean("replace", replace && !erase).commit()) {
-                "Could not save your deletion choice. Free some storage and retry."
-            }
+            check(!prefs.contains("op:$uid")) { "Check the previous deletion request first." }
+            val guest = if (erase) null else NumSparkDatabase.guestFingerprint(context)
+            check(prefs.edit().putString("op:$uid", receipt ?: java.util.UUID.randomUUID().toString())
+                .putString("guest:$uid", guest).putBoolean("erase:$uid", erase)
+                .putBoolean("replace:$uid", replace && !erase).commit())
         }
+
+    private fun clear(prefs: SharedPreferences, uid: String) {
+        val edit = prefs.edit()
+        for (field in listOf("op", "accepted", "guest", "erase", "replace")) edit.remove("$field:$uid")
+        check(edit.commit())
+    }
 
     suspend fun forgetUnconfirmed(context: Context, uid: String) = withContext(Dispatchers.IO) {
         val prefs = store(context)
-        if (prefs.getString("uid", null) == uid && !prefs.getBoolean("accepted", false)) {
-            // A failed best-effort discard must not mask a reauthentication request.
-            prefs.edit().clear().apply()
-        }
+        if (!prefs.getBoolean("accepted:$uid", false)) clear(prefs, uid)
     }
 
     suspend fun pending(context: Context, uid: String): Boolean = withContext(Dispatchers.IO) {
-        store(context).getString("uid", null) == uid
+        store(context).contains("op:$uid")
+    }
+
+    suspend fun receipt(context: Context, uid: String): String? = withContext(Dispatchers.IO) {
+        store(context).getString("op:$uid", null)?.takeIf { it.length == 115 }
     }
 
     suspend fun accept(context: Context, uid: String) = withContext(NonCancellable + Dispatchers.IO) {
         val prefs = store(context)
-        check(prefs.getString("uid", null) == uid)
-        check(prefs.edit().putBoolean("accepted", true).commit())
-        finishConfirmed(context)
+        check(prefs.contains("op:$uid"))
+        check(prefs.edit().putBoolean("accepted:$uid", true).commit())
+        finish(context, prefs, uid)
     }
 
-    // Called before opening the first database after a process restart.
-    suspend fun finishConfirmed(context: Context): String? = withContext(NonCancellable + Dispatchers.IO) {
-        val prefs = store(context)
-        if (!prefs.getBoolean("accepted", false)) return@withContext null
-        val uid = requireNotNull(prefs.getString("uid", null))
+    private suspend fun finish(context: Context, prefs: SharedPreferences, uid: String) {
         NumSparkDatabase.handleDeletedCloudAccount(
-            context, uid, prefs.getBoolean("erase", false), prefs.getBoolean("replace", false)
+            context, uid, prefs.getBoolean("erase:$uid", false), prefs.getBoolean("replace:$uid", false),
+            expectedGuest = prefs.getString("guest:$uid", null)
         )
         DeviceSession.erase(context, uid)
-        check(prefs.edit().clear().commit())
+        context.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE).edit()
+            .remove("cloud:$uid").remove("local:$uid").remove("time:$uid").apply()
+        context.getSharedPreferences("deferred_saves", Context.MODE_PRIVATE).edit().remove(uid).apply()
+        clear(prefs, uid)
+    }
+
+    suspend fun finishConfirmed(context: Context): String? = withContext(NonCancellable + Dispatchers.IO) {
+        val prefs = store(context)
+        val uid = prefs.all.keys.firstOrNull { it.startsWith("accepted:") && prefs.getBoolean(it, false) }
+            ?.removePrefix("accepted:") ?: return@withContext null
+        finish(context, prefs, uid)
         uid
+    }
+
+    suspend fun reviewGuest(context: Context, replace: Boolean) = withContext(Dispatchers.IO) {
+        val prefs = store(context)
+        val uid = prefs.all.keys.first { it.startsWith("accepted:") && prefs.getBoolean(it, false) }
+            .removePrefix("accepted:")
+        check(prefs.edit().putBoolean("erase:$uid", !replace).putBoolean("replace:$uid", replace)
+            .putString("guest:$uid", NumSparkDatabase.guestFingerprint(context)).commit())
+    }
+
+    suspend fun unresolved(context: Context): List<String> = withContext(Dispatchers.IO) {
+        store(context).all.keys.filter { it.startsWith("op:") }.map { it.removePrefix("op:") }
+    }
+
+    suspend fun confirmReceipt(context: Context, uid: String, deferCleanup: Boolean = false): Boolean {
+        val ticket = receipt(context, uid) ?: return false
+        val accepted = try {
+            WorkerApiClient.deletionAccepted(context.getString(com.example.R.string.cloud_worker_base_url), uid, ticket)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (_: Exception) { false }
+        if (!accepted) return false
+        return AccountRequests.serial {
+            if (receipt(context, uid) != ticket) return@serial false
+            if (deferCleanup) withContext(Dispatchers.IO) {
+                check(store(context).edit().putBoolean("accepted:$uid", true).commit())
+            } else accept(context, uid)
+            true
+        }
     }
 }

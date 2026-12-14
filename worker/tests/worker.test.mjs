@@ -1728,3 +1728,17 @@ test("Rivals shows profile first names and equipped companions only after accept
   await call(bob,"block",{code:"123456",linkId:accepted.friends[0].linkId});
   assert.deepEqual((await call(alice)).friends,[]);
 });
+
+test("lost deletion response has a scoped receipt which never authorizes a mutation", async () => {
+  const db = memoryFirestore({"users/a": {xp: 17}});
+  const ticket = await workerMod.issueReceipt("test-key","a");
+  const check = (uid, value) => workerMod.deletionAccepted(db,"test-key",uid,value);
+  assert.equal(await check("a", ticket), false);
+  await workerMod.handleDeleteUserAccountData(db, "a", Math.floor(Date.now()/1000), ticket);
+  assert.equal(await check("a", ticket), true);
+  assert.equal(await check("b", ticket), false);
+  assert.equal(await check("a", ticket.slice(0,-1)+"!"), false);
+  assert.equal(await check("a", await workerMod.issueReceipt("test-key","a")), false);
+  db.docs.delete("account_deletion_jobs/a");
+  assert.equal(await check("a", ticket), false);
+});
