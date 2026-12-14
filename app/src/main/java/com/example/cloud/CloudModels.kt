@@ -105,6 +105,9 @@ data class UserCloudBackup(
     val surfaceThemeId: String = "light_paper",
     val accentColorId: String = "accent_indigo",
     val soundPackId: String = "crystal",
+    // Read-only server markers. Never include these in client writes.
+    val rivalBaseXp: Long = -1L,
+    val rivalRewardVersion: Long = -1L,
     val syncVersion: Long = 1L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null

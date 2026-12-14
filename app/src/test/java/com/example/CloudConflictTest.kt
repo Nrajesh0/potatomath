@@ -18,6 +18,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CloudConflictTest {
+    @Test fun onlyMatchingServerRewardCanSkipDuelRestorePrompt() {
+        val local=UserProfileEntity(ownerUid="a",xp=90)
+        val cloud=UserCloudBackup(userId="a",syncVersion=6,xp=125,level=2,rivalBaseXp=90,rivalRewardVersion=6)
+        assertNull(inspectProgress(local,cloud,false).conflict)
+        assertNotNull(inspectProgress(local,cloud,true).conflict)
+        assertNotNull(inspectProgress(local.copy(totalSolved=5),cloud,false).conflict)
+        assertNotNull(inspectProgress(local.copy(xp=95),cloud,false).conflict)
+        assertNotNull(inspectProgress(local,cloud.copy(syncVersion=7),false).conflict)
+        assertNotNull(inspectProgress(local,cloud.copy(userId="b"),false).conflict)
+    }
+
     @Test fun missingOrIncompleteDeviceResponsesNeverOpenTheSave() {
         assertEquals(DeviceAccess.Retry, deviceAccess(emptyMap()))
         assertEquals(DeviceAccess.Retry, deviceAccess(mapOf("status" to "active")))

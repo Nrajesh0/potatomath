@@ -2,9 +2,9 @@ import { ApiError } from "./googleAuth";
 import type { DocData } from "./firestoreRest";
 
 export type Settings = { mode: string; level: string; seconds: number; format: string };
-export type Invitation = Settings & {id: string; from: number; expires: number; joined: boolean; ready: number[]; sessions: string[]};
+export type Invitation = Settings & {id: string; from: number; expires: number; joined: boolean; ready: number[]; sessions: string[]; rewardClients?:boolean[]};
 type Run = { score: number; answers: number[]; last: number };
-export type Match = Settings & { id: string; seed: number; start: number; end: number; runs: Run[]; left: number };
+export type Match = Settings & { id: string; seed: number; start: number; end: number; runs: Run[]; left: number; rewards?:boolean; awards?:{xp:number;coins:number;reason:string}[] };
 
 export function invalid(message = "This request has changed. Refresh and try again."): never {
   throw new ApiError("failed-precondition", message);
@@ -84,6 +84,7 @@ export function summary(g: Match, side: number) {
   const me=g.runs[side], peer=g.runs[1-side];
   return { ...settings({...g}), id:g.id, score:me.score, rival:peer.score, index:me.answers.length,
     correct: (me.score + me.answers.length*(g.format==="Accuracy"?3:1))/(g.format==="Accuracy"?5:3),
+    rewardRound:g.rewards===true, ...(g.awards?.[side]??{}),
     left:g.left===-1?"":g.left===side?"you":"friend", endedAt:g.end };
 }
 

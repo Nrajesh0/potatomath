@@ -1147,11 +1147,11 @@ test("Rivals fails closed even when a roster remains configured", async () => {
   }
   assert.equal((await rivals(null, roster(privateConfig), "unlisted", {})).result.enabled,false);
 });
-function privateRoom() {
+function privateRoom(rewards=false) {
   const db = memoryFirestore({ ["users/"+alice]:{}, ["users/"+bob]:{},
     ["device_sessions/"+alice]:{generation:"1"}, ["device_sessions/"+bob]:{generation:"2"} });
   const ids = roster(privateConfig);
-  const call = async (uid,action="state",extra={}) => (await rivals(db,ids,uid,{action,...extra})).result;
+  const call = async (uid,action="state",extra={}) => (await rivals(db,ids,uid,{action,...extra},rewards)).result;
   let linkId;
   const invite = () => call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"});
   const connect = async () => {
@@ -1540,4 +1540,57 @@ test("Closing midweek only permits final settlement during the following week",(
   assert.equal(workerMod.finishingClosedWeek(env,cups.start(week+1)),true);
   assert.equal(workerMod.finishingClosedWeek(env,cups.start(week+2)),false);
   assert.equal(workerMod.finishingClosedWeek({},cups.start(week+1)),false);
+});
+
+test("Private Rivals pays both accounts once, caps rematches and tracks distinct UTC days",async t=>{
+  let now=Date.parse("2026-12-14T06:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  const {db,call,connect,invite}=privateRoom(true);
+  db.docs.set("users/"+alice,{xp:90,level:1,backupSnapshotId:"s",backupSnapshotVersion:4,syncVersion:4});
+  await connect();
+  const play=async (mode="win")=>{
+    const {id}=await invite();
+    await call(bob,"join",{id});
+    await call(alice,"ready",{id,rewardVersion:1});
+    await call(bob,"ready",{id,rewardVersion:mode==="old"?0:1});
+    now+=6500;
+    const q=(await call(alice)).questions;
+    const answers=q.map(x=>x.question.split(" + ").map(Number).reduce((a,b)=>a+b));
+    await call(alice,"answer",{id,index:0,answers});
+    await call(bob,"answer",{id,index:0,answers:answers.slice(0,mode==="idle"?1:mode==="draw"?4:3)});
+    if(mode==="leave") await call(alice,"leave",{id});
+    now+=61000;
+    if(mode==="win"){
+      db.failBeforeCommit=true;
+      await assert.rejects(call(bob));
+      assert.equal(db.docs.has("users/"+alice+"/currency_events/rival_"+id),false);
+    }
+    const b=await call(bob,"state",{rewardVersion:1});
+    const a=await call(alice,"state",{rewardVersion:1});
+    assert.equal((await call(alice)).xp,a.xp);
+    assert.equal((await call(bob,"history")).history[0].coins,b.coins);
+    return {a,b};
+  };
+  assert.equal((await play("old")).a.xp,undefined);
+  assert.equal((await play("leave")).a.reason,"left");
+  assert.equal((await play("idle")).a.reason,"practice");
+  assert.equal(db.docs.get("users/"+alice).xp,90);
+  const {a,b}=await play();
+  assert.deepEqual([a.xp,a.coins,b.xp,b.coins,a.rewardCount,b.rewardDays],[35,20,30,20,1,1]);
+  assert.equal(db.docs.get("users/"+alice).level,2);
+  assert.equal(db.docs.get("users/"+alice).backupSnapshotVersion,5);
+  assert.equal((await play("draw")).b.xp,10);
+  assert.equal((await play()).a.xp,15);
+  assert.equal((await play()).a.reason,"limit");
+  assert.equal(db.docs.get("users/"+alice).xp,150);
+  assert.equal(db.docs.get("users/"+alice).earnedCoins,30);
+  assert.equal(db.docs.get("users/"+bob).earnedCoins,30);
+  assert.equal(db.docs.get("users/"+alice).rivalBaseXp,90);
+  now+=86400000;
+  assert.equal((await play()).a.rewardDays,2);
+  now+=86400000;
+  assert.equal((await play()).b.rewardDays,3);
+  now+=5*86400000;
+  assert.equal((await play()).a.rewardDays,1);
+  assert.ok(![...db.docs.keys()].some(k=>k.includes("weekly_leaderboard") || k.includes("potato_groups")));
 });

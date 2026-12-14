@@ -35,7 +35,7 @@ internal fun Context.canNotifyRivals(): Boolean {
 internal const val INVITE_NOTIFICATION = 8437
 
 internal suspend fun Context.rivalCall(uid: String, payload: Map<String, Any?>) =
-    WorkerApiClient.callFunction(getString(R.string.cloud_worker_base_url), "rivals", payload + ("protocol" to 2), expectedUid = uid)
+    WorkerApiClient.callFunction(getString(R.string.cloud_worker_base_url), "rivals", payload + mapOf("protocol" to 2, "rewardVersion" to 1), expectedUid = uid)
 
 class RivalMessages : FirebaseMessagingService() {
     override fun onNewToken(token: String) {

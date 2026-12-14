@@ -1,1 +1,1 @@
-Routine cloud sync now runs quietly at startup. Manual sync confirmations and important account alerts remain visible. The weekly leaderboard is closed for now. Your local progress stays available.
+Routine cloud sync now runs quietly at startup. Manual sync confirmations and important account alerts remain visible. The weekly leaderboard is closed for now. Your local progress stays available. Private Rivals testers can earn daily duel rewards and a shared weekly badge.

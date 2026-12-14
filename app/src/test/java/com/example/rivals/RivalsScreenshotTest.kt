@@ -28,6 +28,7 @@ class RivalsScreenshotTest {
 
     private val friend = "654321"
     private val lobby = mapOf(
+        "rewards" to true, "rewardCount" to 1, "rewardDays" to 2,
         "enabled" to true, "code" to "123456", "alerts" to true,
         "friends" to listOf(mapOf("code" to friend,"status" to "friend"))
     )
@@ -46,7 +47,7 @@ class RivalsScreenshotTest {
     @Test fun invitation() = render(Scene("05-invitation", duel, "invited", seconds = 72))
     @Test fun countdown() = render(Scene("06-countdown", duel, "countdown", seconds = 4))
     @Test fun duelScreen() = render(Scene("07-duel", duel, "playing", seconds = 36))
-    @Test fun results() = render(Scene("08-results", duel, "result"))
+    @Test fun results() = render(Scene("08-results", duel + mapOf("reason" to "earned","xp" to 35,"coins" to 20), "result"))
     @Test fun emptyLobby() = render(Scene("09-no-friends", lobby + ("friends" to emptyList<Map<String,String>>())))
     @Test fun waiting() = render(Scene("10-waiting", duel, "waiting", seconds = 64))
     @Test fun readiness() = render(Scene("12-ready", duel, "ready", seconds = 22))
@@ -72,6 +73,8 @@ class RivalsScreenshotTest {
         ui.waitForIdle()
         if (scene.name == "03-request") ui.onNodeWithText("Accept request").assertIsDisplayed()
         if (scene.name == "01-lobby") ui.onNodeWithText("Add friend").assertIsDisplayed()
+        if (scene.name == "01-lobby") ui.onNodeWithText("DAILY DUELS").assertIsDisplayed()
+        if (scene.name == "08-results") ui.onNodeWithText("+35 XP  ·  +20 coins").assertIsDisplayed()
         ui.runOnIdle {
             val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))

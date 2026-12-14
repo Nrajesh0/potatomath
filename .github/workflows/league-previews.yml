@@ -48,7 +48,8 @@ jobs:
       - name: Render Potato League with Compose and native Android graphics
         env:
           LEAGUE_PREVIEWS: "true"
-        run: bash ./gradlew :app:testDebugUnitTest --tests com.example.league.LeagueScreenTest --no-daemon --stacktrace
+          RIVALS_PREVIEWS: "true"
+        run: bash ./gradlew :app:testDebugUnitTest --tests com.example.league.LeagueScreenTest --tests com.example.rivals.RivalsScreenshotTest --no-daemon --stacktrace
       - name: Check all four screenshots are distinct
         run: test "$(sha256sum app/build/league-previews/*.png | cut -d " " -f1 | sort -u | wc -l)" -eq 4
       - name: Upload league screens
@@ -57,6 +58,14 @@ jobs:
         with:
           name: league-screens
           path: app/build/league-previews/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - name: Upload private duel previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: rivals-screens
+          path: app/build/rivals-previews/*.png
           if-no-files-found: error
           retention-days: 7
       - name: Show render errors

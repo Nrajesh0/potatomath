@@ -2,6 +2,7 @@ import type { DocData, FirestoreRestClient, FirestoreTx } from "./firestoreRest"
 import { ApiError, getGoogleAccessToken, parseServiceAccount } from "./googleAuth";
 import type { Env } from "./index";
 
+import { awardDuel, rewardProgress } from "./rivalRewards";
 import { sha256Hex } from "./catalog";
 import { invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
 export { puzzle };
@@ -65,7 +66,7 @@ const actions = new Set(["state","alerts","add","withdraw","decline","accept","u
   "block","unblock","mute","alias","invite","join","ready","cancel","leave","answer","history"]);
 const mascot = (value:unknown) => typeof value==="string" && /^mascot_(pip|mochi|kibo|bloop|astro)$/.test(value) ? value : "mascot_pip";
 
-export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid:string, data:DocData) {
+export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid:string, data:DocData, rewards=false) {
   const code=ids.get(uid);
   const disabled={result:{enabled:false},push:null};
   if (!code || ids.size!==2) return disabled;
@@ -175,7 +176,13 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         } else {
           if (!invite.joined) invalid();
           invite.ready[side]=now+12000; invite.sessions[side]=String(generation);
-          if (ready(other)) { game=startMatch(invite,now); invite=undefined; }
+          invite.rewardClients ??= [false,false];
+          invite.rewardClients[side]=data.rewardVersion===1;
+          if (ready(other)) {
+            game=startMatch(invite,now);
+            game.rewards=rewards && invite.rewardClients.every(Boolean);
+            invite=undefined;
+          }
         }
         break;
       case "answer": case "leave":
@@ -198,6 +205,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     let recent:Match[]=[];
     if (available && (finished || showHistory || (!invite && !game && Number(link.lastEnd)>now-120000))) {
       const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
+      if (finished) await awardDuel(tx,finished,side===0?[account,peer]:[peer,account],rewards);
       recent=[...(finished?[finished]:[]),...(saved??[])]
         .filter(g=>g.end>now-30*day).slice(0,12);
       if (!purge && (finished || recent.length!==saved?.length)) tx.set(history,{games:recent});
@@ -229,6 +237,12 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       ...(link.accepted?{online:Number(profiles[other].data()?.seen)>now-55000,mascot:mascot(peer.data()?.equippedMascotId)}:{})
     }]:[];
     const result:DocData={enabled:true,code,friends,alerts:validToken(side)};
+    if(rewards && data.rewardVersion===1) {
+      const progress=rewardProgress(account.data()!,now);
+      const earned=finished?.awards?.[side]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;
+      Object.assign(result,{rewards:true,rewardCount:progress.count+(earned?1:0),
+        rewardDays:progress.days+(earned && !progress.count?1:0)});
+    }
     if (!active || purge) return {result,push};
     if (link.noticeAt>now-120000) result.notice=link.notice;
     if (!link.accepted) return {result,push};

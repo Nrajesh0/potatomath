@@ -67,6 +67,7 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
         Headline(if (countdown) "Race the clock" else "Friendly duel",20)
         Text("Both players get the same questions. Earn 2 points for each correct answer and lose ${if (s["format"] == "Accuracy") 3 else 1} for a mistake.",color = Mist)
         Text(if (countdown) "Stay here. The clock keeps running if you leave the app."
+            else if(s["rewards"]==true) "Finish with 3 correct answers each. Only the first 3 qualifying duels each day earn rewards."
             else "No coins or weekly ranking points are at stake.",color = Gold)
     }
     if (ready) {
@@ -227,6 +228,20 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
             Text(s.rules(),color = Color.White)
         }
     }
+    if(s["rewards"]==true || s.text("reason").isNotEmpty()) Tile {
+        Caption("DUEL REWARDS",Mint)
+        when(s.text("reason")) {
+            "earned" -> {
+                Headline("+${s.number("xp")} XP  ·  +${s.number("coins")} coins",21,Gold)
+                Text("Added to your account. No weekly league XP.",color=Mist)
+            }
+            "limit" -> Text("Daily rewards complete. Play again after 00:00 UTC.",color=Mist)
+            "left" -> Text("No reward for an early exit.",color=Mist)
+            "practice" -> Text("You both need at least 3 correct answers to earn rewards.",color=Mist)
+            "paused" -> Text("Duel rewards are paused.",color=Mist)
+            else -> Text("Practice match. Both players need 1.1.18 or newer for rewards.",color=Mist)
+        }
+    }
     val total = s.number("index")
     if (total > 0) {
         val correct = s.correctCount()
@@ -275,6 +290,7 @@ internal fun History(s: StateMap) {
             Headline("You ${g.number("score")}   ·   Friend ${g.number("rival")}",20)
             Text(g.rules(),color = Mist)
             if (g.text("left").isNotEmpty()) Text(if (g["left"] == "you") "You left" else "Your friend left",color = Gold)
+            if(g.text("reason")=="earned") Text("+${g.number("xp")} XP  ·  +${g.number("coins")} coins",color=Gold)
             Review(g)
         }
     }

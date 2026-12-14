@@ -6,6 +6,7 @@ preview_urls = false
 
 [vars]
 RIVALS_ACCESS = "private"
+RIVALS_REWARDS = "false"
 WEEKLY_LEAGUE_ENABLED = "false"
 # Inactive until coordinated rollout with potato_league_v3_enabled.
 POTATO_LEAGUE_ENABLED = "false"

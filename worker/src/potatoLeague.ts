@@ -322,7 +322,17 @@ export async function sweepGroups(db:FirestoreRestClient,opts:Options,now=Date.n
 
 export function payPrize(tx:FirestoreTx,user:import("./firestoreRest").FirestoreDocSnapshot,weekKey:string,
   division:string,rank:number,coins:number,gems:number,now:number) {
-  const profile=user.data()!;
+  const eventId = "league_" + weekKey;
+  tx.update(user.path,prizeBalance(user.data()!,coins,gems));
+
+  tx.create(`${user.path}/currency_events/${eventId}`, {
+    userId: user.id, eventId, direction: "EARN", sourceType: "LEAGUE_PRIZE", sourceId: weekKey,
+    division, rank, coinsDelta: coins, gemsDelta: gems, syncStatus: "ACCEPTED",
+    epochDay: Math.floor(now / 86400000), createdAtMillis: now, recordedAt: SERVER_TIMESTAMP,
+  });
+}
+
+export function prizeBalance(profile:DocData,coins:number,gems:number) {
   const baseEarnedCoins = profile.earnedCoins !== undefined
     ? Number(profile.earnedCoins)
     : Math.max(0, Number(profile.sparkCoins ?? 100) - 100 - Number(profile.purchasedCoins ?? 0));
@@ -331,19 +341,13 @@ export function payPrize(tx:FirestoreTx,user:import("./firestoreRest").Firestore
     : Math.max(0, Number(profile.sparkGems ?? 0) - Number(profile.purchasedGems ?? 0));
   const earnedCoins = baseEarnedCoins + coins;
   const earnedGems = baseEarnedGems + gems;
-  const eventId = "league_" + weekKey;
   const rawCoins = 100 + earnedCoins + Number(profile.purchasedCoins ?? 0) - Number(profile.spentCoins ?? 0);
   const rawGems = earnedGems + Number(profile.purchasedGems ?? 0) - Number(profile.spentGems ?? 0);
-  tx.update(user.path, {
+  return {
     ...settleHolds(profile, rawCoins, rawGems),
     earnedCoins, earnedGems,
     sparkCoins: Math.max(0, rawCoins),
     sparkGems: Math.max(0, rawGems),
     updatedAt: SERVER_TIMESTAMP,
-  });
-  tx.create(`${user.path}/currency_events/${eventId}`, {
-    userId: user.id, eventId, direction: "EARN", sourceType: "LEAGUE_PRIZE", sourceId: weekKey,
-    division, rank, coinsDelta: coins, gemsDelta: gems, syncStatus: "ACCEPTED",
-    epochDay: Math.floor(now / 86400000), createdAtMillis: now, recordedAt: SERVER_TIMESTAMP,
-  });
+  };
 }

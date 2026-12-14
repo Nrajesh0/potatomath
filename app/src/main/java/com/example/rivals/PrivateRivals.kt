@@ -34,13 +34,13 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
 
 @Composable
-fun PrivateRivals(uid: String?, canPrompt: Boolean): (() -> Unit)? {
+fun PrivateRivals(uid: String?, canPrompt: Boolean, refreshRewards: suspend () -> Unit): (() -> Unit)? {
     if (uid == null) return null
-    return key(uid) { RivalSession(uid, canPrompt) }
+    return key(uid) { RivalSession(uid, canPrompt, refreshRewards) }
 }
 
 @Composable
-private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
+private fun RivalSession(uid: String, canPrompt: Boolean, refreshRewards: suspend () -> Unit): (() -> Unit)? {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -60,6 +60,10 @@ private fun RivalSession(uid: String, canPrompt: Boolean): (() -> Unit)? {
     val enabled = state["enabled"] == true
     val phase = state.text("phase")
     val id = state.text("id")
+    val refreshBalance by rememberUpdatedState(refreshRewards)
+    LaunchedEffect(id,phase,state.text("reason")) {
+        if(phase=="result" && state.text("reason")=="earned") refreshBalance()
+    }
     val friend = state.people().firstOrNull { it["status"] == "received" }?.get("code")?.toString().orEmpty()
     val prompt = if (state.people().any { it["muted"] == true }) "" else state.incomingRef()
     suspend fun request(action: String, extra: StateMap = emptyMap()) {
@@ -310,7 +314,7 @@ internal fun RivalScreen(
                                 "ready","waiting","invited","countdown" -> Invitation(state,seconds,busy,send)
                                 "add" -> AddFriend(state,busy,send)
                                 "" -> Friends(state,busy,send,{ navigate("add") },navigate,alerts)
-                                else -> Challenge(page,busy,send)
+                                else -> Challenge(page,busy,send,state["rewards"]==true)
                             }
                         }
                     }

@@ -273,3 +273,32 @@ test("Potato League stores a shared group privately and settles human prizes onc
   assert.equal((await db.getDoc("users/"+a+"/potato_league/member")).data().tier,1);
   assert.equal((await db.getDoc("potato_groups/"+group)).exists,false);
 });
+
+test("Two Rivals clients collecting the same result credit each profile once",async t=>{
+  const a=crypto.randomUUID(), b=crypto.randomUUID(), roster=new Map([[a,"123456"],[b,"654321"]]);
+  const {db}=fixture(t,a);
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  for(const uid of [a,b]) {
+    await db.createDoc("users/"+uid,{userId:uid,xp:100,level:1,syncVersion:1,earnedCoins:0});
+    await db.createDoc("device_sessions/"+uid,{generation:"ok"});
+  }
+  const call=async(uid,action="state",extra={})=>(await worker.rivals(db,roster,uid,{action,rewardVersion:1,...extra},true)).result;
+  const linkId=(await call(a,"add",{code:"654321"})).friends[0].linkId;
+  const link=await call(b,"accept",{code:"123456",linkId});
+  const {id}=await call(a,"invite",{code:"654321",linkId:link.friends[0].linkId,mode:"+",level:"Easy"});
+  await call(b,"join",{id});
+  await call(a,"ready",{id});
+  await call(b,"ready",{id});
+  now+=6500;
+  const answers=(await call(a)).questions.map(q=>q.question.split(" + ").map(Number).reduce((x,y)=>x+y));
+  for(const uid of [a,b]) await call(uid,"answer",{id,index:0,answers});
+  now+=61000;
+  const results=await Promise.all([call(a),call(b)]);
+  assert.deepEqual(results.map(r=>r.xp),[30,30]);
+  for(const uid of [a,b]){
+    const p=(await db.getDoc("users/"+uid)).data();
+    assert.deepEqual([p.xp,p.earnedCoins,p.level,p.syncVersion],[130,20,2,2]);
+    assert.equal((await db.getDoc("users/"+uid+"/currency_events/rival_"+id)).data().coinsDelta,20);
+  }
+});

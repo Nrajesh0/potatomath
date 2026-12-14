@@ -86,6 +86,34 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
         }
     }
     FriendCode(s.text("code"),add)
+    if (s["rewards"]==true) {
+        val count=s.number("rewardCount").coerceIn(0,3)
+        val days=s.number("rewardDays").coerceIn(0,3)
+        Tile {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Caption("DAILY DUELS",Mint)
+                Spacer(Modifier.weight(1f))
+                Caption("$count / 3",Gold)
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                repeat(3) { i ->
+                    Box(Modifier.weight(1f).height(6.dp).background(if(i<count) Mint else Line,RoundedCornerShape(3.dp)))
+                }
+            }
+            Headline(when(count) {
+                0 -> "Next duel · 30 XP + 20 coins"
+                3 -> "Daily rewards complete"
+                else -> "Next duel · 10 XP + 5 coins"
+            },18)
+            Text(if(count<3) "Both players must finish with 3 or more correct answers. Win for 5 extra XP."
+                else "Keep playing for fun. Rewards reset at 00:00 UTC.",color=Mist)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.EmojiEvents,null,tint=if(days==3) Gold else Mist)
+                Text(if(days==3) "Duo badge earned this week" else "Duo badge · $days of 3 days together this week",
+                    color=if(days==3) Gold else Color.White)
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Headline("Friends  ·  $count",22)
@@ -195,7 +223,7 @@ internal fun AddFriend(s: StateMap, busy: Boolean, send: Send) {
 }
 
 @Composable
-internal fun Challenge(peer: String, busy: Boolean, send: Send) {
+internal fun Challenge(peer: String, busy: Boolean, send: Send, rewards:Boolean=false) {
     var duration by remember(peer) { mutableIntStateOf(60) }
     var format by remember(peer) { mutableStateOf("Sprint") }
     var mode by remember(peer) { mutableStateOf("Mixed") }
@@ -228,7 +256,9 @@ internal fun Challenge(peer: String, busy: Boolean, send: Send) {
             for (f in listOf("Sprint","Accuracy")) Choice(f,f,format == f,Gold) { format = f }
         }
     }
-    Text("$duration seconds  ·  +2 correct  ·  −${if (format == "Sprint") 1 else 3} wrong\nFriendly duels don’t affect coins or weekly rankings.",color = Mist)
+    Text("$duration seconds  ·  +2 correct  ·  −${if (format == "Sprint") 1 else 3} wrong",color = Mist)
+    Text(if(rewards) "Both players need version 1.1.18 or newer. Finish with at least 3 correct answers each to earn daily rewards. No league XP."
+        else "Friendly duels don’t affect coins or weekly rankings.",color=Mist)
     RivalButton("Send duel invite", Icons.Rounded.Bolt, Modifier.fillMaxWidth(),enabled = !busy) {
         send("invite",mapOf("code" to peer,"mode" to mode,"level" to level,"seconds" to duration,"format" to format))
     }

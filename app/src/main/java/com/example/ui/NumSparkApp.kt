@@ -601,7 +601,13 @@ fun NumSparkApp(
         val openRivals = com.example.rivals.PrivateRivals(
             currentUser?.uid?.takeIf { emailVerified == true },
             loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
-                currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT)
+                currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
+            refreshRewards = {
+                cloudViewModel?.let { account ->
+                    account.isSyncing.first { !it }
+                    account.syncNow(silent = true)
+                }
+            }
         )
 
         fun leaveScreen() {

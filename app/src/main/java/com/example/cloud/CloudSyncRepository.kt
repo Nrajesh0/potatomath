@@ -154,7 +154,13 @@ internal fun inspectProgress(local: UserProfileEntity, cloud: UserCloudBackup?, 
     if (cloud == null) return SignInInspection(0, null)
     val hasCloud = cloud.totalSolved > 0 || cloud.xp > 0 || cloud.bestStreak > 0 ||
         cloud.completedLessonIds.isNotBlank() || cloud.bestScore > 0 || cloud.lastPlayedEpochDay > 0
-    val conflict = if ((local.hasProgress() || hasPending) && hasCloud && !isSameProgressSnapshot(local, cloud)) {
+    // Only a server-issued award can account for this exact change. Keep
+    // ordinary conflicting saves and unrelated local activity on the choice path.
+    val duelOnly = !hasPending && local.ownerUid == cloud.userId && cloud.userId.isNotBlank() &&
+        cloud.rivalRewardVersion == cloud.syncVersion && cloud.rivalBaseXp == local.xp.toLong() &&
+        cloud.xp > cloud.rivalBaseXp &&
+        isSameProgressSnapshot(local.copy(xp=cloud.xp.toInt(),level=cloud.level.toInt()),cloud)
+    val conflict = if (!duelOnly && (local.hasProgress() || hasPending) && hasCloud && !isSameProgressSnapshot(local, cloud)) {
         CloudConflictSnapshot(cloud, local)
     } else null
     return SignInInspection(cloud.syncVersion, conflict)

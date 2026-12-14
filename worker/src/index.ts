@@ -41,6 +41,7 @@ import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeli
 
 export interface Env {
   RIVALS_ACCESS?: string;
+  RIVALS_REWARDS?: string;
   RIVALS_ROSTER?: string;
   TESTER_COIN_UIDS?: string;
   WEEKLY_LEAGUE_ENABLED?: string;
@@ -891,6 +892,7 @@ export async function handleSyncCloudWallet(
     if (
       !/^[a-zA-Z0-9_:\-]{4,128}$/.test(eventId) ||
       eventId.startsWith("league_") || sourceType === "LEAGUE_PRIZE" ||
+      eventId.startsWith("rival_") || sourceType === "RIVALS_REWARD" ||
       (direction !== "EARN" && direction !== "SPEND") ||
       !/^[A-Z_]{1,48}$/.test(sourceType) ||
       sourceId.length > 128 ||
@@ -2121,7 +2123,7 @@ export default {
           if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
           else if (data.action !== "state" && data.action !== "answer")
             await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
-          const response = await rivals(db, roster(env), user.uid, data);
+          const response = await rivals(db, roster(env), user.uid, data, env.RIVALS_REWARDS==="true");
           if (response.push) ctx?.waitUntil(notifyRival(env, serviceDb, response.push));
           result = response.result;
           break;
