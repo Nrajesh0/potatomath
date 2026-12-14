@@ -215,8 +215,14 @@ class CloudAccountViewModel(
         handleSyncResult(res, silent = quietInitialSync(announceSuccess))
     }
 
-    fun reviewSaves() {
-        if (_pendingConflict.value == null) return
+    private fun waitForRateLimit(): Boolean {
+        if (now() >= rateLimitedUntil) return false
+        _syncMessage.value = "Cloud backup is busy. Please try again in a minute."
+        return true
+    }
+
+    fun reviewSaves(onReady: () -> Unit) {
+        if (_pendingConflict.value == null || waitForRateLimit()) return
         launchSync {
             val refreshed = syncRepository.inspectSignIn()
             if (refreshed.isFailure) {
@@ -226,11 +232,13 @@ class CloudAccountViewModel(
             _conflictResolveError.value = null
             _pendingConflict.value = refreshed.getOrThrow().conflict
             if (_pendingConflict.value == null) proceedWithInitialCloudCheck(announceSuccess = true)
+            onReady()
         }
     }
 
     fun resolveConflict(strategy: CloudRestoreStrategy) {
         val choice = _pendingConflict.value ?: return
+        if (waitForRateLimit()) return
         if (_isDeletingAccount.value || _resolvingConflictStrategy.value != null) return
         launchSync {
             _resolvingConflictStrategy.value = strategy
@@ -252,7 +260,7 @@ class CloudAccountViewModel(
                 _conflictResolveError.value = backupError(res.exceptionOrNull())
             }
             _resolvingConflictStrategy.value = null
-            handleSyncResult(res, silent = false, explicitPrefix = when (strategy) {
+            handleSyncResult(res, silent = res.isFailure, explicitPrefix = when (strategy) {
                 CloudRestoreStrategy.MERGE_BOTH -> "Merged device & cloud progress"
                 CloudRestoreStrategy.USE_CLOUD -> "Restored cloud backup"
                 CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL -> "Uploaded device progress to cloud"

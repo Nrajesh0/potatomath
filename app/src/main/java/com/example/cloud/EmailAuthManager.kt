@@ -43,8 +43,9 @@ fun signInWithEmailAccount(
     }
     scope.launch {
         try {
-            Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await()
-            onAuthSuccess()
+            if (SignInAttempt.submit {
+                Firebase.auth.signInWithEmailAndPassword(cleanEmail, password).await().user
+            }) onAuthSuccess() else onAuthError("You’re still playing as Guest.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -74,12 +75,9 @@ fun createAccountWithEmail(
     scope.launch {
         try {
             val cleanName = displayName?.trim()?.take(30).orEmpty()
-            // The auth listener disposes the guest composition immediately on sign-up.
-            // Attach both follow-up tasks before awaiting the change of account.
-            Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password)
-                .addOnSuccessListener { result ->
-                    val user = result.user ?: return@addOnSuccessListener
-                    if (Firebase.auth.currentUser?.uid != user.uid) return@addOnSuccessListener
+            if (SignInAttempt.submit {
+                val user = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await().user
+                if (user != null && Firebase.auth.currentUser?.uid == user.uid) {
                     user.sendEmailVerification().addOnFailureListener {
                         if (Firebase.auth.currentUser?.uid == user.uid) verificationDeliveryFailure.value = user.uid
                         Log.w(EMAIL_AUTH_TAG, "Initial verification email could not be sent.")
@@ -88,8 +86,9 @@ fun createAccountWithEmail(
                         user.updateProfile(userProfileChangeRequest { this.displayName = cleanName })
                             .addOnFailureListener { Log.w(EMAIL_AUTH_TAG, "Profile update failed.") }
                     }
-                }.await()
-            onAuthSuccess()
+                }
+                user
+            }) onAuthSuccess() else onAuthError("You’re playing as Guest. Your account may have been created. Try signing in later.")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

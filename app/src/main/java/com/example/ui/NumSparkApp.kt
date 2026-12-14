@@ -265,6 +265,7 @@ internal fun NumSparkApp(
     }
     val appScope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
+    val signInState by com.example.cloud.SignInAttempt.state.collectAsStateWithLifecycle()
     var isSigningIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
     var authNotice by remember { mutableStateOf<String?>(null) }
@@ -387,7 +388,7 @@ internal fun NumSparkApp(
     }
     val verified = deviceAccess == CloudAccess.Ready
     val cloudReady = verified && internetAvailable && !isDeletingAccount
-    val onlineFeatures = cloudReady && !syncPending && !isDeletingAccount && pendingConflict == null &&
+    val onlineFeatures = cloudReady && firstSaveChecked && !syncPending && !isDeletingAccount && pendingConflict == null &&
         pendingAccountSwitch == null && overspendConflict.isEmpty()
     val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
         storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
@@ -409,8 +410,7 @@ internal fun NumSparkApp(
             !internetAvailable -> appViewModel.showToast("You’re offline. We’ll retry when you reconnect.")
             !verified -> retryDevice()
             pendingConflict != null -> {
-                cloudViewModel?.reviewSaves()
-                deferUntil(-1)
+                cloudViewModel?.reviewSaves { deferUntil(-1) }
             }
             now - lastRetry < 5000L -> appViewModel.showToast("Please wait a few seconds before trying again.")
             else -> {
@@ -512,8 +512,8 @@ internal fun NumSparkApp(
     LaunchedEffect(billingManager, cloudReady) {
         if (cloudReady && !billingManager.uiState.value.isBillingReady) billingManager.start()
     }
-    LaunchedEffect(lifecycleOwner, billingManager, cloudReady, billingState.isBillingReady, cloudViewModel) {
-        if (cloudReady && billingState.isBillingReady && cloudViewModel != null) {
+    LaunchedEffect(lifecycleOwner, billingManager, cloudReady, billingState.isBillingReady, cloudViewModel, pendingConflict, firstSaveChecked) {
+        if (cloudReady && billingState.isBillingReady && cloudViewModel != null && pendingConflict == null && firstSaveChecked) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 val owned = billingManager.refreshAndGetOwnedInAppPurchases()
                 val hasPending = billingManager.uiState.value.pendingProductIds.isNotEmpty()
@@ -671,7 +671,7 @@ internal fun NumSparkApp(
             online = onlineFeatures,
             equippedMascot = profile.equippedMascotId,
             refreshRewards = {
-                if (cloudReady) cloudViewModel?.let { account ->
+                if (onlineFeatures) cloudViewModel?.let { account ->
                     account.isSyncing.first { !it }
                     account.syncNow(silent = true)
                 }
@@ -1387,7 +1387,7 @@ internal fun NumSparkApp(
                                     appViewModel.replayGuidedTour()
                                 },
                                 onRedeemCode = appViewModel::redeemCode,
-                                backupPending = !verified || syncPending || syncedRevision != profile.localRevision,
+                                backupPending = pendingConflict != null || !verified || syncPending || syncedRevision != profile.localRevision,
                                 backupNotice = backupNotice,
                                 reviewSaves = pendingConflict != null,
                                 currentUser = currentUser,
@@ -1413,9 +1413,14 @@ internal fun NumSparkApp(
                             val initialMode = AuthMode.entries.firstOrNull {
                                 it.name == entry.arguments?.getString("mode")
                             } ?: AuthMode.LOGIN
-                            val needsBackup = !verified || syncPending || syncedRevision != profile.localRevision
-                            val lastSyncLabel = backupNotice ?: if (needsBackup) "Changes waiting to sync" else lastSyncSummary?.let { summary ->
-                                "Last sync · Lv ${summary.level} · ${summary.questCount} quests"
+                            val needsBackup = pendingConflict != null || !verified || syncPending || syncedRevision != profile.localRevision
+                            val lastSyncLabel = when {
+                                isCloudSyncing -> "Syncing…"
+                                backupNotice != null -> backupNotice
+                                needsBackup -> "Saved here · Waiting for backup"
+                                lastSyncSummary != null -> "All progress saved · " + java.text.DateFormat.getTimeInstance(
+                                    java.text.DateFormat.SHORT).format(java.util.Date(requireNotNull(lastSyncSummary).syncedAtMillis))
+                                else -> "All progress saved"
                             }
                             var hasSavedGuestProgress by remember(currentUser?.uid) { mutableStateOf<Boolean?>(null) }
                             var guestCheckFailed by remember(currentUser?.uid) { mutableStateOf(false) }
@@ -1436,7 +1441,15 @@ internal fun NumSparkApp(
                                 profile = profile,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
-                                isSigningIn = isSigningIn,
+                                isSigningIn = isSigningIn || signInState != com.example.cloud.SignInAttempt.State.Idle,
+                                waitingForProvider = signInState == com.example.cloud.SignInAttempt.State.Waiting,
+                                stayingGuest = signInState == com.example.cloud.SignInAttempt.State.StayGuest,
+                                stayGuest = {
+                                    if (com.example.cloud.SignInAttempt.stayGuest()) {
+                                        isSigningIn = false
+                                        leaveScreen()
+                                    }
+                                },
                                 isDeletingAccount = isDeletingAccount,
                                 emailVerified = emailVerified,
                                 authError = authError,

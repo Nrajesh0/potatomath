@@ -113,6 +113,9 @@ fun AuthScreen(
     currentUser: FirebaseUser? = null,
     isSyncing: Boolean = false,
     isSigningIn: Boolean = false,
+    waitingForProvider: Boolean = false,
+    stayingGuest: Boolean = false,
+    stayGuest: () -> Unit = {},
     isDeletingAccount: Boolean = false,
     emailVerified: Boolean? = true,
     authError: String? = null,
@@ -144,7 +147,7 @@ fun AuthScreen(
     initialMode: AuthMode = AuthMode.LOGIN,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { if (!isSigningIn) onBack() }
+    BackHandler { if (!isSigningIn || stayingGuest) onBack() }
     val palette = LocalNumSparkPalette.current
     val focusManager = LocalFocusManager.current
 
@@ -161,7 +164,7 @@ fun AuthScreen(
     var resetEmail by remember { mutableStateOf("") }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
     val primaryTabs = remember { listOf(AuthMode.LOGIN, AuthMode.SIGN_UP) }
-    val displayedError = localError ?: authError
+    val displayedError = if (stayingGuest) "Finishing the previous request. You can keep playing as Guest." else localError ?: authError
 
     fun submitEmailAuth(activeMode: AuthMode) {
         val cleanEmail = email.trim()
@@ -1103,7 +1106,7 @@ fun AuthScreen(
         }
     }
 
-    if (isSigningIn && currentUser == null) {
+    if (isSigningIn && !stayingGuest && currentUser == null) {
         AlertDialog(
             onDismissRequest = {},
             title = { Text(if (mode == AuthMode.SIGN_UP) "Creating your account" else "Signing in") },
@@ -1111,9 +1114,12 @@ fun AuthScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
                     Text("Please wait while we confirm your account. Your Guest progress stays on this phone.")
+                    if (waitingForProvider && mode == AuthMode.SIGN_UP) Text("If you leave now, the account may still be created. You’ll stay signed out.")
                 }
             },
-            confirmButton = {}
+            confirmButton = {
+                if (waitingForProvider) TextButton(onClick = stayGuest) { Text("Stay in Guest") }
+            }
         )
     }
 

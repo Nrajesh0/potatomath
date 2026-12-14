@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val currentUser by remember { Firebase.auth.authStateFlow() }
-                .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+                .collectAsStateWithLifecycle(initialValue = com.example.cloud.SignInAttempt.visibleUser(Firebase.auth.currentUser))
             val uid = currentUser?.uid
             // A new sign-in in this process must still go through the full save/transfer review.
             var restoredUid by rememberSaveable { mutableStateOf(uid) }

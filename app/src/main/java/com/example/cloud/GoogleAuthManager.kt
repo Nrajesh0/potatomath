@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
@@ -33,13 +34,13 @@ import kotlinx.coroutines.withContext
 
 private const val AUTH_TAG = "Auth"
 
-fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
+fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow<FirebaseUser?> {
     val listener = FirebaseAuth.AuthStateListener { auth ->
         trySend(auth.currentUser)
     }
     addAuthStateListener(listener)
     awaitClose { removeAuthStateListener(listener) }
-}
+}.combine(SignInAttempt.state) { _, _ -> SignInAttempt.visibleUser(currentUser) }
 
 fun onGoogleSignInClicked(
     context: Context,
@@ -68,8 +69,9 @@ fun onGoogleSignInClicked(
                 stage = "TOKEN"
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 stage = "FIREBASE"
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
-                onAuthSuccess()
+                if (SignInAttempt.submit {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await().user
+                }) onAuthSuccess() else onAuthCancelled()
             } else {
                 onAuthError("Google couldn’t confirm this account. Please try again.")
             }
@@ -133,7 +135,7 @@ fun reauthenticateWithGoogle(
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
-        onError("Google Sign-In configuration missing: default_web_client_id not found")
+        onError("Google verification is unavailable in this version. Try updating Potato Math.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
@@ -150,7 +152,7 @@ fun reauthenticateWithGoogle(
                 user.getIdToken(true).await()
                 if (Firebase.auth.currentUser?.uid == user.uid) onSuccess()
             } else {
-                onError("Unexpected credential type returned by Google.")
+                onError("Google couldn’t verify this account. Please try again.")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(AUTH_TAG, "Google reauthentication cancelled")

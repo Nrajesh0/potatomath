@@ -394,6 +394,7 @@ class CloudSyncRepository(
             val docRef = db.collection("users").document(uid)
             docPath = docRef.path
             val snap = docRef.get(Source.SERVER).await()
+            check(!snap.metadata.isFromCache && !snap.metadata.hasPendingWrites())
             if (snap.getBoolean("deletingAccount") == true && appContext != null &&
                 DeletionRecovery.pending(appContext, uid)) {
                 requireUserId()
@@ -426,15 +427,17 @@ class CloudSyncRepository(
             snapshot.localRevision == profile.localRevision && localDao.getPendingCurrencyEventsOnce().isEmpty()
     }
 
-    internal suspend fun inspectSignIn(): Result<SignInInspection> = checkCloudBackup().map { cloud ->
+    internal suspend fun inspectSignIn(): Result<SignInInspection> = checkCloudBackup().mapCatching { cloud ->
         val local = localDao.getProfileOnce() ?: UserProfileEntity()
         val uid = requireUserId()
+        check(local.ownerUid == uid)
+        check(cloud == null || cloud.userId.isBlank() || cloud.userId == uid)
         val saved = checkpoints
         val inspection = inspectProgress(local, cloud, localDao.getPendingCurrencyEventsOnce().isNotEmpty())
         if (onlyLocalProgressChanged(local, cloud, uid, saved?.getLong("cloud:$uid", -1) ?: -1,
                 saved?.getLong("local:$uid", -1) ?: -1)) inspection.copy(conflict = null)
         else inspection.copy(conflict = inspection.conflict?.copy(lastSyncMillis = saved?.getLong("time:$uid", 0) ?: 0))
-    }
+    }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun pushIncrementalBackupIfInSync(forceRefresh: Boolean = false): Result<CloudSyncSummary> {
         val uid = auth.currentUser?.uid
@@ -836,11 +839,13 @@ class CloudSyncRepository(
             if (selectedDevice != null && deviceAtStart != selectedDevice) throw CloudSyncVersionConflictException()
 
             val cloudSnap = userDocRef.get(Source.SERVER).await()
+            check(!cloudSnap.metadata.isFromCache && !cloudSnap.metadata.hasPendingWrites())
             check(cloudSnap.getBoolean("deletingAccount") != true) { "Account deletion is in progress. Sign out to continue offline." }
             val cloud = if (cloudSnap.exists()) {
                 cloudSnap.toObject(UserCloudBackup::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
             } else null
 
+            check(cloud == null || cloud.userId.isBlank() || cloud.userId == uid)
             if (expectedVersion != null && cloud?.syncVersion != expectedVersion) throw CloudSyncVersionConflictException()
             if (cloud == null) {
                 return pushBackupToCloud(expectedCloudVersion = 0L)
@@ -1160,7 +1165,7 @@ class CloudSyncRepository(
 
             requireUserId()
             val latestCloud = userDocRef.get(Source.SERVER).await()
-            if (!latestCloud.exists() || latestCloud.getBoolean("deletingAccount") == true ||
+            if (latestCloud.metadata.isFromCache || latestCloud.metadata.hasPendingWrites() || !latestCloud.exists() || latestCloud.getBoolean("deletingAccount") == true ||
                 listOf("syncVersion", "backupSnapshotId").any { latestCloud.get(it) != cloudSnap.get(it) } ||
                 (preCheckedWallet == null && latestCloud.get("updatedAt") != cloudSnap.get("updatedAt")) ||
                 (preCheckedWallet != null && (latestCloud.getLong("purchasedCoins") != preCheckedWallet.serverPurchasedCoins.toLong() ||

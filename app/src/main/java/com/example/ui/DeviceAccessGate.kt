@@ -66,6 +66,7 @@ internal fun DeviceAccessGate(
     var resumeLocal by remember(uid) { mutableStateOf(false) }
     var cachedGeneration by remember(uid) { mutableStateOf<String?>(null) }
     var attempt by remember(uid) { mutableIntStateOf(0) }
+    var limited by remember(uid) { mutableStateOf(false) }
     var checkingDeletion by remember(uid) { mutableStateOf(false) }
     var consent by remember(uid) { mutableStateOf<String?>(null) }
     LaunchedEffect(uid, attempt) {
@@ -137,6 +138,7 @@ internal fun DeviceAccessGate(
             host?.recreate()
             DeviceAccess.Retry
         } catch (error: WorkerApiException) {
+            limited = error.code == "resource-exhausted"
             when (error.code) {
                 "unauthenticated" -> DeviceAccess.Reauthenticate
                 "not-found", "internal", "unavailable", "resource-exhausted" -> DeviceAccess.ServiceUnavailable
@@ -160,6 +162,8 @@ internal fun DeviceAccessGate(
                 }
             } catch (cancel: CancellationException) {
                 throw cancel
+            } catch (_: com.example.data.local.GuestChangedException) {
+                host?.recreate()
             } catch (_: Exception) {
                 access = DeviceAccess.Retry
             }
@@ -234,7 +238,7 @@ internal fun DeviceAccessGate(
         return
     }
     NumSparkTheme {
-        DeviceAccessPrompt(current, user.email, checkingDeletion = checkingDeletion, onContinue = {
+        DeviceAccessPrompt(current, user.email, checkingDeletion = checkingDeletion, limited = limited, onContinue = {
             if (access == current) {
                 consent = (current as? DeviceAccess.Confirm)?.generation
                 access = DeviceAccess.Checking
@@ -246,7 +250,7 @@ internal fun DeviceAccessGate(
 
 @Composable
 internal fun DeviceAccessPrompt(
-    state: DeviceAccess, email: String?, onContinue: () -> Unit, onCancel: () -> Unit, checkingDeletion: Boolean = false
+    state: DeviceAccess, email: String?, onContinue: () -> Unit, onCancel: () -> Unit, checkingDeletion: Boolean = false, limited: Boolean = false
 ) {
     if (state == DeviceAccess.Checking) {
         // Keep the launch_window logo visible through the cached session check.
@@ -293,7 +297,7 @@ internal fun DeviceAccessPrompt(
                             Text("Unsynced progress stays on the other device. To bring it over, cancel and sync there first.", style = MaterialTheme.typography.bodyMedium)
                             Text("Guest progress stays separate. If you cancel sign-in after switching, the previous device stays signed out.")
                         }
-                        DeviceAccess.ServiceUnavailable -> Text("Our server couldn’t check this device. Try again later. You don’t need to reinstall. Returning to Guest signs you out.")
+                        DeviceAccess.ServiceUnavailable -> Text(if (limited) "Too many checks. Wait a minute and try again. Your progress stays on this phone." else "Our server couldn’t check this device. Try again later. You don’t need to reinstall. Returning to Guest signs you out.")
                         DeviceAccess.Retry -> Text("We couldn’t verify your save. Reconnect and try again. Returning to Guest signs you out without deleting your progress.")
                         DeviceAccess.Reauthenticate -> Text("We need a fresh sign-in to confirm the switch. Your local progress is still on this phone.")
                         DeviceAccess.Deleting -> Text("This account can’t switch devices while its cloud data is being removed.")
