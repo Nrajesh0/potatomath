@@ -1,0 +1,1 @@
+Check leaderboard availability without restarting. Pull to refresh standings and see when they were last updated. Includes support for the upcoming Potato League trial, which opens separately.

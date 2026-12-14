@@ -1,0 +1,358 @@
+package com.example.league
+
+import android.os.SystemClock
+import androidx.compose.animation.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+internal fun timeLeft(ms:Long):String {
+    val minutes=ms.coerceAtLeast(0)/60000
+    return when {
+        minutes>=1440 -> "${minutes/1440}d ${minutes/60%24}h"
+        minutes>=60 -> "${minutes/60}h ${minutes%60}m"
+        minutes>0 -> "${minutes}m"
+        else -> "under a minute"
+    }
+}
+
+@Composable
+internal fun LeagueScreen(client:LeagueClient,haptics:Boolean,back:()->Unit,sprint:()->Unit) {
+    val snapshot by client.snapshot.collectAsState()
+    val owner=LocalLifecycleOwner.current
+    val scope=rememberCoroutineScope()
+    val gain by client.gain.collectAsState()
+    var notice by remember { mutableStateOf("") }
+    val feedback=LocalHapticFeedback.current
+    LaunchedEffect(owner,client,gain) {
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (isActive) {
+                client.load()
+                val s=client.snapshot.value
+                val remaining=minOf(60000L,s.board.time("ends")-s.board.time("now")) -
+                    (SystemClock.elapsedRealtime()-s.checked)
+                delay(if(s.error.isNotBlank()) 60000L else remaining.coerceIn(1500L,60000L))
+            }
+        }
+    }
+    LaunchedEffect(snapshot.checked) {
+        val b=snapshot.board
+        val last=snapshot.previous[b.me().str("key")] ?: return@LaunchedEffect
+        val current=b.rows().indexOfFirst { it["mine"]==true }+1
+        if(current>0 && last!=current && haptics) feedback.performHapticFeedback(HapticFeedbackType.LongPress)
+    }
+    LaunchedEffect(notice) { if(notice.isNotEmpty()) { delay(2800);notice="" } }
+    val receipt=snapshot.board.rows("history").firstOrNull()
+    var recap by remember { mutableStateOf<Data?>(null) }
+    LaunchedEffect(receipt) {
+        if(receipt!=null && !client.sawWeek(receipt.num("week"))) recap=receipt
+    }
+    recap?.let { last ->
+        WeekRecap(last) { client.markWeek(last.num("week")); recap=null }
+    }
+    LeagueContent(snapshot,notice,back,sprint) { action,name ->
+        if (!snapshot.loading) {
+            val wait=60000L-(SystemClock.elapsedRealtime()-snapshot.checked)
+            if(action=="read" && wait>0 && snapshot.checked>0 && snapshot.error.isEmpty())
+                notice="Up to date · Check again in ${(wait+999)/1000}s"
+            else scope.launch { client.load(action,name) }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:()->Unit,send:(String,String)->Unit) {
+    val b=snapshot.board
+    val entries=b.rows()
+    val mine=entries.indexOfFirst { it["mine"]==true }
+    var modal by remember { mutableStateOf("") }
+    val state=rememberLazyListState()
+    val scope=rememberCoroutineScope()
+    val sticky by remember(mine,state) { derivedStateOf {
+        mine>=0 && state.layoutInfo.visibleItemsInfo.none { it.index==mine+1 }
+    } }
+    var clock by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(snapshot.checked) { while(isActive) { clock=SystemClock.elapsedRealtime();delay(10000) } }
+    val age=(clock-snapshot.checked).coerceAtLeast(0)
+    val ended=b.isNotEmpty() && b.time("ends")<=b.time("now")+age
+    val joined=b["joined"]==true
+    Surface(Modifier.fillMaxSize(),color=ink,contentColor=Color.White) {
+        Column(Modifier.safeDrawingPadding().imePadding().fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally) {
+            Row(Modifier.widthIn(max=620.dp).fillMaxWidth().padding(horizontal=8.dp),
+                verticalAlignment=Alignment.CenterVertically) {
+                IconButton(onClick=back) { Icon(Icons.Rounded.ChevronLeft,"Back") }
+                Column(Modifier.weight(1f)) {
+                    Label("Potato League",21)
+                    if(joined) Label(if(ended) "Calculating results" else "Ends in "+timeLeft(b.time("ends")-b.time("now")-age),13,haze)
+                }
+                if(joined) IconButton(onClick={modal="history"}) { Icon(Icons.Rounded.WorkspacePremium,"Trophy cabinet",tint=metals[2]) }
+                IconButton(onClick={modal="rules"}) { Icon(Icons.Rounded.Info,"League rules") }
+            }
+            if(snapshot.loading && entries.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(),color=lime)
+            if(snapshot.error.isNotBlank()) Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                Label(snapshot.error,14,pink,Modifier.weight(1f))
+                TextButton(enabled=!snapshot.loading,onClick={send("read","")}) { Label("Retry",14,lime) }
+            }
+            if(notice.isNotEmpty()) Label(notice,14,lime)
+            if(!joined) {
+                if(b.isNotEmpty()) Identity(b,false,snapshot.loading) { send("join",it) }
+            } else {
+                PullToRefreshBox(isRefreshing=snapshot.loading && entries.isNotEmpty(),onRefresh={send("read","")},
+                    modifier=Modifier.weight(1f).widthIn(max=620.dp).fillMaxWidth()) {
+                    LazyColumn(Modifier.fillMaxSize(),state=state,contentPadding=PaddingValues(14.dp),
+                        verticalArrangement=Arrangement.spacedBy(7.dp)) {
+                        item(key="header") {
+                            LeagueHero(b)
+                            val last=b.rows("history").firstOrNull()
+                            if(last!=null && last.num("week")==b.num("week")-1) {
+                                TextButton(onClick={modal="history"},modifier=Modifier.fillMaxWidth()) {
+                                    Label("Last week · #${last.num("rank")}   View results  ›",14,metals[2])
+                                }
+                            }
+                            Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) {
+                                Label("This week",18,modifier=Modifier.weight(1f))
+                                Label(if(age<60000) "Updated just now" else "Updated ${age/60000}m ago",12,haze)
+                                IconButton(onClick={send("read","")},enabled=!snapshot.loading) { Icon(Icons.Rounded.Refresh,"Refresh standings",tint=haze) }
+                            }
+                            if(b.num("rank")>0 && b.num("simulated")>0)
+                                Label("Prize rank  #${b.num("rank")}  ·  ${b.num("humanCount")} eligible",13,metals[2])
+                        }
+                        itemsIndexed(entries,key={_,r->r.str("key")}) { i,row ->
+                            Column(Modifier.animateItem()) {
+                                val rank=row.num("eligibleRank")
+                                if(b.num("tier")>0 && b.num("drop")>0 && rank==b.num("humanCount")-b.num("drop")+1)
+                                    Boundary("Drop zone",pink)
+                                PlayerRow(row,i+1,snapshot.previous[row.str("key")])
+                                if(b.num("tier")<6 && rank>0 && rank==b.num("promote"))
+                                    Boundary("Promotion line",lime)
+                            }
+                        }
+                        item {
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                                TextButton(onClick={modal="name"}) { Label("Change name",14,haze) }
+                                TextButton(onClick={modal="leave"}) { Label("Leave league",14,pink) }
+                            }
+                        }
+                    }
+                }
+                Column(Modifier.widthIn(max=620.dp).fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp)) {
+                    AnimatedVisibility(sticky && mine>=0) {
+                        entries.getOrNull(mine)?.let { row ->
+                            PlayerRow(row,mine+1,snapshot.previous[row.str("key")],
+                                Modifier.clickable { scope.launch { state.animateScrollToItem(mine+1) } })
+                        }
+                    }
+                    Button(onClick=sprint,enabled=!ended && !snapshot.loading && snapshot.error.isBlank(),
+                        colors=ButtonDefaults.buttonColors(containerColor=lime,contentColor=ink),
+                        modifier=Modifier.fillMaxWidth().padding(top=6.dp).heightIn(min=50.dp)) {
+                        Icon(Icons.Rounded.Bolt,null)
+                        Label("Play bonus sprint  ·  60s",17,ink)
+                    }
+                }
+            }
+        }
+    }
+    if(modal.isNotEmpty()) {
+        ModalBottomSheet(onDismissRequest={modal=""},containerColor=slate,contentColor=Color.White) {
+            if(modal=="name") Identity(b,true,snapshot.loading) { send("rename",it);modal="" }
+            else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
+                verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                when(modal) {
+                    "rules" -> Rules(b)
+                    "history" -> Cabinet(b)
+                    "leave" -> {
+                        Label("Leave this week?",24)
+                        Label("You’ll lose this week’s score and prize eligibility. Your badges stay. You can rejoin next Monday at 00:00 UTC.",16,haze,lines=6)
+                        Button(onClick={send("leave","");modal=""},colors=ButtonDefaults.buttonColors(containerColor=pink)) { Label("Leave league",16,ink) }
+                    }
+                }
+                TextButton(onClick={modal=""}) { Label(if(modal=="leave") "Stay in league" else "Done",16,lime) }
+            }
+        }
+    }
+}
+
+@Composable private fun Boundary(text:String,color:Color) {
+    Row(Modifier.fillMaxWidth().padding(vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+        HorizontalDivider(Modifier.weight(1f),color=color)
+        Label(text.uppercase(),12,color)
+        HorizontalDivider(Modifier.weight(1f),color=color)
+    }
+}
+
+@Composable private fun Identity(b:Data,edit:Boolean,busy:Boolean,submit:(String)->Unit) {
+    val names=(b["choices"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(b.me().str("name").ifBlank { "Mango Wizard" }) }
+    Column(Modifier.widthIn(max=540.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+        Crest(b.num("tier"),104.dp,celebrate=true)
+        Label(if(edit) "Choose a player name" else "Start your climb",26)
+        if(b["locked"]==true) {
+            Label("You left this week’s league. Come back Monday at 00:00 UTC.",16,haze,lines=4)
+            return@Column
+        }
+        Label("Your chosen name, mascot and weekly score are visible to your group.",15,haze,lines=4)
+        if(!edit) Label("Only new practice after joining counts. Sync before Monday at 00:00 UTC.",15,haze,lines=4)
+        OutlinedTextField(query,{query=it.take(28)},singleLine=true,modifier=Modifier.fillMaxWidth(),
+            label={Text("Find a name or nickname")},trailingIcon={
+                IconButton(onClick={names.randomOrNull()?.let { selected=it;query="" }}) { Icon(Icons.Rounded.Shuffle,"Suggest a name",tint=lime) }
+            },colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White,
+                focusedBorderColor=lime,focusedLabelColor=lime,unfocusedLabelColor=haze))
+        val matches=names.filter { it.contains(query,true) }
+        if(matches.isEmpty()) Label("No match. Try another name.",14,pink)
+        LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+            items(matches) { name ->
+                Surface(onClick={selected=name},shape=RoundedCornerShape(20.dp),color=if(name==selected) lime else ink) {
+                    Label(name,15,if(name==selected) ink else Color.White,Modifier.padding(14.dp))
+                }
+            }
+        }
+        Button(onClick={submit(selected)},enabled=!busy && selected in names,
+            colors=ButtonDefaults.buttonColors(containerColor=lime),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) {
+            Label(if(edit) "Use $selected" else "Join as $selected",17,ink)
+        }
+    }
+}
+
+@Composable private fun Rules(b:Data) {
+    Label("How to climb",26)
+    val notes=listOf(
+        "Practice" to "Earn 4 XP per correct answer in eligible sessions, up to 300 per session. Lessons and mistake reviews also count. Practice is capped at 2,000 XP per UTC day.",
+        "Bonus sprint" to "60 seconds. Get 7 XP per correct answer, 2 per step of your best streak, and 25 for 90% accuracy on 8+ answers. Pausing ends ranking.",
+        "Weekly finish" to "Sync before Monday 00:00 UTC. Weekly XP resets, badges stay. Ties use best sprint pace, then a fixed draw.",
+        "Promotion" to "With fewer than 10 scoring players, reach your XP target. Otherwise the top quarter climbs. Bronze is the floor. Royal Potato is the highest tier.",
+        "Closed testing" to "Groups may include simulated competitors with generated names and scores. Only scoring players count towards prizes, promotions or drops."
+    )
+    for((title,copy) in notes) { Label(title,17,lime);Label(copy,15,haze,lines=8) }
+    if(b.num("drop")>0) Label("The bottom ${b.num("drop")} eligible players move down one tier.",15,pink)
+    if(b["rewards"]==true) {
+        Label("Podium rewards",18,metals[2])
+        Label("1st   300 coins + 15 gems\n2nd  200 coins + 10 gems\n3rd   100 coins + 5 gems",16,lines=3)
+    }
+}
+
+@Composable private fun Cabinet(b:Data) {
+    Label("Trophy cabinet",26)
+    Label("Highest league · ${tiers[b.num("highest")]}",17,metals[b.num("highest")])
+    Row(Modifier.horizontalScroll(rememberScrollState())) {
+        tiers.indices.forEach { Crest(it,54.dp,it<=b.num("highest")) }
+    }
+    if(b.num("streak")>0) Label("Royal Potato · ${b.num("streak")} weeks running",16,lime)
+    val history=b.rows("history")
+    if(history.isEmpty()) Label("Finish a week to see your results here.",15,haze)
+    for(result in history) {
+        val tier=result.num("tier")
+        val next=result.num("next")
+        val date=java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).apply {
+            timeZone=java.util.TimeZone.getTimeZone("UTC")
+        }.format(java.util.Date((result.num("week")*7L-3)*86400000L))
+        Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(14.dp)) {
+            Crest(tier,52.dp)
+            Column {
+                Label("Week of $date  ·  #${result.num("rank")}",16)
+                Label("${tiers[tier]}  ·  ${result.num("xp")} XP",14,haze)
+                if(next!=tier) Label(if(next>tier) "Promoted to ${tiers[next]}" else "Moved to ${tiers[next]}",14,lime)
+                if(result.num("coins")>0) Label("+${result.num("coins")} coins · +${result.num("gems")} gems",14,metals[2])
+            }
+        }
+    }
+}
+
+@Composable internal fun CheckAvailability(check:suspend ()->String) {
+    val scope=rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth().padding(bottom=10.dp)) {
+        OutlinedButton(onClick={
+            busy=true
+            scope.launch { try { message=check() } finally { busy=false } }
+        },enabled=!busy) {
+            Icon(Icons.Rounded.Refresh,null)
+            Text(if(busy) " Checking…" else " Check availability")
+        }
+        if(message.isNotEmpty()) Text(message)
+    }
+}
+
+@Composable internal fun LeagueResult(client:LeagueClient,open:()->Unit) {
+    val gain by client.gain.collectAsState()
+    val snapshot by client.snapshot.collectAsState()
+    if(snapshot.board["joined"]!=true) return
+    val change=gain?.takeIf { SystemClock.elapsedRealtime()-it.at<30000 }
+    Surface(onClick=open,modifier=Modifier.fillMaxWidth(),color=ink,shape=RoundedCornerShape(20.dp)) {
+        Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+            Crest(snapshot.board.num("tier"),48.dp,celebrate=change!=null)
+            Column(Modifier.weight(1f)) {
+                Label("Potato League",18)
+                AnimatedContent(change,label="League activity") { g ->
+                    Label(when {
+                        g==null -> "Eligible XP appears after sync"
+                        g.after>0 && g.before>g.after -> "+${g.points} XP synced   #${g.before} → #${g.after}"
+                        else -> "+${g.points} XP synced"
+                    },14,lime)
+                }
+            }
+            Icon(Icons.Rounded.ChevronRight,"View league",tint=lime)
+        }
+    }
+}
+
+@Composable private fun WeekRecap(last:Data,close:()->Unit) {
+    val tier=last.num("tier")
+    val next=last.num("next")
+    val win=next>tier || last.num("rank") in 1..3
+    val light=metals[next]
+    androidx.compose.ui.window.Dialog(onDismissRequest=close,
+        properties=androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth=false)) {
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.radialGradient(
+            listOf(androidx.compose.ui.graphics.lerp(ink,light,.24f),ink))),contentAlignment=Alignment.Center) {
+            val shower=remember { Animatable(0f) }
+            LaunchedEffect(Unit) { shower.animateTo(1f,tween(2200,easing=LinearEasing)) }
+            if(win) Canvas(Modifier.fillMaxSize()) {
+                repeat(56) { i ->
+                    val t=shower.value
+                    val x=size.width*((i*37)%101)/101f
+                    val y=size.height*(t*1.6f-((i*29)%40)/100f)
+                    drawCircle(metals[i%metals.size].copy(alpha=1-t), (2+i%3).dp.toPx(),androidx.compose.ui.geometry.Offset(x,y))
+                }
+            }
+            Column(Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
+                horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)) {
+                Label("WEEKLY RESULTS",14,light)
+                Crest(next,164.dp,celebrate=true)
+                Label(when {
+                    next>tier -> "You made it to ${tiers[next]}!"
+                    next<tier -> "A fresh start in ${tiers[next]}"
+                    last.num("rank")==1 -> "You won your group!"
+                    else -> "Holding ${tiers[next]}"
+                },26)
+                Label("#${last.num("rank")}  ·  ${last.num("xp")} XP  ·  ${tiers[tier]}",17,haze)
+                if(last.num("coins")>0) Label("+${last.num("coins")} coins  ·  +${last.num("gems")} gems",18,metals[2])
+                if(next>tier) Label("League badge unlocked",16,lime)
+                Button(onClick=close,colors=ButtonDefaults.buttonColors(containerColor=lime)) { Label("See this week",17,ink) }
+            }
+        }
+    }
+}

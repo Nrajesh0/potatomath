@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { rivals, pruneRivals } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, pruneRivals } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -248,4 +248,28 @@ test("Rivals sweep cleans expired items without removing active devices",async t
   assert.equal((await db.getDoc("rivals_devices/stale")).exists,false);
   assert.equal((await db.getDoc("rivals_devices/current")).exists,true);
   assert.equal((await db.getDoc("rivals_history/old")).exists,false);
+});
+
+test("Potato League stores a shared group privately and settles human prizes once",async t=>{
+  const a=crypto.randomUUID(), b=crypto.randomUUID();
+  const {db}=fixture(t,a);
+  const opts={simulated:true,size:20,rewards:true,demotion:false};
+  for(const uid of [a,b]) {
+    await db.createDoc("users/"+uid,{userId:uid,earnedCoins:0});
+    await db.createDoc("device_sessions/"+uid,{generation:"one",authTime:Math.floor(Date.now()/1000)-60});
+    await worker.leagueBoard(db,uid,{action:"join",name:"Rajesh"},opts);
+  }
+  const board=await worker.leagueBoard(db,a,{action:"read"},opts);
+  assert.equal(board.simulated,18);
+  assert.equal(new Set(board.entries.map(r=>r.key)).size,20);
+  assert.ok(!JSON.stringify(board).includes(b));
+  const group=(await db.getDoc("users/"+a+"/potato_league/member")).data().group;
+  await db.runTransaction(tx=>worker.creditSprint(tx,a,board.week,board.ticket,500,40,opts));
+  await db.runTransaction(tx=>worker.eraseLeague(tx,b));
+  assert.ok(!JSON.stringify((await db.getDoc("potato_groups/"+group)).data()).includes(b));
+  await worker.settleGroup(db,group,board.ends+130000,opts);
+  await worker.settleGroup(db,group,board.ends+140000,opts);
+  assert.equal((await db.getDoc("users/"+a)).data().earnedCoins,300);
+  assert.equal((await db.getDoc("users/"+a+"/potato_league/member")).data().tier,1);
+  assert.equal((await db.getDoc("potato_groups/"+group)).exists,false);
 });

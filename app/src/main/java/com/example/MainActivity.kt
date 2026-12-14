@@ -118,7 +118,7 @@ class MainActivity : ComponentActivity() {
                     val repository by produceState<NumSparkRepository?>(null) {
                         value = withContext(Dispatchers.IO) {
                             val database = NumSparkDatabase.forAccount(applicationContext, uid)
-                            NumSparkRepository(database.numSparkDao(), database)
+                            NumSparkRepository(database.numSparkDao(), database, uid?.let { com.example.league.LeagueClient(applicationContext,it) })
                         }
                     }
                     val active = repository

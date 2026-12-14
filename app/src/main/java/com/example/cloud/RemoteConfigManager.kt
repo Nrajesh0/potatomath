@@ -1,6 +1,13 @@
 package com.example.cloud
 
 import android.util.Log
+import com.google.firebase.remoteconfig.ConfigUpdate
+import com.google.firebase.remoteconfig.ConfigUpdateListener
+import com.google.firebase.remoteconfig.FirebaseRemoteConfigException
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import com.example.BuildConfig
 import com.google.firebase.Firebase
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
@@ -17,11 +24,13 @@ data class RemoteFeatureFlags(
     val bonusCoinsMultiplier: Double = 1.0,
     val seasonTwoPreviewEnabled: Boolean = false,
     val storeCurrencyPacksEnabled: Boolean = false,
-    val weeklyLeaderboardEnabled: Boolean = false
+    val weeklyLeaderboardEnabled: Boolean = false,
+    val potatoLeague: Boolean = false
 )
 
 // Versioned controls leave older clients on their existing preview defaults.
 private const val CHECKOUT_KEY = "play_checkout_v2_enabled"
+private const val POTATO_KEY = "potato_league_v3_enabled"
 private const val LEAGUE_KEY = "weekly_league_v2_enabled"
 internal const val FLAG_REFRESH_MS = 15 * 60 * 1000L
 
@@ -33,7 +42,8 @@ internal fun RemoteFeatureFlags.forRelease(
     val fresh = fetchedAt > 0 && now - fetchedAt in 0L..FLAG_REFRESH_MS
     return copy(
         storeCurrencyPacksEnabled = playPackage && fresh && storeCurrencyPacksEnabled,
-        weeklyLeaderboardEnabled = fresh && weeklyLeaderboardEnabled
+        weeklyLeaderboardEnabled = fresh && weeklyLeaderboardEnabled,
+        potatoLeague = fresh && weeklyLeaderboardEnabled && potatoLeague
     )
 }
 
@@ -52,10 +62,27 @@ class RemoteConfigManager {
 
     fun closeLaunchControls() {
         fetchedAt = 0L
-        _flags.value = _flags.value.copy(storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false)
+        _flags.value = _flags.value.copy(storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false)
     }
 
-    suspend fun refreshFlags() {
+    private val lock = Mutex()
+    private var lastCheck = -300000L
+    val updates = callbackFlow {
+        val registration = Firebase.remoteConfig.addOnConfigUpdateListener(object : ConfigUpdateListener {
+            override fun onUpdate(configUpdate: ConfigUpdate) { trySend(Unit) }
+            override fun onError(error: FirebaseRemoteConfigException) {
+                Log.w("RemoteConfig","Live updates unavailable. Periodic checks remain enabled.")
+            }
+        })
+        awaitClose { registration.remove() }
+    }
+    suspend fun refreshFlags(manual: Boolean = false, pushed: Boolean = false): String = lock.withLock {
+        if (manual) {
+            val now = android.os.SystemClock.elapsedRealtime()
+            val wait = 300000L - (now-lastCheck)
+            if (wait > 0) return@withLock "Check again in ${(wait+59999)/60000} min."
+            lastCheck = now
+        }
         _flags.value = activeFlags()
         try {
             val remoteConfig = Firebase.remoteConfig
@@ -69,11 +96,13 @@ class RemoteConfigManager {
                     "bonus_coins_multiplier" to 1.0,
                     "season_two_preview_enabled" to false,
                     CHECKOUT_KEY to RemoteFeatureFlags().storeCurrencyPacksEnabled,
+                    POTATO_KEY to false,
                     LEAGUE_KEY to false
                 )
             ).await()
             // A successful fetch can return false when the values have not changed.
-            remoteConfig.fetchAndActivate().await()
+            if (manual) remoteConfig.fetch(0L).await()
+            if (manual || pushed) remoteConfig.activate().await() else remoteConfig.fetchAndActivate().await()
             fetchedAt = remoteConfig.info.fetchTimeMillis
             val age = System.currentTimeMillis() - fetchedAt
             expiresAtElapsed = if (age in 0L until FLAG_REFRESH_MS) {
@@ -84,11 +113,13 @@ class RemoteConfigManager {
                 fetchedAt = fetchedAt,
                 now = System.currentTimeMillis()
             )
+            if (activeFlags().weeklyLeaderboardEnabled) "Leaderboard available." else "Checked just now. The league is closed."
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             closeLaunchControls()
             Log.w("RemoteConfig", "Release switches unavailable. Keeping previews closed.")
+            "Couldn’t check availability. Please try again later."
         }
     }
 
@@ -99,6 +130,7 @@ class RemoteConfigManager {
             .coerceIn(1.0, 5.0),
         seasonTwoPreviewEnabled = remoteConfig.getBoolean("season_two_preview_enabled"),
         storeCurrencyPacksEnabled = remoteConfig.getBoolean(CHECKOUT_KEY),
-        weeklyLeaderboardEnabled = remoteConfig.getBoolean(LEAGUE_KEY)
+        weeklyLeaderboardEnabled = remoteConfig.getBoolean(LEAGUE_KEY),
+        potatoLeague = remoteConfig.getBoolean(POTATO_KEY)
     )
 }

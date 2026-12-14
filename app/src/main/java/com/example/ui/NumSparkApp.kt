@@ -182,6 +182,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 
 private const val ROUTE_HOME = "home"
 private const val ROUTE_QUESTS = "quests"
@@ -446,6 +447,7 @@ fun NumSparkApp(
             return@LaunchedEffect
         }
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch { remoteConfigManager.updates.collect { remoteConfigManager.refreshFlags(pushed = true) } }
             while (true) {
                 remoteConfigManager.refreshFlags()
                 delay(com.example.cloud.FLAG_REFRESH_MS / 2)
@@ -592,7 +594,7 @@ fun NumSparkApp(
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()
         val currentRoute = navBackStackEntry?.destination?.route
-        val isFullScreenRoute = currentRoute?.startsWith("play/") == true ||
+        val isFullScreenRoute = currentRoute == "potato_league" || currentRoute?.startsWith("play/") == true ||
             currentRoute?.startsWith("arcade/") == true ||
             currentRoute?.startsWith("sub/") == true
 
@@ -635,6 +637,15 @@ fun NumSparkApp(
         val openAuth: () -> Unit = {
             SoundEffectEngine.playTap()
             navController.navigate("sub/auth?mode=${AuthMode.LOGIN.name}")
+        }
+
+        val league = repository.league?.takeIf { remoteFlags.potatoLeague && emailVerified == true }
+        val openLeague: () -> Unit = {
+            if (league == null) openAuth()
+            else navController.navigate("potato_league") { launchSingleTop = true }
+        }
+        LaunchedEffect(league) {
+            if (league != null) league.load()
         }
 
         SideEffect {
@@ -822,6 +833,19 @@ fun NumSparkApp(
                             }
                         }
                     ) {
+                        composable("potato_league") {
+                            if (league == null) {
+                                LaunchedEffect(Unit) { navController.popBackStack() }
+                            } else {
+                                com.example.league.LeagueScreen(league,profile.hapticsEnabled,
+                                    back = { navController.popBackStack() },
+                                    sprint = {
+                                        if (remoteConfigManager.activeFlags().potatoLeague)
+                                            launchGame(GameMode.SPEED_DRILL, Difficulty.MEDIUM, 60, OperationType.MIXED, "weekly_ranked")
+                                        else appViewModel.showToast("Reconnect to check league availability.")
+                                    })
+                            }
+                        }
                         composable(ROUTE_HOME) {
                             val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
                             val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
@@ -839,6 +863,9 @@ fun NumSparkApp(
                                 mistakes.count { !it.mastered }
                             }
                             HomeScreen(
+                                leagueShortcut = if (remoteFlags.potatoLeague) {
+                                    { com.example.league.LeagueShortcut(league,openLeague) }
+                                } else null,
                                 profile = profile,
                                 quickConfig = quickConfig,
                                 dailyMissions = dailyMissions,
@@ -1162,6 +1189,10 @@ fun NumSparkApp(
                             val beatenBotNames by appViewModel.beatenBotNames.collectAsStateWithLifecycle()
                             val recentSessions by appViewModel.recentSessions.collectAsStateWithLifecycle()
                             StatsScreen(
+                                leagueShortcut = if (remoteFlags.potatoLeague && league != null) {
+                                    { com.example.league.LeagueShortcut(league,openLeague) }
+                                } else null,
+                                checkAvailability = { remoteConfigManager.refreshFlags(manual = true) },
                                 profile = profile,
                                 recentSessions = recentSessions,
                                 modeRecords = modeRecords,
@@ -1522,8 +1553,8 @@ fun NumSparkApp(
                             val op = OperationType.entries.firstOrNull { it.name == opArg } ?: OperationType.MIXED
                             val resolvedParam = paramArg.takeIf { it != "none" }
 
-                            val leaderboardRepo = remember(context, repository.localDao) {
-                                LeaderboardRepository(context.applicationContext)
+                            val leaderboardRepo = remember(context, repository.localDao,league) {
+                                LeaderboardRepository(context.applicationContext,league = league)
                             }
                             val sessionVm: GameSessionViewModel = viewModel(
                                 viewModelStoreOwner = entry,
@@ -1554,6 +1585,9 @@ fun NumSparkApp(
                             }
 
                             GamePlayScreen(
+                                leagueSummary = if (league != null) {
+                                    { com.example.league.LeagueResult(league,openLeague) }
+                                } else null,
                                 viewModel = sessionVm,
                                 highScore = bestScoreByMode[mode.name] ?: 0,
                                 soundEnabled = profile.soundEnabled,

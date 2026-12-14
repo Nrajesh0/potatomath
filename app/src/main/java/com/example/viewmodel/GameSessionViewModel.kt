@@ -895,7 +895,8 @@ class GameSessionViewModel(
                     questAssistApplied = s.questNode?.assistActive == true,
                     botId = s.botOpponent?.id,
                     botScore = s.botScore,
-                    missedQuestions = mistakes
+                    missedQuestions = mistakes,
+                    ranked = leaderboardRepository != null
                 )
             } catch (error: kotlinx.coroutines.CancellationException) {
                 throw error

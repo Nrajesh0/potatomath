@@ -53,8 +53,11 @@ private enum class StatsSection(val label: String) {
     LEADERBOARD("Leaderboard")
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreen(
+    leagueShortcut: (@Composable () -> Unit)? = null,
+    checkAvailability: (suspend () -> String)? = null,
     profile: UserProfileEntity,
     recentSessions: List<SessionHistoryEntity>,
     modeRecords: Map<String, ModeRecordSummary>,
@@ -280,7 +283,13 @@ fun StatsScreen(
     )
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var refresh by remember { mutableStateOf(0L) }
+    var refreshing by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(refresh) {
+        if (refreshing) { kotlinx.coroutines.delay(500); refreshing = false }
+    }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier) {
+        val content: @Composable () -> Unit = {
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -406,7 +415,9 @@ fun StatsScreen(
 
                 StatsSection.LEADERBOARD -> {
                     item {
-                        StatsLeaderboardSection(
+                        if (leagueShortcut != null) leagueShortcut() else StatsLeaderboardSection(
+                            checkAvailability = checkAvailability,
+                            refresh = refresh,
                             profile = profile,
                             weeklyXp = weeklyXp,
                             currentUserUid = currentUserUid,
@@ -420,5 +431,19 @@ fun StatsScreen(
                 }
             }
         }
+        }
+        if (activeSection == StatsSection.LEADERBOARD && weeklyLeaderboardEnabled &&
+            leagueShortcut == null && emailVerified && leagueAccount != null) {
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                isRefreshing = refreshing,
+                onRefresh = {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (refresh == 0L || now - refresh >= 60000L) {
+                        refresh = now
+                        refreshing = true
+                    }
+                }
+            ) { content() }
+        } else content()
     }
 }

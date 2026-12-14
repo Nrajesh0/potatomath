@@ -1,4 +1,4 @@
-import { settleHolds } from "./walletHolds";
+import { checkSprint, creditSprint, payPrize, type controls } from "./potatoLeague";
 import { generateServerQuestion, serverUtcWeekNumber, type StoredChallengeQuestion } from "./catalog";
 import { type DocData, type FirestoreRestClient, SERVER_TIMESTAMP } from "./firestoreRest";
 import { ApiError } from "./googleAuth";
@@ -11,8 +11,8 @@ export function divisionFor(qpm: number): string {
   return DIVISIONS[qpm >= 40 ? 2 : qpm >= 20 ? 1 : 0];
 }
 
-export async function issueSprint(db: FirestoreRestClient, uid: string, data: DocData) {
-  if (data.leagueVersion !== 1 || data.mode !== "SPEED_DRILL" || data.difficulty !== "MEDIUM" ||
+export async function issueSprint(db: FirestoreRestClient, uid: string, data: DocData, league?: ReturnType<typeof controls>) {
+  if (data.leagueVersion !== (league ? 3 : 1) || data.mode !== "SPEED_DRILL" || data.difficulty !== "MEDIUM" ||
       data.operationFilter !== "MIXED" || data.durationSeconds !== 60) {
     throw new ApiError("invalid-argument", "Choose a one-minute ranked sprint.");
   }
@@ -32,7 +32,9 @@ export async function issueSprint(db: FirestoreRestClient, uid: string, data: Do
     if (active && !active.result && issuedAtMs - Number(active.issuedAtMs) <= 90_000) {
       throw new ApiError("failed-precondition", "A ranked run is already active. Finish it or wait up to 90 seconds.");
     }
+    const ticket=league?(await checkSprint(tx,uid,serverUtcWeekNumber(issuedAtMs))).ticket:"";
     tx.set(`${userPath}/leaderboard_challenges/active`, {
+      ticket,
       userId: uid, challengeId, weekKey, issuedAtMs,
       questions: questions.map(({ qid, expectedAnswer }) => ({ qid, expectedAnswer })),
     });
@@ -62,7 +64,7 @@ export function gradeSprint(questions: Pick<StoredChallengeQuestion, "qid" | "ex
   return { qpm: correct, xp: correct * 7 + best * 2 + bonus };
 }
 
-export async function submitSprint(db: FirestoreRestClient, uid: string, data: DocData) {
+export async function submitSprint(db: FirestoreRestClient, uid: string, data: DocData, league?: ReturnType<typeof controls>) {
   const userPath = `users/${uid}`;
   const challengePath = `${userPath}/leaderboard_challenges/active`;
   const weekKey = String(data.weekKey);
@@ -83,6 +85,13 @@ export async function submitSprint(db: FirestoreRestClient, uid: string, data: D
       throw new ApiError("failed-precondition", "This ranked run is outside its submission window.");
     }
     const score = gradeSprint(c.questions as StoredChallengeQuestion[], data.answers);
+    if(c.ticket) {
+      if(!league) throw new ApiError("failed-precondition","Potato League is paused.");
+      const result={...await creditSprint(tx,uid,Number(weekKey.slice(2)),c.ticket,score.xp,score.qpm,league),
+        weekKey,sessionXpEarned:score.xp};
+      tx.set(challengePath,{userId:uid,challengeId:data.challengeId,weekKey,result});
+      return result;
+    }
     const bestQpm = Math.max(Number(old?.bestQpm ?? 0), score.qpm);
     const weeklyXp = Math.min(2_000_000, Number(old?.weeklyXp ?? 0) + score.xp);
     const division = divisionFor(bestQpm);
@@ -121,29 +130,7 @@ export async function settlePreviousWeek(db: FirestoreRestClient, now = Date.now
         const profile = user.data();
         if (!profile || profile.deletingAccount === true || Number(rows[i].data()?.weeklyXp) <= 0) return;
         const { coins, gems } = PRIZES[i];
-        const baseEarnedCoins = profile.earnedCoins !== undefined
-          ? Number(profile.earnedCoins)
-          : Math.max(0, Number(profile.sparkCoins ?? 100) - 100 - Number(profile.purchasedCoins ?? 0));
-        const baseEarnedGems = profile.earnedGems !== undefined
-          ? Number(profile.earnedGems)
-          : Math.max(0, Number(profile.sparkGems ?? 0) - Number(profile.purchasedGems ?? 0));
-        const earnedCoins = baseEarnedCoins + coins;
-        const earnedGems = baseEarnedGems + gems;
-        const eventId = "league_" + weekKey;
-        const rawCoins = 100 + earnedCoins + Number(profile.purchasedCoins ?? 0) - Number(profile.spentCoins ?? 0);
-        const rawGems = earnedGems + Number(profile.purchasedGems ?? 0) - Number(profile.spentGems ?? 0);
-        tx.update(user.path, {
-          ...settleHolds(profile, rawCoins, rawGems),
-          earnedCoins, earnedGems,
-          sparkCoins: Math.max(0, rawCoins),
-          sparkGems: Math.max(0, rawGems),
-          updatedAt: SERVER_TIMESTAMP,
-        });
-        tx.create(`${user.path}/currency_events/${eventId}`, {
-          userId: user.id, eventId, direction: "EARN", sourceType: "LEAGUE_PRIZE", sourceId: weekKey,
-          division, rank: i + 1, coinsDelta: coins, gemsDelta: gems, syncStatus: "ACCEPTED",
-          epochDay: Math.floor(now / 86400000), createdAtMillis: now, recordedAt: SERVER_TIMESTAMP,
-        });
+        payPrize(tx,user,weekKey,division,i+1,coins,gems,now);
       });
       tx.create(marker, { settledAt: SERVER_TIMESTAMP, weekKey, division });
     });

@@ -1,0 +1,296 @@
+import { ApiError } from "./googleAuth";
+import { serverUtcWeekNumber, type IncomingCurrencyEvent } from "./catalog";
+import { SERVER_TIMESTAMP, type DocData, type FirestoreRestClient, type FirestoreTx } from "./firestoreRest";
+import { settleHolds } from "./walletHolds";
+import type { Env } from "./index";
+
+const day = 86400000;
+export const start = (week:number) => (week*7-3)*day;
+const tiers = ["Bronze","Silver","Gold","Emerald","Sapphire","Diamond","Royal Potato"];
+const targets = [350,550,800,1100,1500,2000,2500];
+const faces = ["mascot_pip","mascot_mochi","mascot_kibo","mascot_astro","mascot_bloop"];
+const names = ("Aarav Ananya Meera Kabir Kavya Ishaan Nila Rohan Aditi Arjun Zoya Aditya Mira Jai Akhil Dev Tara Priya " +
+  "Riya Vihaan Isha Kiran Noor Veda Gauri Arnav Amrita Ravi Sanya Parth Roshni Arya Farah Shaan Asha Navya " +
+  "Sahil Maya Daksh Neha Raviya Manu Sana Karthik Deepa Vijay Nisha Dhruv Simran Rohit Harini Akash Diya Veer " +
+  "Tanvi Surya Ajay Malini Kunal Ishan Kiara Krish Rishi Leela Nikhil Zara Aarohi Siddharth Alia Rani Aman " +
+  "Pooja Raghav Anjali Naina Milan Ira Ved Aruna Preeti Ramesh Reva Chitra Rajesh Varun Sid Gita Sanjay").split(" ");
+const adjectives = ["Mango","Cosmic","Turbo","Chai","Happy","Lucky","Sunny","Spicy","Royal","Rocket","Masala","Idli"];
+const nouns = ["Potato","Aloo","Genius","Wizard","Dynamo","Champion","Panda","Star","Tiger","Chutney"];
+const choices = [...new Set([...names,...adjectives.flatMap(a=>nouns.map(n=>a+" "+n))])];
+
+export function controls(env:Partial<Env>) {
+  const size = Number(env.LEAGUE_GROUP_SIZE);
+  return { size:Number.isInteger(size) && size>=10 && size<=30 ? size:20,
+    simulated:env.LEAGUE_SIMULATED_PLAYERS==="true", demotion:env.LEAGUE_DEMOTION==="true",
+    rewards:env.LEAGUE_REWARDS==="true" };
+}
+type Options = ReturnType<typeof controls>;
+type Row = { uid:string; key:string; name:string; face:string; xp:number; best:number; champion:boolean };
+type Group = { week:number; tier:number; size:number; seed:number; rows:Row[]; due:number; demotion:boolean; rewards:boolean };
+type Receipt = {week:number; tier:number; next:number; rank:number; xp:number; coins:number; gems:number};
+type Member = { joined:number; ticket:string; name:string; tier:number; highest:number; streak:number;
+  group:string; week:number; history:Receipt[]; day:number; earned:number; pendingWeek:number; pending:number };
+const profile = (uid:string)=>"users/"+uid+"/potato_league/member";
+const groupPath = (id:string)=>"potato_groups/"+id;
+const face = (u:DocData)=>faces.includes(String(u.equippedMascotId)) ? String(u.equippedMascotId) : faces[0];
+function fail(message:string):never { throw new ApiError("failed-precondition",message); }
+function member(data?:DocData):Member {
+  return structuredClone(data as Member ?? {joined:0,ticket:"",name:"",tier:0,highest:0,streak:0,
+    group:"",week:-1,history:[],day:-1,earned:0,pendingWeek:-1,pending:0});
+}
+const order = (a:Row,b:Row)=>b.xp-a.xp || b.best-a.best || a.key.localeCompare(b.key);
+
+// Independent, stable practice schedules. No response to the viewer's score or purchases.
+export function practiceRows(g:Group, now:number):Row[] {
+  let seed=g.seed;
+  const roll=(n:number)=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed*n/4294967296);};
+  const pool=names.slice();
+  return Array.from({length:Math.max(0,g.size-g.rows.length)},(_,i)=>{
+    const name=pool.splice(roll(pool.length),1)[0], mascot=faces[roll(faces.length)];
+    const hour=roll(17), intensity=40+roll(150), weekend=roll(4)===0;
+    let xp=0;
+    for(let d=0;d<7;d++) {
+      const when=start(g.week)+d*day+(hour*60+roll(300))*60000;
+      const gain=10+roll(intensity);
+      const active=roll(100)<(weekend?(d>=5?98:30):78);
+      if(active && now>=when) xp+=Math.ceil(gain*targets[g.tier]/350);
+    }
+    return {uid:"",key:"pace-"+i,name,face:mascot,xp,best:0,champion:false};
+  });
+}
+
+export function outcome(g:Group, r:Row, humans:Row[]) {
+  const rank=humans.findIndex(x=>x.uid===r.uid)+1;
+  const small=humans.length<10;
+  const up=small ? r.xp>=targets[g.tier] : rank>0 && rank<=Math.ceil(humans.length*.25);
+  const down=!small && g.demotion && rank>humans.length-Math.floor(humans.length/6);
+  return {rank,next:Math.max(0,Math.min(6,g.tier+(up?1:down?-1:0))),target:small?targets[g.tier]:0,
+    promote:small?0:Math.ceil(humans.length*.25),drop:!small&&g.demotion?Math.floor(humans.length/6):0};
+}
+function view(g:Group,uid:string,opts:Options,now:number) {
+  const me=g.rows.find(r=>r.uid===uid)!;
+  const humans=g.rows.filter(r=>r.xp>0).sort(order);
+  const extra=opts.simulated?practiceRows(g,now):[];
+  const rows=[...g.rows,...extra].sort(order);
+  const seen=new Set<string>();
+  const labels=new Map<string,string>();
+  for(const r of [...g.rows,...extra]) {
+    let name=r.name, n=1;
+    while(seen.has(name)) name=r.name+" "+(++n);
+    seen.add(name); labels.set(r.key,name);
+  }
+  return {...outcome({...g,demotion:g.demotion && opts.demotion},me,humans),week:g.week,tier:g.tier,ends:start(g.week+1),now,
+    rewards:g.rewards && opts.rewards, simulated:extra.length, humanCount:humans.length,
+    entries:rows.map(({uid:owner,...row})=>({...row,name:labels.get(row.key),mine:owner===uid,eligibleRank:humans.findIndex(h=>h.key===row.key)+1}))};
+}
+
+// Only accepted, unique wallet events can reach this function. Never use profile XP.
+export function activityPoints(ev:IncomingCurrencyEvent,m:Member,now:number,login:number) {
+  const meta=ev.metadata, at=ev.createdAtMillis;
+  if (!m.ticket || meta.leagueTicket!==m.ticket || !login || ev.direction!=="EARN" ||
+    at<Math.max(m.joined,login,start(serverUtcWeekNumber(now))) || at>now+60000 ||
+    serverUtcWeekNumber(at)!==serverUtcWeekNumber(now)) return 0;
+  if(ev.sourceType==="SESSION") {
+    const right=Number(meta.correctCount), elapsed=Number(meta.elapsedSeconds), stamp=Number(meta.sessionTimestamp);
+    if(!Number.isSafeInteger(stamp) || Math.abs(stamp-at)>10000 || stamp<m.joined ||
+      !Number.isSafeInteger(right) || !Number.isSafeInteger(elapsed) || elapsed<5 || right<1 ||
+      right>elapsed*4 || stamp-elapsed*1000<Math.max(login,m.joined)-5000 || meta.ranked===true) return 0;
+    return Math.min(300,right*4);
+  }
+  switch(ev.sourceType) {
+    case "EXAM_LESSON_FIRST":return 25;
+    case "EXAM_LESSON_REPLAY":return 10;
+    case "MISTAKE_MASTERY":return 15;
+    case "TRAINING_BONUS":return Math.min(30,Math.max(0,Math.floor(Number(meta.solvedCount)||0)*2));
+    default:return 0;
+  }
+}
+
+async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Options,week:number) {
+  let g:Group;
+  if(m.group && m.week===week) {
+    g=structuredClone((await tx.get(groupPath(m.group))).data() as Group);
+    if(!g || !g.rows.some(r=>r.uid===uid)) fail("This group is unavailable. Please refresh.");
+  } else {
+    const pointer="potato_pools/"+week+"_"+m.tier;
+    const open=(await tx.get(pointer)).data()?.id as string|undefined;
+    const saved=open?(await tx.get(groupPath(open))).data() as Group:undefined;
+    if(open && saved && saved.rows.length<saved.size) {
+      g=structuredClone(saved);
+      m.group=open;
+    } else {
+      m.group=crypto.randomUUID();
+      g={week,tier:m.tier,size:opts.size,seed:crypto.getRandomValues(new Uint32Array(1))[0],
+        rows:[],due:start(week+1)+120000,demotion:opts.demotion,rewards:opts.rewards};
+      tx.set(pointer,{id:m.group,expires:start(week+1)+day});
+    }
+    m.week=week;
+    const last=m.history[0];
+    g.rows.push({uid,key:crypto.randomUUID(),name:m.name,face:face(user),xp:0,best:0,
+      champion:last?.week===week-1 && last.rank===1});
+  }
+  const row=g.rows.find(r=>r.uid===uid)!;
+  const changed=row.face!==face(user);
+  row.face=face(user);
+  row.name=m.name;
+  if(m.pendingWeek===week) row.xp+=m.pending;
+  m.pending=0;
+  return {g,row,changed};
+}
+
+export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,events:IncomingCurrencyEvent[],opts:Options) {
+  if(!events.some(e=>e.metadata.leagueTicket)) return null;
+  const [p,s]=await tx.getAll(profile(uid),"device_sessions/"+uid);
+  const m=member(p.data()),now=Date.now(),week=serverUtcWeekNumber(now);
+  if(!m.joined) return null;
+  const today=Math.floor(now/day);
+  if(m.day!==today) {m.day=today;m.earned=0;}
+  const login=Number(s.data()?.authTime)*1000;
+  const points=Math.min(2000-m.earned,events.reduce((n,e)=>n+activityPoints(e,m,now,login),0));
+  if(points<=0) return null;
+  m.earned+=points;
+  // Previous group awaiting settlement. Carry only this week's fresh credit.
+  if(m.group && m.week!==week) {
+    m.pending=(m.pendingWeek===week?m.pending:0)+points;
+    m.pendingWeek=week;
+    tx.set(profile(uid),m);
+    return {points,week};
+  }
+  const {g,row}=await place(tx,m,uid,user,opts,week);
+  const before=view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1;
+  row.xp+=points;
+  tx.set(profile(uid),m);
+  tx.set(groupPath(m.group),g);
+  return {points,week,before,after:view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1};
+}
+
+export async function eraseLeague(tx:FirestoreTx,uid:string) {
+  const m=member((await tx.get(profile(uid))).data());
+  if(m.group) {
+    const path=groupPath(m.group),g=m.group?(await tx.get(path)).data() as Group|undefined:undefined;
+    if(g) tx.set(path,{...g,rows:g.rows.filter(r=>r.uid!==uid)});
+  }
+  if(m.name) tx.delete(profile(uid));
+}
+
+export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData,opts:Options) {
+  const action=data.action;
+  if(!["read","join","leave","rename"].includes(String(action)) || typeof action!=="string") fail("Invalid action.");
+  if(action==="join" || action==="rename") {
+    if(typeof data.name!=="string" || !choices.includes(data.name)) fail("Choose a name from the suggestions.");
+  }
+  const now=Date.now(), week=serverUtcWeekNumber(now);
+  const prior=member((await db.getDoc(profile(uid))).data());
+  if(prior.group && prior.week<week) await settleGroup(db,prior.group,now,opts);
+  return db.runTransaction(async tx=>{
+    const [p,u,s]=await tx.getAll(profile(uid),"users/"+uid,"device_sessions/"+uid);
+    const m=member(p.data()),user=u.data();
+    if(!user || user.deletingAccount || !s.exists) fail("Sync your account before joining.");
+    if(m.group && m.week!==week) fail("Weekly results are being calculated. Try again in two minutes.");
+    if(action==="leave" && m.joined) {
+      if(data.ticket!==m.ticket) fail("Refresh your membership first.");
+      const path=groupPath(m.group),g=m.group?(await tx.get(path)).data() as Group|undefined:undefined;
+      if(g) tx.set(path,{...g,rows:g.rows.filter(r=>r.uid!==uid)});
+      m.group="";m.joined=0;m.week=week;m.ticket="";m.pending=0;
+      tx.set(profile(uid),m);
+    }
+    if(action==="join" && !m.joined) {
+      if(m.week===week) fail("You can rejoin when the next week begins.");
+      m.joined=now;m.ticket=crypto.randomUUID();m.name=String(data.name);
+    }
+    if(!m.joined) return {joined:false,choices,locked:m.week===week,ends:start(week+1),tier:m.tier,now};
+    if(action==="rename") {
+      if(data.ticket!==m.ticket) fail("Refresh your membership first.");
+      m.name=String(data.name);
+    }
+    const moved=m.week!==week || !m.group;
+    const {g,changed}=await place(tx,m,uid,user,opts,week);
+    if(moved || action==="rename" || Number(p.data()?.pending)>0) tx.set(profile(uid),m);
+    if(moved || action==="rename" || Number(p.data()?.pending)>0 || changed)
+      tx.set(groupPath(m.group),g);
+    return {joined:true,ticket:m.ticket,choices,highest:m.highest,streak:m.streak,history:m.history,
+      ...view(g,uid,opts,now)};
+  });
+}
+
+export async function checkSprint(tx:FirestoreTx,uid:string,week:number) {
+  const m=member((await tx.get(profile(uid))).data());
+  if(!m.joined || !m.group || m.week!==week) fail("Open Potato League and join before starting.");
+  return m;
+}
+export async function creditSprint(tx:FirestoreTx,uid:string,week:number,ticket:unknown,xp:number,qpm:number,opts:Options) {
+  const m=await checkSprint(tx,uid,week);
+  const path=groupPath(m.group),g=structuredClone((await tx.get(path)).data() as Group);
+  const row=g?.rows.find(r=>r.uid===uid);
+  if(!row || ticket!==m.ticket) fail("Your league membership changed.");
+  const now=Date.now(), before=view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1;
+  row.xp+=xp;row.best=Math.max(row.best,qpm);
+  tx.set(path,g);
+  return {division:tiers[m.tier],weeklyXp:row.xp,bestQpm:row.best,points:xp,week,before,
+    after:view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1};
+}
+
+export async function settleGroup(db:FirestoreRestClient,id:string,now:number,opts:Options) {
+  return db.runTransaction(async tx=>{
+    const path=groupPath(id),g=(await tx.get(path)).data() as Group|undefined;
+    if(!g || now<g.due) return;
+    const key="w_"+g.week;
+    const docs=await tx.getAll(...g.rows.flatMap(r=>[profile(r.uid),"users/"+r.uid,
+      "users/"+r.uid+"/currency_events/league_"+key]));
+    const eligible=g.rows.filter((r,i)=>docs[3*i].data()?.group===id && docs[3*i+1].exists &&
+      !docs[3*i+1].data()?.deletingAccount && r.xp>0).sort(order);
+    g.rows.forEach((r,i)=>{
+      const m=member(docs[3*i].data()),user=docs[3*i+1];
+      if(m.group!==id || !user.exists || user.data()?.deletingAccount) return;
+      const {rank,next}=outcome({...g,demotion:g.demotion && opts.demotion},r,eligible);
+      m.group="";
+      if(rank) {
+        const pay=g.rewards && opts.rewards && rank<=3 && !docs[3*i+2].exists;
+        const coins=pay?(4-rank)*100:0, gems=pay?(4-rank)*5:0;
+        if(pay) payPrize(tx,user,key,tiers[g.tier],rank,coins,gems,now);
+        m.history=[{week:g.week,tier:g.tier,next,rank,xp:r.xp,coins,gems},...m.history].slice(0,12);
+        m.streak=next===6 ? (m.history[1]?.week===g.week-1?m.streak:0)+1 : 0;
+        m.tier=next;
+        m.highest=Math.max(next,m.highest);
+      }
+      tx.set(profile(r.uid),m);
+    });
+    // Consuming the group is the settlement marker. No identities remain in the pool.
+    tx.delete(path);
+  });
+}
+
+export async function sweepGroups(db:FirestoreRestClient,opts:Options,now=Date.now()) {
+  const due=await db.queryCollection("potato_groups",[{field:"due",op:"LESS_THAN_OR_EQUAL",value:now}],2);
+  for(const g of due) await settleGroup(db,g.id,now,opts);
+  const stale=await db.queryCollection("potato_pools",[{field:"expires",op:"LESS_THAN_OR_EQUAL",value:now}],30);
+  if(stale.length) await db.deleteDocs(stale.map(d=>d.path));
+}
+
+export function payPrize(tx:FirestoreTx,user:import("./firestoreRest").FirestoreDocSnapshot,weekKey:string,
+  division:string,rank:number,coins:number,gems:number,now:number) {
+  const profile=user.data()!;
+  const baseEarnedCoins = profile.earnedCoins !== undefined
+    ? Number(profile.earnedCoins)
+    : Math.max(0, Number(profile.sparkCoins ?? 100) - 100 - Number(profile.purchasedCoins ?? 0));
+  const baseEarnedGems = profile.earnedGems !== undefined
+    ? Number(profile.earnedGems)
+    : Math.max(0, Number(profile.sparkGems ?? 0) - Number(profile.purchasedGems ?? 0));
+  const earnedCoins = baseEarnedCoins + coins;
+  const earnedGems = baseEarnedGems + gems;
+  const eventId = "league_" + weekKey;
+  const rawCoins = 100 + earnedCoins + Number(profile.purchasedCoins ?? 0) - Number(profile.spentCoins ?? 0);
+  const rawGems = earnedGems + Number(profile.purchasedGems ?? 0) - Number(profile.spentGems ?? 0);
+  tx.update(user.path, {
+    ...settleHolds(profile, rawCoins, rawGems),
+    earnedCoins, earnedGems,
+    sparkCoins: Math.max(0, rawCoins),
+    sparkGems: Math.max(0, rawGems),
+    updatedAt: SERVER_TIMESTAMP,
+  });
+  tx.create(`${user.path}/currency_events/${eventId}`, {
+    userId: user.id, eventId, direction: "EARN", sourceType: "LEAGUE_PRIZE", sourceId: weekKey,
+    division, rank, coinsDelta: coins, gemsDelta: gems, syncStatus: "ACCEPTED",
+    epochDay: Math.floor(now / 86400000), createdAtMillis: now, recordedAt: SERVER_TIMESTAMP,
+  });
+}

@@ -117,6 +117,7 @@ private enum class GoalsTab(val label: String) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
+    leagueShortcut: (@Composable () -> Unit)? = null,
     profile: UserProfileEntity,
     quickConfig: QuickDrillConfig,
     dailyMissions: List<DailyMissionEntity>,
@@ -274,6 +275,8 @@ fun HomeScreen(
                     }
                 )
             }
+
+            if (leagueShortcut != null) item(key = "league") { leagueShortcut() }
 
             // Hero companion and speed sprint card
             item {

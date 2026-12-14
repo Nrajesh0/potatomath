@@ -1043,9 +1043,9 @@ fun AuthScreen(
                                     AuthBenefitLine(
                                         icon = Icons.Rounded.Leaderboard,
                                         text = if (weeklyLeaderboardEnabled) {
-                                            "Compete in live Weekly Global Leagues"
+                                            "Join a weekly math league"
                                         } else {
-                                            "Weekly Global Leagues — Coming soon"
+                                            "Weekly leagues coming soon"
                                         },
                                         tint = palette.skyDeep
                                     )

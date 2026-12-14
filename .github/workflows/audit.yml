@@ -2,7 +2,7 @@ name: Closed testing checks
 
 on:
   push:
-    branches: [codex/closed-test-fixes, codex/rivals-previews]
+    branches: [codex/closed-test-fixes, codex/rivals-previews, codex/potato-league]
   workflow_dispatch:
   pull_request:
     paths:

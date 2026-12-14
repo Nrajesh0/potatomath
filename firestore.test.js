@@ -647,3 +647,13 @@ test("private duels are Worker-only even for verified accounts", async () => {
   await assertFails(room.delete());
   await assertFails(db.collection("private_rivals").get());
 });
+
+test("League identity, group membership, scores and assignment are Worker only",async()=>{
+  const db=testEnv.authenticatedContext(ALICE_UID,{email_verified:true}).firestore();
+  for(const path of ["potato_groups/demo","potato_pools/1_0","users/"+ALICE_UID+"/potato_league/member"]) {
+    const doc=db.doc(path);
+    await assertFails(doc.get());
+    await assertFails(doc.set({xp:500,tier:6}));
+    await assertFails(doc.delete());
+  }
+});

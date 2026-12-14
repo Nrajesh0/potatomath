@@ -14,6 +14,7 @@ await esbuild.build({
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/catalog.ts"),
     path.join(__dirname, "../src/league.ts"),
+    path.join(__dirname, "../src/potatoLeague.ts"),
     path.join(__dirname, "../src/firestoreRest.ts"),
     path.join(__dirname, "../src/playDelivery.ts"),
   ],
@@ -1315,4 +1316,124 @@ test("Rivals removes expired records even when the private switch is closed",asy
   await pruneRivals(db);
   assert.ok(![...db.docs.keys()].some(k=>/^rivals_(history|matches|invites|devices)/.test(k)));
   assert.equal((await call(bob)).friends[0].status,"friend");
+});
+
+const cups=await import(path.join(outDir,"potatoLeague.js"));
+const options={size:20,rewards:true,demotion:false,simulated:true};
+function cupFixture(t) {
+  let now=Date.parse("2026-12-16T05:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  const db=memoryFirestore({});
+  const add=async(uid,name="Meera")=>{
+    db.docs.set("users/"+uid,{completedLessonIds:"trick_scale25",equippedMascotId:"mascot_mochi"});
+    db.docs.set("device_sessions/"+uid,{authTime:Math.floor(now/1000)-100});
+    return cups.leagueBoard(db,uid,{action:"join",name},options);
+  };
+  const read=(uid,opts=options)=>cups.leagueBoard(db,uid,{action:"read"},opts);
+  return {db,add,read,tick:n=>now+=n};
+}
+test("League gates names and groups, hides IDs and keeps simulations independent",async t=>{
+  const {db,add,read}=cupFixture(t);
+  await assert.rejects(add("test_account_name","not-an-approved-name"));
+  const board=await add("test_account_name");
+  assert.equal(board.entries.length,20);
+  assert.equal(board.simulated,19);
+  assert.ok(!JSON.stringify(board).includes("test_account_name"));
+  const peers=b=>b.entries.filter(e=>!e.mine);
+  assert.deepEqual(peers(board),peers(await read("test_account_name")));
+  assert.equal((await read("test_account_name",{...options,simulated:false})).entries.length,1);
+  for(let i=0;i<20;i++) await add("other_"+i,"Isha");
+  assert.equal((await read("test_account_name")).simulated,0);
+  assert.equal((await read("other_19")).simulated,19);
+  await db.runTransaction(tx=>cups.eraseLeague(tx,"other_1"));
+  assert.equal((await read("test_account_name")).simulated,1);
+});
+test("League wallet credits only fresh accepted activity after membership, once",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  const {ticket}=await add("runner");
+  tick(61000);
+  const now=Date.now(),epochDay=Math.floor(now/86400000);
+  const ev={eventId:"lesson123",sourceType:"EXAM_LESSON_REPLAY",sourceId:"trick_scale25",direction:"EARN",
+    coinsDelta:15,gemsDelta:0,epochDay,createdAtMillis:now,metadataJson:JSON.stringify({leagueTicket:ticket})};
+  const upload=events=>workerMod.handleSyncCloudWallet(db,"runner",{events},"",options);
+  await assert.rejects(upload([ev,ev]));
+  assert.equal((await upload([ev])).leagueGain.points,10);
+  assert.equal((await upload([ev])).leagueGain,null);
+  assert.equal((await upload([{...ev,eventId:"lesson124"}])).leagueGain,null);
+  assert.equal((await read("runner")).entries.find(e=>e.mine).xp,10);
+  const m=db.docs.get("users/runner/potato_league/member");
+  const session={...ev,sourceType:"SESSION",metadata:{leagueTicket:ticket,sessionTimestamp:now,correctCount:20,elapsedSeconds:30}};
+  const points=(item,login=now-70000)=>cups.activityPoints(item,m,now,login);
+  assert.equal(points(session),80);
+  for(const change of [{createdAtMillis:now-80000},{sourceType:"DEV_COINS"},{metadata:{}},
+      {metadata:{...session.metadata,leagueTicket:"other"}},{metadata:{...session.metadata,ranked:true}}])
+    assert.equal(points({...session,...change}),0);
+  assert.equal(points(session,now-10000),0);
+  await cups.leagueBoard(db,"runner",{action:"leave",ticket},options);
+  await assert.rejects(cups.leagueBoard(db,"runner",{action:"join",name:"Meera"},options));
+  assert.equal((await read("runner")).joined,false);
+});
+test("League simulated leaders never take prizes or demote a person and rollover pays once",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  const {ticket,week,ends}=await add("runner");
+  await db.runTransaction(tx=>cups.creditSprint(tx,"runner",week,ticket,400,42,options));
+  tick(ends-Date.now()+130000);
+  await cups.sweepGroups(db,options);
+  await cups.sweepGroups(db,options);
+  const b=await read("runner");
+  assert.equal(b.tier,1);
+  assert.equal(b.history[0].rank,1);
+  assert.equal(b.history[0].coins,300);
+  assert.equal(db.docs.get("users/runner").earnedCoins,300);
+  assert.equal(b.entries.find(e=>e.mine).xp,0);
+  assert.equal(b.entries.find(e=>e.mine).champion,true);
+});
+test("League promotions and demotions use human slots and respect tier boundaries",()=>{
+  const people=Array.from({length:20},(_,i)=>({uid:String(i),xp:20-i}));
+  const g={tier:2,demotion:true};
+  assert.equal(cups.outcome(g,people[4],people).next,3);
+  assert.equal(cups.outcome(g,people[5],people).next,2);
+  assert.equal(cups.outcome(g,people[19],people).next,1);
+  assert.equal(cups.outcome({...g,tier:0},people[19],people).next,0);
+  assert.equal(cups.outcome({...g,tier:6},people[0],people).next,6);
+  assert.equal(cups.outcome(g,people[8],people.slice(0,9)).next,2);
+});
+
+test("League sprint needs enrollment and publishes exactly once to the correct group",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  const args={...ranked,leagueVersion:3};
+  db.docs.set("users/runner",{});
+  await assert.rejects(league.issueSprint(db,"runner",args,options));
+  await add("runner");
+  await assert.rejects(league.issueSprint(db,"runner",ranked,options));
+  const {weekKey,challengeId}=await league.issueSprint(db,"runner",args,options);
+  const answers=db.docs.get("users/runner/leaderboard_challenges/active").questions.slice(0,10)
+    .map(({qid,expectedAnswer},i)=>({qid,answer:expectedAnswer,answeredAtOffsetMs:1000*(i+1)}));
+  tick(60000);
+  for(let i=0;i<2;i++) {
+    const result=await league.submitSprint(db,"runner",{weekKey,challengeId,answers},options);
+    assert.equal(result.sessionXpEarned,115);
+  }
+  assert.equal((await read("runner")).entries.find(e=>e.mine).xp,115);
+  assert.equal(db.docs.has("weekly_leaderboard/"+weekKey+"_runner"),false);
+});
+
+test("League keeps this week’s offline practice separate while last week settles",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  const {ticket,ends}=await add("runner");
+  tick(ends-Date.now()+60000);
+  const now=Date.now(),epochDay=Math.floor(now/86400000);
+  const session={eventId:"after_reset",sourceType:"SESSION",sourceId:"SPEED_DRILL",direction:"EARN",
+    coinsDelta:12,gemsDelta:0,epochDay,createdAtMillis:now,metadataJson:JSON.stringify({
+      leagueTicket:ticket,sessionTimestamp:now,sessionMode:"SPEED_DRILL",difficulty:"EASY",
+      correctCount:10,wrongCount:0,maxCombo:10,elapsedSeconds:30,mascotId:"mascot_pip"})};
+  db.docs.set("users/runner/sessions/s_"+now+"_SPEED_DRILL",{timestampMillis:now,epochDay,mode:"SPEED_DRILL",
+    difficulty:"EASY",durationSeconds:30,correctCount:10,wrongCount:0,maxCombo:10});
+  const uploaded=await workerMod.handleSyncCloudWallet(db,"runner",{events:[session]},"",options);
+  assert.equal(uploaded.leagueGain.points,40);
+  tick(70000);
+  const b=await read("runner");
+  assert.equal(b.entries.find(e=>e.mine).xp,40);
+  assert.equal(b.history.length,0);
+  assert.equal((await read("runner")).entries.find(e=>e.mine).xp,40);
 });

@@ -1218,6 +1218,8 @@ fun StatsStreakRewardsAndMilestonesCard(
  */
 @Composable
 fun StatsLeaderboardSection(
+    refresh: Long = 0L,
+    checkAvailability: (suspend () -> String)? = null,
     profile: UserProfileEntity,
     weeklyXp: Int = 0,
     currentUserUid: String? = null,
@@ -1231,6 +1233,7 @@ fun StatsLeaderboardSection(
     val palette = LocalNumSparkPalette.current
 
     if (!weeklyLeaderboardEnabled) {
+        if (checkAvailability != null) com.example.league.CheckAvailability(checkAvailability)
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -1488,16 +1491,21 @@ fun StatsLeaderboardSection(
     ) {
         var division by rememberSaveable { mutableStateOf("All") }
         var retry by remember { mutableStateOf(0) }
-        val leaderboardState = androidx.compose.runtime.key(leagueAccount, division, retry) {
+        val leaderboardState = androidx.compose.runtime.key(leagueAccount, division, retry, refresh) {
             remember { leagueAccount.standings(division.takeUnless { it == "All" }) }
                 .collectAsStateWithLifecycle(initialValue = CloudUiState.Loading).value
         }
         Text("Weekly league · Top 50", style = MaterialTheme.typography.titleLarge)
-        Text("Standings refresh about once a minute. New results may take a moment to appear.")
-        Text("Your best correct answers per minute set your division. Bronze 1–19 · Silver 20–39 · Gold 40+. Rank by total ranked XP, then best pace.")
-        Text("Earn 7 XP per correct answer and 2 per step in your longest streak. Get 25 extra XP for 90% accuracy on 8+ attempts.")
-        Text("After Sunday ends (UTC), each division’s top three win coins + gems. 1st 300 + 15 · 2nd 200 + 10 · 3rd 100 + 5. Sync to collect.")
-        Text("One try per question. Pausing ends ranking. Only ranked sprints share your weekly alias, division, XP and pace. Play regular drills to stay off the board.")
+        var expanded by rememberSaveable { mutableStateOf(false) }
+        Text("Only ranked sprints count. Pausing ends your ranked run.")
+        androidx.compose.material3.TextButton(onClick = { expanded = !expanded }) {
+            Text(if (expanded) "Hide rules" else "Scoring and prizes")
+        }
+        if (expanded) {
+            Text("Best pace sets your division. Bronze 1–19 · Silver 20–39 · Gold 40+. Weekly XP sets your rank.")
+            Text("7 XP per correct answer, 2 per best streak step and 25 for 90% accuracy on 8+ answers.")
+            Text("Top three per division · 300/200/100 coins and 15/10/5 gems. Sync after Monday 00:00 UTC.")
+        }
         ChunkyButton(
             text = "Play ranked sprint · 60s",
             onClick = onStartRanked,
@@ -1554,6 +1562,8 @@ fun StatsLeaderboardSection(
 
             is CloudUiState.Success -> {
                 val board = leaderboardState.data
+                val age = (android.os.SystemClock.elapsedRealtime()-board.checkedAt).coerceAtLeast(0)/60000
+                Text(if (age == 0L) "Updated just now · Pull to refresh" else "Updated ${age}m ago")
                 board.lastPrize?.let { Text(it, color = palette.emeraldDeep) }
                 board.ownEntry?.let {
                     Text("You · ${it.division} · ${it.weeklyXp} XP · ${it.bestQpm.toInt()} QPM", fontWeight = FontWeight.Bold)

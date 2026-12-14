@@ -1657,6 +1657,11 @@ class NumSparkRepositoryTest {
         val defaults = RemoteFeatureFlags()
         assertFalse(defaults.storeCurrencyPacksEnabled)
         assertFalse(defaults.weeklyLeaderboardEnabled)
+        assertFalse(defaults.potatoLeague)
+        val trial = defaults.copy(potatoLeague = true)
+        assertFalse(trial.forRelease(true, 100L, 110L).potatoLeague)
+        assertTrue(trial.copy(weeklyLeaderboardEnabled = true).forRelease(false,100L,110L).potatoLeague)
+        assertFalse(trial.copy(weeklyLeaderboardEnabled = true).forRelease(true,100L,999999L).potatoLeague)
     }
 
     @Test

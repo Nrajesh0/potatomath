@@ -1,3 +1,4 @@
+import { leagueBoard, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
 import { pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
 import { settleHolds } from "./walletHolds";
@@ -42,6 +43,11 @@ export interface Env {
   RIVALS_ROSTER?: string;
   TESTER_COIN_UIDS?: string;
   WEEKLY_LEAGUE_ENABLED?: string;
+  POTATO_LEAGUE_ENABLED?: string;
+  LEAGUE_SIMULATED_PLAYERS?: string;
+  LEAGUE_GROUP_SIZE?: string;
+  LEAGUE_DEMOTION?: string;
+  LEAGUE_REWARDS?: string;
   FIREBASE_PROJECT_ID: string;
   FIRESTORE_DATABASE_ID: string;
   PLAY_PACKAGE_NAME: string;
@@ -843,7 +849,8 @@ export async function handleSyncCloudWallet(
   db: FirestoreRestClient,
   uid: string,
   data: DocData,
-  testerCoinUids = ""
+  testerCoinUids = "",
+  league?: ReturnType<typeof controls>
 ) {
   await enforceRateLimit(db, uid, "syncCloudWallet", 15, 60_000);
 
@@ -1122,6 +1129,7 @@ export async function handleSyncCloudWallet(
     };
 
     const acceptedEventIds: string[] = [];
+    const newlyEarned: IncomingCurrencyEvent[] = [];
     const heldEventIds: string[] = [];
     const revertedEventIds: string[] = [];
     const revokedRewardIds: string[] = [];
@@ -1496,8 +1504,11 @@ export async function handleSyncCloudWallet(
         recordedAt: SERVER_TIMESTAMP,
       });
       acceptedEventIds.push(ev.eventId);
+      if (ev.direction === "EARN" && !existingExtraClaim) newlyEarned.push(ev);
     }
 
+    const leagueGain=league && profile ? await creditPractice(tx,uid,profile,
+      newlyEarned,league):null;
     const maxSpendableCoins = 100 + purchasedCoins + earnedCoins;
     const maxSpendableGems = purchasedGems + earnedGems;
     const overspendCoins = Math.max(0, spentCoins - maxSpendableCoins);
@@ -1580,6 +1591,7 @@ export async function handleSyncCloudWallet(
       : [];
 
     return {
+      leagueGain,
       sparkCoins: nextSparkCoins,
       sparkGems: nextSparkGems,
       purchasedCoins,
@@ -1683,7 +1695,7 @@ export async function advanceAccountDeletion(
       return { deleted: true, continuationRequired: false };
     }
 
-    await db.runTransaction(tx => eraseRival(tx, uid));
+    await db.runTransaction(async tx => { await eraseRival(tx,uid); await eraseLeague(tx,uid); });
     if (!(await cleanDeletedAccountData(db, uid))) {
       await db.updateDoc(jobPath, { nextAttemptMillis: 0 });
       return { deleted: false, continuationRequired: true };
@@ -2006,7 +2018,7 @@ export async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Prom
 const MAX_REQUEST_BYTES = 512 * 1024;
 const routes = new Set([
   "rivals",
-  "claimDevice", "readStandings",
+  "claimDevice", "readStandings", "potatoLeague",
   "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
   "startLeaderboardChallenge", "publishWeeklyLeaderboard", "deleteUserAccountData",
 ]);
@@ -2073,7 +2085,10 @@ export default {
       const data = await readRequestData(request);
       if (route === "rivals" && (!user.emailVerified || !roster(env).has(user.uid))) return jsonResponse({ result: { enabled: false } });
 
-      if (route === "startLeaderboardChallenge" || route === "publishWeeklyLeaderboard" || route === "readStandings") {
+      const league=env.POTATO_LEAGUE_ENABLED==="true" && env.WEEKLY_LEAGUE_ENABLED==="true" ? controls(env):undefined;
+      if (route === "potatoLeague" && !league) throw new ApiError("failed-precondition","Potato League is paused.");
+      if (league && route==="readStandings") throw new ApiError("failed-precondition","Update Potato Math to join Potato League.");
+      if (route === "potatoLeague" || route === "startLeaderboardChallenge" || route === "publishWeeklyLeaderboard" || route === "readStandings") {
         const draining = env.WEEKLY_LEAGUE_ENABLED === "draining" && route === "publishWeeklyLeaderboard";
         if (env.WEEKLY_LEAGUE_ENABLED !== "true" && !draining) {
           throw new ApiError("failed-precondition", "Rankings are closed.");
@@ -2108,7 +2123,11 @@ export default {
           result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data);
           break;
         case "syncCloudWallet":
-          result = await handleSyncCloudWallet(db, user.uid, data, env.TESTER_COIN_UIDS);
+          result = await handleSyncCloudWallet(db, user.uid, data, env.TESTER_COIN_UIDS, user.emailVerified ? league:undefined);
+          break;
+        case "potatoLeague":
+          await enforceRateLimit(db,user.uid,route,12,60000);
+          result=await leagueBoard(db,user.uid,data,league!);
           break;
         case "readStandings":
           await enforceRateLimit(db, user.uid, route, 12, 60_000);
@@ -2116,11 +2135,11 @@ export default {
           break;
         case "startLeaderboardChallenge":
           await enforceRateLimit(db, user.uid, route, 5, 60_000);
-          result = await issueSprint(db, user.uid, data);
+          result = await issueSprint(db, user.uid, data, league);
           break;
         case "publishWeeklyLeaderboard":
           await enforceRateLimit(db, user.uid, route, 5, 60_000);
-          result = await submitSprint(db, user.uid, data);
+          result = await submitSprint(db, user.uid, data, league ?? (env.WEEKLY_LEAGUE_ENABLED==="draining" ? controls(env):undefined));
           break;
         case "deleteUserAccountData":
           await enforceRateLimit(db, user.uid, route, 5, 60_000, true);
@@ -2162,6 +2181,7 @@ export default {
       ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {
       ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
+      if (leagueRunning && env.POTATO_LEAGUE_ENABLED==="true") ctx.waitUntil(sweepGroups(db,controls(env)));
       // Reuse the existing :05 tick, away from Play reconciliation.
       const tick = new Date(controller.scheduledTime);
       if (tick.getUTCMinutes() === 5 && tick.getUTCHours() % 6 === 0) ctx.waitUntil(pruneRivals(db));

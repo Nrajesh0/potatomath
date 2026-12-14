@@ -21,7 +21,8 @@ internal fun leagueWeekKey(nowMs: Long) = "w_${(nowMs / 86_400_000L + 3) / 7}"
 data class LeagueStandings(
     val entries: List<WeeklyLeaderboardEntry>,
     val ownEntry: WeeklyLeaderboardEntry?,
-    val lastPrize: String?
+    val lastPrize: String?,
+    val checkedAt: Long = 0L
 )
 
 data class ServerLeaderboardChallenge(
@@ -54,7 +55,7 @@ internal fun parseStandings(data: Map<String, Any?>): LeagueStandings {
     return LeagueStandings((data["entries"] as List<*>).take(50).map(::row), data["own"]?.let(::row), notice)
 }
 
-class LeaderboardRepository(context: Context, private val auth: FirebaseAuth = Firebase.auth) {
+class LeaderboardRepository(context: Context, private val auth: FirebaseAuth = Firebase.auth, private val league: com.example.league.LeagueClient? = null) {
     private val workerBaseUrl = context.applicationContext.getString(R.string.cloud_worker_base_url)
     private val cache = mutableMapOf<String, Pair<Long, LeagueStandings>>()
 
@@ -73,7 +74,7 @@ class LeaderboardRepository(context: Context, private val auth: FirebaseAuth = F
                 val data = WorkerApiClient.callFunction(workerBaseUrl, "readStandings",
                     mapOf("division" to tab), auth, uid)
                 val ttl = (data["refreshAfterMillis"] as? Number)?.toLong()?.coerceIn(1000L, 60000L) ?: 60000L
-                (android.os.SystemClock.elapsedRealtime() + ttl to parseStandings(data)).also { cache[tab] = it }
+                (android.os.SystemClock.elapsedRealtime() + ttl to parseStandings(data).copy(checkedAt = android.os.SystemClock.elapsedRealtime())).also { cache[tab] = it }
             }
             emit(board)
             delay((expires - android.os.SystemClock.elapsedRealtime()).coerceAtLeast(1000L))
@@ -99,7 +100,7 @@ class LeaderboardRepository(context: Context, private val auth: FirebaseAuth = F
         return try {
             requireUserId()
             val payload = hashMapOf<String, Any>(
-                "leagueVersion" to 1,
+                "leagueVersion" to if (league != null) 3 else 1,
                 "mode" to mode.name,
                 "difficulty" to difficulty.name,
                 "durationSeconds" to durationSeconds.coerceIn(0, 600),
@@ -208,6 +209,8 @@ class LeaderboardRepository(context: Context, private val auth: FirebaseAuth = F
                 submit()
             }
             check((result["sessionXpEarned"] as? Number)?.toLong() != null)
+            cache.clear()
+            league?.earned(result)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

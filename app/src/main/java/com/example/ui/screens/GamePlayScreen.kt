@@ -137,6 +137,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun GamePlayScreen(
+    leagueSummary: (@Composable () -> Unit)? = null,
     viewModel: GameSessionViewModel,
     highScore: Int,
     soundEnabled: Boolean,
@@ -223,6 +224,7 @@ fun GamePlayScreen(
     }
     if (state.isFinished && summary != null) {
         SessionSummaryView(
+            leagueSummary = leagueSummary,
             summary = summary,
             rankedStatus = state.rankedStatus,
             equippedMascotId = equippedMascotId,
@@ -1091,6 +1093,7 @@ private fun MinimalModeStrip(
 
 @Composable
 private fun SessionSummaryView(
+    leagueSummary: (@Composable () -> Unit)?,
     summary: SessionSummaryResult,
     rankedStatus: RankedRunStatus = RankedRunStatus.OFFLINE_PRACTICE,
     equippedMascotId: String,
@@ -1373,6 +1376,7 @@ private fun SessionSummaryView(
         } else null,
         metrics = metrics,
         supportingContent = {
+            leagueSummary?.invoke()
             // Optional single quiet recall tip only when a Quest wasn't cleared
             if (summary.mode == GameMode.QUEST && questNode != null && !summary.questCleared &&
                 questNode.tipKind != QuestTipKind.NONE && (questNode.exampleWalkthrough.isNotBlank() || questNode.learningTip.isNotBlank())

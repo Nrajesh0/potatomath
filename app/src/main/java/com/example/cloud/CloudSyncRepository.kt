@@ -1556,6 +1556,7 @@ class CloudSyncRepository(
                 expectedUid = accountUid
             )
             requireWalletTotals(map)
+            repository.league?.earned(map["leagueGain"])
             val accepted = (map["acceptedEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
             val held = (map["heldEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
             requireWalletAcknowledgements(chunk.map { it.eventId }, accepted, held)

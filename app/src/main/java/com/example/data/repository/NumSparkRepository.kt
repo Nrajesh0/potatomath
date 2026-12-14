@@ -50,7 +50,8 @@ sealed class RedeemCodeResult {
 
 class NumSparkRepository(
     private val dao: NumSparkDao,
-    private val database: NumSparkDatabase? = null
+    private val database: NumSparkDatabase? = null,
+    val league: com.example.league.LeagueClient? = null
 ) {
     private suspend fun <T> walletMutation(block: suspend () -> T): T =
         if (database == null) block() else database.withTransaction(block)
@@ -731,7 +732,8 @@ class NumSparkRepository(
         questAssistApplied: Boolean = false,
         botId: String? = null,
         botScore: Int = 0,
-        missedQuestions: List<MissedQuestionReview> = emptyList()
+        missedQuestions: List<MissedQuestionReview> = emptyList(),
+        ranked: Boolean = false
     ): SessionSummaryResult = walletMutation {
         ensureInitialized()
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
@@ -798,6 +800,8 @@ class NumSparkRepository(
         val sessionEvents = mutableListOf<CurrencyChangeEventEntity>()
         val sessionTimestamp = System.currentTimeMillis()
         val sessionMetadata = buildMetadataJson(
+            "leagueTicket" to if (ranked) null else league?.ticket(),
+            "ranked" to ranked,
             "mode" to mode.name,
             "difficulty" to difficulty.name,
             "correctCount" to correctCount,
@@ -2021,7 +2025,8 @@ class NumSparkRepository(
         recordCurrencyEvent(
             "EARN", if (firstTime) "EXAM_LESSON_FIRST" else "EXAM_LESSON_REPLAY",
             sourceId = lessonId, claimKey = key,
-            coinsDelta = grantedCoins, epochDay = today
+            coinsDelta = grantedCoins, epochDay = today,
+            metadataJson = buildMetadataJson("leagueTicket" to league?.ticket())
         )
         dao.upsertLocalProfileMutation(
             p.copy(
@@ -2284,7 +2289,7 @@ class NumSparkRepository(
             sourceId = masteredExpression.orEmpty(),
             claimKey = masteredExpression?.let { "mastery:$it" } ?: warmupKey,
             coinsDelta = coins, epochDay = today,
-            metadataJson = buildMetadataJson("solvedCount" to solvedCount, "workoutStepBit" to workoutStepBit)
+            metadataJson = buildMetadataJson("leagueTicket" to league?.ticket(), "solvedCount" to solvedCount, "workoutStepBit" to workoutStepBit)
         )
         dao.upsertLocalProfileMutation(
             p.copy(
