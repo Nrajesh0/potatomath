@@ -233,17 +233,17 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
     }
 }
 
-private val nicknamePattern=Regex("""[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd} _-]*""")
+private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
 
 @Composable private fun Identity(b:Data,edit:Boolean,busy:Boolean,error:String="",submit:(String)->Unit) {
     val current=if(edit) b.str("nickname").ifEmpty { b.me().str("name") } else ""
     var input by rememberSaveable(current) { mutableStateOf(current) }
-    val name=java.text.Normalizer.normalize(input.trim(),java.text.Normalizer.Form.NFC).replace(Regex(" +")," ")
-    val count=name.codePointCount(0,name.length)
+    val name=input.trim().replace(Regex(" +")," ")
+    val count=name.length
     val problem=when {
         input.isEmpty() -> null
         count !in 2..18 -> "Use 2–18 characters."
-        !nicknamePattern.matches(name) || !name.any { it.isLetter() } -> "Start with a letter or number. Include a letter. Spaces, _ and - are fine."
+        !nicknamePattern.matches(name) || !name.any { it.isLetter() } -> "Start with an English letter or number. Include at least one English letter."
         name.count { it.isDigit() }>6 -> "Use up to 6 digits. Keep contact details private."
         else -> null
     }
@@ -260,7 +260,7 @@ private val nicknamePattern=Regex("""[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd} _-]*""")
         OutlinedTextField(input,{input=it.take(80)},singleLine=true,enabled=!busy,
             modifier=Modifier.fillMaxWidth(),isError=problem!=null,
             label={Text("Nickname")},placeholder={Text("e.g. Orbit_42",color=haze)},
-            supportingText={Label(problem ?: "2–18 characters  ·  $count/18",13,if(problem==null) haze else pink,lines=3)},
+            supportingText={Label(problem ?: "English letters, numbers, spaces, _ or -  ·  $count/18",13,if(problem==null) haze else pink,lines=3)},
             colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White,
                 focusedBorderColor=lime,focusedLabelColor=lime,unfocusedLabelColor=haze,cursorColor=lime))
         if(error.isNotBlank()) Label(error,14,pink,lines=4)

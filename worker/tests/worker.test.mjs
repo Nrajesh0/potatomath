@@ -1464,9 +1464,9 @@ test("Developer trial keeps Play standings and routes submissions by issued tick
   }
 });
 
-test("League allows custom Unicode nicknames, separates display suffixes and rejects unsafe input",async t=>{
+test("League allows custom English nicknames, separates display suffixes and rejects unsafe input",async t=>{
   const {db,add,read}=cupFixture(t);
-  for(const n of [null,"","a","@x","12345","a\nB","a\u202eB","a".repeat(19),"a1234567","Ａdmin","x@y.in","https://example.com"])
+  for(const n of [null,"","a","@x","12345","a\nB","a\u202eB","a".repeat(19),"a1234567","Admin","\u00e904","\u092804","x@y.in","https://example.com"])
     assert.throws(()=>cups.nickname(n));
   const first=await add("u1","  My   Potato_04  ");
   assert.equal(first.nickname,"My Potato_04");
@@ -1474,8 +1474,8 @@ test("League allows custom Unicode nicknames, separates display suffixes and rej
   const second=await add("u2","my potato_04");
   assert.equal(second.entries.find(r=>r.mine).name,"my potato_04 2");
   assert.equal(second.nickname,"my potato_04");
-  await cups.leagueBoard(db,"u2",{action:"rename",ticket:second.ticket,name:"नेहा04"},options);
-  assert.equal((await read("u2")).nickname,"नेहा04");
+  await cups.leagueBoard(db,"u2",{action:"rename",ticket:second.ticket,name:"Neha04"},options);
+  assert.equal((await read("u2")).nickname,"Neha04");
   assert.equal((await read("u1")).nickname,"My Potato_04");
 });
 

@@ -56,7 +56,10 @@ class LeagueScreenTest {
         ui.onNodeWithText(expected).assertIsDisplayed()
         if(name=="join") {
             ui.onNodeWithText("Join league").assertIsNotEnabled()
-            ui.onNodeWithText("Nickname").performTextInput("Orbit_42")
+            ui.onNodeWithText("Nickname").performTextInput("Caf\u00e9")
+            ui.mainClock.advanceTimeBy(400)
+            ui.onNodeWithText("Join league").assertIsNotEnabled()
+            ui.onNodeWithText("Nickname").performTextReplacement("Orbit_42")
             ui.mainClock.advanceTimeBy(400)
             ui.onNodeWithText("Join league").performClick()
             ui.runOnIdle { check(submitted==("join" to "Orbit_42")) }
@@ -77,10 +80,10 @@ class LeagueScreenTest {
         if(name=="standings") {
             ui.onNodeWithText("Mango Wizard").performClick()
             ui.mainClock.advanceTimeBy(1000)
-            ui.onNodeWithText("Nickname").performTextReplacement("नेहा04")
+            ui.onNodeWithText("Nickname").performTextReplacement("Neha04")
             ui.mainClock.advanceTimeBy(400)
             ui.onNodeWithText("Save nickname").performClick()
-            ui.runOnIdle { check(submitted==("rename" to "नेहा04")) }
+            ui.runOnIdle { check(submitted==("rename" to "Neha04")) }
         }
     }
 }

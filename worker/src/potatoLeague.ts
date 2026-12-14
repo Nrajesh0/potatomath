@@ -51,13 +51,11 @@ const order = (a:Row,b:Row)=>b.xp-a.xp || b.best-a.best || a.key.localeCompare(b
 
 // Keep the original suggestions for 1.1.16, whose picker requires them.
 export function nickname(input:unknown):string {
-  const name=typeof input==="string" ? input.normalize("NFC").trim().replace(/ +/g," ") : "";
-  if(Array.from(name).length<2 || Array.from(name).length>18 ||
-     !/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd} _-]*$/u.test(name) || !/\p{L}/u.test(name) ||
-     (name.match(/\p{Nd}/gu)?.length??0)>6 || /\p{M}{4}/u.test(name) ||
-     /[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]/u.test(name))
-    fail("Use 2–18 characters, including a letter. No links or contact details.");
-  const key=name.normalize("NFKC").toLowerCase().replace(/[ _\d-]/g,"");
+  const name=typeof input==="string" ? input.trim().replace(/ +/g," ") : "";
+  if(!/^[A-Za-z0-9][A-Za-z0-9 _-]{1,17}$/.test(name) || !/[A-Za-z]/.test(name) ||
+     (name.match(/[0-9]/g)?.length??0)>6)
+    fail("Use 2–18 characters with an English letter. Spaces, numbers, _ and - are allowed.");
+  const key=name.toLowerCase().replace(/[ _\d-]/g,"");
   if(/^(admin|moderator|support|potatomath|potatoleague|official|system|staff|developer|team)(admin|official|support|team|staff)?$/.test(key))
     fail("That nickname is reserved. Try another.");
   return name;
