@@ -34,16 +34,17 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
 
 @Composable
-fun PrivateRivals(uid: String?, canPrompt: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
+fun PrivateRivals(uid: String?, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
     if (uid == null) return null
-    return key(uid) { RivalSession(uid, canPrompt, equippedMascot, refreshRewards) }
+    return key(uid) { RivalSession(uid, canPrompt && online, online, equippedMascot, refreshRewards) }
 }
 
 @Composable
-private fun RivalSession(uid: String, canPrompt: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
+private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
+    val connected by rememberUpdatedState(online)
     var revision by remember { mutableLongStateOf(0L) }
     var pending by remember { mutableStateOf<List<Int>>(emptyList()) }
     var hiddenResult by remember { mutableStateOf("") }
@@ -72,6 +73,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, equippedMascot: String
     val friend = state.people().firstOrNull { it["status"] == "received" }?.get("code")?.toString().orEmpty()
     val prompt = state.incomingRef()
     suspend fun request(action: String, extra: StateMap = emptyMap()) {
+        if (!connected) return
         // Polls never hold up a tap. Discard an older response after a mutation.
         if (action == "state" && (busy || pending.isNotEmpty())) return
         val ticket = ++revision
@@ -132,6 +134,10 @@ private fun RivalSession(uid: String, canPrompt: Boolean, equippedMascot: String
         }
     }
     fun send(action: String, extra: StateMap = emptyMap()) {
+        if (!connected) {
+            problem = "Connection interrupted. Waiting to reconnect…"
+            return
+        }
         if (busy || state.text("id") != id) return
         if (action == "answer") {
             if (pending.size >= 4 || state.text("phase") != "playing" ||
@@ -146,7 +152,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, equippedMascot: String
             mapOf("linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
         scope.launch { try { request(action, params) } finally { busy = false } }
     }
-    LaunchedEffect(id, pending.isNotEmpty()) {
+    LaunchedEffect(online, id, pending.isNotEmpty()) {
+        if (!online) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var retry = 450L
             while (isActive && pending.isNotEmpty() && state.text("id") == id && state.text("phase") == "playing") {
@@ -164,7 +171,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, equippedMascot: String
     LaunchedEffect(owner, refresh) {
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { tokenChecked = false }
     }
-    LaunchedEffect(owner, refresh, opened, phase) {
+    LaunchedEffect(online, owner, refresh, opened, phase) {
+        if (!online) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             RivalMessages.foreground = true
             try {
@@ -268,7 +276,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, equippedMascot: String
                 })
         }
     }
-    return ::show
+    return if (online) ::show else null
 }
 
 @Composable

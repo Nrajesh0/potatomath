@@ -97,7 +97,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -429,7 +428,7 @@ internal fun NumSparkApp(
 
     val requireSignInHandler = remember { mutableStateOf<() -> Unit>({}) }
 
-    val billingManager = remember(context, currentUser?.uid, cloudReady) {
+    val billingManager = remember(context, currentUser?.uid) {
         PlayBillingManager(
             accountUid = currentUser?.uid,
             context = context.applicationContext,
@@ -458,21 +457,25 @@ internal fun NumSparkApp(
         )
     }
 
+    // Keep the purchase callback alive through Play UI and temporary connection loss.
     DisposableEffect(billingManager) {
-        if (cloudReady) billingManager.start()
         onDispose { billingManager.release() }
     }
-
     val billingState by billingManager.uiState.collectAsStateWithLifecycle()
-
-    LaunchedEffect(billingState.isBillingReady, currentUser?.uid, cloudViewModel) {
-        if (cloudReady && billingState.isBillingReady && currentUser != null && cloudViewModel != null) {
-            val owned = billingManager.refreshAndGetOwnedInAppPurchases()
-            cloudViewModel.reconcilePurchasesAndRefresh(owned, force = false) { summary ->
-                billingManager.updatePendingFromReconcile(
-                    summary.pendingProductIds.toSet(),
-                    summary.refundedTokenHashes.size
-                )
+    LaunchedEffect(billingManager, cloudReady) {
+        if (cloudReady && !billingManager.uiState.value.isBillingReady) billingManager.start()
+    }
+    LaunchedEffect(lifecycleOwner, billingManager, cloudReady, billingState.isBillingReady, cloudViewModel) {
+        if (cloudReady && billingState.isBillingReady && cloudViewModel != null) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                val owned = billingManager.refreshAndGetOwnedInAppPurchases()
+                val hasPending = billingManager.uiState.value.pendingProductIds.isNotEmpty()
+                cloudViewModel.reconcilePurchasesAndRefresh(owned, force = hasPending) { summary ->
+                    billingManager.updatePendingFromReconcile(
+                        summary.pendingProductIds.toSet(),
+                        summary.refundedTokenHashes.size
+                    )
+                }
             }
         }
     }
@@ -524,30 +527,10 @@ internal fun NumSparkApp(
             runCatching { context.unregisterReceiver(receiver) }
         }
     }
-    DisposableEffect(lifecycleOwner, currentUser?.uid, cloudViewModel, billingManager) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                appScope.launch { appViewModel.refreshCalendarDay() }
-                if (cloudReady && currentUser != null) {
-                    cloudViewModel?.refreshEmailVerification(force = false)
-                    appScope.launch {
-                        val owned = billingManager.refreshAndGetOwnedInAppPurchases()
-                        val hasPending = billingManager.uiState.value.pendingProductIds.isNotEmpty()
-                        cloudViewModel?.reconcilePurchasesAndRefresh(
-                            activePlayPurchases = owned,
-                            force = hasPending
-                        ) { summary ->
-                            billingManager.updatePendingFromReconcile(
-                                summary.pendingProductIds.toSet(),
-                                summary.refundedTokenHashes.size
-                            )
-                        }
-                    }
-                }
-            }
+    LaunchedEffect(lifecycleOwner, appViewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            appViewModel.refreshCalendarDay()
         }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(
@@ -635,9 +618,10 @@ internal fun NumSparkApp(
             currentRoute?.startsWith("sub/") == true
 
         val openRivals = com.example.rivals.PrivateRivals(
-            currentUser?.uid?.takeIf { verified && emailVerified == true && !isDeletingAccount },
+            currentUser?.uid?.takeIf { emailVerified == true && !isDeletingAccount },
             loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
                 currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
+            online = cloudReady,
             equippedMascot = profile.equippedMascotId,
             refreshRewards = {
                 if (cloudReady) cloudViewModel?.let { account ->
