@@ -204,7 +204,7 @@ internal fun LiveDuel(s: StateMap, seconds: Int, busy: Boolean, send: Send, leav
 }
 
 @Composable
-internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
+internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
     val score = s.number("score")
     val rival = s.number("rival")
     val left = s.text("left")
@@ -249,7 +249,6 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send, lobby: () -> Unit) {
     RivalButton("Invite to rematch",Icons.Rounded.Replay,Modifier.fillMaxWidth(),enabled = !busy) {
         send("invite",mapOf("code" to s.text("opponent"),"mode" to s.text("mode"),"level" to s.text("level"),"seconds" to s.number("seconds"),"format" to s.text("format")))
     }
-    RivalButton("Back to friends",Icons.Rounded.Group,Modifier.fillMaxWidth(),Panel,!busy,lobby)
 }
 
 @Composable

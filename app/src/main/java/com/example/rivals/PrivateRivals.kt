@@ -331,10 +331,10 @@ internal fun RivalScreen(
                         translationY = (1f-visible.value)*16.dp.toPx()
                     }) {
                         if (phase == "playing") LiveDuel(state,seconds,busy,send) { confirmLeave = true }
-                        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = if (phase == "result") 4.dp else 24.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             when (route) {
-                                "result" -> Finish(state,busy,send,back)
+                                "result" -> Finish(state,busy,send)
                                 "history" -> History(state)
                                 "ready","waiting","invited","countdown" -> Invitation(state,seconds,busy,send)
                                 "add" -> AddFriend(state,busy,send)
@@ -343,6 +343,11 @@ internal fun RivalScreen(
                             }
                         }
                     }
+                }
+                // Reserve space inside the safe drawing area even with a long answer review.
+                if (phase == "result") {
+                    RivalButton("Back to friends", Icons.Rounded.Group,
+                        Modifier.fillMaxWidth().padding(bottom = 12.dp), Panel, !busy, back)
                 }
             }
         }
