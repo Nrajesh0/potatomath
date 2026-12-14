@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, pruneRivals } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -314,4 +314,50 @@ test("Two Rivals clients collecting the same result credit each profile once",as
     assert.deepEqual([p.xp,p.earnedCoins,p.level,p.syncVersion],[130,20,2,2]);
     assert.equal((await db.getDoc("users/"+uid+"/currency_events/rival_"+id)).data().coinsDelta,20);
   }
+});
+
+test("Three private testers keep pair history separate and cannot double-book a duel",async t=>{
+  const [a,b,c]=Array.from({length:3},()=>crypto.randomUUID());
+  const roster=new Map([[a,"123456"],[b,"654321"],[c,"456789"]]);
+  const {db}=fixture(t,a);
+  let now=Date.now();
+  t.mock.method(Date,"now",()=>now);
+  for(const uid of roster.keys()) {
+    await db.createDoc("users/"+uid,{userId:uid,xp:100,level:1,syncVersion:1,earnedCoins:0});
+    await db.createDoc("device_sessions/"+uid,{generation:"ok"});
+  }
+  const call=async(uid,action="state",extra={})=>(await worker.rivals(db,roster,uid,{action,rewardVersion:1,...extra},true)).result;
+  const find=(result,id)=>result.friends.find(f=>f.code===roster.get(id));
+  const connect=async(u,v)=>{
+    const request=find(await call(u,"add",{code:roster.get(v)}),v);
+    const accepted=find(await call(v,"accept",{code:roster.get(u),linkId:request.linkId}),u);
+    return {code:roster.get(v),linkId:accepted.linkId,mode:"+",level:"Easy"};
+  };
+  const ab=await connect(a,b),ac=await connect(a,c),bc=await connect(b,c);
+  assert.equal((await call(a)).friends.length,2);
+  assert.equal((await call(c)).friends.length,2);
+  await assert.rejects(call(a,"invite",bc));
+  const attempts=await Promise.allSettled([call(a,"invite",ac),call(b,"invite",bc)]);
+  assert.equal(attempts.filter(x=>x.status==="fulfilled").length,1);
+  const incoming=await call(c);
+  assert.equal(incoming.phase,"invited");
+  await call(c,"cancel",{id:incoming.id});
+  const {id}=await call(a,"invite",ac);
+  await assert.rejects(call(b,"join",{id}));
+  await assert.rejects(call(a,"invite",ab));
+  await call(c,"join",{id});
+  await call(a,"ready",{id});
+  await call(c,"ready",{id});
+  now+=6100;
+  assert.equal((await call(b)).phase,undefined);
+  assert.equal((await call(c,"state",{liveId:id})).liveOnly,true);
+  await assert.rejects(call(b,"answer",{id,liveId:id,index:0,answer:1}));
+  now+=61000;
+  assert.equal((await call(a)).phase,"result");
+  assert.equal((await call(a,"history",ac)).history.length,1);
+  assert.equal((await call(a,"history",ab)).history.length,0);
+  assert.equal((await call(b,"history",bc)).history.length,0);
+  await db.runTransaction(tx=>worker.eraseRival(tx,a));
+  assert.equal((await call(c)).friends.length,1);
+  assert.equal((await call(b)).friends[0].code,roster.get(c));
 });

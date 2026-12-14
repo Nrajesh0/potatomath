@@ -30,8 +30,7 @@ function prune(room: Room, keep: (id: string) => boolean) {
 export async function eraseRival(tx: FirestoreTx, uid: string) {
   const player = "rivals_players/"+uid;
   const [legacy, profile, device] = await tx.getAll(path, player, "rivals_devices/"+uid);
-  const pair = profile.data()?.pair;
-  if (typeof pair === "string" && /^[a-f0-9]{64}$/.test(pair)) {
+  for (const pair of playerPairs(profile.data())) {
     for (const name of pairPaths(pair)) tx.delete(name);
   }
   if (profile.exists) tx.delete(player);
@@ -43,7 +42,7 @@ export async function eraseRival(tx: FirestoreTx, uid: string) {
   if (JSON.stringify(room) !== doc.state) tx.set(path, { state: JSON.stringify(room) });
 }
 
-export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER">): Map<string,string> {
+export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER" | "RIVALS_THIRD">): Map<string,string> {
   const closed = new Map<string,string>();
   if (env.RIVALS_ACCESS !== "private") return closed;
   try {
@@ -51,7 +50,15 @@ export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER">): Map<s
     if (entries.length !== 2 || new Set(entries.map(e => e[1])).size !== entries.length ||
       entries.some(([uid, code]) => !/^[a-zA-Z0-9_-]{10,128}$/.test(uid) ||
         typeof code !== "string" || !/^[1-9][0-9]{5}$/.test(code))) return closed;
-    return new Map(entries as [string,string][]);
+    const approved=new Map(entries as [string,string][]);
+    // Keep the original pair and codes intact even if the optional slot is invalid.
+    const extra=env.RIVALS_THIRD?.match(/^([a-zA-Z0-9_-]{10,128}):([1-9][0-9]{5})$/);
+    if (extra && !approved.has(extra[1])) {
+      let code=Number(extra[2]);
+      while ([...approved.values()].includes(String(code))) code=code===999999?100000:code+1;
+      approved.set(extra[1],String(code));
+    }
+    return approved;
   } catch { return closed; }
 }
 
@@ -81,19 +88,64 @@ function liveRound(game:Match,side:number,now:number) {
   return result;
 }
 
+function playerPairs(doc?:DocData):string[] {
+  return [...new Set([doc?.pair,...(Array.isArray(doc?.pairs)?doc.pairs:[])])]
+    .filter((v):v is string=>typeof v==="string" && /^[a-f0-9]{64}$/.test(v));
+}
+
+function friendRow(link:Link, side:number, code:string, seen:unknown, equipped:unknown) {
+  const mine=link.prefs[side];
+  if (link.from<0 && !mine.blocked) return [];
+  const status=mine.blocked?"blocked":link.accepted?"friend":link.from===side?"sent":"received";
+  return [{code,status,linkId:link.id,alias:mine.alias,muted:mine.muted,
+    ...(link.accepted?{online:Number(seen)>Date.now()-55000,mascot:mascot(equipped)}:{})}];
+}
+
+// Select only among the caller's own pairs. Check both endpoints in the
+// same transaction so concurrent invitations cannot double-book a player.
+async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, data:DocData) {
+  const choices=await Promise.all([...ids.keys()].filter(id=>id!==uid).map(async target=>{
+    const members=[uid,target].sort();
+    const pair=await sha256Hex(members.join(":"));
+    return {target,members,pair,paths:pairPaths(pair)};
+  }));
+  if (choices.length===1) return choices[0];
+  if ((data.action==="state" || data.action==="answer") && data.liveId) {
+    const games=await tx.getAll(...choices.map(c=>c.paths[2]));
+    const live=games.findIndex(g=>g.data()?.id===data.liveId && Number(g.data()?.end)>Date.now());
+    if (live>=0) return choices[live];
+  }
+  const docs=await tx.getAll(...choices.flatMap(c=>c.paths.slice(0,3)));
+  const rows=choices.map((c,n)=>({...c,link:docs[3*n].data(),invite:docs[3*n+1].data(),game:docs[3*n+2].data()}));
+  const now=Date.now();
+  const direct=["add","withdraw","decline","accept","unfriend","block","unblock","mute","alias","invite","history"].includes(String(data.action));
+  const selected=direct ? rows.find(c=>ids.get(c.target)===data.code) :
+    rows.find(c=>Number(c.invite?.expires)>now || Number(c.game?.end)>now) ??
+    rows.find(c=>c.game || c.invite) ??
+    rows.sort((a,b)=>Math.max(Number(b.link?.lastEnd||0),Number(b.link?.noticeAt||0))-
+      Math.max(Number(a.link?.lastEnd||0),Number(a.link?.noticeAt||0)))[0];
+  if (!selected) invalid("Check your friend's six-digit code.");
+  if (data.action==="invite") {
+    const other=rows.find(c=>c!==selected)!;
+    const third=pairPaths(await sha256Hex([selected.target,other.target].sort().join(":")));
+    const [invite,game]=await tx.getAll(third[1],third[2]);
+    if (other.game || Number(other.invite?.expires)>now || game.exists || Number(invite.data()?.expires)>now)
+      invalid("A player has another duel open. Finish it first.");
+  }
+  return selected;
+}
+
 export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid:string, data:DocData, rewards=false) {
   const code=ids.get(uid);
   const disabled={result:{enabled:false},push:null};
-  if (!code || ids.size!==2) return disabled;
+  if (!code || (ids.size!==2 && ids.size!==3)) return disabled;
   const action=data.action;
   if (typeof action!=="string" || !actions.has(action)) invalid();
-  const members=[...ids.keys()].sort();
-  const side=members.indexOf(uid), other=1-side, target=members[other], opponent=ids.get(target);
-  const pair=await sha256Hex(members.join(":"));
-  const [links,invites,matches,history]=pairPaths(pair);
-  const players=members.map(id=>"rivals_players/"+id);
-  const devices=members.map(id=>"rivals_devices/"+id);
   return db.runTransaction(async tx=>{
+    const {members,target,pair,paths:[links,invites,matches,history]}=await selectPair(tx,ids,uid,data);
+    const side=members.indexOf(uid), other=1-side, opponent=ids.get(target)!;
+    const players=members.map(id=>"rivals_players/"+id);
+    const devices=members.map(id=>"rivals_devices/"+id);
     // An ID is only a hint. Retain both account, session and friendship
     // checks on every transaction. Ended or changed rounds use the full
     // settlement path below, reusing this transaction's snapshot cache.
@@ -131,7 +183,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     let push:Push|null=null;
     const notice=(message:string)=>{link.notice=message; link.noticeAt=now;};
     let migrated=false;
-    if (!l.exists && available) {
+    if (!l.exists && available && ids.size===2) {
       const legacy=await tx.get(path);
       if (legacy.exists) {
         const room=readRoom(legacy.data());
@@ -262,19 +314,25 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       save(matches,m.data(),game);
       profiles.forEach((doc,n)=>{
         const seen=Number(doc.data()?.seen??0);
-        if (doc.data()?.pair!==pair || (side===n && data.foreground===true && now-seen>=20000))
-          tx.set(players[n],{pair,seen:side===n && data.foreground===true?now:seen});
+        const pairs=playerPairs(doc.data());
+        if (!pairs.includes(pair) || (side===n && data.foreground===true && now-seen>=20000))
+          tx.set(players[n],{pairs:[...new Set([...pairs,pair])],seen:side===n && data.foreground===true?now:seen});
       });
     }
     registrations.forEach((doc,n)=>{
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
-    const status=link.prefs[side].blocked ? "blocked" :
-      link.accepted?"friend":link.from===side?"sent":"received";
-    const friends=available && (link.from>=0 || link.prefs[side].blocked) ? [{
-      code:opponent,status,linkId:link.id,alias:link.prefs[side].alias,muted:link.prefs[side].muted,
-      ...(link.accepted?{online:Number(profiles[other].data()?.seen)>now-55000,mascot:mascot(peer.data()?.equippedMascotId)}:{})
-    }]:[];
+    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,peer.data()?.equippedMascotId) : [];
+    const extra=[...ids.keys()].find(id=>!members.includes(id));
+    if (extra) {
+      const otherMembers=[uid,extra].sort();
+      const edge=(await tx.get(pairPaths(await sha256Hex(otherMembers.join(":")))[0])).data() as Link|undefined;
+      if (edge && (edge.from>=0 || edge.prefs[otherMembers.indexOf(uid)].blocked)) {
+        const [user,session,profile]=await tx.getAll("users/"+extra,"device_sessions/"+extra,"rivals_players/"+extra);
+        if (user.exists && !user.data()?.deletingAccount && session.data()?.generation)
+          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,user.data()?.equippedMascotId));
+      }
+    }
     const result:DocData={enabled:true,code,friends,alerts:validToken(side)};
     if(rewards && data.rewardVersion===1) {
       const progress=rewardProgress(account.data()!,now);
@@ -321,7 +379,7 @@ export async function notifyRival(env: Env, db: FirestoreRestClient, push: Push)
   } catch { console.warn("Private invitation delivery unavailable"); }
 }
 
-// Bounded by the two-person trial. Run independently of the access switch.
+// Bounded by the private trial. Run independently of the access switch.
 // Re-read in one transaction so a concurrent refresh cannot lose a new token.
 export async function pruneRivals(db:FirestoreRestClient) {
   await db.runTransaction(async tx=>{

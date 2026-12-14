@@ -1678,3 +1678,18 @@ test("a Firestore service denial is not a player device rejection", async t => {
     mock.mock.restore();
   }
 });
+
+test("Optional third slot preserves the original pair, stays private and cannot add a fourth tester",async()=>{
+  const config={...privateConfig,RIVALS_THIRD:"tester_third:123456"};
+  const ids=roster(config);
+  assert.equal(ids.size,3);
+  assert.equal(ids.get(alice),"123456");
+  assert.equal(ids.get(bob),"654321");
+  assert.equal(ids.get("tester_third"),"123457");
+  assert.equal(roster({...config,RIVALS_ACCESS:"closed"}).size,0);
+  assert.equal(roster({...config,RIVALS_ROSTER:"{}"}).size,0);
+  for(const slot of ["","tester_alice:333333","tester_third:123456,tester_fourth:111111","tester_third:12345"]) {
+    assert.deepEqual(roster({...config,RIVALS_THIRD:slot}),roster(privateConfig));
+  }
+  assert.equal((await rivals(null,ids,"unlisted_tester",{action:"state"})).result.enabled,false);
+});

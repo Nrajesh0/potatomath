@@ -11,7 +11,7 @@ metrics, not just the overview's document chart.
 
 | Path | Before | With both changes installed |
 | --- | --- | --- |
-| Active Rivals status or answer | 11 document paths | 6 document paths |
+| Active Rivals status or answer | 11 document paths | 6 document paths for two testers, 7 for three |
 | Open lobby, one idle minute | 10 scheduled refreshes | 5 scheduled refreshes |
 | Outside Rivals while resumed | 30 s | 40 s with registered alerts, 30 s otherwise |
 | Live countdown | 1.1 s polls | Wake at server deadline |
@@ -20,7 +20,7 @@ metrics, not just the overview's document chart.
 | Unchanged backup and wallet | Version and timestamp rewrites | Skip identical data after validation |
 
 Two phones running 27 regular polls each during a minute of play would request
-594 document paths before and 324 with compact replies. This isolates polling.
+594 document paths before and 324 with compact replies for two testers. With a third approved tester the Worker checks both possible match IDs, for 378 paths in the same example. This isolates polling.
 Answer submissions, latency, retries, invitations, presence, and final rewards
 change actual totals. An answer also supplies the latest score, so the new
 client defers a redundant poll until 2.2 seconds after that reply. It still
