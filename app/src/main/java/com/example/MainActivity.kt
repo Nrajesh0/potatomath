@@ -33,13 +33,17 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
+    private var updateLaunchPending by mutableStateOf(false)
+
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
+        updateLaunchPending = false
         com.example.rivals.captureInvite(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        updateLaunchPending = savedInstanceState == null && !intent.hasExtra("rivalRef")
         if (savedInstanceState == null) com.example.rivals.captureInvite(intent)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
@@ -94,6 +98,9 @@ class MainActivity : ComponentActivity() {
             val currentUser by remember { Firebase.auth.authStateFlow() }
                 .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
             val uid = currentUser?.uid
+            // A new sign-in in this process must still go through the full save/transfer review.
+            var restoredUid by rememberSaveable { mutableStateOf(uid) }
+            LaunchedEffect(uid) { if (uid != restoredUid) restoredUid = null }
             var showTransferNotice by rememberSaveable { mutableStateOf(false) }
             if (showTransferNotice && uid == null) {
                 com.example.ui.theme.NumSparkTheme {
@@ -114,7 +121,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             key(uid) {
-                DeviceAccessGate(currentUser, onMoved = { showTransferNotice = true }) {
+                DeviceAccessGate(currentUser, restoredUid == uid, onMoved = { showTransferNotice = true }) { access, retry ->
                     val repository by produceState<NumSparkRepository?>(null) {
                         value = withContext(Dispatchers.IO) {
                             val database = NumSparkDatabase.forAccount(applicationContext, uid)
@@ -135,6 +142,10 @@ class MainActivity : ComponentActivity() {
                             NumSparkApp(
                                 repository = active,
                                 currentUser = currentUser,
+                                deviceAccess = access,
+                                retryDevice = retry,
+                                updateLaunchPending = updateLaunchPending && !showTransferNotice,
+                                consumeUpdateLaunch = { updateLaunchPending = false },
                                 onDarkThemeChanged = { isDarkTheme = it }
                             )
                         }
@@ -150,6 +161,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        updateLaunchPending = false
         super.onPause()
         com.example.audio.SoundEffectEngine.onPause()
     }

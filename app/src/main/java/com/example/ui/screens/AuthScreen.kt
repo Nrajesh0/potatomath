@@ -128,6 +128,7 @@ fun AuthScreen(
     onSyncNow: () -> Unit = {},
     onSignOut: () -> Unit = {},
     backupPending: Boolean = false,
+    cloudReady: Boolean = true,
     hasPreviewRewards: Boolean = false,
     onSyncAndSignOut: () -> Unit = {},
     hasSavedGuestProgress: Boolean? = null,
@@ -359,7 +360,7 @@ fun AuthScreen(
                             }
 
                             ChunkyButton(
-                                text = if (isSyncing) "Syncing..." else "Sync Backup Now",
+                                text = if (isSyncing) "Syncing..." else if (!cloudReady) "Check connection" else "Sync Backup Now",
                                 leadingIcon = Icons.Rounded.Sync,
                                 enabled = !isSyncing && !isDeletingAccount,
                                 containerColor = palette.heroAccent,
@@ -555,7 +556,7 @@ fun AuthScreen(
                                     keepAccountSave = null
                                     showDeleteConfirm = true
                                 },
-                                enabled = !isDeletingAccount && !isSyncing && hasSavedGuestProgress != null,
+                                enabled = cloudReady && !isDeletingAccount && !isSyncing && hasSavedGuestProgress != null,
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -571,6 +572,7 @@ fun AuthScreen(
                                 Text(
                                     text = when {
                                         isDeletingAccount -> "Requesting deletion…"
+                                        !cloudReady -> "Reconnect to delete account"
                                         hasSavedGuestProgress == null -> "Checking Guest save…"
                                         else -> "Delete cloud account"
                                     },
@@ -1096,13 +1098,13 @@ fun AuthScreen(
     }
 
     if (showSignOutConfirm && currentUser != null) {
-        SignOutChoice(backupPending || isSyncing, isSyncing, hasSavedGuestProgress,
+        SignOutChoice(backupPending || isSyncing, isSyncing, hasSavedGuestProgress, canSync = cloudReady,
             onSync = { showSignOutConfirm = false; onSyncAndSignOut() },
             onLeave = { showSignOutConfirm = false; onSignOut() },
             onStay = { showSignOutConfirm = false })
     }
 
-    if (showDeleteConfirm && currentUser != null && hasSavedGuestProgress != null) {
+    if (cloudReady && showDeleteConfirm && currentUser != null && hasSavedGuestProgress != null) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("Delete cloud account?", fontWeight = FontWeight.Bold) },
@@ -1264,21 +1266,22 @@ private fun AuthBenefitLine(
 @Composable
 internal fun SignOutChoice(
     pending: Boolean, busy: Boolean, hasGuest: Boolean?,
-    onSync: () -> Unit, onLeave: () -> Unit, onStay: () -> Unit
+    onSync: () -> Unit, onLeave: () -> Unit, onStay: () -> Unit, canSync: Boolean = true
 ) {
     AlertDialog(
         onDismissRequest = onStay,
-        title = { Text(if (pending) "Sync before signing out?" else "Sign out?") },
+        title = { Text(if (pending && canSync) "Sync before signing out?" else "Sign out?") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(if (pending) "Some progress may only be on this phone. Sync first to bring it to another device."
+                Text(if (pending && !canSync) "Backup is paused. Unsynced progress stays on this phone. Sign back in with the same account to recover it."
+                    else if (pending) "Some progress may only be on this phone. Sync first to bring it to another device."
                     else "Your last backup is up to date. Sign in with the same account to play again.")
                 Text(when (hasGuest) {
                     true -> "You’ll return to the separate Guest save on this phone."
                     false -> "Guest starts fresh. Your account’s companions and balances stay with your account."
                     null -> "Guest play stays separate from this account."
                 })
-                if (pending) {
+                if (pending && canSync) {
                     Button(enabled = !busy, onClick = onSync,
                         modifier = Modifier.fillMaxWidth().testTag("auth_sync_sign_out")) {
                         Text(if (busy) "Syncing…" else "Sync and sign out")

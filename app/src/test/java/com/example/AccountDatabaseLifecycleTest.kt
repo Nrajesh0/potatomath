@@ -41,6 +41,19 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun offlineLookupOnlyFindsTheOwnerAndLeavesGuestUnclaimed() = runBlocking {
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 450, onboardingCompleted = true))
+        assertFalse(NumSparkDatabase.hasOwnedSave(context, "alice"))
+        assertEquals(450, NumSparkDatabase.guestForImport(context, "alice")!!.profile.xp)
+        NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+            .upsertProfile(UserProfileEntity(ownerUid = "alice", xp = 130))
+        assertTrue(NumSparkDatabase.hasOwnedSave(context, "alice"))
+        assertFalse(NumSparkDatabase.hasOwnedSave(context, "bob"))
+        assertEquals(450, guest.getProfileOnce()!!.xp)
+    }
+
+    @Test
     fun developerCoinsFollowFirstAccountAndQueueSignedInGrants() = runBlocking {
         if (!BuildConfig.DEVELOPER_FEATURES) return@runBlocking
         val guest = NumSparkDatabase.forAccount(context, null)

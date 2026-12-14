@@ -132,3 +132,23 @@ Wait for distribution on both builds and a coordinated Monday UTC transition bef
 3. For the shared switch, drain legacy sprint starts at the end of the week, allow 90 seconds for submissions and verify previous prizes. Use the verified Worker variables above. Keep weekly_league_v2_enabled true and publish potato_league_v3_enabled as a Firebase boolean for 1.1.16 and newer. Older clients cannot start a legacy sprint while group scoring is active. Never run both payout systems on the same week. Avoid reverting to legacy scoring midweek.
 4. Use Home or Stats → Leaderboard to opt in. Verify guest transfers grant no XP. Verify the group with and without fillers, one payout per eligible human, account removal, duplicate sync and device handoff. A player who leaves forfeits this week's score and can rejoin next week. Only new eligible activity synced before reset qualifies. Server-issued sprints have their own submission window.
 5. At reset, the first two minutes allow outstanding sprints to finish. The existing ten-minute deletion tick also settles up to two due groups. Opening the league can settle a pending group. Watch due groups, wallet receipts and deletion retries before expanding. Keep group mode and payout controls in place until settlement finishes. To pause, disable the Firebase group flag and use the weekly draining state before shutting down.
+
+## Optional Android update prompt
+
+Only builds containing the startup prompt can display it. In Firebase Remote Config,
+set the numeric target to the Android versionCode available to the intended testers
+on Google Play. Confirm the Play rollout first. A GitHub release alone does not
+make the update available in Google Play.
+
+| Parameter | Type | Default | Purpose |
+| --- | --- | --- | --- |
+| update_play_version_code | Number | 0 | Prompt older Play builds |
+| update_dev_version_code | Number | 0 | Prompt older developer builds |
+| update_title | String | empty | Optional heading, up to 60 characters |
+| update_message | String | empty | Optional release notes, up to 240 characters |
+| update_reminder_hours | Number | 24 | Interval for the same target, bounded to 24–720 hours |
+
+Publish zero for either target to turn it off. Both buttons open the fixed
+com.byrj.potato Play listing. The developer edition has its own package and stays
+installed separately. The prompt is dismissible, uses the existing config refresh
+and is limited to the first few seconds on Home. No Worker deployment is needed.

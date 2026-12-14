@@ -118,6 +118,7 @@ private enum class GoalsTab(val label: String) {
 @Composable
 fun HomeScreen(
     leagueShortcut: (@Composable () -> Unit)? = null,
+    backupStatus: (@Composable () -> Unit)? = null,
     profile: UserProfileEntity,
     quickConfig: QuickDrillConfig,
     dailyMissions: List<DailyMissionEntity>,
@@ -276,6 +277,7 @@ fun HomeScreen(
                 )
             }
 
+            if (backupStatus != null) item(key = "backup_status") { backupStatus() }
             if (leagueShortcut != null) item(key = "league") { leagueShortcut() }
 
             // Hero companion and speed sprint card

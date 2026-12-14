@@ -60,6 +60,30 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun backupNoticeOffersRecoveryWithoutForcingSignOut() {
+        val needsLogin = mutableStateOf(false)
+        var actions = 0
+        var dismissals = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.OfflineNotice(needsLogin.value, false, { actions++ }, { dismissals++ })
+                    }
+                }
+            }
+            compose.onNodeWithText("Retry backup").performClick()
+            compose.runOnIdle { needsLogin.value = true }
+            compose.onNodeWithText("Manage account").performClick()
+            compose.onNodeWithContentDescription("Dismiss backup notice").performClick()
+            compose.runOnIdle {
+                assertEquals(2, actions)
+                assertEquals(1, dismissals)
+            }
+        }
+    }
+
+    @Test
     fun notebookCanRedeemNegativeCustomDrillAnswers() {
         var correct: Boolean? = null
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -176,6 +200,32 @@ class StoreAndStreakUiTest {
             compose.runOnIdle {
                 assertEquals(listOf(com.example.cloud.CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL), choices)
             }
+        }
+    }
+
+    @Test
+    fun routineDeviceCheckKeepsAccountDetailsHiddenAndDelaysOnlyTheSpinner() {
+        val state = mutableStateOf<com.example.cloud.DeviceAccess>(com.example.cloud.DeviceAccess.Checking)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            compose.mainClock.autoAdvance = false
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.DeviceAccessPrompt(state.value, "tester@example.com", {}, {})
+                    }
+                }
+            }
+            compose.mainClock.advanceTimeBy(200L)
+            compose.onNodeWithText("Checking your account…").assertDoesNotExist()
+            compose.onNodeWithText("tester@example.com").assertDoesNotExist()
+            compose.onNodeWithTag("device_loading").assertDoesNotExist()
+            compose.mainClock.advanceTimeBy(800L)
+            compose.onNodeWithTag("device_loading").assertIsDisplayed()
+            compose.onNodeWithText("tester@example.com").assertDoesNotExist()
+            compose.runOnIdle { state.value = com.example.cloud.DeviceAccess.Retry }
+            compose.mainClock.autoAdvance = true
+            compose.onNodeWithTag("device_loading").assertDoesNotExist()
+            compose.onNodeWithTag("device_continue").performScrollTo().assertIsDisplayed()
         }
     }
 

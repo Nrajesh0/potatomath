@@ -21,11 +21,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.cloud.DeviceAccess
 import com.example.cloud.DeviceSession
+import com.example.cloud.CloudAccess
+import com.example.cloud.canResumeLocalSave
+import com.example.cloud.monitorDevice
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.example.cloud.AccountRequests
 import com.example.cloud.DeletionRecovery
 import com.example.cloud.WorkerApiException
@@ -34,16 +42,17 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.MetadataChanges
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 
 @Composable
-internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content: @Composable () -> Unit) {
+internal fun DeviceAccessGate(
+    user: FirebaseUser?, restoredLogin: Boolean, onMoved: () -> Unit,
+    content: @Composable (CloudAccess, () -> Unit) -> Unit
+) {
     if (user == null) {
-        content()
+        content(CloudAccess.Ready) {}
         return
     }
     val uid = user.uid
@@ -53,12 +62,27 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
     var switched by remember(uid) { mutableStateOf(false) }
     var importGuest by remember(uid) { mutableStateOf<Boolean?>(null) }
     var access by remember(uid) { mutableStateOf<DeviceAccess>(DeviceAccess.Checking) }
+    var resumeLocal by remember(uid) { mutableStateOf(false) }
+    var cachedGeneration by remember(uid) { mutableStateOf<String?>(null) }
     var attempt by remember(uid) { mutableIntStateOf(0) }
     var consent by remember(uid) { mutableStateOf<String?>(null) }
     LaunchedEffect(uid, attempt) {
         access = try {
             val pendingDeletion = withContext(Dispatchers.IO) { DeletionRecovery.pending(appContext, uid) }
             val cached = if (pendingDeletion) null else DeviceSession.cached(uid, user.metadata?.lastSignInTimestamp ?: 0L)
+            if (attempt == 0 && !pendingDeletion && (cached != null || restoredLogin)) {
+                val local = withContext(Dispatchers.IO) {
+                    val owned = NumSparkDatabase.hasOwnedSave(appContext, uid)
+                    val needsReview = owned && cached == null &&
+                        NumSparkDatabase.guestForImport(appContext, uid, compareExisting = true) != null
+                    canResumeLocalSave(pendingDeletion, owned, cached != null, restoredLogin, needsReview)
+                }
+                if (local && Firebase.auth.currentUser?.uid == uid) {
+                    cachedGeneration = cached?.generation
+                    resumeLocal = true
+                    return@LaunchedEffect
+                }
+            }
             val decision = cached ?: withTimeoutOrNull(20_000L) {
                 DeviceSession.claim(uid, consent)
             } ?: DeviceAccess.Retry
@@ -154,35 +178,32 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
         }
         return
     }
-    if (current is DeviceAccess.Active) {
+    if (resumeLocal || current is DeviceAccess.Active) {
         val databaseId = LocalContext.current.getString(R.string.firestore_database_id)
-        LaunchedEffect(uid, current.generation) {
-            val marker = FirebaseFirestore.getInstance(databaseId)
-                .collection("device_sessions").document(uid)
-            while (Firebase.auth.currentUser?.uid == uid) {
-                val displaced = CompletableDeferred<Boolean>()
-                val registration = marker.addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
-                    // Only an authoritative change can displace an offline player.
-                    if (error != null) displaced.complete(false)
-                    else if (doc != null && !doc.metadata.isFromCache && !doc.metadata.hasPendingWrites() &&
-                        doc.exists() && doc.getString("generation") != current.generation) {
-                        displaced.complete(true)
-                    }
-                }
-                val moved = try {
-                    displaced.await()
-                } finally {
-                    registration.remove()
-                }
-                if (moved) {
-                    access = DeviceAccess.Moved
-                    break
-                }
-                // Firestore stops delivering events after a terminal listener error.
-                delay(30_000L)
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        var status by remember(uid) { mutableStateOf(CloudAccess.Checking) }
+        var retry by remember(uid) { mutableIntStateOf(0) }
+        LaunchedEffect(uid, retry, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                status = CloudAccess.Checking
+                val generation = DeviceSession.cached(uid, user.metadata?.lastSignInTimestamp ?: 0L)?.generation
+                    ?: (current as? DeviceAccess.Active)?.generation ?: cachedGeneration
+                monitorDevice(databaseId, uid, generation,
+                    onStatus = { status = it },
+                    onTerminal = { decision ->
+                        if (Firebase.auth.currentUser?.uid == uid) {
+                            resumeLocal = false
+                            access = decision
+                            if (decision == DeviceAccess.Deleting) leave()
+                        }
+                    })
             }
         }
-        content()
+        // Keep the same composition, database, navigation and in-progress game across retries.
+        content(status) {
+            status = CloudAccess.Checking
+            retry++
+        }
         return
     }
     if (current == DeviceAccess.Moved) {
@@ -207,16 +228,34 @@ internal fun DeviceAccessGate(user: FirebaseUser?, onMoved: () -> Unit, content:
 internal fun DeviceAccessPrompt(
     state: DeviceAccess, email: String?, onContinue: () -> Unit, onCancel: () -> Unit
 ) {
-    val checking = state == DeviceAccess.Checking
+    if (state == DeviceAccess.Checking) {
+        // Keep the launch_window logo visible through the cached session check.
+        // Delay only the indicator, never the check or the transition to Home.
+        var showProgress by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            delay(700L)
+            showProgress = true
+        }
+        if (showProgress) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.offset(y = 76.dp).size(24.dp)
+                        .testTag("device_loading").semantics { contentDescription = "Loading Potato Math" },
+                    strokeWidth = 2.dp
+                )
+            }
+        }
+        return
+    }
     val confirm = state is DeviceAccess.Confirm
-    BackHandler(enabled = !checking, onBack = onCancel)
+    BackHandler(enabled = confirm, onBack = onCancel)
     val title = when (state) {
         is DeviceAccess.Confirm -> "Switch to this device?"
         DeviceAccess.ServiceUnavailable -> "Device checks are unavailable"
         DeviceAccess.Retry -> "Couldn’t check this device"
         DeviceAccess.Reauthenticate -> "Please sign in again"
         DeviceAccess.Deleting -> "Account deletion in progress"
-        else -> "Checking your account…"
+        else -> return
     }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
@@ -224,7 +263,6 @@ internal fun DeviceAccessPrompt(
             horizontalAlignment = Alignment.CenterHorizontally) {
             Card(Modifier.widthIn(max = 440.dp).fillMaxWidth()) {
                 Column(Modifier.padding(22.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (checking) CircularProgressIndicator(Modifier.size(28.dp))
                     Text(title, style = MaterialTheme.typography.headlineSmall)
                     if (!email.isNullOrBlank()) Text(email, style = MaterialTheme.typography.titleSmall)
                     when (state) {
@@ -244,10 +282,8 @@ internal fun DeviceAccessPrompt(
                             Text(if (confirm) "Continue on this device" else "Try again")
                         }
                     }
-                    if (!checking) {
-                        TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("device_cancel")) {
-                            Text(if (confirm) "Cancel" else "Return to Guest")
-                        }
+                    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth().testTag("device_cancel")) {
+                        Text(if (confirm) "Cancel" else "Return to Guest")
                     }
                 }
             }

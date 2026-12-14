@@ -25,7 +25,8 @@ data class RemoteFeatureFlags(
     val seasonTwoPreviewEnabled: Boolean = false,
     val storeCurrencyPacksEnabled: Boolean = false,
     val weeklyLeaderboardEnabled: Boolean = false,
-    val potatoLeague: Boolean = false
+    val potatoLeague: Boolean = false,
+    val updatePrompt: UpdatePrompt? = null
 )
 
 // Versioned controls leave older clients on their existing preview defaults.
@@ -43,7 +44,8 @@ internal fun RemoteFeatureFlags.forRelease(
     return copy(
         storeCurrencyPacksEnabled = playPackage && fresh && storeCurrencyPacksEnabled,
         weeklyLeaderboardEnabled = fresh && weeklyLeaderboardEnabled,
-        potatoLeague = fresh && weeklyLeaderboardEnabled && potatoLeague
+        potatoLeague = fresh && weeklyLeaderboardEnabled && potatoLeague,
+        updatePrompt = updatePrompt.takeIf { fresh }
     )
 }
 
@@ -67,7 +69,7 @@ class RemoteConfigManager {
 
     fun closeLaunchControls() {
         fetchedAt = 0L
-        _flags.value = _flags.value.copy(storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false)
+        _flags.value = _flags.value.copy(storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false, updatePrompt = null)
     }
 
     private val lock = Mutex()
@@ -102,7 +104,12 @@ class RemoteConfigManager {
                     "season_two_preview_enabled" to false,
                     CHECKOUT_KEY to RemoteFeatureFlags().storeCurrencyPacksEnabled,
                     POTATO_KEY to false,
-                    LEAGUE_KEY to false
+                    LEAGUE_KEY to false,
+                    PLAY_UPDATE_CODE to 0L,
+                    DEV_UPDATE_CODE to 0L,
+                    "update_title" to "",
+                    "update_message" to "",
+                    "update_reminder_hours" to 24L
                 )
             ).await()
             // A successful fetch can return false when the values have not changed.
@@ -136,6 +143,17 @@ class RemoteConfigManager {
         seasonTwoPreviewEnabled = remoteConfig.getBoolean("season_two_preview_enabled"),
         storeCurrencyPacksEnabled = remoteConfig.getBoolean(CHECKOUT_KEY),
         weeklyLeaderboardEnabled = remoteConfig.getBoolean(LEAGUE_KEY),
-        potatoLeague = remoteConfig.getBoolean(POTATO_KEY)
+        potatoLeague = remoteConfig.getBoolean(POTATO_KEY),
+        updatePrompt = remoteConfig.getLong(updateCodeKey(BuildConfig.DEVELOPER_FEATURES))
+            .takeIf { it > BuildConfig.VERSION_CODE }?.let { code ->
+                UpdatePrompt(
+                    targetCode = code,
+                    title = remoteConfig.getString("update_title").trim().take(60)
+                        .ifBlank { "Update available" },
+                    message = remoteConfig.getString("update_message").trim().take(240)
+                        .ifBlank { "A newer version of Potato Math is available on Google Play." },
+                    reminderHours = remoteConfig.getLong("update_reminder_hours")
+                )
+            }
     )
 }

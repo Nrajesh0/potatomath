@@ -27,8 +27,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
-internal fun quietInitialSync(success: Boolean, announceSuccess: Boolean = false): Boolean =
-    success && !announceSuccess
+internal fun quietInitialSync(announceSuccess: Boolean = false): Boolean = !announceSuccess
 
 class CloudAccountViewModel(
     private val syncRepository: CloudSyncRepository,
@@ -85,7 +84,7 @@ class CloudAccountViewModel(
     internal fun retryDelayMillis() = recovery.waitMillis(now())
 
     private fun backupFailed(error: Throwable?, manual: Boolean) {
-        if (manual || !_retryNeeded.value) _syncMessage.value = backupError(error)
+        if (manual) _syncMessage.value = backupError(error)
         _retryNeeded.value = true
         _syncedRevision.value = null
         recovery.failed(now())
@@ -193,9 +192,8 @@ class CloudAccountViewModel(
             syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
         }
         initialCheckDone = res.isSuccess
-        // Startup reconciles even when nothing changed. Keep actionable failures visible.
-        handleSyncResult(res, silent = quietInitialSync(res.isSuccess, announceSuccess) ||
-            (!announceSuccess && _retryNeeded.value))
+        // Persistent backup status handles background failures without a startup toast.
+        handleSyncResult(res, silent = quietInitialSync(announceSuccess))
     }
 
     fun resolveConflict(strategy: CloudRestoreStrategy) {

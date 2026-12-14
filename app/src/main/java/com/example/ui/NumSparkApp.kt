@@ -118,6 +118,7 @@ import com.example.cloud.CloudRestoreStrategy
 import com.example.cloud.CloudSyncRepository
 import com.example.cloud.LeaderboardRepository
 import com.example.cloud.RemoteConfigManager
+import com.example.cloud.CloudAccess
 import com.example.cloud.createAccountWithEmail
 import com.example.cloud.onGoogleSignInClicked
 import com.example.cloud.reauthenticateWithEmailPassword
@@ -225,9 +226,13 @@ private val primaryTabs = listOf(
 )
 
 @Composable
-fun NumSparkApp(
+internal fun NumSparkApp(
     repository: NumSparkRepository,
     currentUser: FirebaseUser?,
+    deviceAccess: CloudAccess,
+    retryDevice: () -> Unit,
+    updateLaunchPending: Boolean,
+    consumeUpdateLaunch: () -> Unit,
     onDarkThemeChanged: (Boolean) -> Unit = {}
 ) {
     val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repository))
@@ -266,7 +271,7 @@ fun NumSparkApp(
     var authNotice by remember { mutableStateOf<String?>(null) }
 
     val remoteConfigManager = remember { RemoteConfigManager() }
-    val remoteFlags by remoteConfigManager.flags.collectAsStateWithLifecycle()
+    val fetchedFlags by remoteConfigManager.flags.collectAsStateWithLifecycle()
 
 
     val cloudViewModel: CloudAccountViewModel? = if (currentUser != null) {
@@ -350,14 +355,45 @@ fun NumSparkApp(
     }.collectAsStateWithLifecycle(initialValue = false)
 
     val lifecycleOwner = LocalLifecycleOwner.current
+    val verified = deviceAccess == CloudAccess.Ready
+    val cloudReady = verified && internetAvailable
+    val onlineFeatures = cloudReady && !syncPending && !isDeletingAccount && pendingConflict == null &&
+        pendingAccountSwitch == null && overspendConflict.isEmpty()
+    val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
+        storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
+    )
+    val needsLogin = deviceAccess == CloudAccess.Reauthenticate
     val backupNotice = when {
         currentUser == null || isCloudSyncing -> null
+        needsLogin -> "Your progress is on this phone. Sign out and sign back in with this account to resume backups."
         !internetAvailable -> "Offline. Keep practising on this device. We’ll check for changes when you reconnect."
-        syncPending -> "Cloud sync paused. Your progress stays on this device. We’ll retry automatically."
+        !verified || syncPending -> "Cloud backup is paused. Your progress stays on this phone. We’ll retry automatically."
         else -> null
     }
-    LaunchedEffect(cloudViewModel, internetAvailable) {
-        if (internetAvailable) {
+    val retryBackup: () -> Unit = {
+        when {
+            !internetAvailable -> appViewModel.showToast("You’re offline. We’ll retry when you reconnect.")
+            !verified -> retryDevice()
+            else -> cloudViewModel?.syncNow(silent = false)
+        }
+    }
+    var showBackupNotice by remember { mutableStateOf(false) }
+    var dismissedBackupNotice by remember { mutableStateOf(false) }
+    val waitingForBackup = currentUser != null && (!verified || syncPending)
+    LaunchedEffect(waitingForBackup, internetAvailable, needsLogin) {
+        if (!waitingForBackup) dismissedBackupNotice = false
+        // No banner for normal offline use or a quick reconnect.
+        if (!waitingForBackup || !internetAvailable) showBackupNotice = false
+        else if (!showBackupNotice) {
+            delay(if (needsLogin) 500L else 6000L)
+            showBackupNotice = true
+        }
+    }
+    LaunchedEffect(internetAvailable) {
+        if (internetAvailable && deviceAccess == CloudAccess.Paused) retryDevice()
+    }
+    LaunchedEffect(cloudViewModel, cloudReady) {
+        if (cloudReady) {
             cloudViewModel?.runInitialSignInSyncCheck()
             cloudViewModel?.refreshEmailVerification()
         }
@@ -366,11 +402,11 @@ fun NumSparkApp(
     // Do not restart the outage timer on every local XP change. The recovery
     // attempt reads the most recent Room revision when it actually runs.
     LaunchedEffect(
-        cloudViewModel, lifecycleOwner, internetAvailable, syncPending,
+        cloudViewModel, lifecycleOwner, cloudReady, syncPending,
         pendingAccountSwitch, pendingConflict, overspendConflict, isDeletingAccount,
         loadedProfile != null, if (syncPending) null else loadedProfile?.localRevision
     ) {
-        if (cloudViewModel != null && internetAvailable && loadedProfile != null &&
+        if (cloudViewModel != null && cloudReady && loadedProfile != null &&
             pendingAccountSwitch == null && pendingConflict == null &&
             overspendConflict.isEmpty() && !isDeletingAccount
         ) {
@@ -393,7 +429,7 @@ fun NumSparkApp(
 
     val requireSignInHandler = remember { mutableStateOf<() -> Unit>({}) }
 
-    val billingManager = remember(context, currentUser?.uid) {
+    val billingManager = remember(context, currentUser?.uid, cloudReady) {
         PlayBillingManager(
             accountUid = currentUser?.uid,
             context = context.applicationContext,
@@ -423,14 +459,14 @@ fun NumSparkApp(
     }
 
     DisposableEffect(billingManager) {
-        billingManager.start()
+        if (cloudReady) billingManager.start()
         onDispose { billingManager.release() }
     }
 
     val billingState by billingManager.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(billingState.isBillingReady, currentUser?.uid, cloudViewModel) {
-        if (billingState.isBillingReady && currentUser != null && cloudViewModel != null) {
+        if (cloudReady && billingState.isBillingReady && currentUser != null && cloudViewModel != null) {
             val owned = billingManager.refreshAndGetOwnedInAppPurchases()
             cloudViewModel.reconcilePurchasesAndRefresh(owned, force = false) { summary ->
                 billingManager.updatePendingFromReconcile(
@@ -492,7 +528,7 @@ fun NumSparkApp(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 appScope.launch { appViewModel.refreshCalendarDay() }
-                if (currentUser != null) {
+                if (cloudReady && currentUser != null) {
                     cloudViewModel?.refreshEmailVerification(force = false)
                     appScope.launch {
                         val owned = billingManager.refreshAndGetOwnedInAppPurchases()
@@ -599,12 +635,12 @@ fun NumSparkApp(
             currentRoute?.startsWith("sub/") == true
 
         val openRivals = com.example.rivals.PrivateRivals(
-            currentUser?.uid?.takeIf { emailVerified == true },
+            currentUser?.uid?.takeIf { verified && emailVerified == true && !isDeletingAccount },
             loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
                 currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
             equippedMascot = profile.equippedMascotId,
             refreshRewards = {
-                cloudViewModel?.let { account ->
+                if (cloudReady) cloudViewModel?.let { account ->
                     account.isSyncing.first { !it }
                     account.syncNow(silent = true)
                 }
@@ -870,6 +906,14 @@ fun NumSparkApp(
                                 mistakes.count { !it.mastered }
                             }
                             HomeScreen(
+                                backupStatus = if (showBackupNotice && !dismissedBackupNotice && waitingForBackup &&
+                                    internetAvailable && !showAppTour && pendingConflict == null && !isDeletingAccount) {
+                                    {
+                                        OfflineNotice(needsLogin, isCloudSyncing,
+                                            onAction = if (needsLogin) openAuth else retryBackup,
+                                            dismiss = { dismissedBackupNotice = true })
+                                    }
+                                } else null,
                                 leagueShortcut = if (remoteFlags.potatoLeague) {
                                     { com.example.league.LeagueShortcut(league,openLeague) }
                                 } else null,
@@ -1230,7 +1274,7 @@ fun NumSparkApp(
                                 leagueAccount = cloudViewModel,
                                 emailVerified = emailVerified == true,
                                 onStartRanked = {
-                                    if (remoteConfigManager.activeFlags().weeklyLeaderboardEnabled && emailVerified == true && currentUser != null) {
+                                    if (onlineFeatures && remoteConfigManager.activeFlags().weeklyLeaderboardEnabled && emailVerified == true && currentUser != null) {
                                         launchGame(GameMode.SPEED_DRILL, Difficulty.MEDIUM, 60, OperationType.MIXED, "weekly_ranked")
                                     }
                                 },
@@ -1277,11 +1321,11 @@ fun NumSparkApp(
                                 remoteFlags = remoteFlags,
                                 isSignedIn = currentUser != null,
                                 onPurchasePack = { activity, productId ->
-                                    if (remoteConfigManager.activeFlags().storeCurrencyPacksEnabled) {
+                                    if (onlineFeatures && remoteConfigManager.activeFlags().storeCurrencyPacksEnabled) {
                                         billingManager.launchPurchase(activity, productId)
                                     }
                                 },
-                                onRetryBilling = billingManager::start,
+                                onRetryBilling = { if (cloudReady) billingManager.start() },
                                 onDismissRefundNotice = billingManager::dismissRefundedNotice,
                                 onBack = { leaveScreen() }
                             )
@@ -1310,14 +1354,12 @@ fun NumSparkApp(
                                     appViewModel.replayGuidedTour()
                                 },
                                 onRedeemCode = appViewModel::redeemCode,
-                                backupPending = syncPending || syncedRevision != profile.localRevision,
+                                backupPending = !verified || syncPending || syncedRevision != profile.localRevision,
                                 backupNotice = backupNotice,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 emailVerified = emailVerified,
-                                onSyncNow = {
-                                    cloudViewModel?.syncNow(silent = false)
-                                },
+                                onSyncNow = retryBackup,
                                 onOpenAuth = openAuth,
                                 onOpenSignUp = openSignUp,
                                 onOpenEmailVerification = openAuth,
@@ -1337,7 +1379,7 @@ fun NumSparkApp(
                             val initialMode = AuthMode.entries.firstOrNull {
                                 it.name == entry.arguments?.getString("mode")
                             } ?: AuthMode.LOGIN
-                            val needsBackup = syncPending || syncedRevision != profile.localRevision
+                            val needsBackup = !verified || syncPending || syncedRevision != profile.localRevision
                             val lastSyncLabel = backupNotice ?: if (needsBackup) "Changes waiting to sync" else lastSyncSummary?.let { summary ->
                                 "Last sync · Lv ${summary.level} · ${summary.questCount} quests"
                             }
@@ -1491,12 +1533,13 @@ fun NumSparkApp(
                                     authError = null
                                     authNotice = null
                                 },
-                                onSyncNow = { cloudViewModel?.syncNow(silent = false) },
+                                onSyncNow = retryBackup,
+                                cloudReady = cloudReady,
                                 backupPending = needsBackup,
                                 hasPreviewRewards = com.example.BuildConfig.DEVELOPER_FEATURES &&
                                     unlockedRewards.any { GameCatalog.isPreviewMascot(it) },
                                 onSyncAndSignOut = {
-                                    cloudViewModel?.syncNow(afterBackup = {
+                                    if (cloudReady) cloudViewModel?.syncNow(afterBackup = {
                                         if (currentUser != null && Firebase.auth.currentUser?.uid == currentUser.uid) {
                                             signOutGoogleAccount(credentialManager, appScope)
                                         }
@@ -1514,7 +1557,7 @@ fun NumSparkApp(
                                     )
                                 },
                                 onDeleteCloudAccount = { eraseLocal, replaceGuest ->
-                                    cloudViewModel?.deleteAccountAndCloudData(
+                                    if (cloudReady) cloudViewModel?.deleteAccountAndCloudData(
                                         eraseLocalData = eraseLocal,
                                         overwriteExistingGuest = replaceGuest,
                                         onDeleted = { _ ->
@@ -1749,6 +1792,20 @@ fun NumSparkApp(
                 onDismiss = appViewModel::dismissFrostPromoPopup
             )
 
+            if (currentRoute != null) {
+                StartupUpdateDialog(
+                    prompt = remoteFlags.updatePrompt,
+                    onHome = currentRoute == ROUTE_HOME,
+                    unobstructed = internetAvailable && profile.onboardingCompleted && !showAppTour &&
+                        !aureliaPromoVisible && !frostPromoVisible && !showFrostThemeTour &&
+                        unlockEvent == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
+                        pendingConflict == null && pendingAccountSwitch == null &&
+                        heldCurrencyNotice == null && overspendConflict.isEmpty(),
+                    launchPending = updateLaunchPending,
+                    consumeLaunch = consumeUpdateLaunch
+                )
+            }
+
             // Themes Guided Tour Overlay (prompts on update if skins/Freya owned, otherwise only after buying Freya)
             FrostThemeTourOverlay(
                 visible = showFrostThemeTour &&
@@ -1775,7 +1832,7 @@ fun NumSparkApp(
 
             // Cloud & Local Progress Merge Conflict Dialog
             val activeConflict = pendingConflict
-            if (activeConflict != null) {
+            if (activeConflict != null && cloudReady && !isFullScreenRoute) {
                 CloudBackupConflictDialog(
                     conflict = activeConflict,
                     resolvingStrategy = resolvingConflictStrategy,
@@ -1825,7 +1882,7 @@ fun NumSparkApp(
 
             // Held / Quarantined Currency Notice Dialog
             val activeHeldNotice = heldCurrencyNotice
-            if (activeHeldNotice != null && overspendConflict.isEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
+            if (activeHeldNotice != null && !isFullScreenRoute && overspendConflict.isEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
                 val refund = activeHeldNotice.refundDebtCoins > 0 || activeHeldNotice.refundDebtGems > 0
                 val otherCoins = (activeHeldNotice.heldCoins - activeHeldNotice.refundDebtCoins).coerceAtLeast(0)
                 val otherGems = (activeHeldNotice.heldGems - activeHeldNotice.refundDebtGems).coerceAtLeast(0)
@@ -1867,7 +1924,7 @@ fun NumSparkApp(
             }
 
             // Two-Device Overspend Conflict Resolution Dialog
-            if (overspendConflict.isNotEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
+            if (cloudReady && !isFullScreenRoute && overspendConflict.isNotEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
                 var selectedRevertIds by remember(overspendConflict) {
                     mutableStateOf(emptySet<String>())
                 }

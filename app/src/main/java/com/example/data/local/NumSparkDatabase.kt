@@ -375,6 +375,11 @@ abstract class NumSparkDatabase : RoomDatabase() {
             return GuestReview(uid, slot, profile, ids, tester, restricted)
         }
 
+        // A failed device check must never create an account slot or attach Guest data.
+        internal suspend fun hasOwnedSave(context: Context, uid: String): Boolean = slotLock.withLock {
+            uid.isNotBlank() && '/' !in uid && ownedSlot(context, uid) != null
+        }
+
         internal suspend fun guestForImport(
             context: Context, uid: String, compareExisting: Boolean = false
         ): GuestReview? = slotLock.withLock {
