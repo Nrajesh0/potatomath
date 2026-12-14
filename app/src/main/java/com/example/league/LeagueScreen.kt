@@ -17,6 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.PipMood
+import com.example.ui.components.AppTabHeader
+import com.example.ui.components.AtmosphericScreenCanvas
+import com.example.ui.components.ChunkyButton
+import com.example.ui.theme.LocalNumSparkPalette
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
@@ -98,81 +102,87 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
     val age=(clock-snapshot.checked).coerceAtLeast(0)
     val ended=b.isNotEmpty() && b.time("ends")<=b.time("now")+age
     val joined=b["joined"]==true
-    Surface(Modifier.fillMaxSize(),color=ink,contentColor=Color.White) {
-        Column(Modifier.safeDrawingPadding().imePadding().fillMaxSize(),horizontalAlignment=Alignment.CenterHorizontally) {
-            Row(Modifier.widthIn(max=620.dp).fillMaxWidth().padding(horizontal=8.dp),
-                verticalAlignment=Alignment.CenterVertically) {
-                IconButton(onClick=back) { Icon(Icons.Rounded.ChevronLeft,"Back") }
-                Column(Modifier.weight(1f)) {
-                    Label("Potato League",21)
-                    if(joined) Label(if(ended) "Calculating results" else "Ends in "+timeLeft(b.time("ends")-b.time("now")-age),13,haze)
+    val q=MaterialTheme.colorScheme
+    val p=LocalNumSparkPalette.current
+    val action=if(joined) p.emeraldDeep else lime
+    val alert=if(joined) q.error else pink
+    Surface(Modifier.fillMaxSize(),color=if(joined) q.background else ink,contentColor=if(joined) q.onSurface else Color.White) {
+        AtmosphericScreenCanvas(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().background(if(joined) Color.Transparent else ink).safeDrawingPadding().imePadding().wrapContentWidth().widthIn(max=656.dp).fillMaxSize().padding(horizontal=18.dp),
+                horizontalAlignment=Alignment.CenterHorizontally) {
+                if(joined) {
+                    val left=b.time("ends")-b.time("now")-age
+                    val remaining=when {
+                        ended -> "Calculating results"
+                        left>=86400000 -> "${(left+86399999)/86400000}d left"
+                        else -> timeLeft(left)+" left"
+                    }
+                    AppTabHeader("Potato League","${tiers[b.num("tier")]}  ·  $remaining",trailing={
+                        IconButton(onClick={modal="history"}) { Icon(Icons.Rounded.EmojiEvents,"Trophy cabinet",tint=p.amberDeep) }
+                        IconButton(onClick={modal="rules"}) { Icon(Icons.Rounded.Info,"League rules",tint=q.onSurfaceVariant) }
+                    })
+                } else Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                    IconButton(onClick=back) { Icon(Icons.Rounded.ChevronLeft,"Back") }
+                    Label("Potato League",21,modifier=Modifier.weight(1f))
+                    IconButton(onClick={modal="rules"}) { Icon(Icons.Rounded.Info,"League rules") }
                 }
-                if(joined) IconButton(onClick={modal="history"}) { Icon(Icons.Rounded.WorkspacePremium,"Trophy cabinet",tint=metals[2]) }
-                IconButton(onClick={modal="rules"}) { Icon(Icons.Rounded.Info,"League rules") }
-            }
-            if(snapshot.loading && entries.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(),color=lime)
-            if(snapshot.error.isNotBlank()) Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
-                Label(snapshot.error,14,pink,Modifier.weight(1f))
-                TextButton(enabled=!snapshot.loading,onClick={send("read","")}) { Label("Retry",14,lime) }
-            }
-            if(notice.isNotEmpty()) Label(notice,14,lime)
-            if(!joined) {
-                if(b.isNotEmpty()) Identity(b,false,snapshot.loading) { send("join",it) }
-            } else {
-                PullToRefreshBox(isRefreshing=snapshot.loading && entries.isNotEmpty(),onRefresh={send("read","")},
-                    modifier=Modifier.weight(1f).widthIn(max=620.dp).fillMaxWidth()) {
-                    LazyColumn(Modifier.fillMaxSize(),state=state,contentPadding=PaddingValues(14.dp),
-                        verticalArrangement=Arrangement.spacedBy(7.dp)) {
-                        item(key="header") {
-                            LeagueHero(b)
-                            val last=b.rows("history").firstOrNull()
-                            if(last!=null && last.num("week")==b.num("week")-1) {
-                                TextButton(onClick={modal="history"},modifier=Modifier.fillMaxWidth()) {
-                                    Label("Last week · #${last.num("rank")}   View results  ›",14,metals[2])
+                if(snapshot.loading && entries.isEmpty()) LinearProgressIndicator(Modifier.fillMaxWidth(),color=lime)
+                if(snapshot.error.isNotBlank()) Row(Modifier.padding(horizontal=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Label(snapshot.error,14,alert,Modifier.weight(1f))
+                    TextButton(enabled=!snapshot.loading,onClick={send("read","")}) { Label("Retry",14,action) }
+                }
+                if(notice.isNotEmpty()) Label(notice,14,action)
+                if(!joined) {
+                    if(b.isNotEmpty()) Identity(b,false,snapshot.loading) { send("join",it) }
+                } else {
+                    PullToRefreshBox(isRefreshing=snapshot.loading && entries.isNotEmpty(),onRefresh={send("read","")},
+                        modifier=Modifier.weight(1f).widthIn(max=620.dp).fillMaxWidth()) {
+                        LazyColumn(Modifier.fillMaxSize(),state=state,contentPadding=PaddingValues(top=14.dp)) {
+                            item(key="header") {
+                                LeagueHero(b,mine+1,snapshot.previous[b.me().str("key")])
+                                Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
+                                    Label("Standings",20,q.onSurface,Modifier.weight(1f))
+                                    Label(if(age<60000) "Just now" else "${age/60000}m ago",12,q.onSurfaceVariant)
+                                    IconButton(onClick={send("read","")},enabled=!snapshot.loading) {
+                                        Icon(Icons.Rounded.Refresh,"Refresh standings",Modifier.size(18.dp),tint=q.onSurfaceVariant)
+                                    }
                                 }
                             }
-                            Row(Modifier.fillMaxWidth().padding(top=12.dp),verticalAlignment=Alignment.CenterVertically) {
-                                Label("This week",18,modifier=Modifier.weight(1f))
-                                Label(if(age<60000) "Updated just now" else "Updated ${age/60000}m ago",12,haze)
-                                IconButton(onClick={send("read","")},enabled=!snapshot.loading) { Icon(Icons.Rounded.Refresh,"Refresh standings",tint=haze) }
+                            itemsIndexed(entries,key={_,r->r.str("key")}) { i,row ->
+                                val top=if(i==0) 24.dp else 0.dp
+                                val bottom=if(i==entries.lastIndex) 24.dp else 0.dp
+                                Column(Modifier.animateItem().background(q.surface,RoundedCornerShape(top,top,bottom,bottom))) {
+                                    val rank=row.num("eligibleRank")
+                                    if(b.num("tier")>0 && b.num("drop")>0 && rank==b.num("humanCount")-b.num("drop")+1)
+                                        Boundary("Drop zone",q.error)
+                                    PlayerRow(row,i+1,snapshot.previous[row.str("key")])
+                                    if(b.num("tier")<6 && rank>0 && rank==b.num("promote"))
+                                        Boundary("Promotion line",p.successDeep)
+                                    else if(i!=mine && i+1!=mine && i!=entries.lastIndex)
+                                        HorizontalDivider(Modifier.padding(start=76.dp,end=16.dp),color=q.onSurfaceVariant.copy(.11f))
+                                }
                             }
-                            if(b.num("rank")>0 && b.num("simulated")>0) {
-                                val rank=b.num("rank")
-                                val prize=if(b["rewards"]==true && rank in 1..3)
-                                    "  ·  ${(4-rank)*100} coins + ${(4-rank)*5} gems if you hold" else ""
-                                Label("Eligible rank #$rank$prize",13,metals[2])
-                            }
-                        }
-                        itemsIndexed(entries,key={_,r->r.str("key")}) { i,row ->
-                            Column(Modifier.animateItem()) {
-                                val rank=row.num("eligibleRank")
-                                if(b.num("tier")>0 && b.num("drop")>0 && rank==b.num("humanCount")-b.num("drop")+1)
-                                    Boundary("Drop zone",pink)
-                                PlayerRow(row,i+1,snapshot.previous[row.str("key")])
-                                if(b.num("tier")<6 && rank>0 && rank==b.num("promote"))
-                                    Boundary("Promotion line",lime)
-                            }
-                        }
-                        item {
-                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                                TextButton(onClick={modal="name"}) { Label("Change name",14,haze) }
-                                TextButton(onClick={modal="leave"}) { Label("Leave league",14,pink) }
+                            item(key="options") {
+                                if(b.num("simulated")>0 && b.num("rank")>0)
+                                    TextButton(onClick={modal="history"},modifier=Modifier.fillMaxWidth()) {
+                                        Label("Eligible rank #${b.num("rank")}  ·  View details  ›",14,action)
+                                    }
+                                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
+                                    TextButton(onClick={modal="name"}) { Label("Change name",14,q.onSurfaceVariant) }
+                                    TextButton(onClick={modal="leave"}) { Label("Leave league",14,q.error) }
+                                }
                             }
                         }
                     }
-                }
-                Column(Modifier.widthIn(max=620.dp).fillMaxWidth().padding(horizontal=14.dp,vertical=6.dp)) {
-                    AnimatedVisibility(sticky && mine>=0) {
-                        entries.getOrNull(mine)?.let { row ->
-                            PlayerRow(row,mine+1,snapshot.previous[row.str("key")],
-                                Modifier.clickable { scope.launch { state.animateScrollToItem(mine+1) } })
+                    Column(Modifier.fillMaxWidth().padding(top=12.dp,bottom=16.dp)) {
+                        AnimatedVisibility(sticky && mine>=0) {
+                            entries.getOrNull(mine)?.let { row ->
+                                PlayerRow(row,mine+1,snapshot.previous[row.str("key")],
+                                    Modifier.clickable { scope.launch { state.animateScrollToItem(mine+1) } })
+                            }
                         }
-                    }
-                    Button(onClick=sprint,enabled=!ended && !snapshot.loading && snapshot.error.isBlank(),
-                        colors=ButtonDefaults.buttonColors(containerColor=lime,contentColor=ink),
-                        modifier=Modifier.fillMaxWidth().padding(top=6.dp).heightIn(min=50.dp)) {
-                        Icon(Icons.Rounded.Bolt,null)
-                        Label("Play bonus sprint  ·  60s",17,ink)
+                        ChunkyButton("Play sprint  ·  60s",sprint,Modifier.fillMaxWidth().padding(top=4.dp),
+                            leadingIcon=Icons.Rounded.Bolt,enabled=!ended && !snapshot.loading && snapshot.error.isBlank())
                     }
                 }
             }
@@ -266,6 +276,13 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
 
 @Composable private fun Cabinet(b:Data) {
     Label("Trophy cabinet",26)
+    val rank=b.num("rank")
+    if(rank>0) {
+        Label("Eligible rank #$rank  ·  ${b.me().num("xp")} XP",17,lime)
+        if(b.num("simulated")>0) Label("Only scoring players count for promotion and rewards.",15,haze)
+        if(b["rewards"]==true && rank in 1..3)
+            Label("Hold this rank for ${(4-rank)*100} coins and ${(4-rank)*5} gems.",15,metals[2])
+    }
     Label("Highest league · ${tiers[b.num("highest")]}",17,metals[b.num("highest")])
     Row(Modifier.horizontalScroll(rememberScrollState())) {
         tiers.indices.forEach { Crest(it,54.dp,it<=b.num("highest")) }

@@ -23,6 +23,10 @@ import androidx.compose.ui.unit.*
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.PipMood
 import com.example.ui.theme.OutfitFontFamily
+import com.example.ui.theme.LocalNumSparkPalette
+import com.example.ui.theme.JetBrainsMonoFontFamily
+import com.example.ui.components.ObsidianHeroCard
+import androidx.compose.animation.AnimatedContent
 import kotlin.math.*
 
 internal val ink = Color(0xff10122a)
@@ -109,87 +113,95 @@ internal val metals = listOf(Color(0xffffac77),Color(0xffcaf0ff),Color(0xffffd06
     }
 }
 
+@Composable internal fun Stat(value:String,size:Int,color:Color,modifier:Modifier=Modifier) {
+    Text(value,modifier,color=color,fontFamily=JetBrainsMonoFontFamily,fontWeight=FontWeight.SemiBold,
+        fontSize=size.sp,lineHeight=(size+3).sp,maxLines=1,overflow=TextOverflow.Ellipsis)
+}
+
+private fun movement(delta:Int) = if(delta>0) "↑$delta" else "↓${-delta}"
+
 @Composable internal fun PlayerRow(row:Data,rank:Int,previous:Int?,modifier:Modifier=Modifier) {
-    val mine = row["mine"]==true
-    val delta = (previous?:rank)-rank
-    val accent=when(rank) {1->metals[2];2->metals[1];3->metals[0];else->haze}
+    val p=LocalNumSparkPalette.current
+    val q=MaterialTheme.colorScheme
+    val mine=row["mine"]==true
+    val delta=(previous?:rank)-rank
+    val fg=if(mine) p.emeraldDeep else q.onSurface
     val xp by animateIntAsState(row.num("xp"),tween(620),label="Weekly XP")
-    val lift = remember { Animatable(0f) }
-    LaunchedEffect(delta) {
-        if(delta>0 && mine) { lift.snapTo(.12f); lift.animateTo(0f,spring()) }
-    }
-    Row(modifier.fillMaxWidth().background(if(mine) lime else slate,RoundedCornerShape(20.dp))
-        .padding(horizontal=12.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically,
-        horizontalArrangement=Arrangement.spacedBy(9.dp)) {
-        Box(Modifier.size(29.dp).background(if(rank<=3) accent else Color.Transparent,CircleShape),contentAlignment=Alignment.Center) {
-            Label(rank.toString(),16,if(mine || rank<=3) ink else haze)
+    val ribbon=row.num("podium")
+    val frame=if(ribbon in 1..3) Modifier.border(2.dp,metals[3-ribbon],CircleShape) else Modifier
+    Row(modifier.fillMaxWidth().background(if(mine) p.emeraldSoft else Color.Transparent,RoundedCornerShape(17.dp))
+        .heightIn(min=68.dp).padding(horizontal=14.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+        Box(Modifier.widthIn(min=24.dp),contentAlignment=Alignment.Center) {
+            Stat(rank.toString(),15,if(mine) fg else q.onSurfaceVariant)
         }
-        val ribbon=row.num("podium")
-        val frame=if(ribbon in 1..3) Modifier.border(2.dp,metals[3-ribbon],CircleShape).background(ink.copy(.28f),CircleShape) else Modifier
-        Box(frame,contentAlignment=Alignment.TopCenter) {
-            MascotAvatar2D(row.str("face"),mood=if(mine && delta>0) PipMood.CHEER else PipMood.IDLE,
-                size=44.dp,animated=mine,modifier=Modifier.graphicsLayer { scaleX=1+lift.value;scaleY=1+lift.value })
-            if((rank==1 && row.num("xp")>0) || row["champion"]==true)
-                Icon(Icons.Rounded.WorkspacePremium,if(rank==1) "Leader" else "Last week’s winner",
-                    Modifier.offset(y=(-8).dp).size(20.dp).background(ink,CircleShape),tint=metals[2])
-        }
+        MascotAvatar2D(row.str("face"),mood=when {
+            mine && delta>0 -> PipMood.CHEER
+            rank==1 && xp>0 -> PipMood.VICTORY
+            else -> PipMood.IDLE
+        },size=42.dp,animated=false,modifier=frame)
         Column(Modifier.weight(1f)) {
-            Label(row.str("name"),16,if(mine) ink else Color.White,lines=1)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                Label(row.str("name"),16,fg,Modifier.weight(1f,fill=false))
+                if(mine && delta!=0) Stat(movement(delta),12,if(delta>0) p.successDeep else q.error)
+            }
             val title=when(ribbon) { 1->"Champion";2->"Pace setter";3->"Rising star";else->"" }
-            if(mine || title.isNotEmpty()) Label(listOfNotNull(if(mine) "YOU" else null,title.takeIf { it.isNotEmpty() }).joinToString(" · "),11,if(mine) ink else haze)
+            if(mine || title.isNotEmpty()) Stat(listOfNotNull(if(mine) "YOU" else null,title.takeIf { it.isNotEmpty() }).joinToString(" · "),10,fg)
         }
-        if(delta!=0) Label(if(delta>0) "▲$delta" else "▼${-delta}",12,if(mine) ink else if(delta>0) lime else pink)
-        Label("$xp XP",15,if(mine) ink else accent)
+        Stat("$xp XP",14,fg)
     }
 }
 
-@Composable internal fun LeagueHero(b:Data) {
+@Composable internal fun LeagueHero(b:Data,position:Int,previous:Int?) {
+    val p=LocalNumSparkPalette.current
     val tier=b.num("tier")
-    val accent=metals[tier]
+    val me=b.me()
     val target=b.num("target")
-    val xp=b.me().num("xp")
-    val rank=b.num("rank")
+    val xp=me.num("xp")
     val projected=(b["next"] as? Number)?.toInt() ?: tier
-    val raised=projected>tier && tier<tiers.lastIndex
+    val delta=(previous?:position)-position
+    val ahead=b.rows().getOrNull(position-2)
     val heading=when {
-        xp==0 -> "Complete practice to start scoring"
-        raised -> "On track for ${tiers[tier+1]}"
+        xp==0 -> "Practice to start scoring"
+        projected>tier && tier<tiers.lastIndex -> "On track for ${tiers[tier+1]}"
         projected<tier -> "In the drop zone"
-        tier==6 && rank==1 -> "You’re defending the crown"
-        target>xp && tier<6 -> "${target-xp} XP to ${tiers[tier+1]}"
-        rank==1 -> "You’re leading the group"
-        else -> "Holding your place in ${tiers[tier]}"
+        target>xp && tier<tiers.lastIndex -> "${target-xp} XP to ${tiers[tier+1]}"
+        ahead!=null -> "${ahead.num("xp")-xp+1} XP to pass ${ahead.str("name")}"
+        else -> "You’re leading the group"
     }
-    Column(Modifier.fillMaxWidth().background(Brush.radialGradient(listOf(accent.copy(.18f),Color.Transparent))),
-        horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),horizontalArrangement=Arrangement.SpaceEvenly,
-            verticalAlignment=Alignment.CenterVertically) {
-            tiers.indices.forEach { i -> Crest(i,if(i==tier) 46.dp else 29.dp,i<=b.num("highest")) }
-        }
-        Box(Modifier.fillMaxWidth(),contentAlignment=Alignment.Center) {
-            Canvas(Modifier.matchParentSize()) {
-                repeat(32) { i ->
-                    val theta=2*PI*i/32
-                    val radius=size.height*(.5f+(i%5)*.07f)
-                    val at=center+Offset((cos(theta)*radius*1.4).toFloat(),(sin(theta)*radius*.64).toFloat())
-                    drawCircle(accent.copy(.24f+.12f*(i%5)),(1+i%2).dp.toPx(),at)
+    val goal=if(target>0 && tier<tiers.lastIndex) target else ahead?.num("xp")?.plus(1) ?: xp
+    val progress by animateFloatAsState((xp.toFloat()/goal.coerceAtLeast(1)).coerceIn(0f,1f),tween(650),label="Weekly progress")
+    ObsidianHeroCard(animateStoryArt=false,contentPadding=PaddingValues(20.dp)) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val compact=maxWidth<310.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>1.15f
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
+                    Stat("YOUR RANK",12,p.heroMutedInk)
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                        AnimatedContent(position,label="Group rank") { rank ->
+                            Label(if(rank>0) "#$rank" else "—",if(compact) 40 else 60,p.heroInk,lines=1)
+                        }
+                        if(delta!=0 && position>0) {
+                            val color=if(delta>0) p.success else pink
+                            Surface(shape=CircleShape,color=color.copy(.18f)) {
+                                Stat(movement(delta),15,color,Modifier.padding(horizontal=9.dp,vertical=5.dp))
+                            }
+                        }
+                    }
+                    Label(heading,16,if(projected<tier) pink else p.heroInk,lines=3)
+                }
+                Box(Modifier.size(if(compact) 80.dp else 112.dp).semantics {
+                    contentDescription=if(goal>0) "$xp of $goal XP" else "$xp XP"
+                },contentAlignment=Alignment.Center) {
+                    Canvas(Modifier.fillMaxSize()) {
+                        val stroke=Stroke(7.dp.toPx(),cap=StrokeCap.Round)
+                        drawCircle(p.heroInk.copy(.12f),style=stroke)
+                        drawArc(p.heroAccent,-90f,360f*progress,false,style=stroke)
+                    }
+                    MascotAvatar2D(me.str("face").ifBlank { "mascot_pip" },
+                        mood=if(delta>0) PipMood.CHEER else PipMood.IDLE,size=if(compact) 56.dp else 80.dp)
                 }
             }
-            Crest(tier,112.dp,celebrate=true)
-        }
-        Label(tiers[tier]+" League",28,accent)
-        Label(heading,16,if(projected<tier) pink else lime)
-        if(target>0 && tier<6) {
-            val progress by animateFloatAsState((xp.toFloat()/target).coerceIn(0f,1f),tween(650),label="Promotion")
-            Box(Modifier.widthIn(max=310.dp).fillMaxWidth(.86f).height(7.dp).background(slate,CircleShape)) {
-                Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(lime,CircleShape))
-            }
-            Label("$xp / $target XP  ·  Weekly target",13,haze)
-        }
-        val i=b.rows().indexOfFirst { it["mine"]==true }
-        if(i>0) {
-            val next=b.rows()[i-1]
-            Label("${next.num("xp")-xp+1} XP to pass ${next.str("name")}",14,haze)
         }
     }
 }

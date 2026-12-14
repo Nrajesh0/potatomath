@@ -31,11 +31,11 @@ class LeagueScreenTest {
                 "key" to "test$i","mine" to (i==2),"xp" to 910-95*i)
         }
     )
-    @Test fun standings()=render("standings",board,"Gold League")
+    @Test fun standings()=render("standings",board,"Standings")
     @Test fun join()=render("join",mapOf("joined" to false,"ends" to 5000000L,
         "choices" to listOf("Mango Wizard","Aarav","Priya","Isha")),"Join as Mango Wizard")
     @Test @Config(sdk=[34],qualifiers="w360dp-h720dp-port-xhdpi")
-    fun promotion()=render("promotion",board+mapOf("tier" to 3,"next" to 4,"highest" to 3,"target" to 0),"Emerald League")
+    fun promotion()=render("promotion",board+mapOf("tier" to 3,"next" to 4,"highest" to 3,"target" to 0),"On track for Sapphire")
 
     private fun render(name:String,data:Data,expected:String) {
         assumeTrue(System.getenv("LEAGUE_PREVIEWS")=="true")
@@ -44,12 +44,16 @@ class LeagueScreenTest {
         val snapshot=Snapshot(data,mapOf("test2" to 6),SystemClock.elapsedRealtime())
         ui.setContent {
             host=LocalView.current
-            NumSparkTheme { LeagueContent(snapshot,"",{},{} ) { _,_-> } }
+            NumSparkTheme(surfaceThemeId=if(name=="promotion") "dark_navy" else "light_paper") { LeagueContent(snapshot,"",{},{} ) { _,_-> } }
         }
         ui.mainClock.advanceTimeBy(1200)
         ui.waitForIdle()
         ui.onNodeWithText(expected).assertIsDisplayed()
-        if (name=="standings") ui.onNodeWithText("80 XP to Emerald").assertIsDisplayed()
+        if (name=="standings") {
+            ui.onNodeWithText("80 XP to Emerald").assertIsDisplayed()
+            ui.onNodeWithText("#3").assertIsDisplayed()
+            ui.onNodeWithText("720 XP").assertIsDisplayed()
+        }
         ui.runOnIdle {
             val image=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
             host.draw(Canvas(image))
