@@ -1463,3 +1463,34 @@ test("Developer trial keeps Play standings and routes submissions by issued tick
     assert.equal(data.entries.find(e=>e.mine).xp,version===3?9:0);
   }
 });
+
+test("League allows custom Unicode nicknames, separates display suffixes and rejects unsafe input",async t=>{
+  const {db,add,read}=cupFixture(t);
+  for(const n of [null,"","a","@x","12345","a\nB","a\u202eB","a".repeat(19),"a1234567","Ａdmin","x@y.in","https://example.com"])
+    assert.throws(()=>cups.nickname(n));
+  const first=await add("u1","  My   Potato_04  ");
+  assert.equal(first.nickname,"My Potato_04");
+  for(const n of first.choices) assert.equal(cups.nickname(n),n);
+  const second=await add("u2","my potato_04");
+  assert.equal(second.entries.find(r=>r.mine).name,"my potato_04 2");
+  assert.equal(second.nickname,"my potato_04");
+  await cups.leagueBoard(db,"u2",{action:"rename",ticket:second.ticket,name:"नेहा04"},options);
+  assert.equal((await read("u2")).nickname,"नेहा04");
+  assert.equal((await read("u1")).nickname,"My Potato_04");
+});
+
+test("Practice handles and XP schedules stay stable and start early each Monday",()=>{
+  for(let seed=0;seed<100;seed++){
+    const g={week:2950,size:20,tier:0,seed,rows:[{}]};
+    const at=m=>cups.practiceRows(g,cups.start(g.week)+m*60000);
+    assert.ok(at(0).some(r=>r.xp>0));
+    const early=at(20),later=at(1400);
+    assert.ok(early.filter(r=>r.xp>0).length>=3);
+    assert.ok(early.some(r=>r.xp===0));
+    assert.ok(early.some(r=>/\d/.test(r.name)));
+    assert.ok(early.every((r,i)=>r.name===later[i].name && r.xp<=later[i].xp));
+    assert.equal(new Set(later.map(r=>r.name)).size,19);
+    g.rows.push({});
+    assert.deepEqual(at(1400),later.slice(0,-1));
+  }
+});

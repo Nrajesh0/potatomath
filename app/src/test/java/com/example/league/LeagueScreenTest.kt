@@ -8,6 +8,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.assertIsNotEnabled
 import com.example.ui.theme.NumSparkTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -33,23 +37,32 @@ class LeagueScreenTest {
     )
     @Test fun standings()=render("standings",board,"Standings")
     @Test fun join()=render("join",mapOf("joined" to false,"ends" to 5000000L,
-        "choices" to listOf("Mango Wizard","Aarav","Priya","Isha")),"Join as Mango Wizard")
+        "choices" to listOf("Mango Wizard","Aarav","Priya","Isha")),"Join league")
     @Test @Config(sdk=[34],qualifiers="w360dp-h720dp-port-xhdpi")
     fun promotion()=render("promotion",board+mapOf("tier" to 3,"next" to 4,"highest" to 3,"target" to 0),"On track for Sapphire")
 
     private fun render(name:String,data:Data,expected:String) {
         assumeTrue(System.getenv("LEAGUE_PREVIEWS")=="true")
+        var submitted:Pair<String,String>?=null
         lateinit var host:View
         ui.mainClock.autoAdvance=false
         val snapshot=Snapshot(data,mapOf("test2" to 6),SystemClock.elapsedRealtime())
         ui.setContent {
             host=LocalView.current
-            NumSparkTheme(surfaceThemeId=if(name=="promotion") "dark_navy" else "light_paper") { LeagueContent(snapshot,"",{},{} ) { _,_-> } }
+            NumSparkTheme(surfaceThemeId=if(name=="promotion") "dark_navy" else "light_paper") { LeagueContent(snapshot,"",{},{} ) { action,value -> submitted=action to value } }
         }
         ui.mainClock.advanceTimeBy(1200)
         ui.waitForIdle()
         ui.onNodeWithText(expected).assertIsDisplayed()
+        if(name=="join") {
+            ui.onNodeWithText("Join league").assertIsNotEnabled()
+            ui.onNodeWithText("Nickname").performTextInput("Orbit_42")
+            ui.mainClock.advanceTimeBy(400)
+            ui.onNodeWithText("Join league").performClick()
+            ui.runOnIdle { check(submitted==("join" to "Orbit_42")) }
+        }
         if (name=="standings") {
+            ui.onNodeWithText("Includes simulated players").assertIsDisplayed()
             ui.onNodeWithText("80 XP to Emerald").assertIsDisplayed()
             ui.onNodeWithText("#3").assertIsDisplayed()
             ui.onNodeWithText("720 XP").assertIsDisplayed()
@@ -60,6 +73,14 @@ class LeagueScreenTest {
             val folder=File("build/league-previews").apply { mkdirs() }
             File(folder,"$name.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
             image.recycle()
+        }
+        if(name=="standings") {
+            ui.onNodeWithText("Mango Wizard").performClick()
+            ui.mainClock.advanceTimeBy(1000)
+            ui.onNodeWithText("Nickname").performTextReplacement("नेहा04")
+            ui.mainClock.advanceTimeBy(400)
+            ui.onNodeWithText("Save nickname").performClick()
+            ui.runOnIdle { check(submitted==("rename" to "नेहा04")) }
         }
     }
 }

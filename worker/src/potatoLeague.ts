@@ -49,20 +49,49 @@ function member(data?:DocData):Member {
 }
 const order = (a:Row,b:Row)=>b.xp-a.xp || b.best-a.best || a.key.localeCompare(b.key);
 
-// Independent, stable practice schedules. No response to the viewer's score or purchases.
+// Keep the original suggestions for 1.1.16, whose picker requires them.
+export function nickname(input:unknown):string {
+  const name=typeof input==="string" ? input.normalize("NFC").trim().replace(/ +/g," ") : "";
+  if(Array.from(name).length<2 || Array.from(name).length>18 ||
+     !/^[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd} _-]*$/u.test(name) || !/\p{L}/u.test(name) ||
+     (name.match(/\p{Nd}/gu)?.length??0)>6 || /\p{M}{4}/u.test(name) ||
+     /[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0]/u.test(name))
+    fail("Use 2–18 characters, including a letter. No links or contact details.");
+  const key=name.normalize("NFKC").toLowerCase().replace(/[ _\d-]/g,"");
+  if(/^(admin|moderator|support|potatomath|potatoleague|official|system|staff|developer|team)(admin|official|support|team|staff)?$/.test(key))
+    fail("That nickname is reserved. Try another.");
+  return name;
+}
+
+// Per-slot streams keep opponents stable when a human takes a spare seat.
+// Activity is calculated from the weekly clock, never from a player's XP.
 export function practiceRows(g:Group, now:number):Row[] {
+  const elapsed=Math.min(7*day,now-start(g.week));
   let seed=g.seed;
   const roll=(n:number)=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return Math.floor(seed*n/4294967296);};
   const pool=names.slice();
   return Array.from({length:Math.max(0,g.size-g.rows.length)},(_,i)=>{
-    const name=pool.splice(roll(pool.length),1)[0], mascot=faces[roll(faces.length)];
-    const hour=roll(17), intensity=40+roll(150), weekend=roll(4)===0;
+    const base=pool.splice(roll(pool.length),1)[0], mascot=faces[roll(faces.length)];
+    // Advance the original schedule stream to preserve existing base names and faces.
+    for(let k=0;k<24;k++) roll(1);
+    let state=(seed ^ Math.imul(i+1,0x9e3779b1))>>>0;
+    const pick=(n:number)=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return Math.floor(state*n/4294967296);};
+    const digits=String(pick(100)).padStart(2,"0"), initial=String.fromCharCode(65+pick(26));
+    const lower=base.toLowerCase();
+    const name=[lower+digits,base+"_"+digits,base+" "+initial,lower+"_"+initial.toLowerCase(),
+      base+pick(1000),base,lower+digits,base+initial][(i+g.seed)%8];
+    const pace=20+pick(55), habit=36+pick(58);
     let xp=0;
     for(let d=0;d<7;d++) {
-      const when=start(g.week)+d*day+(hour*60+roll(300))*60000;
-      const gain=10+roll(intensity);
-      const active=roll(100)<(weekend?(d>=5?98:30):78);
-      if(active && now>=when) xp+=Math.ceil(gain*targets[g.tier]/350);
+      const early=d===0 && i<3;
+      const active=pick(100)<habit || early;
+      const first=early ? (i===0 ? 0 : i*7+pick(6)) : pick(1250);
+      const sessions=1+pick(3);
+      for(let j=0;j<sessions;j++) {
+        const minute=first+j*(12+pick(75));
+        const gain=4*(3+pick(pace>>2));
+        if(active && elapsed>=(d*1440+minute)*60000) xp+=Math.ceil(gain*targets[g.tier]/350);
+      }
     }
     return {uid:"",key:"pace-"+i,name,face:mascot,xp,best:0,podium:0,champion:false};
   });
@@ -85,8 +114,8 @@ function view(g:Group,uid:string,opts:Options,now:number) {
   const labels=new Map<string,string>();
   for(const r of [...g.rows,...extra]) {
     let name=r.name, n=1;
-    while(seen.has(name)) name=r.name+" "+(++n);
-    seen.add(name); labels.set(r.key,name);
+    while(seen.has(name.toLowerCase())) name=r.name+" "+(++n);
+    seen.add(name.toLowerCase()); labels.set(r.key,name);
   }
   return {...outcome({...g,demotion:g.demotion && opts.demotion},me,humans),week:g.week,tier:g.tier,ends:start(g.week+1),now,
     rewards:g.rewards && opts.rewards, simulated:extra.length, humanCount:humans.length,
@@ -186,9 +215,7 @@ export async function eraseLeague(tx:FirestoreTx,uid:string) {
 export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData,opts:Options) {
   const action=data.action;
   if(!["read","join","leave","rename"].includes(String(action)) || typeof action!=="string") fail("Invalid action.");
-  if(action==="join" || action==="rename") {
-    if(typeof data.name!=="string" || !choices.includes(data.name)) fail("Choose a name from the suggestions.");
-  }
+  const chosen=action==="join" || action==="rename" ? nickname(data.name) : "";
   const now=Date.now(), week=serverUtcWeekNumber(now);
   const prior=member((await db.getDoc(profile(uid))).data());
   if(prior.group && prior.week<week) await settleGroup(db,prior.group,now,opts);
@@ -206,19 +233,19 @@ export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData
     }
     if(action==="join" && !m.joined) {
       if(m.week===week) fail("You can rejoin when the next week begins.");
-      m.joined=now;m.ticket=crypto.randomUUID();m.name=String(data.name);
+      m.joined=now;m.ticket=crypto.randomUUID();m.name=chosen;
     }
     if(!m.joined) return {joined:false,choices,locked:m.week===week,ends:start(week+1),tier:m.tier,now};
     if(action==="rename") {
       if(data.ticket!==m.ticket) fail("Refresh your membership first.");
-      m.name=String(data.name);
+      m.name=chosen;
     }
     const moved=m.week!==week || !m.group;
     const {g,changed}=await place(tx,m,uid,user,opts,week);
     if(moved || action==="rename" || Number(p.data()?.pending)>0) tx.set(profile(uid),m);
     if(moved || action==="rename" || Number(p.data()?.pending)>0 || changed)
       tx.set(groupPath(m.group),g);
-    return {joined:true,ticket:m.ticket,choices,highest:m.highest,streak:m.streak,history:m.history,
+    return {joined:true,ticket:m.ticket,nickname:m.name,choices,highest:m.highest,streak:m.streak,history:m.history,
       ...view(g,uid,opts,now)};
   });
 }

@@ -12,11 +12,10 @@ import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import com.example.ui.components.MascotAvatar2D
-import com.example.ui.components.PipMood
 import com.example.ui.components.AppTabHeader
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.ChunkyButton
@@ -92,6 +91,16 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
     val entries=b.rows()
     val mine=entries.indexOfFirst { it["mine"]==true }
     var modal by remember { mutableStateOf("") }
+    var pendingName by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(snapshot.checked,snapshot.loading,snapshot.error,pendingName) {
+        if(pendingName!=null && !snapshot.loading) {
+            if(snapshot.error.isNotBlank()) pendingName=null
+            else if(b.str("nickname")==pendingName) {
+                modal=""
+                pendingName=null
+            }
+        }
+    }
     val state=rememberLazyListState()
     val scope=rememberCoroutineScope()
     val sticky by remember(mine,state) { derivedStateOf {
@@ -141,7 +150,10 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                             item(key="header") {
                                 LeagueHero(b,mine+1,snapshot.previous[b.me().str("key")])
                                 Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
-                                    Label("Standings",20,q.onSurface,Modifier.weight(1f))
+                                    Column(Modifier.weight(1f)) {
+                                        Label("Standings",20,q.onSurface)
+                                        if(b.num("simulated")>0) Label("Includes simulated players",12,q.onSurfaceVariant)
+                                    }
                                     Label(if(age<60000) "Just now" else "${age/60000}m ago",12,q.onSurfaceVariant)
                                     IconButton(onClick={send("read","")},enabled=!snapshot.loading) {
                                         Icon(Icons.Rounded.Refresh,"Refresh standings",Modifier.size(18.dp),tint=q.onSurfaceVariant)
@@ -155,7 +167,8 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                     val rank=row.num("eligibleRank")
                                     if(b.num("tier")>0 && b.num("drop")>0 && rank==b.num("humanCount")-b.num("drop")+1)
                                         Boundary("Drop zone",q.error)
-                                    PlayerRow(row,i+1,snapshot.previous[row.str("key")])
+                                    PlayerRow(row,i+1,snapshot.previous[row.str("key")],
+                                        if(i==mine) Modifier.clickable(onClickLabel="Change nickname") { modal="name" } else Modifier)
                                     if(b.num("tier")<6 && rank>0 && rank==b.num("promote"))
                                         Boundary("Promotion line",p.successDeep)
                                     else if(i!=mine && i+1!=mine && i!=entries.lastIndex)
@@ -168,7 +181,7 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                         Label("Eligible rank #${b.num("rank")}  ·  View details  ›",14,action)
                                     }
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
-                                    TextButton(onClick={modal="name"}) { Label("Change name",14,q.onSurfaceVariant) }
+                                    TextButton(onClick={modal="name"}) { Label("Change nickname",14,q.onSurfaceVariant) }
                                     TextButton(onClick={modal="leave"}) { Label("Leave league",14,q.error) }
                                 }
                             }
@@ -190,7 +203,10 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
     }
     if(modal.isNotEmpty()) {
         ModalBottomSheet(onDismissRequest={modal=""},containerColor=slate,contentColor=Color.White) {
-            if(modal=="name") Identity(b,true,snapshot.loading) { send("rename",it);modal="" }
+            if(modal=="name") Identity(b,true,snapshot.loading,snapshot.error) {
+                pendingName=it
+                send("rename",it)
+            }
             else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
                 verticalArrangement=Arrangement.spacedBy(14.dp)) {
                 when(modal) {
@@ -217,42 +233,43 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
     }
 }
 
-@Composable private fun Identity(b:Data,edit:Boolean,busy:Boolean,submit:(String)->Unit) {
-    val names=(b["choices"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-    var query by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(b.me().str("name").ifBlank { "Mango Wizard" }) }
-    Column(Modifier.widthIn(max=540.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+private val nicknamePattern=Regex("""[\p{L}\p{Nd}][\p{L}\p{M}\p{Nd} _-]*""")
+
+@Composable private fun Identity(b:Data,edit:Boolean,busy:Boolean,error:String="",submit:(String)->Unit) {
+    val current=if(edit) b.str("nickname").ifEmpty { b.me().str("name") } else ""
+    var input by rememberSaveable(current) { mutableStateOf(current) }
+    val name=java.text.Normalizer.normalize(input.trim(),java.text.Normalizer.Form.NFC).replace(Regex(" +")," ")
+    val count=name.codePointCount(0,name.length)
+    val problem=when {
+        input.isEmpty() -> null
+        count !in 2..18 -> "Use 2–18 characters."
+        !nicknamePattern.matches(name) || !name.any { it.isLetter() } -> "Start with a letter or number. Include a letter. Spaces, _ and - are fine."
+        name.count { it.isDigit() }>6 -> "Use up to 6 digits. Keep contact details private."
+        else -> null
+    }
+    val canSave=!busy && name.isNotEmpty() && problem==null && name!=current
+    Column(Modifier.widthIn(max=540.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement=Arrangement.spacedBy(14.dp),horizontalAlignment=Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth().padding(vertical=12.dp),horizontalArrangement=Arrangement.Center,
-            verticalAlignment=Alignment.Bottom) {
-            MascotAvatar2D("mascot_pip",mood=PipMood.CHEER,size=72.dp)
-            Crest(b.num("tier"),110.dp,celebrate=true)
-            MascotAvatar2D("mascot_mochi",mood=PipMood.VICTORY,size=72.dp)
-        }
-        Label(if(edit) "Choose a player name" else "Start your climb",26)
+        if(!edit) Crest(b.num("tier"),92.dp,celebrate=true)
+        Label(if(edit) "Change nickname" else "Join Potato League",26)
         if(b["locked"]==true) {
             Label("You left this week’s league. Come back Monday at 00:00 UTC.",16,haze,lines=4)
             return@Column
         }
-        Label("Your group sees your chosen name, mascot and weekly XP.",15,haze,lines=4)
-        if(!edit) Label("Start fresh when you join. Sync your practice before Monday at 00:00 UTC.",15,haze,lines=4)
-        OutlinedTextField(query,{query=it.take(28)},singleLine=true,modifier=Modifier.fillMaxWidth(),
-            label={Text("Find a name or nickname")},trailingIcon={
-                IconButton(onClick={names.randomOrNull()?.let { selected=it;query="" }}) { Icon(Icons.Rounded.Shuffle,"Suggest a name",tint=lime) }
-            },colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White,
-                focusedBorderColor=lime,focusedLabelColor=lime,unfocusedLabelColor=haze))
-        val matches=names.filter { it.contains(query,true) }
-        if(matches.isEmpty()) Label("No match. Try another name.",14,pink)
-        LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            items(matches) { name ->
-                Surface(onClick={selected=name},shape=RoundedCornerShape(20.dp),color=if(name==selected) lime else ink) {
-                    Label(name,15,if(name==selected) ink else Color.White,Modifier.padding(14.dp))
-                }
-            }
-        }
-        Button(onClick={submit(selected)},enabled=!busy && selected in names,
-            colors=ButtonDefaults.buttonColors(containerColor=lime),modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) {
-            Label(if(edit) "Use $selected" else "Join as $selected",17,ink)
+        Label("Your group sees your nickname, mascot and weekly XP. Keep personal details private.",15,haze,lines=4)
+        OutlinedTextField(input,{input=it.take(80)},singleLine=true,enabled=!busy,
+            modifier=Modifier.fillMaxWidth(),isError=problem!=null,
+            label={Text("Nickname")},placeholder={Text("e.g. Orbit_42",color=haze)},
+            supportingText={Label(problem ?: "2–18 characters  ·  $count/18",13,if(problem==null) haze else pink,lines=3)},
+            colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White,
+                focusedBorderColor=lime,focusedLabelColor=lime,unfocusedLabelColor=haze,cursorColor=lime))
+        if(error.isNotBlank()) Label(error,14,pink,lines=4)
+        if(!edit) Label("Only new practice counts. Sync before Monday at 00:00 UTC.",14,haze,lines=3)
+        Button(onClick={submit(name)},enabled=canSave,
+            colors=ButtonDefaults.buttonColors(containerColor=lime,disabledContainerColor=haze.copy(.23f)),
+            modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) {
+            Label(if(busy) "Saving…" else if(edit) "Save nickname" else "Join league",17,
+                if(canSave) ink else haze)
         }
     }
 }
@@ -263,8 +280,7 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
         "Practice" to "Earn 4 XP per correct answer in eligible sessions, up to 300 per session. Lessons and mistake reviews also count. Practice is capped at 2,000 XP per UTC day.",
         "Bonus sprint" to "60 seconds. Get 7 XP per correct answer, 2 per step of your best streak, and 25 for 90% accuracy on 8+ answers. Pausing ends ranking.",
         "Weekly finish" to "Sync before Monday 00:00 UTC. Weekly XP resets, badges stay. Ties use best sprint pace, then a fixed draw.",
-        "Promotion" to "With fewer than 10 scoring players, reach your XP target. Otherwise the top quarter climbs. Bronze is the floor. Royal Potato is the highest tier.",
-        "Closed testing" to "Groups may include simulated competitors with generated names and scores. Only scoring players count towards prizes, promotions or drops."
+        "Promotion" to "With fewer than 10 scoring players, reach your XP target. Otherwise the top quarter climbs. Bronze is the floor. Royal Potato is the highest tier."
     )
     for((title,copy) in notes) { Label(title,17,lime);Label(copy,15,haze,lines=8) }
     if(b.num("drop")>0) Label("The bottom ${b.num("drop")} eligible players move down one tier.",15,pink)
