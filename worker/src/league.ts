@@ -125,8 +125,15 @@ export async function settlePreviousWeek(db: FirestoreRestClient, now = Date.now
         { field: "weekKey", op: "EQUAL", value: weekKey },
         { field: "division", op: "EQUAL", value: division },
       ], 3, ["weeklyXp", "bestQpm"]);
-      const users = await tx.getAll(...rows.map(r => `users/${r.data()!.userId}`));
-      users.forEach((user, i) => {
+      const docs = await tx.getAll(...rows.flatMap(r => {
+        const path = `users/${r.data()!.userId}`;
+        return [path, path + "/currency_events/league_" + weekKey];
+      }));
+      rows.forEach((_, i) => {
+        const user = docs[2*i];
+        // The same weekly receipt is shared with group scoring. A previous
+        // payment must not prevent the remaining winners from settling.
+        if (docs[2*i+1].exists) return;
         const profile = user.data();
         if (!profile || profile.deletingAccount === true || Number(rows[i].data()?.weeklyXp) <= 0) return;
         const { coins, gems } = PRIZES[i];

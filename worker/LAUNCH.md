@@ -117,9 +117,13 @@ To retire the trial, close access and verify disabled responses, remove the secr
 
 After explicit authorization, verify with two disposable accounts and a third unlisted account in staging. Check both package names, verified sign-in, invite rejection and cancellation, duplicate answers, expired invites, background and foreground delivery, offline reconnect, device takeover, deletion and revocation. Verify FCM permission for the Worker identity, token rotation and denied Android notification permission on a physical device. Recheck that the old account receives no visible alerts after a switch. Keep the test closed if any of these checks fail.
 
+## Closed league
+
+Disable both Firebase flags and set WEEKLY_LEAGUE_ENABLED to draining for outstanding sprints. After 90 seconds deploy the closed defaults. To finish the last active week without reopening any leaderboard endpoints, retain the LEAGUE_FINAL_WEEK override with the closing UTC week number through the next week. This allows the regular settlement jobs to finish existing groups and legacy standings only during that following week. Preserve the reward policy that was active at closure. Clear this override on reopening.
+
 ## Potato League trial in 1.1.16
 
-The mixed-version rollout uses Cloudflare overrides `--var WEEKLY_LEAGUE_ENABLED:true --var POTATO_LEAGUE_ENABLED:trial --var LEAGUE_SIMULATED_PLAYERS:true`. Preserve these overrides on redeploy during the trial. Enable potato_league_v3_enabled for both packages. Builds before 27 ignore it. Build 27 uses suggestions and build 28 adds custom nickname entry. The Worker accepts both sprint protocols, routes scores using the stored ticket and disables group payouts and demotion. Play keeps legacy standings. The coordinated transition below applies to full rollout.
+When reopening for mixed versions, the rollout uses Cloudflare overrides `--var WEEKLY_LEAGUE_ENABLED:true --var POTATO_LEAGUE_ENABLED:trial --var LEAGUE_SIMULATED_PLAYERS:true`. Preserve these overrides on redeploy during the trial. Enable potato_league_v3_enabled for both packages. Builds before 27 ignore it. Build 27 uses suggestions and build 28 adds custom nickname entry. The Worker accepts both sprint protocols, routes scores using the stored ticket and disables group payouts and demotion. Play keeps legacy standings. The coordinated transition below applies to full rollout.
 
 Wait for distribution on both builds and a coordinated Monday UTC transition before retiring legacy sprints. The existing live weekly switch was enabled with a Cloudflare override. Preserve its value, all other bindings and the two-person Rivals secret when staging a Worker. The checked-in defaults deliberately close all league entry.
 

@@ -38,7 +38,7 @@ type Row = { uid:string; key:string; name:string; face:string; xp:number; best:n
 type Group = { week:number; tier:number; size:number; seed:number; rows:Row[]; due:number; demotion:boolean; rewards:boolean };
 type Receipt = {week:number; tier:number; next:number; rank:number; xp:number; coins:number; gems:number};
 type Member = { joined:number; ticket:string; name:string; tier:number; highest:number; streak:number;
-  group:string; week:number; history:Receipt[]; day:number; earned:number; pendingWeek:number; pending:number };
+  group:string; week:number; history:Receipt[]; day:number; earned:number; daily?:Record<string,number>; pendingWeek:number; pending:number };
 const profile = (uid:string)=>"users/"+uid+"/potato_league/member";
 const groupPath = (id:string)=>"potato_groups/"+id;
 const face = (u:DocData)=>faces.includes(String(u.equippedMascotId)) ? String(u.equippedMascotId) : faces[0];
@@ -98,7 +98,7 @@ export function practiceRows(g:Group, now:number):Row[] {
 export function outcome(g:Group, r:Row, humans:Row[]) {
   const rank=humans.findIndex(x=>x.uid===r.uid)+1;
   const small=humans.length<10;
-  const up=small ? r.xp>=targets[g.tier] : rank>0 && rank<=Math.ceil(humans.length*.25);
+  const up=rank>0 && (small ? r.xp>=targets[g.tier] : rank<=Math.ceil(humans.length*.25));
   const down=!small && g.demotion && rank>humans.length-Math.floor(humans.length/6);
   return {rank,next:Math.max(0,Math.min(6,g.tier+(up?1:down?-1:0))),target:small?targets[g.tier]:0,
     promote:small?0:Math.ceil(humans.length*.25),drop:!small&&g.demotion?Math.floor(humans.length/6):0};
@@ -180,12 +180,28 @@ export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,even
   const [p,s]=await tx.getAll(profile(uid),"device_sessions/"+uid);
   const m=member(p.data()),now=Date.now(),week=serverUtcWeekNumber(now);
   if(!m.joined) return null;
+  // Enforce the cap on the UTC day played, even for delayed, out-of-order
+  // uploads. Carry the previous one-day counter forward on migration.
   const today=Math.floor(now/day);
-  if(m.day!==today) {m.day=today;m.earned=0;}
   const login=Number(s.data()?.authTime)*1000;
-  const points=Math.min(2000-m.earned,events.reduce((n,e)=>n+activityPoints(e,m,now,login),0));
-  if(points<=0) return null;
-  m.earned+=points;
+  const daily:Record<string,number>=m.daily ?? {[m.day]:m.earned};
+  for(const key of Object.keys(daily)) {
+    if(serverUtcWeekNumber(Number(key)*day)!==week) delete daily[key];
+  }
+  let points=0;
+  for(const event of events) {
+    const amount=activityPoints(event,m,now,login);
+    if(!Number.isSafeInteger(amount) || amount<=0) continue;
+    const played=Math.floor(event.createdAtMillis/day);
+    const prior=daily[played]??0;
+    const credited=Math.max(0,Math.min(2000-prior,amount));
+    daily[played]=prior+credited;
+    points+=credited;
+  }
+  if(!points) return null;
+  m.daily=daily;
+  m.day=today;
+  m.earned=daily[today]??0;
   // Previous group awaiting settlement. Carry only this week's fresh credit.
   if(m.group && m.week!==week) {
     m.pending=(m.pendingWeek===week?m.pending:0)+points;
@@ -243,7 +259,8 @@ export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData
     if(moved || action==="rename" || Number(p.data()?.pending)>0) tx.set(profile(uid),m);
     if(moved || action==="rename" || Number(p.data()?.pending)>0 || changed)
       tx.set(groupPath(m.group),g);
-    return {joined:true,ticket:m.ticket,nickname:m.name,choices,highest:m.highest,streak:m.streak,history:m.history,
+    return {joined:true,ticket:m.ticket,nickname:m.name,choices,highest:m.highest,
+      streak:m.history[0]?.week===week-1?m.streak:0,history:m.history,
       ...view(g,uid,opts,now)};
   });
 }
@@ -288,6 +305,7 @@ export async function settleGroup(db:FirestoreRestClient,id:string,now:number,op
         m.tier=next;
         m.highest=Math.max(next,m.highest);
       }
+      if(!rank) m.streak=0;
       tx.set(profile(r.uid),m);
     });
     // Consuming the group is the settlement marker. No identities remain in the pool.

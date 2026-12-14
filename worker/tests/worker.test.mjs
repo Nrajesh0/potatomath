@@ -415,8 +415,14 @@ test("authentication verifies a signed token locally and keeps provider details 
     assert.equal((await request(payload)).status, 401);
   }
   assert.equal(mock.mock.callCount(), 0);
-  const closed = await request({...claims, email_verified:true}, "test", "startLeaderboardChallenge");
-  assert.equal((await closed.json()).error.code, "failed-precondition");
+  for(const mode of ["false","draining"]) {
+    env.WEEKLY_LEAGUE_ENABLED=mode;
+    env.POTATO_LEAGUE_ENABLED="trial";
+    for(const route of ["startLeaderboardChallenge","readStandings","potatoLeague",...(mode==="false"?["publishWeeklyLeaderboard"]:[])]) {
+      const closed=await request({...claims,email_verified:true},"test",route);
+      assert.equal((await closed.json()).error.code,"failed-precondition");
+    }
+  }
   env.WEEKLY_LEAGUE_ENABLED = "draining";
   const blockedStart = await request({...claims, email_verified:true}, "test", "startLeaderboardChallenge");
   assert.equal((await blockedStart.json()).error.code, "failed-precondition");
@@ -1493,4 +1499,45 @@ test("Practice handles and XP schedules stay stable and start early each Monday"
     g.rows.push({});
     assert.deepEqual(at(1400),later.slice(0,-1));
   }
+});
+
+test("Late uploads respect each practice day's UTC cap and migrate existing totals", async t=>{
+  const {db,add,tick,read}=cupFixture(t);
+  const {ticket}=await add("runner");
+  const path="users/runner/potato_league/member";
+  const played=Date.now();
+  db.docs.set(path,{...db.docs.get(path),day:Math.floor(played/86400000),earned:1995});
+  tick(86400000);
+  const event=at=>({direction:"EARN",sourceType:"EXAM_LESSON_FIRST",createdAtMillis:at,metadata:{leagueTicket:ticket}});
+  const credit=events=>db.runTransaction(tx=>cups.creditPractice(tx,"runner",{},events,options));
+  assert.equal((await credit([event(Date.now()),event(played)])).points,30);
+  assert.equal(await credit([event(played)]),null);
+  assert.equal((await credit(Array.from({length:90},()=>event(Date.now())))).points,1975);
+  assert.equal(await credit([event(Date.now())]),null);
+  assert.equal((await read("runner")).entries.find(r=>r.mine).xp,2005);
+});
+
+test("A prior group prize cannot duplicate or block legacy settlement",async ()=>{
+  const db=leagueFixture();
+  const now=Date.parse("2026-12-14T00:10:00Z");
+  const weekKey="w_"+(catalog.serverUtcWeekNumber(now)-1);
+  for(const userId of ["first","second"]){
+    db.docs.set("users/"+userId,{earnedCoins:10});
+    db.docs.set("weekly_leaderboard/"+weekKey+"_"+userId,
+      {weekKey,userId,division:"Gold",weeklyXp:userId==="first"?200:100,bestQpm:40});
+  }
+  db.docs.set("users/first/currency_events/league_"+weekKey,{sourceType:"LEAGUE_PRIZE"});
+  assert.equal(await league.settlePreviousWeek(db,now),true);
+  assert.equal(await league.settlePreviousWeek(db,now),false);
+  assert.equal(db.docs.get("users/first").earnedCoins,10);
+  assert.equal(db.docs.get("users/second").earnedCoins,210);
+});
+
+test("Closing midweek only permits final settlement during the following week",()=>{
+  const week=3000;
+  const env={WEEKLY_LEAGUE_ENABLED:"false",LEAGUE_FINAL_WEEK:String(week)};
+  assert.equal(workerMod.finishingClosedWeek(env,cups.start(week)),false);
+  assert.equal(workerMod.finishingClosedWeek(env,cups.start(week+1)),true);
+  assert.equal(workerMod.finishingClosedWeek(env,cups.start(week+2)),false);
+  assert.equal(workerMod.finishingClosedWeek({},cups.start(week+1)),false);
 });

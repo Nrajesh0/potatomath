@@ -9,6 +9,7 @@ import {
   PACK_REWARDS,
   RECENT_AUTH_MAX_AGE_SECONDS,
   SESSION_EVIDENCE_SOURCES,
+  serverUtcWeekNumber,
   evaluateIncomingEvent,
   evidencePaths,
   limitOfflineTransfer,
@@ -43,6 +44,7 @@ export interface Env {
   RIVALS_ROSTER?: string;
   TESTER_COIN_UIDS?: string;
   WEEKLY_LEAGUE_ENABLED?: string;
+  LEAGUE_FINAL_WEEK?: string;
   POTATO_LEAGUE_ENABLED?: string;
   LEAGUE_SIMULATED_PLAYERS?: string;
   LEAGUE_GROUP_SIZE?: string;
@@ -2061,6 +2063,14 @@ export async function readRequestData(request: Request): Promise<DocData> {
   throw new ApiError("invalid-argument", "Expected a JSON object.");
 }
 
+// When closing midweek, existing standings may finish at the next reset.
+// This cutoff never enables reads, scoring, enrollment or sprint starts.
+export function finishingClosedWeek(env:Partial<Env>,now:number) {
+  const final=Number(env.LEAGUE_FINAL_WEEK);
+  return env.WEEKLY_LEAGUE_ENABLED==="false" && Number.isSafeInteger(final) &&
+    serverUtcWeekNumber(now)===final+1;
+}
+
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
@@ -2164,7 +2174,8 @@ export default {
     const { db, getToken } = createClients(env);
     // Reuse the reconciliation trigger for missed Mondays. Settlement markers
     // make a repeated pass safe; defer void scans on settlement ticks to stay under 50 subrequests.
-    const leagueRunning = env.WEEKLY_LEAGUE_ENABLED === "true" || env.WEEKLY_LEAGUE_ENABLED === "draining";
+    const finishing = finishingClosedWeek(env,controller.scheduledTime);
+    const leagueRunning = finishing || env.WEEKLY_LEAGUE_ENABLED === "true" || env.WEEKLY_LEAGUE_ENABLED === "draining";
     if (controller.cron === "10 * * * MON" && leagueRunning) {
       ctx.waitUntil(settlePreviousWeek(db));
     }
@@ -2181,7 +2192,7 @@ export default {
       ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {
       ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
-      const groups=trialOptions(env,"settle");
+      const groups=finishing ? controls(env) : trialOptions(env,"settle");
       if (leagueRunning && groups) ctx.waitUntil(sweepGroups(db,groups));
       // Reuse the existing :05 tick, away from Play reconciliation.
       const tick = new Date(controller.scheduledTime);

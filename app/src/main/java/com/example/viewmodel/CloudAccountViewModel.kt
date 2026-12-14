@@ -27,6 +27,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
+internal fun quietInitialSync(success: Boolean, announceSuccess: Boolean = false): Boolean =
+    success && !announceSuccess
+
 internal fun backupError(error: Throwable?): String {
     val causes = generateSequence(error) { it.cause }
     val denied = causes.any {
@@ -167,7 +170,7 @@ class CloudAccountViewModel(
         }
     }
 
-    private suspend fun proceedWithInitialCloudCheck() {
+    private suspend fun proceedWithInitialCloudCheck(announceSuccess: Boolean = false) {
         if (_isDeletingAccount.value) {
             return
         }
@@ -191,7 +194,8 @@ class CloudAccountViewModel(
             syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
         }
         initialCheckDone = res.isSuccess
-        handleSyncResult(res, silent = false)
+        // Startup reconciles even when nothing changed. Keep actionable failures visible.
+        handleSyncResult(res, silent = quietInitialSync(res.isSuccess, announceSuccess))
     }
 
     fun resolveConflict(strategy: CloudRestoreStrategy) {
@@ -205,7 +209,7 @@ class CloudAccountViewModel(
                 _resolvingConflictStrategy.value = null
                 _pendingConflict.value = null
                 initialCheckDone = false
-                proceedWithInitialCloudCheck()
+                proceedWithInitialCloudCheck(announceSuccess = true)
                 return@launchSync
             }
             if (res.isSuccess) {
@@ -236,14 +240,14 @@ class CloudAccountViewModel(
                 return@launchSync
             }
             if (!initialCheckDone) {
-                proceedWithInitialCloudCheck()
+                proceedWithInitialCloudCheck(announceSuccess = !silent && afterBackup == null)
             } else {
                 val res = syncRepository.pushIncrementalBackupIfInSync(forceRefresh = !silent)
                 if (generateSequence(res.exceptionOrNull()) { it.cause }.any { it is com.example.cloud.CloudSyncVersionConflictException }) {
                     initialCheckDone = false
-                    proceedWithInitialCloudCheck()
+                    proceedWithInitialCloudCheck(announceSuccess = !silent && afterBackup == null)
                 } else {
-                    handleSyncResult(res, silent = silent)
+                    handleSyncResult(res, silent = silent || (afterBackup != null && res.isSuccess))
                 }
             }
             if (afterBackup != null && _pendingConflict.value == null && _overspendConflict.value.isEmpty() &&

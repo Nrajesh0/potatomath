@@ -76,9 +76,9 @@ internal fun LeagueScreen(client:LeagueClient,haptics:Boolean,back:()->Unit,spri
     }
     LeagueContent(snapshot,notice,back,sprint) { action,name ->
         if (!snapshot.loading) {
-            val wait=60000L-(SystemClock.elapsedRealtime()-snapshot.checked)
+            val wait=minOf(60000L,snapshot.board.time("ends")-snapshot.board.time("now"))-(SystemClock.elapsedRealtime()-snapshot.checked)
             if(action=="read" && wait>0 && snapshot.checked>0 && snapshot.error.isEmpty())
-                notice="Up to date · Check again in ${(wait+999)/1000}s"
+                notice="Recently checked · Refresh in ${(wait+999)/1000}s"
             else scope.launch { client.load(action,name) }
         }
     }
@@ -152,7 +152,10 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                 Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Label("Standings",20,q.onSurface)
-                                        if(b.num("simulated")>0) Label("Includes simulated players",12,q.onSurfaceVariant)
+                                        if(b.num("simulated")>0) {
+                                            Label("Includes simulated players",12,q.onSurfaceVariant)
+                                            if(b.num("rank")>0) Label("Eligible rank #${b.num("rank")} of ${b.num("humanCount")}",12,action)
+                                        }
                                     }
                                     Label(if(age<60000) "Just now" else "${age/60000}m ago",12,q.onSurfaceVariant)
                                     IconButton(onClick={send("read","")},enabled=!snapshot.loading) {
@@ -176,10 +179,6 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                 }
                             }
                             item(key="options") {
-                                if(b.num("simulated")>0 && b.num("rank")>0)
-                                    TextButton(onClick={modal="history"},modifier=Modifier.fillMaxWidth()) {
-                                        Label("Eligible rank #${b.num("rank")}  ·  View details  ›",14,action)
-                                    }
                                 Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceEvenly) {
                                     TextButton(onClick={modal="name"}) { Label("Change nickname",14,q.onSurfaceVariant) }
                                     TextButton(onClick={modal="leave"}) { Label("Leave league",14,q.error) }
@@ -264,7 +263,7 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
             colors=OutlinedTextFieldDefaults.colors(focusedTextColor=Color.White,unfocusedTextColor=Color.White,
                 focusedBorderColor=lime,focusedLabelColor=lime,unfocusedLabelColor=haze,cursorColor=lime))
         if(error.isNotBlank()) Label(error,14,pink,lines=4)
-        if(!edit) Label("Only new practice counts. Sync before Monday at 00:00 UTC.",14,haze,lines=3)
+        if(!edit) Label("Only new practice counts. Membership renews weekly until you leave. Sync before Monday at 00:00 UTC.",14,haze,lines=3)
         Button(onClick={submit(name)},enabled=canSave,
             colors=ButtonDefaults.buttonColors(containerColor=lime,disabledContainerColor=haze.copy(.23f)),
             modifier=Modifier.fillMaxWidth().heightIn(min=52.dp)) {
@@ -283,6 +282,7 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
         "Promotion" to "With fewer than 10 scoring players, reach your XP target. Otherwise the top quarter climbs. Bronze is the floor. Royal Potato is the highest tier."
     )
     for((title,copy) in notes) { Label(title,17,lime);Label(copy,15,haze,lines=8) }
+    if(b.num("simulated")>0) Label("Simulated players do not affect promotion, demotion or prizes.",15,haze,lines=3)
     if(b.num("drop")>0) Label("The bottom ${b.num("drop")} eligible players move down one tier.",15,pink)
     if(b["rewards"]==true) {
         Label("Podium rewards",18,metals[2])

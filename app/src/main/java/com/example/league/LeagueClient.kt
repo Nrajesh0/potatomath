@@ -43,7 +43,8 @@ class LeagueClient(context: Context, private val uid: String) {
     @Volatile private var dirty = false
     internal fun ticket(): String? = ticket?.takeIf {
         val user = Firebase.auth.currentUser
-        user?.uid == uid && user.isEmailVerified && user.metadata?.lastSignInTimestamp == login
+        user?.uid == uid && user.isEmailVerified && user.metadata?.lastSignInTimestamp == login &&
+            com.example.cloud.leaguePracticeEnabled()
     }
     internal fun earned(value: Any?) {
         val map = value as? Map<*,*> ?: return
@@ -51,6 +52,11 @@ class LeagueClient(context: Context, private val uid: String) {
         dirty = true
         fun n(k:String) = (map[k] as? Number)?.toInt() ?: 0
         gain.value = Gain(n("points"),n("before"),n("after"),SystemClock.elapsedRealtime())
+    }
+    internal suspend fun clearBoard() = mutex.withLock {
+        snapshot.value = Snapshot()
+        gain.value = null
+        dirty = false
     }
     internal suspend fun load(action: String = "read", name: String = "") = mutex.withLock {
         val old = snapshot.value

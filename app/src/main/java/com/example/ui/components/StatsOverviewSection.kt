@@ -1233,7 +1233,6 @@ fun StatsLeaderboardSection(
     val palette = LocalNumSparkPalette.current
 
     if (!weeklyLeaderboardEnabled) {
-        if (checkAvailability != null) com.example.league.CheckAvailability(checkAvailability)
         Column(
             modifier = modifier
                 .fillMaxWidth()
@@ -1309,7 +1308,7 @@ fun StatsLeaderboardSection(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Weekly Global Leagues",
+                            text = "Potato League",
                             style = MaterialTheme.typography.headlineSmall.copy(
                                 fontFamily = BricolageFontFamily,
                                 fontWeight = FontWeight.ExtraBold
@@ -1318,7 +1317,7 @@ fun StatsLeaderboardSection(
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            text = "Live weekly divisions, verified speed runs, and weekly prizes are launching soon. Everything you play offline is already counted locally!",
+                            text = "Keep practicing while the league is closed. Your local progress is saved. League XP starts when you join.",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.heroMutedInk,
                             textAlign = TextAlign.Center,
@@ -1369,13 +1368,14 @@ fun StatsLeaderboardSection(
                 }
             }
 
+            if (checkAvailability != null) com.example.league.CheckAvailability(checkAvailability)
             CleanCard(contentPadding = PaddingValues(18.dp)) {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Text(
-                        text = "What's Launching",
+                        text = "How it works",
                         style = MaterialTheme.typography.titleSmall.copy(
                             fontFamily = BricolageFontFamily,
                             fontWeight = FontWeight.ExtraBold
@@ -1385,20 +1385,20 @@ fun StatsLeaderboardSection(
                     LeaderboardPreviewRow(
                         icon = Icons.Rounded.EmojiEvents,
                         tint = palette.amberDeep,
-                        title = "Weekly Skill Divisions",
-                        subtitle = "Your best ranked pace each week determines your division."
+                        title = "Weekly groups",
+                        subtitle = "Sign in and join a group to earn XP from new practice."
                     )
                     LeaderboardPreviewRow(
                         icon = Icons.Rounded.Speed,
                         tint = palette.skyDeep,
-                        title = "Verified Ranked Challenges",
+                        title = "Ranked sprints",
                         subtitle = "The server scores one-minute mixed sprints."
                     )
                     LeaderboardPreviewRow(
                         icon = Icons.Rounded.Diamond,
                         tint = palette.emeraldDeep,
-                        title = "Weekly league rewards",
-                        subtitle = "The top three in each division earn coins and gems after Sunday ends in UTC."
+                        title = "Weekly reset",
+                        subtitle = "Sync before Monday at 00:00 UTC. Weekly scores reset and badges stay."
                     )
                 }
             }

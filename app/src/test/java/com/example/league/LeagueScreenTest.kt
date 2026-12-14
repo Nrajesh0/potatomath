@@ -8,6 +8,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTextInput
@@ -35,6 +36,25 @@ class LeagueScreenTest {
                 "key" to "test$i","mine" to (i==2),"xp" to 910-95*i)
         }
     )
+    @Test fun closedLeagueShowsPreviewWithoutSprintOrEnrollment() {
+        lateinit var host:View
+        ui.mainClock.autoAdvance=false
+        ui.setContent {
+            host=LocalView.current
+            NumSparkTheme {
+                com.example.ui.components.StatsLeaderboardSection(
+                    profile=com.example.data.local.UserProfileEntity(),
+                    weeklyLeaderboardEnabled=false, emailVerified=true, currentUserUid="tester",
+                    checkAvailability={ "Closed" })
+            }
+        }
+        ui.mainClock.advanceTimeBy(600)
+        ui.onNodeWithText("COMING SOON").assertIsDisplayed()
+        ui.onNodeWithText("Potato League").assertIsDisplayed()
+        ui.onNodeWithTag("leaderboard_start_btn").assertDoesNotExist()
+        ui.onNodeWithText("Join league").assertDoesNotExist()
+        if(System.getenv("LEAGUE_PREVIEWS")=="true") save(host,"closed")
+    }
     @Test fun standings()=render("standings",board,"Standings")
     @Test fun join()=render("join",mapOf("joined" to false,"ends" to 5000000L,
         "choices" to listOf("Mango Wizard","Aarav","Priya","Isha")),"Join league")
@@ -66,17 +86,12 @@ class LeagueScreenTest {
         }
         if (name=="standings") {
             ui.onNodeWithText("Includes simulated players").assertIsDisplayed()
+            ui.onNodeWithText("Eligible rank #1 of 1").assertIsDisplayed()
             ui.onNodeWithText("80 XP to Emerald").assertIsDisplayed()
             ui.onNodeWithText("#3").assertIsDisplayed()
             ui.onNodeWithText("720 XP").assertIsDisplayed()
         }
-        ui.runOnIdle {
-            val image=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
-            host.draw(Canvas(image))
-            val folder=File("build/league-previews").apply { mkdirs() }
-            File(folder,"$name.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
-            image.recycle()
-        }
+        save(host,name)
         if(name=="standings") {
             ui.onNodeWithText("Mango Wizard").performClick()
             ui.mainClock.advanceTimeBy(1000)
@@ -84,6 +99,16 @@ class LeagueScreenTest {
             ui.mainClock.advanceTimeBy(400)
             ui.onNodeWithText("Save nickname").performClick()
             ui.runOnIdle { check(submitted==("rename" to "Neha04")) }
+        }
+    }
+
+    private fun save(host:View,name:String) {
+        ui.runOnIdle {
+            val image=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
+            host.draw(Canvas(image))
+            val folder=File("build/league-previews").apply { mkdirs() }
+            File(folder,"$name.png").outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            image.recycle()
         }
     }
 }

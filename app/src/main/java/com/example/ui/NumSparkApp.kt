@@ -644,8 +644,8 @@ fun NumSparkApp(
             if (league == null) openAuth()
             else navController.navigate("potato_league") { launchSingleTop = true }
         }
-        LaunchedEffect(league) {
-            if (league != null) league.load()
+        LaunchedEffect(repository.league, league) {
+            if (league != null) league.load() else repository.league?.clearBoard()
         }
 
         SideEffect {

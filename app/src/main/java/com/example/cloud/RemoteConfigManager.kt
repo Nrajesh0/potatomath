@@ -47,6 +47,11 @@ internal fun RemoteFeatureFlags.forRelease(
     )
 }
 
+// Offline practice can use the last activated league setting. A confirmed
+// closure stops new practice events from carrying a membership ticket.
+internal fun leaguePracticeEnabled(): Boolean =
+    Firebase.remoteConfig.getBoolean(LEAGUE_KEY) && Firebase.remoteConfig.getBoolean(POTATO_KEY)
+
 class RemoteConfigManager {
     private val _flags = MutableStateFlow(RemoteFeatureFlags())
     val flags: StateFlow<RemoteFeatureFlags> = _flags.asStateFlow()
