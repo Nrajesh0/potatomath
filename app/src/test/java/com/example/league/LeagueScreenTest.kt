@@ -55,6 +55,20 @@ class LeagueScreenTest {
         ui.onNodeWithText("Join league").assertDoesNotExist()
         if(System.getenv("LEAGUE_PREVIEWS")=="true") save(host,"closed")
     }
+    @Test fun rankedProgressSeparatesPendingPracticeAndEligibleRank() {
+        val snapshot=Snapshot(board + mapOf("practiceCap" to 2000,"practiceToday" to 200,
+            "sprintCap" to 1000,"sprintToday" to 350),checked=SystemClock.elapsedRealtime(),pending=2)
+        ui.mainClock.autoAdvance=false
+        ui.setContent {
+            NumSparkTheme { LeagueContent(snapshot,"",{},{}) { _,_ -> } }
+        }
+        ui.mainClock.advanceTimeBy(1200)
+        ui.onNodeWithText("#1").assertIsDisplayed()
+        ui.onNodeWithText("1800 XP left today").assertIsDisplayed()
+        ui.onNodeWithText("650 XP left today").assertIsDisplayed()
+        ui.onNodeWithText("Pending uploads · 2. XP is confirmed after sync.").assertIsDisplayed()
+    }
+
     @Test fun standings()=render("standings",board,"Standings")
     @Test fun join()=render("join",mapOf("joined" to false,"ends" to 5000000L,
         "choices" to listOf("Mango Wizard","Aarav","Priya","Isha")),"Join league")

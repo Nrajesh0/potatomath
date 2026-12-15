@@ -155,6 +155,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
         val name = if (status == "friend") s.friendName(peer) else "#$peer"
         var menu by remember { mutableStateOf(false) }
         val muted = person["muted"] == true
+        val availability = person["availability"] as? String
         Surface(Modifier.fillMaxWidth(),color = Panel,contentColor = Color.White,shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.padding(horizontal = 12.dp,vertical = 8.dp)) {
                 Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
@@ -164,7 +165,6 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
                         Text(name,fontWeight = FontWeight.Bold,fontSize = 17.sp,maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         val online = person["online"] == true
-                        val availability = person["availability"] as? String
                         Text(when (status) {
                             "received" -> "Friend request"
                             "sent" -> "Request sent"
