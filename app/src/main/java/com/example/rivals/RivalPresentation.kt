@@ -28,10 +28,14 @@ internal fun StateMap.correctCount(): Int {
 @Suppress("UNCHECKED_CAST")
 internal fun StateMap.records(key: String) = (this[key] as? List<*>)?.mapNotNull { it as? StateMap }.orEmpty()
 
-internal fun StateMap.incomingRef(): String = if (text("phase") == "invited") {
-    if (friendFor(text("opponent"))?.get("muted") == true) "" else text("id")
-}
-    else records("friends").firstOrNull { it.text("status") == "received" }?.text("linkId").orEmpty()
+internal fun StateMap.incomingRefs(): List<String> = buildList {
+    if (text("phase") == "invited" && friendFor(text("opponent"))?.get("muted") != true)
+        add(text("id"))
+    records("friends").filter { it.text("status") == "received" && it["muted"] != true }
+        .forEach { add(it.text("linkId")) }
+}.filter(String::isNotBlank).distinct()
+
+internal fun StateMap.incomingRef() = incomingRefs().firstOrNull().orEmpty()
 
 // Only live frames omit lobby metadata. A full reply always replaces the
 // previous state, including on account removal, cancellation and settlement.
@@ -45,10 +49,12 @@ internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
 private val lobbyFields = setOf("code", "friends", "alerts", "opponent", "mascot", "peerMascot",
     "rewards", "rewardCount", "rewardDays")
 
+internal const val LIVE_INTERVAL = 3500L
+
 internal fun rivalPollInterval(phase: String, opened: Boolean, alerts: Boolean): Long = when (phase) {
     "ready" -> 1100L
     "countdown" -> 5000L // the server deadline wakes us for the first question
-    "playing" -> 2200L
+    "playing" -> LIVE_INTERVAL
     "waiting", "invited" -> 2400L
     else -> when {
         opened -> 12000L
@@ -58,7 +64,7 @@ internal fun rivalPollInterval(phase: String, opened: Boolean, alerts: Boolean):
 }
 
 internal fun needsRivalPoll(phase: String, sinceReply: Long, untilChange: Long): Boolean =
-    phase !in listOf("playing", "countdown") || sinceReply !in 0L..2199L || untilChange <= 0L
+    phase !in listOf("playing", "countdown") || sinceReply !in 0L until LIVE_INTERVAL || untilChange <= 0L
 
 internal fun rivalRetryDelay(failures: Int): Long = when {
     failures <= 0 -> 0L

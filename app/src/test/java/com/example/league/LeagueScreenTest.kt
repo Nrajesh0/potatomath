@@ -86,9 +86,9 @@ class LeagueScreenTest {
         }
         if (name=="standings") {
             ui.onNodeWithText("Includes simulated players").assertIsDisplayed()
-            ui.onNodeWithText("Eligible rank #1 of 1").assertIsDisplayed()
+            ui.onNodeWithText("Overall #3 · 1 scoring player").assertIsDisplayed()
             ui.onNodeWithText("80 XP to Emerald").assertIsDisplayed()
-            ui.onNodeWithText("#3").assertIsDisplayed()
+            ui.onNodeWithText("#1").assertIsDisplayed()
             ui.onNodeWithText("720 XP").assertIsDisplayed()
         }
         save(host,name)

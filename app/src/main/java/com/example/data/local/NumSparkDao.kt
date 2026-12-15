@@ -187,6 +187,10 @@ interface NumSparkDao {
     @Query("SELECT * FROM currency_events WHERE syncStatus = 'PENDING' ORDER BY createdAtMillis ASC")
     suspend fun getPendingCurrencyEventsOnce(): List<CurrencyChangeEventEntity>
 
+    @Query("""SELECT COUNT(*) FROM currency_events WHERE syncStatus = 'PENDING'
+        AND direction = 'EARN' AND metadataJson LIKE '%"leagueTicket":"%'""")
+    fun observePendingLeagueEvents(): Flow<Int>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCurrencyEvent(event: CurrencyChangeEventEntity)
 

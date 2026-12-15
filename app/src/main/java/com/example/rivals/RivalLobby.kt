@@ -164,15 +164,16 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
                         Text(name,fontWeight = FontWeight.Bold,fontSize = 17.sp,maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         val online = person["online"] == true
+                        val availability = person["availability"] as? String
                         Text(when (status) {
                             "received" -> "Friend request"
                             "sent" -> "Request sent"
                             "blocked" -> "Blocked"
-                            else -> if (online) "Online" else "Offline"
+                            else -> availability ?: if (online) "Online" else "Offline"
                         },color = if (online) Mint else Mist,fontSize = 13.sp)
                     }
                     if (status == "friend") {
-                        FilledIconButton(onClick = { challenge(peer) },enabled = !busy,
+                        FilledIconButton(onClick = { challenge(peer) },enabled = !busy && availability == null,
                             colors = IconButtonDefaults.filledIconButtonColors(containerColor = Mint,contentColor = Night)) {
                             Icon(Icons.Rounded.Bolt,"Challenge $name")
                         }

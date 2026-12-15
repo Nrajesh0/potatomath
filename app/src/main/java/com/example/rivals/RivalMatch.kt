@@ -209,7 +209,7 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
     val rival = s.number("rival")
     val left = s.text("left")
     val win = left.isEmpty() && score > rival
-    val title = when { left == "you" -> "You left the duel"; left == "friend" -> "Your friend left"
+    val title = when { s["transferred"]==true -> "Duel ended · device changed"; left == "you" -> "You left the duel"; left == "friend" -> "Your friend left"
         win -> "You won!"; score == rival -> "It’s a draw"; else -> "Your friend won" }
     Arena(Modifier.fillMaxWidth(),celebrate = win) {
         Column(Modifier.fillMaxWidth().padding(vertical = 24.dp),horizontalAlignment = Alignment.CenterHorizontally,
@@ -239,7 +239,7 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
                 Text("Added to your account. No weekly league XP.",color=Mist)
             }
             "limit" -> Text("Daily rewards complete. Play again after 00:00 UTC.",color=Mist)
-            "left" -> Text("No reward for an early exit.",color=Mist)
+            "left" -> Text(if(s["transferred"]==true) "Switching devices ends the duel for both players. No rewards this round." else "No reward for an early exit.",color=Mist)
             "practice" -> Text("You both need at least 3 correct answers to earn rewards.",color=Mist)
             "paused" -> Text("Duel rewards are paused.",color=Mist)
             else -> Text("Practice match. Both players need 1.1.18 or newer for rewards.",color=Mist)
@@ -301,6 +301,11 @@ internal fun History(s: StateMap) {
     Text("Last 12 duels within 30 days. Early exits don’t count.",color = Mist)
     if (games.isEmpty()) Text("No duels yet.",color = Mist)
     else Text("$wins wins  ·  $draws draws  ·  ${complete.size-wins-draws} losses",color = Mint)
+    if (complete.isNotEmpty()) {
+        val best = complete.maxOf { it.number("score") }
+        val theirs = complete.maxOf { it.number("rival") }
+        Text("Best scores · You $best  /  $friend $theirs", color = Gold)
+    }
     for (g in games) key(g["id"]) {
         Tile {
             val time = (g["endedAt"] as? Number)?.toLong() ?: 0L
@@ -310,7 +315,8 @@ internal fun History(s: StateMap) {
             val mine = g.stats(true)
             val peer = g.stats(false)
             if (mine != null && peer != null) Text("Accuracy   ${mine.accuracy}  ·  ${peer.accuracy}",color = Mint)
-            if (g.text("left").isNotEmpty()) Text(if (g["left"] == "you") "You left" else "Your friend left",color = Gold)
+            if (g["transferred"]==true) Text("Device changed · no reward",color=Gold)
+            else if (g.text("left").isNotEmpty()) Text(if (g["left"] == "you") "You left" else "Your friend left",color = Gold)
             if(g.text("reason")=="earned") Text("+${g.number("xp")} XP  ·  +${g.number("coins")} coins",color=Gold)
             Review(g)
         }

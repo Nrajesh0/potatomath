@@ -2035,6 +2035,10 @@ private class FakeNumSparkDao : NumSparkDao {
         creditedPurchasesFlow.value = next
     }
 
+    override fun observePendingLeagueEvents(): Flow<Int> = currencyEventsFlow.map { map ->
+        map.values.count { it.syncStatus == "PENDING" && it.direction == "EARN" && "leagueTicket" in it.metadataJson }
+    }
+
     override fun observeCurrencyEvents(): Flow<List<CurrencyChangeEventEntity>> =
         currencyEventsFlow.map { map -> map.values.sortedBy { it.createdAtMillis } }
 

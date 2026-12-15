@@ -56,8 +56,8 @@ class RivalMessages : FirebaseMessagingService() {
         }.getOrNull() ?: return
         if (state["alerts"] != true || FirebaseAuth.getInstance().currentUser?.uid != uid) return
         val ref = message.data["ref"] ?: return
-        if (state.incomingRef() != ref) return
-        val invite = state["phase"] == "invited"
+        if (ref !in state.incomingRefs()) return
+        val invite = state["phase"] == "invited" && ref == state.text("id")
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (!canNotifyRivals() || foreground) return
         val channel = "private_duels"
@@ -67,16 +67,17 @@ class RivalMessages : FirebaseMessagingService() {
         val intent = Intent(this, MainActivity::class.java)
             .putExtra("rivalAccount", uid).putExtra("rivalRef", ref)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val tap = PendingIntent.getActivity(this, INVITE_NOTIFICATION, intent,
+        val tap = PendingIntent.getActivity(this, ref.hashCode(), intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val notification = NotificationCompat.Builder(this, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(if (invite) "New duel invitation" else "New friend request")
             .setContentText("Open Potato Math to review it.")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-            .setTimeoutAfter((state["remaining"] as? Number)?.toLong() ?: 90000L)
+            .setOnlyAlertOnce(true)
+            .setTimeoutAfter(if (invite) (state["remaining"] as? Number)?.toLong() ?: 90000L else 90000L)
             .setAutoCancel(true).setContentIntent(tap).build()
-        runCatching { manager.notify(INVITE_NOTIFICATION, notification) }
+        runCatching { manager.notify(ref, INVITE_NOTIFICATION, notification) }
     }
 
     companion object { @Volatile internal var foreground = false }

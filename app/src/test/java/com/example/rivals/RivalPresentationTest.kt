@@ -37,6 +37,16 @@ class RivalPresentationTest {
         assertEquals("", mapOf("phase" to "waiting", "id" to "outgoing").incomingRef())
     }
 
+    @Test fun incomingRequestsSurviveAnotherInviteAndRespectMute() {
+        val lobby: StateMap = mapOf("phase" to "invited", "id" to "match", "friends" to listOf(
+            mapOf("status" to "received", "linkId" to "first"),
+            mapOf("status" to "received", "linkId" to "second"),
+            mapOf("status" to "received", "linkId" to "muted", "muted" to true),
+            mapOf("status" to "sent", "linkId" to "outgoing")
+        ))
+        assertEquals(listOf("match","first","second"),lobby.incomingRefs())
+    }
+
     @Test fun twoPlayerStatsHandleZeroAndMissingPeerData() {
         val result: StateMap = mapOf("index" to 3, "correct" to 2, "rivalIndex" to 0, "rivalCorrect" to 0)
         assertEquals("67%", result.stats(true)?.accuracy)

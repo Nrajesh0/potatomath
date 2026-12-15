@@ -37,7 +37,8 @@ class BackendUsageTest {
 
     @Test fun answersSuppressDuplicatePollsButNeverDelayTheFinalCheck() {
         assertFalse(needsRivalPoll("playing", 200L, 8000L))
-        assertTrue(needsRivalPoll("playing", 2200L, 8000L))
+        assertFalse(needsRivalPoll("playing", 2200L, 8000L))
+        assertTrue(needsRivalPoll("playing", 3500L, 8000L))
         assertTrue(needsRivalPoll("playing", 100L, 0L))
         assertTrue(needsRivalPoll("waiting", 100L, 5000L))
         assertEquals(12000L, rivalPollInterval("", true, false))

@@ -43,6 +43,7 @@ internal fun timeLeft(ms:Long):String {
 @Composable
 internal fun LeagueScreen(client:LeagueClient,haptics:Boolean,back:()->Unit,sprint:()->Unit) {
     val snapshot by client.snapshot.collectAsState()
+    val pending by client.pendingEvents.collectAsState(initial=0)
     val owner=LocalLifecycleOwner.current
     val scope=rememberCoroutineScope()
     val gain by client.gain.collectAsState()
@@ -61,8 +62,8 @@ internal fun LeagueScreen(client:LeagueClient,haptics:Boolean,back:()->Unit,spri
     }
     LaunchedEffect(snapshot.checked) {
         val b=snapshot.board
-        val last=snapshot.previous[b.me().str("key")] ?: return@LaunchedEffect
-        val current=b.rows().indexOfFirst { it["mine"]==true }+1
+        val last=snapshot.previousRank.takeIf { it>0 } ?: return@LaunchedEffect
+        val current=b.num("rank")
         if(current>0 && last!=current && haptics) feedback.performHapticFeedback(HapticFeedbackType.LongPress)
     }
     LaunchedEffect(notice) { if(notice.isNotEmpty()) { delay(2800);notice="" } }
@@ -74,7 +75,7 @@ internal fun LeagueScreen(client:LeagueClient,haptics:Boolean,back:()->Unit,spri
     recap?.let { last ->
         WeekRecap(last) { client.markWeek(last.num("week")); recap=null }
     }
-    LeagueContent(snapshot,notice,back,sprint) { action,name ->
+    LeagueContent(snapshot.copy(pending=pending),notice,back,sprint) { action,name ->
         if (!snapshot.loading) {
             val wait=minOf(60000L,snapshot.board.time("ends")-snapshot.board.time("now"))-(SystemClock.elapsedRealtime()-snapshot.checked)
             if(action=="read" && wait>0 && snapshot.checked>0 && snapshot.error.isEmpty())
@@ -89,6 +90,9 @@ internal fun LeagueScreen(client:LeagueClient,haptics:Boolean,back:()->Unit,spri
 internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:()->Unit,send:(String,String)->Unit) {
     val b=snapshot.board
     val entries=b.rows()
+    val dropStart=entries.indexOfFirst {
+        it.num("eligibleRank")>b.num("humanCount")-b.num("drop") && it.num("xp")<b.num("target")
+    }
     val mine=entries.indexOfFirst { it["mine"]==true }
     var modal by remember { mutableStateOf("") }
     var pendingName by remember { mutableStateOf<String?>(null) }
@@ -148,13 +152,22 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                         modifier=Modifier.weight(1f).widthIn(max=620.dp).fillMaxWidth()) {
                         LazyColumn(Modifier.fillMaxSize(),state=state,contentPadding=PaddingValues(top=14.dp)) {
                             item(key="header") {
-                                LeagueHero(b,mine+1,snapshot.previous[b.me().str("key")])
+                                LeagueHero(b,b.num("rank"),snapshot.previousRank.takeIf { it>0 })
+                                if(b.num("practiceCap")>0) {
+                                    Row(Modifier.fillMaxWidth().padding(top=12.dp),horizontalArrangement=Arrangement.spacedBy(16.dp)) {
+                                        DailyMeter("Practice",b.num("practiceToday"),b.num("practiceCap"),Modifier.weight(1f))
+                                        DailyMeter("Sprint",b.num("sprintToday"),b.num("sprintCap"),Modifier.weight(1f))
+                                    }
+                                }
+                                if(snapshot.pending>0) Label("Pending uploads · ${snapshot.pending}. XP is confirmed after sync.",13,action,lines=3)
+                                if(b["rewards"]==true && b["prizeReady"]==false)
+                                    Label("Prizes need ${b.num("prizePlayers")} players with ${b.num("prizeMinimum")} XP each · ${b.num("qualifiers")} qualified",13,q.onSurfaceVariant,lines=3)
                                 Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Label("Standings",20,q.onSurface)
                                         if(b.num("simulated")>0) {
                                             Label("Includes simulated players",12,q.onSurfaceVariant)
-                                            if(b.num("rank")>0) Label("Eligible rank #${b.num("rank")} of ${b.num("humanCount")}",12,action)
+                                            if(b.num("rank")>0) Label("Overall #${mine+1} · ${b.num("humanCount")} scoring player${if(b.num("humanCount")==1) "" else "s"}",12,action)
                                         }
                                     }
                                     Label(if(age<60000) "Just now" else "${age/60000}m ago",12,q.onSurfaceVariant)
@@ -168,12 +181,12 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                 val bottom=if(i==entries.lastIndex) 24.dp else 0.dp
                                 Column(Modifier.animateItem().background(q.surface,RoundedCornerShape(top,top,bottom,bottom))) {
                                     val rank=row.num("eligibleRank")
-                                    if(b.num("tier")>0 && b.num("drop")>0 && rank==b.num("humanCount")-b.num("drop")+1)
+                                    if(b.num("tier")>0 && b.num("drop")>0 && i==dropStart)
                                         Boundary("Drop zone",q.error)
                                     PlayerRow(row,i+1,snapshot.previous[row.str("key")],
                                         if(i==mine) Modifier.clickable(onClickLabel="Change nickname") { modal="name" } else Modifier)
                                     if(b.num("tier")<6 && rank>0 && rank==b.num("promote"))
-                                        Boundary("Promotion line",p.successDeep)
+                                        Boundary("Top quarter",p.successDeep)
                                     else if(i!=mine && i+1!=mine && i!=entries.lastIndex)
                                         HorizontalDivider(Modifier.padding(start=76.dp,end=16.dp),color=q.onSurfaceVariant.copy(.11f))
                                 }
@@ -220,6 +233,16 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                 TextButton(onClick={modal=""}) { Label(if(modal=="leave") "Stay in league" else "Done",16,lime) }
             }
         }
+    }
+}
+
+@Composable private fun DailyMeter(name:String,earned:Int,cap:Int,modifier:Modifier) {
+    val colors=MaterialTheme.colorScheme
+    Column(modifier,verticalArrangement=Arrangement.spacedBy(4.dp)) {
+        Label("$name · $earned XP",14,colors.onSurface)
+        LinearProgressIndicator(progress={ (earned.toFloat()/cap.coerceAtLeast(1)).coerceIn(0f,1f) },
+            modifier=Modifier.fillMaxWidth(),color=LocalNumSparkPalette.current.emeraldDeep)
+        Label("${(cap-earned).coerceAtLeast(0)} XP left today",12,colors.onSurfaceVariant)
     }
 }
 
@@ -277,15 +300,16 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
     Label("How to climb",26)
     val notes=listOf(
         "Practice" to "Earn 4 XP per correct answer in eligible sessions, up to 300 per session. Lessons and mistake reviews also count. Practice is capped at 2,000 XP per UTC day.",
-        "Bonus sprint" to "60 seconds. Get 7 XP per correct answer, 2 per step of your best streak, and 25 for 90% accuracy on 8+ answers. Pausing ends ranking.",
-        "Weekly finish" to "Sync before Monday 00:00 UTC. Weekly XP resets, badges stay. Ties use best sprint pace, then a fixed draw.",
-        "Promotion" to "With fewer than 10 scoring players, reach your XP target. Otherwise the top quarter climbs. Bronze is the floor. Royal Potato is the highest tier."
+        "Bonus sprint" to "60 seconds. Get 7 XP per correct answer, 2 per step of your best streak, and 25 for 90% accuracy on 8+ answers. Up to 1,000 XP per UTC day. Pausing ends ranking.",
+        "Weekly finish" to "Sync before Monday 00:00 UTC. Weekly XP resets, badges stay. Ties use best sprint pace, then whoever synced that score first.",
+        "Promotion" to "Reach your XP target to move up. With 10 or more scoring players, the top quarter also climbs. Bronze is the floor. Royal Potato is the highest tier."
     )
     for((title,copy) in notes) { Label(title,17,lime);Label(copy,15,haze,lines=8) }
     if(b.num("simulated")>0) Label("Simulated players do not affect promotion, demotion or prizes.",15,haze,lines=3)
-    if(b.num("drop")>0) Label("The bottom ${b.num("drop")} eligible players move down one tier.",15,pink)
+    if(b.num("drop")>0) Label("The bottom ${b.num("drop")} scoring players move down unless they reach the target.",15,pink)
     if(b["rewards"]==true) {
         Label("Podium rewards",18,metals[2])
+        if(b.num("prizePlayers")>0) Label("At least ${b.num("prizePlayers")} players must each score ${b.num("prizeMinimum")} XP. Only qualifying players can win.",15,haze,lines=4)
         Label("1st   300 coins + 15 gems\n2nd  200 coins + 10 gems\n3rd   100 coins + 5 gems",16,lines=3)
     }
 }
@@ -296,7 +320,7 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
     if(rank>0) {
         Label("Eligible rank #$rank  ·  ${b.me().num("xp")} XP",17,lime)
         if(b.num("simulated")>0) Label("Only scoring players count for promotion and rewards.",15,haze)
-        if(b["rewards"]==true && rank in 1..3)
+        if(b["rewards"]==true && b["prizeReady"]!=false && rank in 1..3)
             Label("Hold this rank for ${(4-rank)*100} coins and ${(4-rank)*5} gems.",15,metals[2])
     }
     Label("Highest league · ${tiers[b.num("highest")]}",17,metals[b.num("highest")])
@@ -310,6 +334,13 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
     }
     if(b.num("streak")>0) Label("Royal Potato · ${b.num("streak")} weeks running",16,lime)
     val history=b.rows("history")
+    val best=history.maxOfOrNull { it.num("xp") } ?: 0
+    val prior=history.firstOrNull { it.num("week")==b.num("week")-1 }
+    if(best>0) Label("Best of last 12 finishes · $best XP",15,lime)
+    if(prior!=null) {
+        val difference=b.me().num("xp")-prior.num("xp")
+        Label("${if(difference>0) "+" else ""}$difference XP vs last week",15,haze)
+    }
     if(history.isEmpty()) Label("Finish a week to see your results here.",15,haze)
     for(result in history) {
         val tier=result.num("tier")
@@ -349,7 +380,12 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
     val gain by client.gain.collectAsState()
     val snapshot by client.snapshot.collectAsState()
     if(snapshot.board["joined"]!=true) return
-    val change=gain?.takeIf { SystemClock.elapsedRealtime()-it.at<30000 }
+    val pending by client.pendingEvents.collectAsState(initial=0)
+    var change by remember(gain) { mutableStateOf(gain) }
+    LaunchedEffect(gain) {
+        gain?.let { delay((it.at+30000-SystemClock.elapsedRealtime()).coerceAtLeast(0)) }
+        change=null
+    }
     Surface(onClick=open,modifier=Modifier.fillMaxWidth(),color=ink,shape=RoundedCornerShape(20.dp)) {
         Row(Modifier.padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
             Crest(snapshot.board.num("tier"),48.dp,celebrate=change!=null)
@@ -357,9 +393,11 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
                 Label("Potato League",18)
                 AnimatedContent(change,label="League activity") { g ->
                     Label(when {
+                        pending>0 -> "Practice pending sync · XP not yet confirmed"
                         g==null -> "Eligible XP appears after sync"
-                        g.after>0 && g.before>g.after -> "+${g.points} XP synced   #${g.before} → #${g.after}"
-                        else -> "+${g.points} XP synced"
+                        g.points==0 -> "No additional league XP this sync"
+                        g.after>0 && g.before>g.after -> "Last sync · +${g.points} XP   #${g.before} → #${g.after}"
+                        else -> "Last sync · +${g.points} XP"
                     },14,lime)
                 }
             }

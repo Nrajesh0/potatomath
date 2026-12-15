@@ -4,6 +4,7 @@ import { SERVER_TIMESTAMP, type DocData, type FirestoreRestClient, type Firestor
 import { settleHolds } from "./walletHolds";
 import type { Env } from "./index";
 
+const practiceCap=2000, sprintCap=1000, prizeMinimum=100, prizePlayers=3;
 const day = 86400000;
 export const start = (week:number) => (week*7-3)*day;
 const tiers = ["Bronze","Silver","Gold","Emerald","Sapphire","Diamond","Royal Potato"];
@@ -34,10 +35,11 @@ export function trialOptions(env:Partial<Env>,route:string,version?:unknown): Op
   if(route==="readStandings" || (route==="startLeaderboardChallenge" && version===1)) return undefined;
   return {...controls(env),rewards:false,demotion:false};
 }
-type Row = { uid:string; key:string; name:string; face:string; xp:number; best:number; podium:number; champion:boolean };
-type Group = { week:number; tier:number; size:number; seed:number; rows:Row[]; due:number; demotion:boolean; rewards:boolean };
+type Row = { reached?:number; sprintDay?:number; sprintXp?:number; uid:string; key:string; name:string; face:string; xp:number; best:number; podium:number; champion:boolean };
+type Group = { sequence?:number; week:number; tier:number; size:number; seed:number; rows:Row[]; due:number; demotion:boolean; rewards:boolean };
 type Receipt = {week:number; tier:number; next:number; rank:number; xp:number; coins:number; gems:number};
-type Member = { joined:number; ticket:string; name:string; tier:number; highest:number; streak:number;
+type TicketWindow = { ticket:string; login:number; until:number };
+type Member = { login?:number; installation?:string; prior?:TicketWindow[]; joined:number; ticket:string; name:string; tier:number; highest:number; streak:number;
   group:string; week:number; history:Receipt[]; day:number; earned:number; daily?:Record<string,number>; pendingWeek:number; pending:number };
 const profile = (uid:string)=>"users/"+uid+"/potato_league/member";
 const groupPath = (id:string)=>"potato_groups/"+id;
@@ -47,7 +49,20 @@ function member(data?:DocData):Member {
   return structuredClone(data as Member ?? {joined:0,ticket:"",name:"",tier:0,highest:0,streak:0,
     group:"",week:-1,history:[],day:-1,earned:0,pendingWeek:-1,pending:0});
 }
-const order = (a:Row,b:Row)=>b.xp-a.xp || b.best-a.best || a.key.localeCompare(b.key);
+const order = (a:Row,b:Row)=>b.xp-a.xp || b.best-a.best || (a.reached??0)-(b.reached??0);
+// Firestore retries conflicting writes, so the group sequence is also the
+// order in which tied scores were accepted. Legacy rows retain seat order.
+function score(g:Group,row:Row,points:number) {
+  if(points<=0) return;
+  row.xp+=points;
+  row.reached=g.sequence=(g.sequence??0)+1;
+}
+function prizes(rows:Row[]) {
+  return rows.filter(r=>r.xp>=prizeMinimum).length>=prizePlayers;
+}
+function competitionRank(g:Group,row:Row) {
+  return g.rows.filter(r=>r.xp>0).sort(order).findIndex(r=>r.uid===row.uid)+1;
+}
 
 // Keep the original suggestions for 1.1.16, whose picker requires them.
 export function nickname(input:unknown):string {
@@ -98,9 +113,9 @@ export function practiceRows(g:Group, now:number):Row[] {
 export function outcome(g:Group, r:Row, humans:Row[]) {
   const rank=humans.findIndex(x=>x.uid===r.uid)+1;
   const small=humans.length<10;
-  const up=rank>0 && (small ? r.xp>=targets[g.tier] : rank<=Math.ceil(humans.length*.25));
-  const down=!small && g.demotion && rank>humans.length-Math.floor(humans.length/6);
-  return {rank,next:Math.max(0,Math.min(6,g.tier+(up?1:down?-1:0))),target:small?targets[g.tier]:0,
+  const up=rank>0 && (r.xp>=targets[g.tier] || (!small && rank<=Math.ceil(humans.length*.25)));
+  const down=!up && !small && g.demotion && rank>humans.length-Math.floor(humans.length/6);
+  return {rank,next:Math.max(0,Math.min(6,g.tier+(up?1:down?-1:0))),target:targets[g.tier],
     promote:small?0:Math.ceil(humans.length*.25),drop:!small&&g.demotion?Math.floor(humans.length/6):0};
 }
 function view(g:Group,uid:string,opts:Options,now:number) {
@@ -116,8 +131,10 @@ function view(g:Group,uid:string,opts:Options,now:number) {
     seen.add(name.toLowerCase()); labels.set(r.key,name);
   }
   return {...outcome({...g,demotion:g.demotion && opts.demotion},me,humans),week:g.week,tier:g.tier,ends:start(g.week+1),now,
+    prizePlayers,prizeMinimum,qualifiers:humans.filter(r=>r.xp>=prizeMinimum).length,
+    prizeReady:prizes(humans) && me.xp>=prizeMinimum,
     rewards:g.rewards && opts.rewards, simulated:extra.length, humanCount:humans.length,
-    entries:rows.map(({uid:owner,...row})=>({...row,name:labels.get(row.key),mine:owner===uid,eligibleRank:humans.findIndex(h=>h.key===row.key)+1}))};
+    entries:rows.map(({uid:owner,reached,sprintDay,sprintXp,...row})=>({...row,simulated:!owner,name:labels.get(row.key),mine:owner===uid,eligibleRank:humans.findIndex(h=>h.key===row.key)+1}))};
 }
 
 // Only accepted, unique wallet events can reach this function. Never use profile XP.
@@ -170,7 +187,7 @@ async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Option
   const changed=row.face!==face(user);
   row.face=face(user);
   row.name=m.name;
-  if(m.pendingWeek===week) row.xp+=m.pending;
+  if(m.pendingWeek===week) score(g,row,m.pending);
   m.pending=0;
   return {g,row,changed};
 }
@@ -190,11 +207,19 @@ export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,even
   }
   let points=0;
   for(const event of events) {
-    const amount=activityPoints(event,m,now,login);
+    // An earlier sign-in is valid only for its issued ticket, installation
+    // and pre-reauth interval. Never stamp a guest event during upload.
+    const same=!!login && !!m.installation && s.data()?.deviceHash===m.installation;
+    const previous=same && (m.login??0)<login && event.metadata.leagueTicket===m.ticket
+      ? {ticket:m.ticket,login:m.login!,until:login}
+      : same ? m.prior?.find(w=>w.ticket===event.metadata.leagueTicket) : undefined;
+    const amount=previous
+      ? event.createdAtMillis<previous.until ? activityPoints(event,{...m,ticket:previous.ticket},now,previous.login) : 0
+      : activityPoints(event,m,now,login);
     if(!Number.isSafeInteger(amount) || amount<=0) continue;
     const played=Math.floor(event.createdAtMillis/day);
     const prior=daily[played]??0;
-    const credited=Math.max(0,Math.min(2000-prior,amount));
+    const credited=Math.max(0,Math.min(practiceCap-prior,amount));
     daily[played]=prior+credited;
     points+=credited;
   }
@@ -210,11 +235,11 @@ export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,even
     return {points,week};
   }
   const {g,row}=await place(tx,m,uid,user,opts,week);
-  const before=view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1;
-  row.xp+=points;
+  const before=competitionRank(g,row);
+  score(g,row,points);
   tx.set(profile(uid),m);
   tx.set(groupPath(m.group),g);
-  return {points,week,before,after:view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1};
+  return {points,week,before,after:competitionRank(g,row)};
 }
 
 export async function eraseLeague(tx:FirestoreTx,uid:string) {
@@ -242,7 +267,7 @@ export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData
       if(data.ticket!==m.ticket) fail("Refresh your membership first.");
       const path=groupPath(m.group),g=m.group?(await tx.get(path)).data() as Group|undefined:undefined;
       if(g) tx.set(path,{...g,rows:g.rows.filter(r=>r.uid!==uid)});
-      m.group="";m.joined=0;m.week=week;m.ticket="";m.pending=0;
+      m.group="";m.joined=0;m.week=week;m.ticket="";m.pending=0;m.prior=[];m.login=0;m.installation="";
       tx.set(profile(uid),m);
     }
     if(action==="join" && !m.joined) {
@@ -254,12 +279,26 @@ export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData
       if(data.ticket!==m.ticket) fail("Refresh your membership first.");
       m.name=chosen;
     }
+    const login=Number(s.data()?.authTime||0)*1000;
+    const installation=String(s.data()?.deviceHash??"");
+    const renewed=m.login!==login || m.installation!==installation;
+    if(renewed) {
+      if(m.login && m.installation && installation===m.installation && m.login<login) {
+        m.prior=[{ticket:m.ticket,login:m.login,until:login},...(m.prior??[])]
+          .filter(w=>w.until>start(week)).slice(0,8);
+      } else m.prior=[];
+      if(m.login) m.ticket=crypto.randomUUID();
+      m.login=login;
+      m.installation=installation;
+    }
     const moved=m.week!==week || !m.group;
-    const {g,changed}=await place(tx,m,uid,user,opts,week);
-    if(moved || action==="rename" || Number(p.data()?.pending)>0) tx.set(profile(uid),m);
+    const {g,row,changed}=await place(tx,m,uid,user,opts,week);
+    if(renewed || moved || action==="rename" || Number(p.data()?.pending)>0) tx.set(profile(uid),m);
     if(moved || action==="rename" || Number(p.data()?.pending)>0 || changed)
       tx.set(groupPath(m.group),g);
-    return {joined:true,ticket:m.ticket,nickname:m.name,choices,highest:m.highest,
+    const today=Math.floor(now/day);
+    return {joined:true,practiceCap,sprintCap,practiceToday:m.daily?.[today]??(today===m.day?m.earned:0),
+      sprintToday:row.sprintDay===today?row.sprintXp:0,ticket:m.ticket,nickname:m.name,choices,highest:m.highest,
       streak:m.history[0]?.week===week-1?m.streak:0,history:m.history,
       ...view(g,uid,opts,now)};
   });
@@ -275,11 +314,19 @@ export async function creditSprint(tx:FirestoreTx,uid:string,week:number,ticket:
   const path=groupPath(m.group),g=structuredClone((await tx.get(path)).data() as Group);
   const row=g?.rows.find(r=>r.uid===uid);
   if(!row || ticket!==m.ticket) fail("Your league membership changed.");
-  const now=Date.now(), before=view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1;
-  row.xp+=xp;row.best=Math.max(row.best,qpm);
+  const now=Date.now(), before=competitionRank(g,row);
+  const today=Math.floor(now/day);
+  const used=row.sprintDay===today ? row.sprintXp??0 : 0;
+  const points=Math.max(0,Math.min(xp,sprintCap-used));
+  if(points>0) {
+    row.sprintDay=today;
+    row.sprintXp=used+points;
+    row.best=Math.max(row.best,qpm);
+    score(g,row,points);
+  }
   tx.set(path,g);
-  return {division:tiers[m.tier],weeklyXp:row.xp,bestQpm:row.best,points:xp,week,before,
-    after:view(g,uid,opts,now).entries.findIndex(e=>e.mine)+1};
+  return {division:tiers[m.tier],weeklyXp:row.xp,bestQpm:row.best,points,week,before,
+    after:competitionRank(g,row)};
 }
 
 export async function settleGroup(db:FirestoreRestClient,id:string,now:number,opts:Options) {
@@ -297,7 +344,7 @@ export async function settleGroup(db:FirestoreRestClient,id:string,now:number,op
       const {rank,next}=outcome({...g,demotion:g.demotion && opts.demotion},r,eligible);
       m.group="";
       if(rank) {
-        const pay=g.rewards && opts.rewards && rank<=3 && !docs[3*i+2].exists;
+        const pay=g.rewards && opts.rewards && prizes(eligible) && r.xp>=prizeMinimum && rank<=3 && !docs[3*i+2].exists;
         const coins=pay?(4-rank)*100:0, gems=pay?(4-rank)*5:0;
         if(pay) payPrize(tx,user,key,tiers[g.tier],rank,coins,gems,now);
         m.history=[{week:g.week,tier:g.tier,next,rank,xp:r.xp,coins,gems},...m.history].slice(0,12);

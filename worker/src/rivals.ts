@@ -113,6 +113,41 @@ function friendRow(link:Link, side:number, code:string, seen:unknown, profile?:D
     ...(link.accepted?{online:Number(seen)>Date.now()-55000,name:friendName(profile),mascot:friendMascot(profile?.equippedMascotId)}:{})}];
 }
 
+// A pair hash never comes from the client. The small approved roster gives
+// at most three possible pairs. Recheck the snapshot before issuing receipts.
+export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean) {
+  if(ids.size!==2 && ids.size!==3) return;
+  const now=Date.now();
+  const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],8);
+  if(!due.length) return;
+  const users=[...ids.keys()].sort();
+  for(const [n,a] of users.entries()) for(const b of users.slice(n+1)) {
+    const [edge,,match,history]=pairPaths(await sha256Hex(a+":"+b));
+    const candidate=due.find(d=>d.path===match);
+    if(!candidate) continue;
+    await db.runTransaction(async tx=>{
+      const [m,l,h,first,second]=await tx.getAll(match,edge,history,"users/"+a,"users/"+b);
+      const game=structuredClone(m.data() as Match|undefined);
+      const link=l.data() as Link|undefined;
+      if(!game || game.id!==candidate.data()?.id || !(game.end<=now)) return;
+      if(!link?.accepted || link.prefs.some(p=>p.blocked) ||
+          [first,second].some(p=>!p.exists || p.data()?.deletingAccount)) return;
+      if(game.end>now-30*day) {
+        await awardDuel(tx,game,[first,second],rewards);
+        const games=(h.data()?.games as Match[]|undefined)??[];
+        tx.set(history,{games:[game,...games.filter(g=>g.id!==game.id && g.end>now-30*day)].slice(0,12)});
+        tx.set(edge,{...link,lastEnd:game.end});
+      }
+      tx.delete(match);
+    });
+  }
+}
+
+function changedDevice(game:Match,side:number,local:unknown,remote:unknown) {
+  if(!game.sessions) return -1;
+  return game.sessions[side]!==local ? side : game.sessions[1-side]!==remote ? 1-side : -1;
+}
+
 // Select only among the caller's own pairs. Check both endpoints in the
 // same transaction so concurrent invitations cannot double-book a player.
 async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, data:DocData) {
@@ -123,6 +158,8 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
   }));
   if (choices.length===1) return choices[0];
   if ((data.action==="state" || data.action==="answer") && data.liveId) {
+    const hint=choices.find(c=>ids.get(c.target)===data.liveCode);
+    if(hint && (await tx.get(hint.paths[2])).data()?.id===data.liveId) return hint;
     const games=await tx.getAll(...choices.map(c=>c.paths[2]));
     const live=games.findIndex(g=>g.data()?.id===data.liveId && Number(g.data()?.end)>Date.now());
     if (live>=0) return choices[live];
@@ -153,6 +190,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
   if (!code || (ids.size!==2 && ids.size!==3)) return disabled;
   const action=data.action;
   if (typeof action!=="string" || !actions.has(action)) invalid();
+  if(action==="invite") await settleDueDuels(db,ids,rewards);
   return db.runTransaction(async tx=>{
     const {members,target,pair,paths:[links,invites,matches,history]}=await selectPair(tx,ids,uid,data);
     const side=members.indexOf(uid), other=1-side, opponent=ids.get(target)!;
@@ -171,6 +209,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
           (action==="state" || data.id===current.id) &&
           self.exists && friend.exists && !self.data()?.deletingAccount && !friend.data()?.deletingAccount &&
           local.data()?.generation && otherSession.data()?.generation &&
+          changedDevice(current,side,local.data()?.generation,otherSession.data()?.generation)<0 &&
           relationship?.accepted && !relationship.prefs.some(p=>p.blocked)) {
         if (action==="answer") {
           const before=current.runs[side].answers.length;
@@ -220,6 +259,14 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     if (invite && now>=invite.expires) { invite=undefined; notice("Invitation expired."); }
     const ready=(n:number)=>!!invite && invite.ready[n]>now &&
       invite.sessions[n]===(n===side?generation:remote.data()?.generation);
+    if(game && active && game.end>now) {
+      const changed=changedDevice(game,side,generation,remote.data()?.generation);
+      if(changed>=0) {
+        game.left=changed;
+        game.transferred=true;
+        game.end=now;
+      }
+    }
     const busy=()=>!!invite || (!!game && game.end>now);
     const requireLink=()=>{
       if (!link.id || data.linkId!==link.id || data.code!==opponent) invalid();
@@ -344,6 +391,14 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         if (user.exists && !user.data()?.deletingAccount && session.data()?.generation)
           friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,user.data()));
       }
+    }
+    // Reveal only busy status to accepted friends, never the third identity.
+    if(extra && data.lobbyOpen===true && action==="state" && !game && !invite && friends.some(f=>f.status==="friend")) {
+      const third=pairPaths(await sha256Hex([target,extra].sort().join(":")));
+      const [pending,round]=await tx.getAll(third[1],third[2]);
+      const status=Number(round.data()?.end)>now ? "Playing" :
+        Number(pending.data()?.expires)>now ? "Invited" : "";
+      if(status) for(const f of friends) if(f.status==="friend") Object.assign(f,{availability:status});
     }
     const result:DocData={enabled:true,code,friends,mascot:mascot(account.data()?.equippedMascotId),alerts:validToken(side)};
     if(rewards && data.rewardVersion===1) {

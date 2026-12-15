@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -269,7 +269,8 @@ test("Potato League stores a shared group privately and settles human prizes onc
   assert.ok(!JSON.stringify((await db.getDoc("potato_groups/"+group)).data()).includes(b));
   await worker.settleGroup(db,group,board.ends+130000,opts);
   await worker.settleGroup(db,group,board.ends+140000,opts);
-  assert.equal((await db.getDoc("users/"+a)).data().earnedCoins,300);
+  // After erasure only one scorer remains. Promotion is independent of prizes.
+  assert.equal((await db.getDoc("users/"+a)).data().earnedCoins,0);
   assert.equal((await db.getDoc("users/"+a+"/potato_league/member")).data().tier,1);
   assert.equal((await db.getDoc("potato_groups/"+group)).exists,false);
 });
@@ -307,7 +308,8 @@ test("Two Rivals clients collecting the same result credit each profile once",as
   assert.equal(db.usage.lookups-beforeRetry.lookups,6);
   assert.equal(db.usage.committedWrites,beforeRetry.committedWrites);
   now+=61000;
-  const results=await Promise.all([call(a,"state",{liveId:id}),call(b)]);
+  const [first,second]=await Promise.all([call(a,"state",{liveId:id}),call(b),worker.settleDueDuels(db,roster,true)]);
+  const results=[first,second];
   assert.deepEqual(results.map(r=>r.xp),[30,30]);
   for(const uid of [a,b]){
     const p=(await db.getDoc("users/"+uid)).data();
@@ -350,7 +352,9 @@ test("Three private testers keep pair history separate and cannot double-book a 
   await call(c,"ready",{id});
   now+=6100;
   assert.equal((await call(b)).phase,undefined);
-  assert.equal((await call(c,"state",{liveId:id})).liveOnly,true);
+  const before=db.usage.lookups;
+  assert.equal((await call(c,"state",{liveId:id,liveCode:roster.get(a)})).liveOnly,true);
+  assert.equal(db.usage.lookups-before,6);
   await assert.rejects(call(b,"answer",{id,liveId:id,index:0,answer:1}));
   now+=61000;
   assert.equal((await call(a)).phase,"result");

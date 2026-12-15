@@ -23,12 +23,12 @@ internal val tiers = listOf("Bronze","Silver","Gold","Emerald","Sapphire","Diamo
 
 internal data class Snapshot(
     val board: Data = emptyMap(), val previous: Map<String,Int> = emptyMap(),
-    val checked: Long = 0, val loading: Boolean = false, val error: String = ""
+    val checked: Long = 0, val previousRank:Int = 0, val pending:Int = 0, val loading: Boolean = false, val error: String = ""
 )
 internal data class Gain(val points: Int, val before: Int, val after: Int, val at: Long)
 
 // A separate instance for each account database. Never add tickets during upload.
-class LeagueClient(context: Context, private val uid: String) {
+class LeagueClient(context: Context, private val uid: String, internal val pendingEvents: kotlinx.coroutines.flow.Flow<Int>) {
     private val prefs = context.getSharedPreferences("league_membership",Context.MODE_PRIVATE)
     private val url = context.getString(R.string.cloud_worker_base_url)
     private val mutex = Mutex()
@@ -76,7 +76,8 @@ class LeagueClient(context: Context, private val uid: String) {
             if (result["week"] != old.board["week"]) gain.value = null
             val previous = if (old.board["week"] == result["week"] && old.board["simulated"] == result["simulated"])
                 old.board.rows().mapIndexed { i,r -> r.str("key") to i+1 }.toMap() else emptyMap()
-            snapshot.value = Snapshot(result,previous,SystemClock.elapsedRealtime())
+            snapshot.value = Snapshot(result,previous,SystemClock.elapsedRealtime(),
+                previousRank=if(old.board["week"]==result["week"]) old.board.num("rank") else 0)
         } catch (e: CancellationException) {
             dirty = true
             snapshot.value = old

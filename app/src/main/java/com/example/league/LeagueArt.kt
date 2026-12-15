@@ -98,7 +98,7 @@ internal val metals = listOf(Color(0xffffac77),Color(0xffcaf0ff),Color(0xffffd06
 @Composable internal fun LeagueShortcut(client: LeagueClient?, open:()->Unit) {
     val board=client?.snapshot?.collectAsState()?.value?.board.orEmpty()
     val tier=board.num("tier")
-    val rank=board.rows().indexOfFirst { it["mine"]==true }+1
+    val rank=board.num("rank")
     Surface(onClick=open,shape=RoundedCornerShape(24.dp),color=ink,modifier=Modifier.fillMaxWidth()) {
         Row(Modifier.background(Brush.horizontalGradient(listOf(metals[tier].copy(.17f),Color.Transparent)))
             .padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)) {
@@ -146,7 +146,8 @@ private fun movement(delta:Int) = if(delta>0) "↑$delta" else "↓${-delta}"
                 if(mine && delta!=0) Stat(movement(delta),12,if(delta>0) p.successDeep else q.error)
             }
             val title=when(ribbon) { 1->"Champion";2->"Pace setter";3->"Rising star";else->"" }
-            if(mine || title.isNotEmpty()) Stat(listOfNotNull(if(mine) "YOU" else null,title.takeIf { it.isNotEmpty() }).joinToString(" · "),10,fg)
+            if(row["simulated"]==true || row.str("key").startsWith("pace-")) Stat("SIMULATED",10,q.onSurfaceVariant)
+            else if(mine || title.isNotEmpty()) Stat(listOfNotNull(if(mine) "YOU" else null,title.takeIf { it.isNotEmpty() }).joinToString(" · "),10,fg)
         }
         Stat("$xp XP",14,fg)
     }
@@ -160,7 +161,7 @@ private fun movement(delta:Int) = if(delta>0) "↑$delta" else "↓${-delta}"
     val xp=me.num("xp")
     val projected=(b["next"] as? Number)?.toInt() ?: tier
     val delta=(previous?:position)-position
-    val ahead=b.rows().getOrNull(position-2)
+    val ahead=b.rows().firstOrNull { position>1 && it.num("eligibleRank")==position-1 }
     val heading=when {
         xp==0 -> "Practice to start scoring"
         projected>tier && tier<tiers.lastIndex -> "On track for ${tiers[tier+1]}"
@@ -176,7 +177,7 @@ private fun movement(delta:Int) = if(delta>0) "↑$delta" else "↓${-delta}"
             val compact=maxWidth<310.dp || androidx.compose.ui.platform.LocalDensity.current.fontScale>1.15f
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)) {
-                    Stat("YOUR RANK",12,p.heroMutedInk)
+                    Stat("ELIGIBLE RANK",12,p.heroMutedInk)
                     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                         AnimatedContent(position,label="Group rank") { rank ->
                             Label(if(rank>0) "#$rank" else "—",if(compact) 40 else 60,p.heroInk,lines=1)

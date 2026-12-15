@@ -1,5 +1,5 @@
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
-import { pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
+import { settleDueDuels, pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
@@ -2221,7 +2221,12 @@ export default {
     } else if (controller.cron === "5-55/10 * * * *") {
       ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
       const groups=finishing ? controls(env) : trialOptions(env,"settle");
+      // A closed board still drains previously enrolled groups. Keep idle
+      // scans hourly and preserve the independent reward/demotion switches.
       if (leagueRunning && groups) ctx.waitUntil(sweepGroups(db,groups));
+      else if(new Date(controller.scheduledTime).getUTCMinutes()===15)
+        ctx.waitUntil(sweepGroups(db,controls(env)));
+      ctx.waitUntil(settleDueDuels(db,roster(env),env.RIVALS_REWARDS==="true"));
       // Reuse the existing :05 tick, away from Play reconciliation.
       const tick = new Date(controller.scheduledTime);
       if (tick.getUTCMinutes() === 5 && tick.getUTCHours() % 6 === 0) ctx.waitUntil(pruneRivals(db));

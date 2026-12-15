@@ -1138,7 +1138,7 @@ test("verified mascot spending adds ownership once and retains previous rewards"
   assert.equal(db.docs.get("users/alice").sparkCoins,600);
 });
 
-const { rivals, roster, puzzle, eraseRival, pruneRivals } = await import(path.join(outDir, "rivals.js"));
+const { settleDueDuels, rivals, roster, puzzle, eraseRival, pruneRivals } = await import(path.join(outDir, "rivals.js"));
 const alice = "tester_alice", bob = "tester_bobby";
 const privateConfig = { RIVALS_ACCESS:"private", RIVALS_ROSTER:JSON.stringify({[alice]:"123456",[bob]:"654321"}) };
 test("Rivals fails closed even when a roster remains configured", async () => {
@@ -1390,6 +1390,10 @@ test("League simulated leaders never take prizes or demote a person and rollover
   const {db,add,read,tick}=cupFixture(t);
   const {ticket,week,ends}=await add("runner");
   await db.runTransaction(tx=>cups.creditSprint(tx,"runner",week,ticket,400,42,options));
+  for(const uid of ["runner2","runner3"]) {
+    const other=await add(uid);
+    await db.runTransaction(tx=>cups.creditSprint(tx,uid,week,other.ticket,100,22,options));
+  }
   tick(ends-Date.now()+130000);
   await cups.sweepGroups(db,options);
   await cups.sweepGroups(db,options);
@@ -1741,4 +1745,100 @@ test("lost deletion response has a scoped receipt which never authorizes a mutat
   assert.equal(await check("a", await workerMod.issueReceipt("test-key","a")), false);
   db.docs.delete("account_deletion_jobs/a");
   assert.equal(await check("a", ticket), false);
+});
+
+test("League retains same-installation ticket credit before reauthentication, never after",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  await add("runner");
+  const session=db.docs.get("device_sessions/runner");
+  session.deviceHash="phone";
+  const {ticket}=await read("runner");
+  tick(41000);
+  const at=Date.now();
+  const event=(time,proof=ticket)=>({createdAtMillis:time,sourceType:"SESSION",direction:"EARN",
+    metadata:{sessionTimestamp:time,correctCount:10,elapsedSeconds:30,leagueTicket:proof}});
+  const credit=ev=>db.runTransaction(tx=>cups.creditPractice(tx,"runner",{},[ev],options));
+  tick(60000);
+  session.authTime=Math.floor(Date.now()/1000);
+  assert.equal((await credit(event(at))).points,40);
+  const renewed=await read("runner");
+  assert.notEqual(renewed.ticket,ticket);
+  assert.equal((await credit(event(at-1000))).points,40);
+  tick(40000);
+  assert.equal(await credit(event(Date.now())),null);
+  assert.equal(await credit(event(at,renewed.ticket)),null);
+  session.deviceHash="other";
+  assert.equal(await credit(event(at-2000)),null);
+});
+test("League solo participation pays nothing and sprint gains stop at the UTC cap",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  const {ticket,week,ends}=await add("solo");
+  const score=xp=>db.runTransaction(tx=>cups.creditSprint(tx,"solo",week,ticket,xp,30,options));
+  assert.equal((await score(990)).points,990);
+  assert.equal((await score(55)).points,10);
+  assert.equal((await score(100)).points,0);
+  assert.equal((await read("solo")).sprintToday,1000);
+  tick(86400000);
+  assert.equal((await score(4)).points,4);
+  tick(ends-Date.now()+130000);
+  await cups.sweepGroups(db,options);
+  assert.equal((await read("solo")).history[0].coins,0);
+});
+test("League keeps earned target at ten scorers and breaks ties by first accepted score",async t=>{
+  const {db,add,read}=cupFixture(t);
+  const people=Array.from({length:10},(_,i)=>({uid:String(i),xp:380-i*10}));
+  for(const n of [9,10]) assert.equal(cups.outcome({tier:0},people[3],people.slice(0,n)).next,1);
+  const a=await add("a"),b=await add("b");
+  for(const [uid,board] of [["b",b],["a",a]])
+    await db.runTransaction(tx=>cups.creditSprint(tx,uid,board.week,board.ticket,400,42,options));
+  assert.equal((await read("b")).rank,1);
+  assert.equal((await read("a")).rank,2);
+  assert.equal((await read("b")).prizeReady,false);
+});
+test("Rivals third friend can invite after time runs out without either player returning",async t=>{
+  let now=900000;
+  t.mock.method(Date,"now",()=>now);
+  const {db,call,ids,invite,connect}=privateRoom(true);
+  await connect();
+  const c="third_player";
+  ids.set(c,"333333");
+  db.docs.set("users/"+c,{});
+  db.docs.set("device_sessions/"+c,{generation:"3"});
+  const added=await call(c,"add",{code:ids.get(bob)});
+  const accepted=await call(bob,"accept",{code:ids.get(c),linkId:added.friends[0].linkId});
+  const next=()=>call(c,"invite",{mode:"+",level:"Easy",code:ids.get(bob),
+    linkId:accepted.friends.find(f=>f.code===ids.get(c)).linkId});
+  const {id}=await invite();
+  await call(bob,"join",{id});
+  for(const uid of [alice,bob]) await call(uid,"ready",{id,rewardVersion:1});
+  now+=7000;
+  assert.equal((await call(c,"state",{lobbyOpen:true})).friends[0].availability,"Playing");
+  await assert.rejects(next,/another duel/);
+  const answers=(await call(alice)).questions.map(q=>q.question.split(" + ").map(Number).reduce((a,b)=>a+b));
+  for(const uid of [alice,bob]) await call(uid,"answer",{id,index:0,answers});
+  now+=61000;
+  db.failBeforeCommit=true;
+  await assert.rejects(settleDueDuels(db,ids,true));
+  assert.equal(db.docs.get("users/"+alice).xp,undefined);
+  assert.equal((await next()).phase,"waiting");
+  await settleDueDuels(db,ids,true);
+  assert.equal(db.docs.get("users/"+alice).xp,30);
+  assert.equal(db.docs.get("users/"+bob).earnedCoins,20);
+  assert.equal((await call(alice,"history",{code:ids.get(bob)})).history.length,1);
+});
+test("Rivals session transfer stops the round without rewards",async t=>{
+  let now=900000;
+  t.mock.method(Date,"now",()=>now);
+  const {db,call,invite,connect}=privateRoom(true);
+  await connect();
+  const {id}=await invite();
+  await call(bob,"join",{id});
+  for(const uid of [alice,bob]) await call(uid,"ready",{id,rewardVersion:1});
+  now+=7000;
+  db.docs.set("device_sessions/"+bob,{generation:"different"});
+  const result=await call(bob,"state",{liveId:id});
+  assert.equal(result.phase,"result");
+  assert.equal(result.transferred,true);
+  assert.equal(result.reason,"left");
+  assert.equal(result.questions,undefined);
 });
