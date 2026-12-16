@@ -14,7 +14,8 @@ export function queuePlayDelivery(
     userId: uid,
     productId,
     purchaseToken,
-    nextAttemptMillis: 0,
+    createdMillis: Date.now(),
+    nextAttemptMillis: Date.now(),
     attempts: 0,
   });
 }
@@ -59,7 +60,12 @@ export async function runPlayDeliveryJobs(
     } catch (error) {
       const attempts = Number(data.attempts ?? 0) + 1;
       const review = reviewOrder(error, attempts);
-      console.warn("Google Play delivery incomplete", { attempts, review });
+      const ageMillis = Date.now() - Number(data.createdMillis ?? Date.now());
+      if (review || ageMillis >= 3_600_000) {
+        console.error("Google Play delivery needs attention", { attempts, review, ageMillis });
+      } else {
+        console.warn("Google Play delivery incomplete", { attempts, review });
+      }
       await db.runTransaction(async (tx) => {
         const existing = await tx.get(job.path);
         if (existing.exists) {

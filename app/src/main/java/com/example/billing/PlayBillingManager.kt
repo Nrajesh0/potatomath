@@ -15,6 +15,7 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.example.R
+import com.example.cloud.PlayReconcileSummary
 import com.example.cloud.AccountRequests
 import com.example.cloud.WorkerApiClient
 import com.example.cloud.WorkerApiException
@@ -65,7 +66,10 @@ data class BillingUiState(
     val offers: Map<String, StoreProductOffer> = emptyMap(),
     val pendingProductIds: Set<String> = emptySet(),
     val verifyingProductIds: Set<String> = emptySet(),
-    val ordersUnavailable: Boolean = false,
+    val ordersUnavailable: Boolean = true,
+    val checkoutPaused: Boolean = false,
+    val checkingOrders: Boolean = false,
+    val recoveryVersion: Long = 0,
     val refundedNotice: String? = null,
     val statusNotice: String? = null
 ) {
@@ -74,7 +78,7 @@ data class BillingUiState(
 
     fun canStartCheckout(productId: String): Boolean =
         !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
-            !ordersUnavailable && productId !in verifyingProductIds &&
+            !checkoutPaused && !ordersUnavailable && !checkingOrders && verifyingProductIds.isEmpty() &&
             productId !in pendingProductIds && hasLiveOffer(productId)
 }
 
@@ -103,8 +107,7 @@ object StorePackCatalog {
             amountLabel = "220 Gems",
             coinsGranted = 0,
             gemsGranted = 220,
-            fallbackPriceLabel = "Play SKU",
-            badgeText = "10% BONUS"
+            fallbackPriceLabel = "Play SKU"
         ),
         StoreCurrencyPackCatalogItem(
             productId = "pack_gems_sovereign",
@@ -112,8 +115,7 @@ object StorePackCatalog {
             amountLabel = "550 Gems",
             coinsGranted = 0,
             gemsGranted = 550,
-            fallbackPriceLabel = "Play SKU",
-            badgeText = "BEST VALUE"
+            fallbackPriceLabel = "Play SKU"
         ),
         StoreCurrencyPackCatalogItem(
             productId = "pack_coins_treasury",
@@ -147,8 +149,9 @@ class PlayBillingManager(
     ) -> Boolean,
     private val onRecordPendingPurchase: suspend (
         tokenHash: String,
-        productId: String
-    ) -> Unit = { _, _ -> },
+        productId: String,
+        checking: Boolean
+    ) -> Unit,
     private val onApplyRefundedPurchase: suspend (
         tokenHash: String,
         productId: String
@@ -167,7 +170,8 @@ class PlayBillingManager(
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val productDetailsCache = mutableMapOf<String, ProductDetails>()
+    private var lastRecoveryMillis: Long? = null
+    private val offerTokens = mutableMapOf<String, String?>()
     private val processingTokens: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
 
     private val _uiState = MutableStateFlow(BillingUiState())
@@ -187,7 +191,7 @@ class PlayBillingManager(
         if (_uiState.value.isConnecting || _uiState.value.isLoadingOffers) return
         if (billingClient.isReady) {
             _uiState.value = _uiState.value.copy(isBillingReady = true)
-            queryCatalogAndPendingPurchases()
+            queryCatalog()
             return
         }
         _uiState.value = _uiState.value.copy(isConnecting = true, statusNotice = null)
@@ -199,7 +203,7 @@ class PlayBillingManager(
                         isConnecting = false,
                         statusNotice = null
                     )
-                    queryCatalogAndPendingPurchases()
+                    queryCatalog()
                 } else {
                     Log.w(TAG, "Play Billing unavailable (${billingResult.responseCode}): ${billingResult.debugMessage}")
                     markBillingUnavailable()
@@ -214,8 +218,9 @@ class PlayBillingManager(
     }
 
     private fun markBillingUnavailable() {
-        productDetailsCache.clear()
+        offerTokens.clear()
         _uiState.value = _uiState.value.copy(
+            ordersUnavailable = true,
             isBillingReady = false,
             isConnecting = false,
             isLoadingOffers = false,
@@ -237,57 +242,74 @@ class PlayBillingManager(
         return id == playAccountId(uid) || id == uid // Legacy orders
     }
 
-    private fun refreshPurchases() {
-        scope.launch { refreshAndGetOwnedInAppPurchases() }
+    fun refreshStore() {
+        val last = lastRecoveryMillis
+        if (!_uiState.value.checkingOrders && (last == null || android.os.SystemClock.elapsedRealtime() - last >= 60_000L)) {
+            requestRecovery()
+        }
+        start()
     }
 
-    suspend fun refreshAndGetOwnedInAppPurchases(): List<Pair<String, String>> {
-        val uid = activeAccount() ?: return emptyList()
-        if (!billingClient.isReady) return emptyList()
-        val params = QueryPurchasesParams.newBuilder()
-            .setProductType(BillingClient.ProductType.INAPP)
-            .build()
-        val purchases = suspendCancellableCoroutine<List<Purchase>?> { cont ->
-            billingClient.queryPurchasesAsync(params) { result, rows ->
-                if (cont.isActive) cont.resume(
-                    if (result.responseCode == BillingClient.BillingResponseCode.OK) rows else null
-                )
+    fun requestRecovery() {
+        val state = _uiState.value
+        _uiState.value = state.copy(ordersUnavailable = true, recoveryVersion = state.recoveryVersion + 1)
+    }
+
+    // Owned products alone cannot resolve a lost HTTP response after server consumption.
+    // Publish readiness only after both Play and the account wallet have been read.
+    suspend fun recoverOrders(reconcile: suspend (List<Pair<String, String>>) -> PlayReconcileSummary?) {
+        val uid = activeAccount() ?: return
+        val version = _uiState.value.recoveryVersion
+        _uiState.value = _uiState.value.copy(ordersUnavailable = true, checkingOrders = true)
+        try {
+            val params = QueryPurchasesParams.newBuilder()
+                .setProductType(BillingClient.ProductType.INAPP).build()
+            val purchases = kotlinx.coroutines.withTimeoutOrNull(30_000L) {
+                suspendCancellableCoroutine<List<Purchase>?> { cont ->
+                    billingClient.queryPurchasesAsync(params) { result, rows ->
+                        if (cont.isActive) cont.resume(
+                            if (result.responseCode == BillingClient.BillingResponseCode.OK) rows else null
+                        )
+                    }
+                }
+            } ?: return
+            if (activeAccount() != uid) return
+            val owned = purchases.filter { it.belongsTo(uid) && it.products.firstOrNull()?.let(StorePackCatalog::byProductId) != null }
+            AccountRequests.serial {
+                for (purchase in owned) {
+                    if (activeAccount() != uid) throw CancellationException("Account switched")
+                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
+                        onRecordPendingPurchase(sha256Hex(purchase.purchaseToken), purchase.products.first(), true)
+                    }
+                }
             }
+            val summary = reconcile(owned.map { it.products.first() to it.purchaseToken }) ?: return
+            val state = _uiState.value
+            if (activeAccount() != uid || state.recoveryVersion != version || !billingClient.isReady) return
+            if (!summary.incomplete) lastRecoveryMillis = android.os.SystemClock.elapsedRealtime()
+            _uiState.value = state.copy(
+                ordersUnavailable = summary.incomplete,
+                checkoutPaused = !summary.checkoutReady,
+                pendingProductIds = if (summary.incomplete) state.pendingProductIds + summary.pendingProductIds
+                    else summary.pendingProductIds.toSet(),
+                refundedNotice = if (summary.refundedTokenHashes.isNotEmpty())
+                    "A canceled or refunded Google Play order was reconciled." else state.refundedNotice
+            )
+            if (summary.newlyCreditedCount > 0) onBillingMessage("Google Play purchase restored. Your balance is updated.")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            Log.w(TAG, "Order recovery incomplete")
+        } finally {
+            _uiState.value = _uiState.value.copy(checkingOrders = false)
         }
-        if (activeAccount() != uid) return emptyList()
-        if (purchases == null) {
-            // Keep existing pending orders visible and offer a retry before another sale.
-            _uiState.value = _uiState.value.copy(ordersUnavailable = true)
-            return emptyList()
-        }
-        val owned = purchases.filter { it.belongsTo(uid) }
-        fun productsIn(state: Int) = owned.filter { it.purchaseState == state }
-            .mapNotNull { it.products.firstOrNull() }.toSet()
-        _uiState.value = _uiState.value.copy(
-            ordersUnavailable = false,
-            pendingProductIds = productsIn(Purchase.PurchaseState.PENDING)
-        )
-        owned.forEach { handlePurchase(it) }
-        return owned.mapNotNull { p -> p.products.firstOrNull()?.let { it to p.purchaseToken } }
-    }
-
-    fun updatePendingFromReconcile(pendingIds: Set<String>, refundedCount: Int) {
-        val currentNotice = if (refundedCount > 0) {
-            "A canceled/refunded Google Play purchase was reconciled and balances were adjusted."
-        } else {
-            _uiState.value.refundedNotice
-        }
-        _uiState.value = _uiState.value.copy(
-            pendingProductIds = (_uiState.value.pendingProductIds + pendingIds),
-            refundedNotice = currentNotice
-        )
     }
 
     fun dismissRefundedNotice() {
         _uiState.value = _uiState.value.copy(refundedNotice = null)
     }
 
-    private fun queryCatalogAndPendingPurchases() {
+    private fun queryCatalog() {
         if (_uiState.value.isLoadingOffers) return
         _uiState.value = _uiState.value.copy(isLoadingOffers = true, statusNotice = null)
         val productList = StorePackCatalog.packs.map { pack ->
@@ -305,11 +327,10 @@ class PlayBillingManager(
                 markBillingUnavailable()
                 return@queryProductDetailsAsync
             }
-            productDetailsCache.clear()
+            offerTokens.clear()
             if (result.responseCode == BillingClient.BillingResponseCode.OK) {
                 val offersMap = mutableMapOf<String, StoreProductOffer>()
                 queryProductDetailsResult.productDetailsList.forEach { details ->
-                    productDetailsCache[details.productId] = details
                     val selectedOffer = selectBestOneTimeOffer(details)
                     val offerPrice = selectedOffer?.formattedPrice
                     if (!offerPrice.isNullOrBlank()) {
@@ -320,6 +341,7 @@ class PlayBillingManager(
                             percentageDiscount = selectedOffer.discountDisplayInfo?.percentageDiscount,
                             formattedDiscountAmount = selectedOffer.discountDisplayInfo?.discountAmount?.formattedDiscountAmount
                         )
+                        offerTokens[details.productId] = selectedOffer.offerToken
                         offersMap[details.productId] = StoreProductOffer(
                             productId = details.productId,
                             formattedPrice = offerPrice,
@@ -344,7 +366,6 @@ class PlayBillingManager(
                     statusNotice = "Couldn't load prices from Google Play."
                 )
             }
-            refreshPurchases()
         }
     }
 
@@ -356,7 +377,7 @@ class PlayBillingManager(
         return details.oneTimePurchaseOfferDetails
     }
 
-    fun launchPurchase(activity: Activity?, productId: String) {
+    fun launchPurchase(activity: Activity?, productId: String, stillEnabled: () -> Boolean) {
         if (!_uiState.value.canStartCheckout(productId)) return
         val uid = activeAccount()
         if (uid.isNullOrBlank()) {
@@ -372,13 +393,56 @@ class PlayBillingManager(
             onBillingMessage("Couldn't connect to Google Play. Try again in a moment.")
             return
         }
-        val details = productDetailsCache[productId]
-        val offer = details?.let(::selectBestOneTimeOffer)
-        if (details == null || offer == null || offer.formattedPrice.isBlank()) {
-            queryCatalogAndPendingPurchases()
-            onBillingMessage("This pack is currently unavailable in Google Play.")
+        val checkedAt = lastRecoveryMillis
+        if (checkedAt == null || android.os.SystemClock.elapsedRealtime() - checkedAt >= 5 * 60_000L) {
+            requestRecovery()
+            onBillingMessage("Refreshing your orders. Check your balance, then tap again.")
             return
         }
+        val shown = _uiState.value.offers[productId] ?: return
+        val shownToken = offerTokens[productId]
+        val version = _uiState.value.recoveryVersion
+        _uiState.value = _uiState.value.copy(isPurchasingProductId = productId)
+        scope.launch {
+            var launched = false
+            try {
+                val product = QueryProductDetailsParams.Product.newBuilder().setProductId(productId)
+                    .setProductType(BillingClient.ProductType.INAPP).build()
+                val query = QueryProductDetailsParams.newBuilder().setProductList(listOf(product)).build()
+                val details = kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                    suspendCancellableCoroutine<ProductDetails?> { cont ->
+                        billingClient.queryProductDetailsAsync(query) { result, rows ->
+                            if (cont.isActive) cont.resume(if (result.responseCode == BillingClient.BillingResponseCode.OK)
+                                rows.productDetailsList.singleOrNull { it.productId == productId } else null)
+                        }
+                    }
+                }
+                val current = _uiState.value
+                if (activeAccount() != uid || !stillEnabled() || activity.isFinishing || activity.isDestroyed ||
+                    current.recoveryVersion != version || current.isPurchasingProductId != productId ||
+                    !current.copy(isPurchasingProductId = null).canStartCheckout(productId)) return@launch
+                val offer = details?.let(::selectBestOneTimeOffer)
+                if (details == null || offer == null || offer.formattedPrice != shown.formattedPrice ||
+                    offer.offerToken != shownToken || current.offers[productId] != shown) {
+                    onBillingMessage("Offer changed or unavailable. Check the refreshed price before buying.")
+                    return@launch
+                }
+                launched = openPlay(activity, uid, details, offer)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                onBillingMessage("Couldn’t open Google Play. Please retry.")
+            } finally {
+                if (!launched && activeAccount() == uid) {
+                    _uiState.value = _uiState.value.copy(isPurchasingProductId = null)
+                    start()
+                }
+            }
+        }
+    }
+
+    private fun openPlay(activity: Activity, uid: String, details: ProductDetails,
+        offer: ProductDetails.OneTimePurchaseOfferDetails): Boolean {
         val offerToken = offer.offerToken
         val productDetailsParams = BillingFlowParams.ProductDetailsParams.newBuilder()
             .setProductDetails(details)
@@ -394,15 +458,19 @@ class PlayBillingManager(
             .setObfuscatedAccountId(playAccountId(uid))
             .build()
 
-        _uiState.value = _uiState.value.copy(isPurchasingProductId = productId)
         val launchResult = billingClient.launchBillingFlow(activity, flowParams)
         if (launchResult.responseCode != BillingClient.BillingResponseCode.OK) {
             _uiState.value = _uiState.value.copy(isPurchasingProductId = null)
-            onBillingMessage("Checkout canceled or unavailable (${launchResult.responseCode}).")
+            requestRecovery()
+            onBillingMessage("Checkout canceled or unavailable. Checking orders.")
+            return false
         }
+        return true
     }
 
     override fun onPurchasesUpdated(billingResult: BillingResult, purchases: MutableList<Purchase>?) {
+        if (activeAccount() == null) return
+        requestRecovery()
         _uiState.value = _uiState.value.copy(isPurchasingProductId = null)
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
@@ -412,7 +480,7 @@ class PlayBillingManager(
                 onBillingMessage("Purchase cancelled.")
             }
             BillingClient.BillingResponseCode.ITEM_ALREADY_OWNED -> {
-                refreshPurchases()
+                onBillingMessage("Checking your existing Google Play purchase.")
             }
             BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> {
                 onBillingMessage("Google Play Billing is unavailable on this device.")
@@ -456,7 +524,7 @@ class PlayBillingManager(
                     try {
                         AccountRequests.serial {
                             if (activeAccount() != uid) return@serial
-                            onRecordPendingPurchase(localTokenHash, productId)
+                            onRecordPendingPurchase(localTokenHash, productId, false)
                             runCatching {
                                 WorkerApiClient.callFunction(
                                     baseUrl = workerBaseUrl,
@@ -486,6 +554,7 @@ class PlayBillingManager(
             try {
                 val (alreadyCreditedOnServer, newlyCreditedLocally, label) = AccountRequests.serial {
                     if (activeAccount() != uid) return@serial null
+                    onRecordPendingPurchase(localTokenHash, productId, true)
                     // Server verifies token directly with Google Play Android Publisher API,
                     // derives quantity from Play's response, and atomically credits Firestore balance.
                     val verifyPayload = hashMapOf(
@@ -514,7 +583,7 @@ class PlayBillingManager(
                         _uiState.value = _uiState.value.copy(
                             pendingProductIds = _uiState.value.pendingProductIds + productId
                         )
-                        onRecordPendingPurchase(tokenHash, productId)
+                        onRecordPendingPurchase(tokenHash, productId, false)
                         onBillingMessage("Payment is pending confirmation in Google Play.")
                         return@serial null
                     }
@@ -602,6 +671,7 @@ class PlayBillingManager(
             } finally {
                 _uiState.value = _uiState.value.copy(verifyingProductIds = _uiState.value.verifyingProductIds - productId)
                 processingTokens.remove(purchase.purchaseToken)
+                if (activeAccount() == uid) requestRecovery()
             }
         }
     }

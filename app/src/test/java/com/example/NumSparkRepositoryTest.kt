@@ -127,6 +127,8 @@ class NumSparkRepositoryTest {
         repeat(2) {
             runDrill()
             assertEquals(9, repo.mistakes.first().size)
+            assertFalse(dao.getMistakeOnce(expr)!!.mastered)
+            assertEquals(it == 1, dao.isRewardKeyClaimed("mastery:$expr"))
             assertFalse(repo.recordMistakeRedemptionAttempt(expr, true))
             assertTrue(repo.recordMistakeRedemptionAttempt(expr, true))
         }
@@ -1668,8 +1670,11 @@ class NumSparkRepositoryTest {
     fun storeCheckout_requiresLivePriceAndBlocksWhileAnotherCheckoutIsOpen() {
         val id = "pack_bundle_starter"
         val offer = StoreProductOffer(id, "₹99.00", isAvailableInPlay = true)
-        val ready = BillingUiState(isBillingReady = true, offers = mapOf(id to offer))
+        val ready = BillingUiState(isBillingReady = true, ordersUnavailable = false, offers = mapOf(id to offer))
 
+        assertFalse(BillingUiState(isBillingReady = true, offers = mapOf(id to offer)).canStartCheckout(id))
+        assertFalse(ready.copy(checkoutPaused = true).canStartCheckout(id))
+        assertFalse(ready.copy(checkingOrders = true).canStartCheckout(id))
         assertTrue(ready.canStartCheckout(id))
         assertFalse(ready.canStartCheckout("pack_coins_treasury"))
         assertFalse(ready.copy(isBillingReady = false).canStartCheckout(id))

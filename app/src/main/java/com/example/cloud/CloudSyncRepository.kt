@@ -79,6 +79,7 @@ data class CloudSyncSummary(
 )
 
 data class PlayReconcileSummary(
+    val checkoutReady: Boolean,
     val incomplete: Boolean,
     val newlyCreditedCount: Int,
     val pendingProductIds: List<String>,
@@ -196,6 +197,13 @@ class CloudSyncRepository(
     )
 
     private val checkpoints get() = appContext?.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE)
+    internal var rewardAcknowledgement: String?
+        get() = accountUid?.let { checkpoints?.getString("rewardNotice:$it", null) }
+        set(value) {
+            val uid = accountUid ?: return
+            checkpoints?.edit()?.putString("rewardNotice:$uid", value)?.apply()
+        }
+
     private fun recordCheckpoint(snapshot: SubcollectionSyncSnapshot) {
         checkpoints?.edit()?.putLong("cloud:${snapshot.uid}", snapshot.cloudSyncVersion)
             ?.putLong("local:${snapshot.uid}", snapshot.localRevision)
@@ -270,6 +278,7 @@ class CloudSyncRepository(
             a.missCount == b.missCount &&
             a.redemptionStreak == b.redemptionStreak &&
             a.mastered == b.mastered &&
+            a.masteryEarned == b.masteryEarned &&
             a.lastMissedMillis == b.lastMissedMillis
 
     private fun buildBaselineFromCloud(
@@ -474,7 +483,7 @@ class CloudSyncRepository(
                     restoredFromCloud = false,
                     heldCoins = profile.heldCoins,
                     heldGems = profile.heldGems,
-                    heldReason = profile.heldReason,
+                    heldReason = remote.heldReason,
                     refundDebtCoins = remote.refundDebtCoins.toInt(),
                     refundDebtGems = remote.refundDebtGems.toInt(),
                     overspendConflict = profile.pendingSpendConflict,
@@ -683,6 +692,12 @@ class CloudSyncRepository(
                 }
             }
 
+            // Missing a question again resets the notebook, but the one-time reward key
+            // survives. Keep that evidence independent of the current redemption streak.
+            val earnedMasteries = if (mistakes.isEmpty()) emptySet() else
+                localDao.getAllClaimedRewardKeysOnce().asSequence()
+                    .map { it.claimKey }.filter { it.startsWith("mastery:") }
+                    .map { it.removePrefix("mastery:") }.toSet()
             val nextMistakesMap = baseline.mistakes.toMutableMap()
             mistakes.forEach { mistake ->
                 val safeMistakeId = deterministicHashId("m", mistake.expression)
@@ -697,6 +712,8 @@ class CloudSyncRepository(
                     missCount = mistake.missCount.coerceAtLeast(0).toLong(),
                     redemptionStreak = mistake.redemptionStreak.toLong(),
                     mastered = mistake.mastered,
+                    masteryEarned = mistake.expression in earnedMasteries ||
+                        baseline.mistakes[safeMistakeId]?.masteryEarned == true,
                     lastMissedMillis = mistake.lastMissedMillis
                 )
                 val existingMistake = baseline.mistakes[safeMistakeId]
@@ -1144,6 +1161,14 @@ class CloudSyncRepository(
             } else {
                 null
             }
+            preCheckedWallet?.resolvedRewardIds?.forEach { id ->
+                val old = eventsMap[id] ?: return@forEach
+                if (old.syncStatus == "HELD" && old.direction == "EARN") {
+                    eventsMap[id] = if (id in preCheckedWallet.duplicateEventIds)
+                        old.copy(syncStatus = "DUPLICATE_IGNORED", coinsDelta = 0, gemsDelta = 0)
+                    else old.copy(syncStatus = "ACCEPTED")
+                }
+            }
             val effectiveMergedProfile = if (preCheckedWallet != null) {
                 mergedProfile.copy(
                     sparkCoins = preCheckedWallet.serverSparkCoins,
@@ -1328,9 +1353,13 @@ class CloudSyncRepository(
             var totalNewlyCredited = 0
             val refundedInResponse = mutableListOf<String>()
             val pendingProducts = mutableListOf<String>()
+            val unsettled = localDao.getAllCreditedPurchasesOnce()
+                .filter { it.purchaseState == "CHECKING" || it.purchaseState == "PENDING" }
+                .sortedByDescending { it.purchaseState == "CHECKING" }.associateBy { it.tokenHash }
 
             suspend fun callReconcileBatch(batch: List<Pair<String, String>>): Map<String, Any?> {
                 val payload = hashMapOf(
+                    "recoverHashes" to unsettled.keys.take(20),
                     "checkedHashes" to checked.toList(),
                     "purchases" to batch.map { (productId, token) ->
                         hashMapOf("productId" to productId, "purchaseToken" to token)
@@ -1370,6 +1399,21 @@ class CloudSyncRepository(
                 shouldTryPendingDrain = recordBatchResult(callReconcileBatch(emptyList()))
             }
 
+            val recovered = (response["recoveredOrders"] as? List<*>).orEmpty().mapNotNull { entry ->
+                val data = entry as? Map<*, *> ?: return@mapNotNull null
+                val hash = data["tokenHash"] as? String ?: return@mapNotNull null
+                val old = unsettled[hash] ?: return@mapNotNull null
+                if (data["productId"] != old.productId) return@mapNotNull null
+                if (data["refunded"] == true) {
+                    refundedInResponse += hash
+                    return@mapNotNull null
+                }
+                val coins = (data["coins"] as? Number)?.toInt() ?: return@mapNotNull null
+                val gems = (data["gems"] as? Number)?.toInt() ?: return@mapNotNull null
+                if (coins < 0 || gems < 0 || coins + gems <= 0) return@mapNotNull null
+                old.copy(purchaseState = "VERIFIED", coinsCredited = coins, gemsCredited = gems,
+                    verifiedAtMillis = System.currentTimeMillis())
+            }
             val distinctRefundedInResponse = refundedInResponse.distinct()
             val distinctPendingProducts = pendingProducts.distinct()
             val cloudRefunds = db.collection("users").document(uid).collection("receipts")
@@ -1403,13 +1447,13 @@ class CloudSyncRepository(
             val refundedHashes = (distinctRefundedInResponse + cloudRefunds.filter { it.getBoolean("refunded") == true }
                 .map { it.id }).distinct().filterNot { it in knownRefunds }
             val partialAdjustments = cloudRefunds.filter { it.getBoolean("refunded") != true }.mapNotNull { doc ->
-                val old = localDao.getCreditedPurchaseOnce(doc.id) ?: return@mapNotNull null
+                val old = recovered.find { it.tokenHash == doc.id } ?: localDao.getCreditedPurchaseOnce(doc.id) ?: return@mapNotNull null
                 if (old.purchaseState != "VERIFIED" || doc.id in refundedHashes) return@mapNotNull null
                 val coins = ((doc.getLong("coinsAdded") ?: 0L) - (doc.getLong("coinsRefunded") ?: 0L)).toInt().coerceAtLeast(0)
                 val gems = ((doc.getLong("gemsAdded") ?: 0L) - (doc.getLong("gemsRefunded") ?: 0L)).toInt().coerceAtLeast(0)
                 old.copy(coinsCredited = coins, gemsCredited = gems).takeIf { it != old }
             }
-            val newlyCredited = totalNewlyCredited
+            val newlyCredited = maxOf(totalNewlyCredited, recovered.size)
             val serverPurchasedCoins = (map["serverPurchasedCoins"] as? Number)?.toInt() ?: profileSnapshot.purchasedCoinsSynced
             val serverPurchasedGems = (map["serverPurchasedGems"] as? Number)?.toInt() ?: profileSnapshot.purchasedGemsSynced
             val purchaseBalanceChanged = ((map["earnedCoins"] as? Number)?.toInt() ?: 0) > profileSnapshot.earnedCoins ||
@@ -1422,10 +1466,11 @@ class CloudSyncRepository(
                 (map["pendingSpendConflict"] as? Boolean)?.let { it != profileSnapshot.pendingSpendConflict } == true
 
 
-            if (newlyCredited > 0 || purchaseBalanceChanged || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
+            if (recovered.isNotEmpty() || newlyCredited > 0 || purchaseBalanceChanged || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
                 localDao.reconcileServerWalletAtomically(
                     refundedHashes = refundedHashes,
                     partialAdjustments = partialAdjustments,
+                    recoveredOrders = recovered,
                     expectedRevision = revisionSnapshot,
                     acceptedEventIds = emptySet(),
                     heldEventIds = emptySet(),
@@ -1446,7 +1491,10 @@ class CloudSyncRepository(
 
             Result.success(
                 PlayReconcileSummary(
-                    incomplete = incomplete || response["hasMore"] == true,
+                    checkoutReady = response["checkoutReady"] == true,
+                    incomplete = incomplete || response["hasMore"] == true ||
+                        unsettled.any { (hash, row) -> row.purchaseState == "CHECKING" &&
+                            hash !in refundedHashes && recovered.none { it.tokenHash == hash } },
                     newlyCreditedCount = newlyCredited,
                     pendingProductIds = distinctPendingProducts,
                     refundedTokenHashes = refundedHashes,
@@ -1532,8 +1580,8 @@ class CloudSyncRepository(
     }
 
     private data class WalletUploadOutcome(
-        val acceptedEventIds: Set<String> = emptySet(),
-        val heldEventIds: Set<String> = emptySet(),
+        val resolvedRewardIds: Set<String> = emptySet(),
+        val duplicateEventIds: Set<String> = emptySet(),
         val serverSparkCoins: Int = 100,
         val serverSparkGems: Int = 0,
         val serverPurchasedCoins: Int = 0,
@@ -1576,8 +1624,8 @@ class CloudSyncRepository(
             if (legacy) days.add(event.epochDay)
             chunks.last().add(event)
         }
-        val allAccepted = linkedSetOf<String>()
-        val allHeld = linkedSetOf<String>()
+        val allResolved = linkedSetOf<String>()
+        val allDuplicates = linkedSetOf<String>()
         var lastMap: Map<*, *> = emptyMap<Any, Any>()
         var reconciledCleanly = true
 
@@ -1610,12 +1658,17 @@ class CloudSyncRepository(
             val held = (map["heldEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
             requireWalletAcknowledgements(chunk.map { it.eventId }, accepted, held)
             lastMap = map
-            allAccepted.addAll(accepted)
-            allHeld.addAll(held)
+            // Historical corrections are separate from the exact acknowledgements for this chunk.
+            val resolved = (map["resolvedRewardIds"] as? List<*>)?.filterIsInstance<String>().orEmpty().toSet()
+            val duplicates = (map["duplicateEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty().toSet()
+            allResolved.addAll(resolved)
+            allDuplicates.addAll(duplicates)
             if (expectedRevision != null) {
                 reconciledCleanly = localDao.reconcileServerWalletAtomically(
                     expectedRevision = expectedRevision,
                     acceptedEventIds = accepted.toSet(),
+                    resolvedRewardIds = resolved,
+                    duplicateEventIds = duplicates,
                     heldEventIds = held.toSet(),
                     serverSparkCoins = (map["sparkCoins"] as? Number)?.toInt() ?: 100,
                     serverSparkGems = (map["sparkGems"] as? Number)?.toInt() ?: 0,
@@ -1634,8 +1687,8 @@ class CloudSyncRepository(
         }
 
         return WalletUploadOutcome(
-            acceptedEventIds = allAccepted,
-            heldEventIds = allHeld,
+            resolvedRewardIds = allResolved,
+            duplicateEventIds = allDuplicates,
             serverSparkCoins = (lastMap["sparkCoins"] as? Number)?.toInt() ?: 100,
             serverSparkGems = (lastMap["sparkGems"] as? Number)?.toInt() ?: 0,
             serverPurchasedCoins = (lastMap["purchasedCoins"] as? Number)?.toInt() ?: 0,

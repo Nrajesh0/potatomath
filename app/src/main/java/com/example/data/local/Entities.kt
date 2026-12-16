@@ -219,7 +219,7 @@ data class CurrencyChangeEventEntity(
     val epochDay: Long = 0L,
     val createdAtMillis: Long = System.currentTimeMillis(),
     val metadataJson: String = "{}",
-    val syncStatus: String = "PENDING" // "PENDING", "ACCEPTED", "HELD", "REVERTED"
+    val syncStatus: String = "PENDING" // "PENDING", "ACCEPTED", "DUPLICATE_IGNORED", "HELD", "REVERTED"
 )
 
 @Entity(tableName = "claimed_reward_keys")

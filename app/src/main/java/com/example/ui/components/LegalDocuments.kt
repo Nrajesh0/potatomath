@@ -141,7 +141,7 @@ private val termsOfServiceSections = listOf(
         number = "05",
         mascotId = "mascot_bloop",
         title = "In-app purchases, refunds & chargebacks",
-        body = "Optional Gem and Coin packs are offered through Google Play Billing and are subject to Google Play’s Terms of Service and refund policies. Sign-in is required before purchasing so verified packs can be credited and restored safely. Consumable packs are delivered after server verification with Google Play. We deduct the currency from a canceled, voided or refunded pack only if it was credited. If you already spent it, spending pauses until your balance recovers. You can keep practicing and sync earned rewards to cover the difference. No new purchase is required."
+        body = "Optional Gem and Coin packs are offered through Google Play Billing and are subject to Google Play’s Terms of Service and refund policies. Sign-in is required before purchasing so verified packs can be credited and restored safely. Consumable packs are delivered after server verification with Google Play. We deduct the currency from a canceled, voided or refunded pack only if it was credited. If you already spent it, future rewards in that currency first cover the shortfall. You can keep practicing and sync earned rewards to cover the difference. No new purchase is required."
     ),
     LegalSection(
         number = "06",

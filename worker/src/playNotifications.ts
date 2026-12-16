@@ -1,0 +1,79 @@
+import { PACK_REWARDS, sha256Hex } from "./catalog";
+import { FirestoreRestClient } from "./firestoreRest";
+import { getPlayProductPurchase, reviewOrder } from "./playApi";
+
+export const PENDING_JOBS = "play_pending_jobs";
+export const PLAY_ACCOUNTS = "play_accounts";
+
+export async function playAccountId(uid: string) {
+  return "p1." + (await sha256Hex("potatomath:play:v1:" + uid)).slice(0, 60);
+}
+
+type Verify = (uid: string, productId: string, purchaseToken: string) => Promise<unknown>;
+
+export async function pollPending(db: FirestoreRestClient, verify: Verify) {
+  const jobs = await db.queryCollection(PENDING_JOBS, [
+    { field: "nextAttemptMillis", op: "LESS_THAN_OR_EQUAL", value: Date.now() }
+  ], 2);
+  for (const job of jobs) {
+    const uid = String(job.data()!.userId);
+    const pending = (await db.getDoc(`users/${uid}/pending_purchases/${job.id}`)).data();
+    if (!pending) {
+      await db.deleteDocs([job.path]);
+      continue;
+    }
+    try {
+      // Verification removes the job atomically on terminal states and reschedules pending ones.
+      await verify(uid, String(pending.productId), String(pending.purchaseToken));
+    } catch (error) {
+      await db.runTransaction(async tx => {
+        const current = (await tx.get(job.path)).data();
+        if (!current || current.nextAttemptMillis !== job.data()!.nextAttemptMillis) return;
+        const attempts = Number(current.attempts ?? 0) + 1;
+        const needsReview = reviewOrder(error, attempts);
+        console.error("Pending Play check failed", { attempts, needsReview });
+        tx.update(job.path, { attempts, needsReview,
+          nextAttemptMillis: needsReview ? Number.MAX_SAFE_INTEGER : Date.now() + 600_000 });
+      });
+    }
+  }
+}
+
+// Pull from a dedicated subscription. A notification is only a hint. Play supplies
+// the account binding and the ordinary verification transaction decides the grant.
+export async function pullPlayOrders(db: FirestoreRestClient, subscription: string,
+  packageName: string, pubsubToken: string, publisherToken: string, verify: Verify) {
+  if (!/^projects\/[\w.-]+\/subscriptions\/[\w.-]+$/.test(subscription)) throw Error("Invalid Play subscription");
+  async function post(method: string, body: object) {
+    const res = await fetch(`https://pubsub.googleapis.com/v1/${subscription}:${method}`, {
+      method: "POST", headers: { Authorization: "Bearer " + pubsubToken, "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) throw Error(`Play notification ${method} failed (${res.status})`);
+    return res;
+  }
+  const response = await post("pull", { maxMessages: 2 });
+  const batch = await response.json<{receivedMessages?: {ackId:string; message:{data:string}}[]}>();
+  const ackIds: string[] = [];
+  let deferred = false;
+  for (const {ackId, message} of batch.receivedMessages ?? []) {
+    try {
+      const event = JSON.parse(atob(message.data));
+      const order = event.oneTimeProductNotification;
+      if (event.packageName === packageName && order && Object.hasOwn(PACK_REWARDS, order.sku)) {
+        const state = await getPlayProductPurchase(publisherToken, packageName, order.sku, order.purchaseToken);
+        const id = state.obfuscatedExternalAccountId;
+        if (!id || !/^p1\.[a-f0-9]{60}$/.test(id)) throw Error("Missing Play binding");
+        const uid = (await db.getDoc(`${PLAY_ACCOUNTS}/${id}`)).data()?.userId;
+        if (typeof uid !== "string" || await playAccountId(uid) !== id) throw Error("Unknown Play account");
+        await verify(uid, order.sku, order.purchaseToken);
+      }
+      ackIds.push(ackId);
+    } catch {
+      deferred = true;
+      console.error("Play notification deferred for redelivery");
+    }
+  }
+  if (ackIds.length) await post("acknowledge", {ackIds});
+  if (!deferred) await db.setDoc("billing_jobs/play_notifications", { subscription, checkedMillis: Date.now() });
+}

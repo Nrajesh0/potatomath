@@ -473,6 +473,7 @@ data class CloudMistakeRecord(
     val missCount: Long = 1L,
     val redemptionStreak: Long = 0L,
     val mastered: Boolean = false,
+    val masteryEarned: Boolean = false,
     val lastMissedMillis: Long = 0L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
@@ -488,6 +489,7 @@ data class CloudMistakeRecord(
         "missCount" to missCount.coerceAtLeast(0L),
         "redemptionStreak" to redemptionStreak.coerceIn(0L, 10L),
         "mastered" to mastered,
+        "masteryEarned" to masteryEarned,
         "lastMissedMillis" to lastMissedMillis.coerceAtLeast(0L),
         "createdAt" to FieldValue.serverTimestamp(),
         "updatedAt" to FieldValue.serverTimestamp()
@@ -498,6 +500,7 @@ data class CloudMistakeRecord(
         "missCount" to missCount.coerceAtLeast(0L),
         "redemptionStreak" to redemptionStreak.coerceIn(0L, 10L),
         "mastered" to mastered,
+        "masteryEarned" to masteryEarned,
         "lastMissedMillis" to lastMissedMillis.coerceAtLeast(0L),
         "updatedAt" to FieldValue.serverTimestamp()
     )

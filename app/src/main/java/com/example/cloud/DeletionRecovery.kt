@@ -64,7 +64,7 @@ internal object DeletionRecovery {
         )
         DeviceSession.erase(context, uid)
         context.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE).edit()
-            .remove("cloud:$uid").remove("local:$uid").remove("time:$uid").apply()
+            .remove("cloud:$uid").remove("local:$uid").remove("time:$uid").remove("rewardNotice:$uid").apply()
         context.getSharedPreferences("deferred_saves", Context.MODE_PRIVATE).edit().remove(uid).apply()
         clear(prefs, uid)
     }

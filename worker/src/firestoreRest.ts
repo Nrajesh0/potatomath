@@ -183,9 +183,10 @@ export class FirestoreTx {
     collectionPath: string,
     filters: QueryFilter[],
     limit: number,
-    descending: string[] = []
+    descending: string[] = [],
+    afterDocumentId?: string
   ): Promise<FirestoreDocSnapshot[]> {
-    return this.client.queryCollection(collectionPath, filters, limit, this.transactionId, descending);
+    return this.client.queryCollection(collectionPath, filters, limit, this.transactionId, descending, afterDocumentId);
   }
 
   create(relPath: string, data: DocData): void {
@@ -331,7 +332,8 @@ export class FirestoreRestClient {
     filters: QueryFilter[],
     limit: number,
     transactionId?: string,
-    descending: string[] = []
+    descending: string[] = [],
+    afterDocumentId?: string
   ): Promise<FirestoreDocSnapshot[]> {
     const parts = collectionPath.replace(/^\/+/, "").split("/");
     const collectionId = parts[parts.length - 1];
@@ -350,6 +352,13 @@ export class FirestoreRestClient {
       from: [{ collectionId }],
       limit,
     };
+    if (afterDocumentId) {
+      if (descending.length || afterDocumentId.includes("/")) throw new Error("Invalid document cursor");
+      structuredQuery.orderBy = [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }];
+      structuredQuery.startAt = { before: false, values: [
+        { referenceValue: this.docResourceName(collectionPath + "/" + afterDocumentId) },
+      ] };
+    }
     if (descending.length) {
       structuredQuery.orderBy = descending.map(fieldPath => ({ field: { fieldPath }, direction: "DESCENDING" }));
     }

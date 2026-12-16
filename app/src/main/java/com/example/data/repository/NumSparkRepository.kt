@@ -93,10 +93,10 @@ class NumSparkRepository(
         )
     }
 
-    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String) {
+    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean = false) {
         if (tokenHash.isBlank()) return
         ensureInitialized()
-        dao.recordPendingPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId)
+        dao.recordPendingPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId, checking = checking)
     }
 
     suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String): Boolean {

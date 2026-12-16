@@ -2,16 +2,33 @@
 
 Keep the league off for public users during validation. Use separate test accounts and a staging database. Developer and Play apps that point at the same Firebase project and database share real accounts, balances and standings.
 
+## Wallet reward recovery
+
+Publish the Firestore rules to the configured database first, then deploy the Worker, then release Android. Older backups can omit `masteryEarned`. New Android builds write it to both regular and staged mistake records. Rolling the rules back while these builds are active can block backup writes.
+
+On a demo account, master a question, miss it again before syncing and verify the notebook still shows the miss. Sync twice and verify one 10-coin credit. Submit two copies of a daily claim with different event IDs and verify the second ledger row has zero value and status `DUPLICATE_IGNORED`. Verify a refund shortfall is still visible and that an invalid session stays held.
+
+Wallet sync examines up to 20 held events per transaction, continuing on later wallet requests. It can clear a duplicate backed by a claim and credit a previously held mastery after evidence arrives. Confirm that the active backup, ledger, claim and totals agree. Older migration rows and some older bonus rows lack the original requested amount. Leave those ambiguous totals intact. Never infer a payout from the profile’s last hold reason. New migration rows record the difference separately in `migrationAdjustedCoins` and `migrationAdjustedGems`.
+
 ## Independent launch controls
 
-Ship the updated Android code and deploy the tested Worker before enabling either control. Keep both new Firebase Remote Config booleans false by default and target only the intended test build initially. Leave the old keys off for older clients. Foreground clients refresh on start, reconnection and at 15-minute intervals. A missing, expired or failed configuration closes new starts. Remote changes take time to reach users.
+Ship the updated Android code and deploy the tested Worker before enabling either control. Keep both new Firebase Remote Config booleans false by default and target only the intended test build initially. Leave the old keys off for older clients. Foreground clients refresh on start, reconnection and about every 7½ minutes with a 15-minute expiry. A missing, expired or failed configuration closes new starts. Remote changes take time to reach users.
 
 | Feature | Enable after testing | Pause |
 | --- | --- | --- |
-| Coin and gem checkout | Activate and verify the five Play products, then enable `play_checkout_v2_enabled` for the Play package. | Set the flag false. For an urgent stop also deactivate sales in Play. Keep fulfillment, refunds and reconciliation running. |
+| Coin and gem checkout | Complete the Play recovery checks below, then target `play_checkout_v3_enabled` to the tested Play version. | Set the flag false. For an urgent stop also deactivate sales in Play. Keep fulfillment, refunds and reconciliation running. |
 | Weekly leaderboard | Set Worker `WEEKLY_LEAGUE_ENABLED` to the string `true`, verify the deployment, then enable `weekly_league_v2_enabled`. | Set the Firebase flag false and the Worker variable to `draining`. Verify the final payouts before setting the Worker to `false`. |
 
 Keep the deployed Worker setting consistent with wrangler.toml across deployments. Draining blocks new runs but accepts valid outstanding submissions and settles prizes. Emergency `false` stops all three. A second phone cannot replace an unfinished ranked sprint for its 90-second submission window. Abandoning a run may require waiting for that window to expire.
+
+## Play order recovery and release
+
+1. Keep `play_checkout_v2_enabled` and `play_checkout_v3_enabled` false by default. Deploy the Worker and its updated cron configuration together before inviting testers. Keep the verification and refund routes online during a sales pause.
+2. Use [Google Play real-time developer notifications](https://developer.android.com/google/play/billing/rtdn-reference) with one-time product events enabled for this package. Configure a dedicated [Pub/Sub pull subscription](https://docs.cloud.google.com/pubsub/docs/reference/rest/v1/projects.subscriptions/pull). Give the Worker service account subscriber access on that subscription. Set the Worker variable `PLAY_RTDN_SUBSCRIPTION` to its resource name, e.g. `projects/PROJECT_ID/subscriptions/SUBSCRIPTION_ID`. Configure dead lettering and alert on undelivered messages, repeated deferrals and dead letters. Keep the subscription isolated from unrelated consumers.
+3. Send a Play test notification and confirm acknowledgement. Check `billing_jobs/play_notifications.checkedMillis` advances. The Android client checks the Worker's readiness on reconciliation. A missing subscription or no successful pull in the last 15 minutes pauses new sales at the next check. A healthy empty pull alone cannot prove Play is publishing. Confirm with an actual license-test order before public rollout.
+4. On the corrected app, complete account sync before checkout. Reconciliation registers the account digest in `play_accounts`. Test a pending approval with the phone force-stopped, including a lost initial callback. Verify a single credit, delivery and restore after restart. Test a decline, a delayed duplicate and a lost confirmation. Unknown account bindings are deferred for investigation. Historical pending rows from before deployment enter the polling queue when next observed by reconciliation. Check for outstanding legacy orders before rollout.
+5. The payment cron runs every minute. With the subscription configured there are 12 pending sweeps, 12 notification pulls, 12 refund retry sweeps, 4 void scans and 20 delivery sweeps per hour. Each pull or pending sweep takes up to two orders. Delivery sweeps take three. The immediate purchase path runs independently. These are batch limits, not throughput guarantees. Compare peak traffic and recovery time with those limits before expanding the cohort.
+6. Monitor `play_pending_jobs`, `play_delivery_jobs`, `play_refund_retry_jobs` and the `billing_jobs/voided_play_purchases` cursor. Alert on any `needsReview`, delivery older than one hour, a growing subscription backlog or two missed void scans. Check retries against Play before changing balances. Test a multi-page backlog and a restart while paging. Confirm account deletion removes the mapping and jobs.
 
 Use Play license testers on the closed track. Verify a live localized price, one server credit, consumption and restoration on a second phone for each SKU. The Android and Worker catalogs agree on the following grants.
 

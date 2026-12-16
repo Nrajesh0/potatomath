@@ -968,8 +968,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         return newlyCreditedLocally
     }
 
-    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String) {
-        repository.recordPendingPlayPurchase(tokenHash = tokenHash, productId = productId)
+    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean) {
+        repository.recordPendingPlayPurchase(tokenHash, productId, checking)
     }
 
     suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String) {

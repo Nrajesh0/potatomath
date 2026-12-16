@@ -512,17 +512,12 @@ internal fun NumSparkApp(
     LaunchedEffect(billingManager, cloudReady) {
         if (cloudReady && !billingManager.uiState.value.isBillingReady) billingManager.start()
     }
-    LaunchedEffect(lifecycleOwner, billingManager, cloudReady, billingState.isBillingReady, cloudViewModel, pendingConflict, firstSaveChecked) {
+    val checkoutEnabled by androidx.compose.runtime.rememberUpdatedState(onlineFeatures)
+    LaunchedEffect(lifecycleOwner, billingManager, cloudReady, billingState.isBillingReady,
+        billingState.recoveryVersion, cloudViewModel, pendingConflict, firstSaveChecked) {
         if (cloudReady && billingState.isBillingReady && cloudViewModel != null && pendingConflict == null && firstSaveChecked) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-                val owned = billingManager.refreshAndGetOwnedInAppPurchases()
-                val hasPending = billingManager.uiState.value.pendingProductIds.isNotEmpty()
-                cloudViewModel.reconcilePurchasesAndRefresh(owned, force = hasPending) { summary ->
-                    billingManager.updatePendingFromReconcile(
-                        summary.pendingProductIds.toSet(),
-                        summary.refundedTokenHashes.size
-                    )
-                }
+                billingManager.recoverOrders(cloudViewModel::reconcilePurchasesAndRefresh)
             }
         }
     }
@@ -1338,6 +1333,9 @@ internal fun NumSparkApp(
                         }
 
                         composable(ROUTE_STORE) {
+                            LaunchedEffect(billingManager, remoteFlags.storeCurrencyPacksEnabled) {
+                                if (remoteFlags.storeCurrencyPacksEnabled) billingManager.refreshStore()
+                            }
                             StoreScreen(
                                 profile = profile,
                                 unlockedRewardIds = unlockedRewards,
@@ -1355,10 +1353,19 @@ internal fun NumSparkApp(
                                 isSignedIn = currentUser != null,
                                 onPurchasePack = { activity, productId ->
                                     if (onlineFeatures && remoteConfigManager.activeFlags().storeCurrencyPacksEnabled) {
-                                        billingManager.launchPurchase(activity, productId)
+                                        billingManager.launchPurchase(activity, productId) {
+                                            checkoutEnabled && remoteConfigManager.activeFlags().storeCurrencyPacksEnabled &&
+                                                navController.currentDestination?.route == ROUTE_STORE
+                                        }
                                     }
                                 },
-                                onRetryBilling = { if (cloudReady) billingManager.start() },
+                                checkoutPaused = !onlineFeatures,
+                                onRetryBilling = {
+                                    if (onlineFeatures) {
+                                        billingManager.requestRecovery()
+                                        billingManager.start()
+                                    } else retryBackup()
+                                },
                                 onDismissRefundNotice = billingManager::dismissRefundedNotice,
                                 onBack = { leaveScreen() }
                             )
@@ -1956,7 +1963,7 @@ internal fun NumSparkApp(
                     modifier = Modifier.testTag("dialog_held_currency"),
                     title = {
                         Text(
-                            text = if (refund) "Google Play refund" else "Rewards under review",
+                            text = if (refund) "Google Play refund" else "Rewards not added",
                             fontFamily = BricolageFontFamily,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -1964,14 +1971,15 @@ internal fun NumSparkApp(
                     text = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (refund) {
-                                Text("You spent some currency before the refund. Spending is paused while rewards cover the difference.")
+                                Text("You spent some currency before the refund. Rewards in that currency first cover the difference.")
                                 Text("Left to cover: ${activeHeldNotice.refundDebtCoins} coins · ${activeHeldNotice.refundDebtGems} gems",
                                     fontWeight = FontWeight.Bold)
                                 Text("Keep practicing and sync your rewards. You don’t need to buy anything.")
                             }
                             if (otherCoins > 0 || otherGems > 0) {
-                                Text("Under review: $otherCoins coins · $otherGems gems", fontWeight = FontWeight.Bold)
-                                Text("These rewards are separate from your available balance. You can keep practicing.")
+                                Text("$otherCoins coins · $otherGems gems excluded from your balance", fontWeight = FontWeight.Bold)
+                                if (!refund) Text(com.example.cloud.rewardExplanation(activeHeldNotice.reason))
+                                Text("You can keep practicing. If this looks wrong, contact support@potatomath.net.")
                             }
                         }
                     },

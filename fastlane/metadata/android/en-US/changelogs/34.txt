@@ -1,0 +1,1 @@
+Improved offline reward syncing and purchase recovery. Duplicate rewards no longer trigger review warnings, and eligible mistake mastery rewards can be recovered on sync.

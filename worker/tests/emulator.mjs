@@ -9,14 +9,14 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
 });
 const worker = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
 const actualFetch = globalThis.fetch;
-function fixture(t, uid) {
+function fixture(t, uid, play) {
   const authDeletes = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     if (url === "https://identitytoolkit.googleapis.com/v1/projects/" + project + "/accounts:delete") {
@@ -24,6 +24,7 @@ function fixture(t, uid) {
       return Response.json({});
     }
     const target = new URL(url);
+    if (play && target.origin === "https://androidpublisher.googleapis.com") return play(target);
     assert.equal(target.origin, "https://firestore.googleapis.com");
     assert.ok(target.pathname.startsWith("/v1/projects/" + project + "/"));
     return actualFetch("http://" + host + target.pathname + target.search, { ...init, redirect: "error" });
@@ -364,4 +365,61 @@ test("Three private testers keep pair history separate and cannot double-book a 
   await db.runTransaction(tx=>worker.eraseRival(tx,a));
   assert.equal((await call(c)).friends.length,1);
   assert.equal((await call(b)).friends[0].code,roster.get(c));
+});
+
+test("pending order survives app exit and returns a terminal receipt after consumption", async t => {
+  const uid = crypto.randomUUID();
+  let state = 2, consumed = 0;
+  const {db,user} = fixture(t,uid,url => {
+    if (url.pathname.endsWith(":consume")) {
+      consumed++;
+      return new Response(null,{status:204});
+    }
+    return Response.json({obfuscatedExternalAccountId:uid,purchaseState:state,consumptionState:0});
+  });
+  await db.createDoc(user,{userId:uid,sparkCoins:100});
+  const env = {PLAY_PACKAGE_NAME:"com.byrj.potato"};
+  const getToken = async () => "test";
+  const verify = (owner, productId, purchaseToken) =>
+    worker.handleVerifyPlayPurchase(env,db,getToken,owner,{productId,purchaseToken});
+  const {tokenHash} = await verify(uid,"pack_gems_starter",crypto.randomUUID());
+  const path = "play_pending_jobs/"+tokenHash;
+  await db.updateDoc(path,{nextAttemptMillis:0});
+  state = 0;
+  await worker.pollPending(db,verify);
+  await worker.pollPending(db,verify);
+  assert.equal(consumed,1);
+  assert.equal((await db.getDoc(path)).exists,false);
+  const response = await worker.handleReconcilePlayPurchases(env,db,getToken,uid,{recoverHashes:[tokenHash]});
+  assert.equal(response.recoveredOrders[0].gems,80);
+  assert.equal(response.serverSparkGems,80);
+  assert.equal((await db.getDoc(user+"/pending_purchases/"+tokenHash)).exists,false);
+});
+
+test("wallet recovery pages past unrelated holds and pays delayed mastery once", async t => {
+  const uid = crypto.randomUUID();
+  const {db,user} = fixture(t, uid);
+  await db.createDoc(user, {userId:uid, syncVersion:1, sparkCoins:100, heldCoins:20});
+  await Promise.all(Array.from({length:20}, (_, i) => db.createDoc(
+    user + "/currency_events/earlier_" + i, {userId:uid, direction:"EARN", syncStatus:"HELD",
+      coinsDelta:1, gemsDelta:0, heldReason:"Unrelated validation error."})));
+  const now = Date.now();
+  const expression = "6 + 9";
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(expression));
+  const hash = Buffer.from(digest).toString("hex").slice(0,24);
+  const event = {eventId:"mastery_original", sourceType:"MISTAKE_MASTERY", sourceId:expression,
+    direction:"EARN", coinsDelta:10, gemsDelta:0, epochDay:Math.floor(now / 86400000), createdAtMillis:now};
+  const sync = (...events) => worker.handleSyncCloudWallet(db,uid,{backupVersion:1,events});
+  assert.equal((await sync(event)).heldCoins,30);
+  await db.createDoc(user + "/mistakes/m_" + hash,{expression,mastered:false,masteryEarned:true});
+  const repaired = await sync();
+  assert.deepEqual(repaired.resolvedRewardIds, [event.eventId]);
+  assert.deepEqual(repaired.acceptedEventIds, []);
+  assert.equal(repaired.heldCoins,20);
+  assert.equal(repaired.sparkCoins,110);
+  const retry = await sync(event,{...event,eventId:"mastery_repeated"});
+  assert.equal(retry.sparkCoins,110);
+  assert.equal(retry.heldCoins,20);
+  assert.deepEqual(retry.duplicateEventIds,["mastery_repeated"]);
+  assert.equal((await db.getDoc(user + "/currency_events/mastery_original")).data().syncStatus,"ACCEPTED");
 });

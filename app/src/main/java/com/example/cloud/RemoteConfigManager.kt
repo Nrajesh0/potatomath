@@ -30,7 +30,7 @@ data class RemoteFeatureFlags(
 )
 
 // Versioned controls leave older clients on their existing preview defaults.
-private const val CHECKOUT_KEY = "play_checkout_v2_enabled"
+private const val CHECKOUT_KEY = "play_checkout_v3_enabled"
 private const val POTATO_KEY = "potato_league_v3_enabled"
 private const val LEAGUE_KEY = "weekly_league_v2_enabled"
 internal const val FLAG_REFRESH_MS = 15 * 60 * 1000L

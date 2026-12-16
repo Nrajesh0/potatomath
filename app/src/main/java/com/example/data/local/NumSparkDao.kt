@@ -229,11 +229,14 @@ interface NumSparkDao {
     suspend fun recordPendingPlayPurchaseAtomically(
         tokenHash: String,
         productId: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        checking: Boolean = false
     ) {
         if (tokenHash.isBlank()) return
         val existing = getCreditedPurchaseOnce(tokenHash)
-        if (existing == null) {
+        if (checking && existing?.purchaseState == "PENDING") {
+            upsertCreditedPurchase(existing.copy(purchaseState = "CHECKING"))
+        } else if (existing == null) {
             insertCreditedPurchase(
                 CreditedPurchaseEntity(
                     tokenHash = tokenHash,
@@ -241,7 +244,7 @@ interface NumSparkDao {
                     coinsCredited = 0,
                     gemsCredited = 0,
                     creditedAtMillis = nowMillis,
-                    purchaseState = "PENDING"
+                    purchaseState = if (checking) "CHECKING" else "PENDING"
                 )
             )
         }
@@ -256,7 +259,7 @@ interface NumSparkDao {
         serverPurchasedGems: Int
     ): Boolean {
         val existing = getCreditedPurchaseOnce(purchase.tokenHash)
-        if (existing != null && existing.purchaseState != "PENDING") {
+        if (existing != null && existing.purchaseState !in setOf("PENDING", "CHECKING")) {
             return false
         }
         val now = System.currentTimeMillis()
@@ -379,11 +382,19 @@ interface NumSparkDao {
         serverHeldReason: String,
         hasOverspendConflict: Boolean,
         refundedHashes: List<String> = emptyList(),
-        partialAdjustments: List<CreditedPurchaseEntity> = emptyList()
+        partialAdjustments: List<CreditedPurchaseEntity> = emptyList(),
+        recoveredOrders: List<CreditedPurchaseEntity> = emptyList(),
+        resolvedRewardIds: Set<String> = emptySet(),
+        duplicateEventIds: Set<String> = emptySet()
     ): Boolean {
         val initialProfile = getProfileOnce() ?: return false
         val hadNoConcurrentLocalEdit = initialProfile.localRevision == expectedRevision
         refundedHashes.forEach { applyRefundedPlayPurchaseAtomically(it, "") }
+        recoveredOrders.forEach { row ->
+            val old = getCreditedPurchaseOnce(row.tokenHash)
+            if (old?.purchaseState in setOf("CHECKING", "PENDING") && old?.productId == row.productId &&
+                row.purchaseState == "VERIFIED") upsertCreditedPurchase(row)
+        }
         partialAdjustments.forEach { row ->
             val old = getCreditedPurchaseOnce(row.tokenHash)
             if (old?.purchaseState == "VERIFIED" && old.productId == row.productId) {
@@ -397,6 +408,11 @@ interface NumSparkDao {
         val updatedEvents = mutableListOf<CurrencyChangeEventEntity>()
         allEvents.forEach { ev ->
             when {
+                ev.eventId in duplicateEventIds && (ev.eventId in acceptedEventIds ||
+                    (ev.syncStatus == "HELD" && ev.eventId in resolvedRewardIds)) ->
+                    updatedEvents.add(ev.copy(syncStatus = "DUPLICATE_IGNORED", coinsDelta = 0, gemsDelta = 0))
+                ev.syncStatus == "HELD" && ev.eventId in resolvedRewardIds && ev.direction == "EARN" ->
+                    updatedEvents.add(ev.copy(syncStatus = "ACCEPTED"))
                 ev.eventId in acceptedEventIds && ev.syncStatus != "ACCEPTED" ->
                     updatedEvents.add(ev.copy(syncStatus = "ACCEPTED"))
                 ev.eventId in heldEventIds && ev.syncStatus != "HELD" ->

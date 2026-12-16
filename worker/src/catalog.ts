@@ -901,10 +901,13 @@ export function validateActivity(
               : `exam_replay:${ev.sourceId}:${ev.epochDay}`
           )
         : reject("The exam lesson is incomplete.");
-    case "MISTAKE_MASTERY":
-      return ev.sourceIdHash && evidence.get(`mistakes/m_${ev.sourceIdHash.slice(0, 24)}`)?.mastered === true
+    case "MISTAKE_MASTERY": {
+      const mistake = ev.sourceIdHash && evidence.get(`mistakes/m_${ev.sourceIdHash.slice(0, 24)}`);
+      return mistake && (mistake.mastered === true ||
+        (mistake.masteryEarned === true && mistake.expression === ev.sourceId))
         ? claim(`mastery:${ev.sourceIdHash}`)
         : reject("Mistake mastery did not match the backed-up record.");
+    }
     case "TRAINING_BONUS": {
       const solvedCount = Number(ev.metadata.solvedCount);
       const stepBit = Number(ev.metadata.workoutStepBit ?? 0);

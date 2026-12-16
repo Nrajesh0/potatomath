@@ -404,6 +404,8 @@ test("Owner missions, op_stats, memory_facts, and mistakes subcollections work; 
 
   const deletedMistake = aliceDb.doc(`users/${ALICE_UID}/mistakes/m_abc123`);
   await assertSucceeds(deletedMistake.update({missCount: 0, lastWrongAnswer: "", updatedAt: ts}));
+  await assertSucceeds(deletedMistake.update({masteryEarned: true, mastered: false, updatedAt: ts}));
+  await assertFails(deletedMistake.update({masteryEarned: "yes", updatedAt: ts}));
   await assertFails(deletedMistake.update({missCount: -1, updatedAt: ts}));
 
   // Seed server-only collections

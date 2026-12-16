@@ -54,6 +54,7 @@ class StoreAndStreakUiTest {
                 displayName = "Alex", onboardingCompleted = true,
                 soundEnabled = false, musicEnabled = false, mascotVoicesEnabled = false,
                 frostPromoPopupShownCount = 3, frostThemeTourCompleted = true,
+                aureliaPromoPopupShownCount = com.example.data.model.GameCatalog.AURELIA_PROMO_MAX_POPUPS,
                 lastPlayedEpochDay = repo.currentEpochDay()
             ))
         }
@@ -349,7 +350,7 @@ class StoreAndStreakUiTest {
         val buyTag = "store_buy_pack_$productId"
         val signedIn = mutableStateOf(true)
         val flags = mutableStateOf(RemoteFeatureFlags(storeCurrencyPacksEnabled = true))
-        val billing = mutableStateOf(BillingUiState(isBillingReady = true, offers = mapOf(
+        val billing = mutableStateOf(BillingUiState(isBillingReady = true, ordersUnavailable = false, offers = mapOf(
             productId to StoreProductOffer(productId, "₹99.00", true)
         )))
         var clicked: String? = null
@@ -384,7 +385,13 @@ class StoreAndStreakUiTest {
             assertEquals(1, retries)
             list.performScrollToNode(hasTestTag(buyTag))
             compose.onNodeWithTag(buyTag).assertTextContains("Unavailable").assertIsNotEnabled()
-            compose.runOnIdle { flags.value = RemoteFeatureFlags(storeCurrencyPacksEnabled = false) }
+            compose.runOnIdle {
+                signedIn.value = true
+                flags.value = RemoteFeatureFlags(storeCurrencyPacksEnabled = false)
+            }
+            list.performScrollToNode(hasTestTag("store_retry_billing"))
+            compose.onNodeWithTag("store_retry_billing").performClick()
+            assertEquals(2, retries)
             list.performScrollToNode(hasTestTag("store_packs_coming_soon_card"))
             compose.onNodeWithTag(buyTag).assertDoesNotExist()
         }

@@ -379,6 +379,54 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun historicalRewardCorrectionsDoNotAcknowledgeUnsentEarnings() = runBlocking {
+        val dao = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        dao.upsertProfile(UserProfileEntity(ownerUid = "alice"))
+        val mastery = com.example.data.local.CurrencyChangeEventEntity(
+            "mastered", "EARN", "MISTAKE_MASTERY", "2 + 3", coinsDelta = 10, syncStatus = "HELD"
+        )
+        dao.upsertCurrencyEvents(listOf(mastery, mastery.copy(eventId = "duplicate"),
+            mastery.copy(eventId = "new", syncStatus = "PENDING")))
+        dao.reconcileServerWalletAtomically(
+            dao.getProfileOnce()!!.localRevision, emptySet(), emptySet(), 110, 0, 0, 0,
+            10, 0, 0, 0, 0, 0, "", false,
+            resolvedRewardIds = setOf("mastered", "duplicate", "new"), duplicateEventIds = setOf("duplicate")
+        )
+        val rows = dao.getAllCurrencyEventsOnce().associateBy { it.eventId }
+        assertEquals("ACCEPTED", rows.getValue("mastered").syncStatus)
+        assertEquals("DUPLICATE_IGNORED", rows.getValue("duplicate").syncStatus)
+        assertEquals(0, rows.getValue("duplicate").coinsDelta)
+        assertEquals("PENDING", rows.getValue("new").syncStatus)
+        assertEquals(120, dao.getProfileOnce()!!.sparkCoins)
+    }
+
+    @Test
+    fun consumedBeforeReplyRecoversOnceAfterRestart() = runBlocking {
+        val sku = "pack_gems_starter"
+        val first = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        first.upsertProfile(UserProfileEntity(ownerUid = "alice"))
+        first.recordPendingPlayPurchaseAtomically("order", sku)
+        first.recordPendingPlayPurchaseAtomically("order", sku, checking = true)
+        first.recordPendingPlayPurchaseAtomically("order", sku)
+        NumSparkDatabase.clearCachedInstancesForTests()
+        val dao = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        val pending = dao.getCreditedPurchaseOnce("order")!!
+        assertEquals("CHECKING", pending.purchaseState)
+        assertEquals(0, dao.getProfileOnce()!!.sparkGems)
+        val verified = pending.copy(purchaseState = "VERIFIED", gemsCredited = 80)
+        repeat(2) {
+            dao.reconcileServerWalletAtomically(
+                dao.getProfileOnce()!!.localRevision, emptySet(), emptySet(), 100, 80, 0, 80,
+                0, 0, 0, 0, 0, 0, "", false, recoveredOrders = listOf(verified)
+            )
+        }
+        assertFalse(dao.applyVerifiedPlayPurchaseAtomically(verified,100,80,0,80))
+        assertEquals(80, dao.getProfileOnce()!!.sparkGems)
+        assertEquals("VERIFIED", dao.getCreditedPurchaseOnce("order")!!.purchaseState)
+        assertEquals(null, NumSparkDatabase.forAccount(context, "bob").numSparkDao().getCreditedPurchaseOnce("order"))
+    }
+
+    @Test
     fun receiptAdjustmentCannotIncreaseAPartialRefundOrReviveAFullyRefundedReceipt() = runBlocking {
         val dao = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
         val initial = com.example.data.local.CreditedPurchaseEntity("token","pack_gems_starter",0,240)

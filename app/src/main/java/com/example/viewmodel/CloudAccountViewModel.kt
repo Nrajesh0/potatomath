@@ -3,6 +3,7 @@ package com.example.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cloud.AccountRequests
+import com.example.cloud.acknowledgement
 import com.example.cloud.CloudConflictSnapshot
 import com.example.cloud.CloudRestoreStrategy
 import com.example.cloud.CloudSyncRepository
@@ -101,10 +102,8 @@ class CloudAccountViewModel(
     }
 
     private var initialCheckDone = false
-    private var purchaseReconcileJob: Job? = null
     private var activeSyncJob: Job? = null
     private var lastEmailReloadAtMs = 0L
-    private var lastPurchaseReconcileAtMs = 0L
 
     fun standings(division: String?) =
         leaderboardRepository.standings(division)
@@ -330,37 +329,16 @@ class CloudAccountViewModel(
         }
     }
 
-    fun reconcilePurchasesAndRefresh(
-        activePlayPurchases: List<Pair<String, String>>,
-        force: Boolean = true,
-        onReconciled: (PlayReconcileSummary) -> Unit = {}
-    ) {
-        if (_isDeletingAccount.value || purchaseReconcileJob?.isActive == true) return
-        val nowMs = System.nanoTime() / 1_000_000L
-        if (
-            !force &&
-            activePlayPurchases.isEmpty() &&
-            lastPurchaseReconcileAtMs > 0L &&
-            (nowMs - lastPurchaseReconcileAtMs) < 15 * 60_000L
-        ) {
-            return
-        }
-        purchaseReconcileJob = viewModelScope.launch {
-            AccountRequests.serial { syncRepository.reconcilePlayPurchases(activePlayPurchases) }
-                .onSuccess { summary ->
-                    if (summary.incomplete) {
-                        _syncMessage.value = "Some purchases still need checking. Reopen the app online. Please don’t buy again."
-                    } else {
-                        lastPurchaseReconcileAtMs = System.nanoTime() / 1_000_000L
-                    }
-                    showHold(summary.heldCoins, summary.heldGems, summary.heldReason, summary.refundDebtCoins, summary.refundDebtGems)
-                    onReconciled(summary)
-                }.onFailure { error ->
-                    if (error is CancellationException) throw error
-                    if (activePlayPurchases.isNotEmpty()) {
-                        _syncMessage.value = "Couldn’t check your purchases. Reopen the app online. Please don’t buy again."
-                    }
-                }
+    suspend fun reconcilePurchasesAndRefresh(
+        activePlayPurchases: List<Pair<String, String>>
+    ): PlayReconcileSummary? {
+        if (_isDeletingAccount.value) return null
+        return AccountRequests.serial {
+            if (_isDeletingAccount.value) return@serial null
+            syncRepository.reconcilePlayPurchases(activePlayPurchases).getOrThrow()
+        }?.also { summary ->
+            showHold(summary.heldCoins, summary.heldGems, summary.heldReason,
+                summary.refundDebtCoins, summary.refundDebtGems)
         }
     }
 
@@ -407,7 +385,6 @@ class CloudAccountViewModel(
             pendingDeleteEraseLocal = eraseLocalData
             pendingDeleteOverwriteGuest = overwriteExistingGuest
             activeSyncJob?.cancel()
-            purchaseReconcileJob?.cancel()
             _isSyncing.value = true
             val res = AccountRequests.serial {
                 syncRepository.deleteCloudAccountAndData(eraseLocalData, overwriteExistingGuest)
@@ -460,11 +437,16 @@ class CloudAccountViewModel(
         val notice = if (coins == 0 && gems == 0) null
             else HeldCurrencyNotice(coins, gems, reason, debtCoins, debtGems)
         if (notice != dismissedHold) dismissedHold = null
-        _heldCurrencyNotice.value = notice?.takeUnless { it == dismissedHold }
+        val saved = syncRepository.rewardAcknowledgement
+        val key = notice?.acknowledgement()
+        if (saved != null && key != saved) syncRepository.rewardAcknowledgement = null
+        _heldCurrencyNotice.value = notice?.takeUnless { it == dismissedHold || (key != null && key == saved) }
     }
 
     fun dismissHeldCurrencyNotice() {
-        dismissedHold = _heldCurrencyNotice.value
+        val notice = _heldCurrencyNotice.value ?: return
+        dismissedHold = notice
+        syncRepository.rewardAcknowledgement = notice.acknowledgement()
         _heldCurrencyNotice.value = null
     }
 

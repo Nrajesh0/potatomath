@@ -17,6 +17,7 @@ await esbuild.build({
     path.join(__dirname, "../src/potatoLeague.ts"),
     path.join(__dirname, "../src/firestoreRest.ts"),
     path.join(__dirname, "../src/playDelivery.ts"),
+    path.join(__dirname, "../src/playNotifications.ts"),
   ],
   outdir: outDir,
   bundle: true,
@@ -29,6 +30,7 @@ const workerMod = await import(path.join(outDir, "index.js"));
 const catalog = await import(path.join(outDir, "catalog.js"));
 const firestoreMod = await import(path.join(outDir, "firestoreRest.js"));
 const delivery = await import(path.join(outDir, "playDelivery.js"));
+const notices = await import(path.join(outDir, "playNotifications.js"));
 
 test.after(() => {
   rmSync(outDir, { recursive: true, force: true });
@@ -1081,8 +1083,10 @@ test("Phase A hardening blocks training/replay farming, non-canonical milestone 
     ],
   });
 
-  assert.deepEqual(res.acceptedEventIds, ["ev_train_ok", "ev_exam_1"]);
-  assert.deepEqual(res.heldEventIds.sort(), ["ev_exam_2", "ev_ms_bad", "ev_sess_bad_mascot", "ev_train_exceed_total", "ev_train_over"].sort());
+  assert.deepEqual(res.acceptedEventIds, ["ev_train_ok", "ev_exam_1", "ev_exam_2"]);
+  assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").syncStatus, "DUPLICATE_IGNORED");
+  assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").coinsDelta, 0);
+  assert.deepEqual(res.heldEventIds.sort(), ["ev_ms_bad", "ev_sess_bad_mascot", "ev_train_exceed_total", "ev_train_over"].sort());
 });
 
 test("expired Play page restarts the same window without advancing the watermark", async t => {
@@ -1841,4 +1845,234 @@ test("Rivals session transfer stops the round without rewards",async t=>{
   assert.equal(result.transferred,true);
   assert.equal(result.reason,"left");
   assert.equal(result.questions,undefined);
+});
+
+test("a pending payment settles while the app is closed and a lost reply restores just its owner", async t => {
+  const db = memoryFirestore({"users/alice":{}, "users/bob":{}});
+  let state = 2;
+  t.mock.method(globalThis,"fetch",async () => playResponse(state));
+  const {tokenHash} = await verifySample(db);
+  const job = "play_pending_jobs/" + tokenHash;
+  assert.equal(db.docs.get("users/alice").purchasedGems, undefined);
+  db.docs.get(job).nextAttemptMillis = 0;
+  const verify = (uid, id, token) => verifySample(db, token, uid, id);
+  await notices.pollPending(db, verify);
+  assert.ok(db.docs.get(job).nextAttemptMillis > Date.now());
+  db.docs.get(job).nextAttemptMillis = 0;
+  state = 0;
+  await notices.pollPending(db, verify);
+  assert(!db.docs.has(job));
+  assert.equal(db.docs.get("users/alice").purchasedGems,80);
+  const recover = uid => workerMod.handleReconcilePlayPurchases(playEnv, db, async()=>"test", uid,
+    {recoverHashes:[tokenHash], purchases:[]});
+  assert.deepEqual((await recover("bob")).recoveredOrders,[]);
+  const result = await recover("alice");
+  assert.deepEqual(result.recoveredOrders,[{tokenHash, productId:"pack_gems_starter", refunded:false, coins:0, gems:80}]);
+  assert.equal(result.serverSparkGems,80);
+});
+
+test("a failed pending check retries and cancellation removes the job without granting", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  let state = 2;
+  t.mock.method(globalThis,"fetch",async () => playResponse(state));
+  const {tokenHash} = await verifySample(db);
+  const job = "play_pending_jobs/" + tokenHash;
+  db.docs.get(job).nextAttemptMillis = 0;
+  await notices.pollPending(db, async () => {throw Error("offline")});
+  assert.equal(db.docs.get(job).attempts,1);
+  db.docs.get(job).nextAttemptMillis = 0;
+  state = 1;
+  await notices.pollPending(db, (uid,id,token) => verifySample(db,token,uid,id));
+  assert(!db.docs.has(job));
+  assert.equal(db.docs.get("play_purchase_tokens/"+tokenHash).refunded,true);
+  assert.equal(db.docs.get("users/alice").purchasedGems ?? 0,0);
+});
+
+test("Play notifications recover a missing upload, deduplicate and defer unbound orders", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{});
+  const account = await notices.playAccountId("alice");
+  const receivedMessages = ["known","unknown"].map(ackId => ({ackId, message:{data:btoa(JSON.stringify({
+    packageName:playEnv.PLAY_PACKAGE_NAME,oneTimeProductNotification:{sku:"pack_gems_starter",purchaseToken:ackId}
+  }))}}));
+  let acknowledgements=0;
+  t.mock.method(globalThis,"fetch",async (url,init) => {
+    if(url.endsWith(":pull")) return Response.json({receivedMessages});
+    if(url.endsWith(":acknowledge")) {
+      assert.deepEqual(JSON.parse(init.body).ackIds,["known"]);
+      assert.equal(db.docs.get("users/alice").sparkGems,80);
+      acknowledgements++;
+      return Response.json({});
+    }
+    return playResponse(0,{obfuscatedExternalAccountId:url.endsWith("/known")?account:undefined});
+  });
+  for (let i=0;i<2;i++) await notices.pullPlayOrders(db,"projects/demo/subscriptions/play",
+    playEnv.PLAY_PACKAGE_NAME,"test","test",(uid,id,token)=>verifySample(db,token,uid,id));
+  assert.equal(acknowledgements,2);
+  assert.equal(db.docs.get("users/alice").purchasedGems,80);
+});
+
+test("cold-start refund scan resumes its original page on the next quarter hour", async t => {
+  const now = Date.now();
+  const start = now - 29 * 86400000 - 900000;
+  const path = "billing_jobs/voided_play_purchases";
+  const db = memoryFirestore({[path]:{pendingStartMillis:start,pendingThroughMillis:now-900000,
+    pendingPageToken:"next",throughMillis:start}});
+  t.mock.method(globalThis,"fetch",async url=>{
+    assert.equal(new URL(url).searchParams.get("token"),"next");
+    assert.equal(new URL(url).searchParams.get("startTime"),String(start));
+    return Response.json({});
+  });
+  await workerMod.runReconcileVoidedPlayPurchases(playEnv,db,async()=>"test");
+  assert.equal(db.docs.get(path).throughMillis,now-900000);
+});
+
+test("new checkout requires a recent successful pull on the configured subscription", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  const sub = "projects/demo/subscriptions/play";
+  const env = {...playEnv, PLAY_RTDN_SUBSCRIPTION:sub};
+  const reconcile = () => workerMod.handleReconcilePlayPurchases(env,db,async()=>"test","alice",{});
+  assert.equal((await reconcile()).checkoutReady,false);
+  t.mock.method(globalThis,"fetch",async () => Response.json({}));
+  await notices.pullPlayOrders(db,sub,env.PLAY_PACKAGE_NAME,"test","test",verifySample);
+  assert.equal((await reconcile()).checkoutReady,true);
+  db.docs.get("billing_jobs/play_notifications").checkedMillis -= 16 * 60_000;
+  assert.equal((await reconcile()).checkoutReady,false);
+});
+
+function rewardFixture(profile = {}) {
+  const now = Date.now();
+  const day = Math.floor(now / 86400000);
+  const db = memoryFirestore({"users/alice": {sparkCoins: 100, lastMascotGiftDay: day, ...profile}});
+  const sync = (...events) => workerMod.handleSyncCloudWallet(db, "alice", {events});
+  const gift = {eventId:"highfive_1", direction:"EARN", sourceType:"HIGH_FIVE", sourceId:"",
+    coinsDelta:20, gemsDelta:0, epochDay:day, createdAtMillis:now, metadataJson:"{}"};
+  return {db, sync, gift, day};
+}
+
+test("separate copies and network retries acknowledge one high five without another payout or hold", async () => {
+  const {db, sync, gift} = rewardFixture();
+  const duplicate = {...gift, eventId:"highfive_2"};
+  for (const events of [[gift, duplicate], [duplicate], [{...gift, eventId:"highfive_3"}], []]) {
+    const res = await sync(...events);
+    assert.equal(res.sparkCoins, 120);
+    assert.equal(res.heldCoins, 0);
+    assert.deepEqual(res.acceptedEventIds, events.map(e => e.eventId));
+    assert.deepEqual(res.heldEventIds, []);
+  }
+  assert.equal(db.docs.get("users/alice/currency_events/highfive_2").coinsDelta, 0);
+  assert.equal(db.docs.get("users/alice").offlineTransferCoins, 20);
+});
+
+test("a level with an already credited gem bonus still pays the level coins once", async () => {
+  const {gift} = rewardFixture({xp:1000});
+  const bonus = {...gift, eventId:"gem_5", sourceType:"LEVEL_UP_BONUS", sourceId:"5", coinsDelta:0, gemsDelta:10};
+  const level = {...bonus, eventId:"level_5", sourceType:"LEVEL_UP", coinsDelta:50};
+  for (const events of [[bonus,level],[level,bonus]]) {
+    const run = rewardFixture({xp:1000});
+    const result = await run.sync(...events);
+    assert.equal(result.sparkCoins,150);
+    assert.equal(result.sparkGems,10);
+    assert.equal(result.heldGems,0);
+  }
+});
+
+test("migration adjustments are recorded separately and still respect the daily transfer ceiling", async () => {
+  const {db, sync, gift, day} = rewardFixture({totalSolved:10,xp:100});
+  const legacy = {...gift,eventId:"wallet_legacy_v21",sourceType:"LEGACY_BALANCE",sourceId:"v21",coinsDelta:500,gemsDelta:15};
+  const result = await sync(legacy);
+  assert.equal(result.sparkCoins,510);
+  assert.equal(result.sparkGems,1);
+  assert.equal(result.heldCoins + result.heldGems,0);
+  const row = db.docs.get("users/alice/currency_events/wallet_legacy_v21");
+  assert.equal(row.migrationAdjustedCoins,90);
+  assert.equal(row.migrationAdjustedGems,14);
+  assert.equal((await sync(legacy)).sparkCoins,510);
+  const capped = rewardFixture({totalSolved:10,xp:100,offlineTransferDay:day,offlineTransferCoins:49990});
+  const limited = await capped.sync(legacy);
+  assert.equal(limited.heldCoins,400);
+  assert.equal(limited.sparkCoins,110);
+  assert.match(limited.heldReason,/daily cloud transfer limit/);
+});
+
+test("prior mastery survives a new miss, while missing or mismatched evidence stays held", async () => {
+  const expression = "6 + 7";
+  const id = (await catalog.sha256Hex(expression)).slice(0,24);
+  const {db,sync,gift} = rewardFixture({backupSnapshotId:"active"});
+  const path = "users/alice/backup_snapshots/active/mistakes/m_" + id;
+  const event = {...gift,eventId:"mastery_1",sourceType:"MISTAKE_MASTERY",sourceId:expression,coinsDelta:10};
+  db.docs.set(path,{expression:"different",masteryEarned:true,mastered:false});
+  assert.equal((await sync(event)).heldCoins,10);
+  db.docs.set(path,{expression,mastered:false});
+  assert.equal((await sync()).heldCoins,10);
+  db.docs.set(path,{expression,mastered:false,masteryEarned:true});
+  const recovered = await sync(event, {...event,eventId:"mastery_2"});
+  assert.deepEqual(recovered.resolvedRewardIds,["mastery_1"]);
+  assert.deepEqual(recovered.duplicateEventIds,["mastery_2"]);
+  assert.equal(recovered.heldCoins,0);
+  assert.equal(recovered.sparkCoins,110);
+  assert.deepEqual(recovered.acceptedEventIds,["mastery_1","mastery_2"]);
+  assert.equal((await sync()).sparkCoins,110);
+  const fresh = rewardFixture({backupSnapshotId:"active"});
+  fresh.db.docs.set(path, db.docs.get(path));
+  assert.equal((await fresh.sync(event)).sparkCoins,110);
+});
+
+test("recovery requires proof, respects transfer limits and commits once after an interruption", async () => {
+  const {db,sync,gift,day} = rewardFixture();
+  const expression = "2 + 8";
+  const id = (await catalog.sha256Hex(expression)).slice(0,24);
+  const event = {...gift,eventId:"mastery_3",sourceType:"MISTAKE_MASTERY",sourceId:expression,coinsDelta:10};
+  await sync(event);
+  db.docs.set("users/alice/mistakes/m_"+id,{expression,mastered:true});
+  Object.assign(db.docs.get("users/alice"),{offlineTransferDay:day,offlineTransferCoins:49995});
+  assert.equal((await sync()).heldCoins,10);
+  db.docs.get("users/alice").offlineTransferDay = day-1;
+  // The rate-limit transaction commits first. Interrupt only the ledger transaction.
+  const transact = db.runTransaction.bind(db);
+  db.runTransaction = callback => transact(async tx => {
+    const reply = await callback(tx);
+    if (reply?.resolvedRewardIds?.includes(event.eventId)) db.failBeforeCommit = true;
+    return reply;
+  });
+  await assert.rejects(sync(),/interrupted/);
+  db.runTransaction = transact;
+  assert.equal(db.docs.get("users/alice").heldCoins,10);
+  assert.equal((await sync()).sparkCoins,110);
+  assert.equal((await sync()).sparkCoins,110);
+  assert.equal(db.docs.get("users/alice").offlineTransferCoins,10);
+});
+
+test("old duplicates clear only with a paid claim and leave unrelated holds and refund debt intact", async () => {
+  const reason = "Duplicate reward claim blocked (HIGH_FIVE).";
+  const {db,sync,gift,day} = rewardFixture({heldCoins:37,heldGems:3,heldReason:reason,spentCoins:110,refundDebtCoins:10});
+  const key = "high_five:"+day;
+  const path = "users/alice/currency_events/highfive_1";
+  db.docs.set(path,{...gift, userId:"alice",syncStatus:"HELD",claimKey:key,serverCoinsDelta:0,serverGemsDelta:0,heldReason:reason});
+  assert.equal((await sync()).heldCoins,37);
+  db.docs.set("users/alice/claimed_rewards/"+key,{userId:"alice",claimKey:key,eventId:"paid_before"});
+  for (const events of [[],[gift],[]]) {
+    const reply = await sync(...events);
+    assert.equal(reply.heldCoins,17);
+    assert.equal(reply.heldGems,3);
+    assert.equal(reply.refundDebtCoins,10);
+    assert.equal(reply.sparkCoins,0);
+    assert.equal(reply.earnedCoins,0);
+  }
+  assert.equal(db.docs.get(path).syncStatus,"DUPLICATE_IGNORED");
+});
+
+test("invalid mastery amounts and unattributed legacy holds cannot be released by a matching last reason", async () => {
+  const reason = "Adjusted offline reward (LEGACY_BALANCE) to match official values.";
+  const {db,sync,gift} = rewardFixture({heldCoins:90,heldReason:reason});
+  assert.equal((await sync()).heldCoins,90);
+  const sourceId = "3 + 4";
+  const id = (await catalog.sha256Hex(sourceId)).slice(0,24);
+  const event = {...gift,eventId:"mastery_wrong",sourceType:"MISTAKE_MASTERY",sourceId,coinsDelta:500};
+  assert.equal((await sync(event)).heldCoins,590);
+  db.docs.set("users/alice/mistakes/m_"+id,{expression:sourceId,mastered:true});
+  const reply = await sync();
+  assert.equal(reply.heldCoins,590);
+  assert.equal(reply.sparkCoins,100);
+  assert.deepEqual(reply.resolvedRewardIds,[]);
 });

@@ -107,6 +107,7 @@ fun StoreScreen(
     billingState: BillingUiState = BillingUiState(),
     remoteFlags: RemoteFeatureFlags = RemoteFeatureFlags(),
     isSignedIn: Boolean = false,
+    checkoutPaused: Boolean = false,
     onPurchasePack: (android.app.Activity?, String) -> Unit = { _, _ -> },
     onRetryBilling: () -> Unit = {},
     onDismissRefundNotice: () -> Unit = {},
@@ -503,7 +504,12 @@ fun StoreScreen(
                 SectionHeader(
                     title = "Gem & Coin Packs",
                     subtitle = when {
-                        !remoteFlags.storeCurrencyPacksEnabled -> "Starter bundles & currency packs launching soon"
+                        checkoutPaused && !isSignedIn -> "Sign in to check purchases and pack availability."
+                        checkoutPaused -> "Connect and finish account sync to check purchases."
+                        billingState.checkingOrders -> "Checking Google Play orders and your balance…"
+                        isSignedIn && billingState.ordersUnavailable -> "Order check incomplete. Retry before buying again."
+                        !remoteFlags.storeCurrencyPacksEnabled -> "New pack purchases are closed."
+                        billingState.checkoutPaused -> "New purchases are paused. You can still recover existing orders."
                         isLoadingPrices -> "Loading prices from Google Play…"
                         billingState.ordersUnavailable -> "Can’t check past purchases. Retry Google Play before buying."
                         billingState.verifyingProductIds.isNotEmpty() -> "Checking your purchase. If it takes a while, retry Google Play. Please don’t buy again."
@@ -576,19 +582,19 @@ fun StoreScreen(
                 }
             }
 
-            if (remoteFlags.storeCurrencyPacksEnabled) {
-                if (!isLoadingPrices && (billingState.ordersUnavailable || billingState.verifyingProductIds.isNotEmpty() ||
-                    (billingState.statusNotice != null && billingState.offers.isEmpty()))) {
-                    item {
-                        TextButton(
-                            onClick = onRetryBilling,
-                            modifier = Modifier.testTag("store_retry_billing")
-                        ) {
-                            Text("Retry Google Play")
-                        }
+            if ((isSignedIn || remoteFlags.storeCurrencyPacksEnabled) && !isLoadingPrices &&
+                !billingState.checkingOrders && (billingState.ordersUnavailable ||
+                    billingState.pendingProductIds.isNotEmpty() || billingState.verifyingProductIds.isNotEmpty() ||
+                    billingState.statusNotice != null || checkoutPaused ||
+                    (remoteFlags.storeCurrencyPacksEnabled && billingState.checkoutPaused))) {
+                item {
+                    TextButton(onClick = onRetryBilling, modifier = Modifier.testTag("store_retry_billing")) {
+                        Text(if (checkoutPaused) "Retry account sync" else "Retry Google Play")
                     }
                 }
+            }
 
+            if (remoteFlags.storeCurrencyPacksEnabled) {
                 val bundlePacks = storeCurrencyPacks.filter { it.coinsGranted > 0 && it.gemsGranted > 0 }
                 val standardPacks = storeCurrencyPacks.filterNot { it.coinsGranted > 0 && it.gemsGranted > 0 }
 
@@ -683,7 +689,7 @@ fun StoreScreen(
                                 ) {
                                     if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
                                         Text(
-                                            text = liveOffer?.formattedFullPrice.orEmpty(),
+                                            text = liveOffer.formattedFullPrice,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = JetBrainsMonoFontFamily,
                                                 textDecoration = TextDecoration.LineThrough
@@ -813,7 +819,7 @@ fun StoreScreen(
                                         ) {
                                             if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
                                                 Text(
-                                                    text = liveOffer?.formattedFullPrice.orEmpty(),
+                                                    text = liveOffer.formattedFullPrice,
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = JetBrainsMonoFontFamily,
                                                         textDecoration = TextDecoration.LineThrough
@@ -883,7 +889,7 @@ fun StoreScreen(
                                     border = BorderStroke(1.dp, palette.heroAccent.copy(alpha = 0.35f))
                                 ) {
                                     Text(
-                                        text = "COMING SOON",
+                                        text = if (checkoutPaused) "UNAVAILABLE" else "CLOSED",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontWeight = FontWeight.ExtraBold,
@@ -902,7 +908,7 @@ fun StoreScreen(
                                     color = palette.heroInk
                                 )
                                 Text(
-                                    text = "50 Gems + 2,000 Coins bundle · Gem Pouches · Coin Treasury. All themes, mascots, and Streak Freezes in the Store remain unlockable right now with Coins and Gems earned through play.",
+                                    text = "Keep earning coins and gems through practice. Sign in and connect to check earlier Google Play purchases.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = palette.heroMutedInk
                                 )
@@ -1201,7 +1207,7 @@ private fun StoreRewardGridCard(
             }
 
             when {
-                lockedByMascot && exclusiveMascot != null -> {
+                lockedByMascot -> {
                     Surface(
                         onClick = {
                             SoundEffectEngine.playTap()
