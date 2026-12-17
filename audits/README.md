@@ -12,8 +12,8 @@ The review starts at [Android 1.1.26, code 37](https://github.com/Nrajesh0/potat
 | 06 | [Arithmetic, scoring and game modes](06-gameplay.md) | Ready with limitations |
 | 07 | [Learning, retention and progression](07-progression.md) | Ready with limitations |
 | 08 | [Leagues and competition](08-leagues.md) | Ready with limitations |
-| 09 | Backend consistency, capacity and cost | Next after review |
-| 10 | Security and privacy | Pending |
+| 09 | [Backend consistency, capacity and cost](09-backend.md) | Ready with limitations |
+| 10 | Security and privacy | Next after review |
 | 11 | Performance and stability | Pending |
 | 12 | Interface and accessibility | Pending |
 | 13 | Release and update compatibility | Pending |
