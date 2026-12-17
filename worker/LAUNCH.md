@@ -169,7 +169,9 @@ make the update available in Google Play.
 | update_message | String | empty | Optional release notes, up to 240 characters |
 | update_reminder_hours | Number | 24 | Interval for the same target, bounded to 24–720 hours |
 
-Publish zero for either target to turn it off. Both buttons open the fixed
-com.byrj.potato Play listing. The developer edition has its own package and stays
-installed separately. The prompt is dismissible, uses the existing config refresh
+Publish zero for either target to turn it off. “Open Google Play” opens the
+com.byrj.potato listing in both editions. The developer edition has its own package and stays
+installed separately. “Skip this version” suppresses that target code on this installation.
+“Maybe later” keeps the reminder interval.
+The prompt uses the existing config refresh
 and is limited to the first few seconds on Home. No Worker deployment is needed.

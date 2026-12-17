@@ -3,6 +3,7 @@ package com.example.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -44,6 +45,12 @@ private fun Context.openPlayListing(): Boolean {
     return false
 }
 
+private val UpdatePrompt.skipKey get() = "skipped_$targetCode"
+
+internal fun UpdatePrompt.shouldShow(prefs: SharedPreferences, now: Long): Boolean =
+    !prefs.getBoolean(skipKey, false) &&
+        due(BuildConfig.VERSION_CODE, prefs.getLong("code", 0L), prefs.getLong("time", 0L), now)
+
 @Composable
 internal fun StartupUpdateDialog(
     prompt: UpdatePrompt?,
@@ -58,7 +65,9 @@ internal fun StartupUpdateDialog(
     val latest by rememberUpdatedState(prompt)
     val canShow by rememberUpdatedState(unobstructed)
     var showing by remember { mutableStateOf<UpdatePrompt?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    val prefs by remember(context) {
+        lazy { context.getSharedPreferences("play_update_reminders", Context.MODE_PRIVATE) }
+    }
 
     // Only the initial home screen can show a reminder. Don't wait indefinitely
     // for a fetch, or pop up on a later navigation, live flag change or resume.
@@ -75,9 +84,8 @@ internal fun StartupUpdateDialog(
         consumeLaunch()
         if (candidate == null || !canShow || !view.hasWindowFocus() ||
             !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return@LaunchedEffect
-        val prefs = context.getSharedPreferences("play_update_reminders", Context.MODE_PRIVATE)
         val now = System.currentTimeMillis()
-        if (candidate.due(BuildConfig.VERSION_CODE, prefs.getLong("code", 0L), prefs.getLong("time", 0L), now)) {
+        if (candidate.shouldShow(prefs, now)) {
             prefs.edit().putLong("code", candidate.targetCode).putLong("time", now).apply()
             showing = candidate
         }
@@ -87,8 +95,15 @@ internal fun StartupUpdateDialog(
         LaunchedEffect(Unit) { showing = null }
         return
     }
+    UpdateReminderDialog(active, prefs) { showing = null }
+}
+
+@Composable
+internal fun UpdateReminderDialog(active: UpdatePrompt, prefs: SharedPreferences, dismiss: () -> Unit) {
+    val context = LocalContext.current
+    var failed by remember(active.targetCode) { mutableStateOf(false) }
     AlertDialog(
-        onDismissRequest = { showing = null },
+        onDismissRequest = dismiss,
         icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
         title = { Text(active.title) },
         text = {
@@ -104,9 +119,15 @@ internal fun StartupUpdateDialog(
         },
         confirmButton = {
             Button(onClick = {
-                if (context.openPlayListing()) showing = null else failed = true
+                if (context.openPlayListing()) dismiss() else failed = true
             }) { Text("Open Google Play") }
         },
-        dismissButton = { TextButton(onClick = { showing = null }) { Text("Maybe later") } }
+        dismissButton = {
+            TextButton(onClick = {
+                prefs.edit().putBoolean(active.skipKey, true).apply()
+                dismiss()
+            }) { Text("Skip this version") }
+            TextButton(onClick = dismiss) { Text("Maybe later") }
+        }
     )
 }
