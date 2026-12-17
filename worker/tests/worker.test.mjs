@@ -2524,3 +2524,86 @@ test("League sprint pace still breaks XP ties once both players reach the daily 
   assert.equal((await read("b")).rank,1);
   assert.equal((await read("a")).rank,2);
 });
+
+test("Batch reads require explicit existence and never commit from a partial response",async t=>{
+  const calls=[];
+  t.mock.method(globalThis,"fetch",async url=>{
+    const method=String(url).split(":").at(-1);
+    calls.push(method);
+    if(method==="beginTransaction") return Response.json({transaction:"tx"});
+    if(method==="batchGet") return Response.json([{missing:"projects/p/databases/d/documents/users/one"}]);
+    return Response.json({});
+  });
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  await assert.rejects(db.runTransaction(async tx=>{
+    const [,second]=await tx.getAll("users/one","users/two");
+    if(!second.exists) tx.set("users/two",{xp:0});
+  }),{code:"unavailable"});
+  assert.deepEqual(calls,["beginTransaction","batchGet","rollback"]);
+});
+
+test("Batch reads deduplicate before chunking and restore caller order",async t=>{
+  const batches=[];
+  t.mock.method(globalThis,"fetch",async (_,init)=>{
+    const paths=JSON.parse(init.body).documents;
+    batches.push(paths.length);
+    return Response.json([...new Set(paths)].reverse().map(missing=>({missing})));
+  });
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  const paths=Array.from({length:201},(_,i)=>"users/"+(i%100));
+  assert.deepEqual((await db.batchGet(paths)).map(s=>s.path),paths);
+  assert.deepEqual(batches,[100]);
+  assert.equal(db.usage.lookups,100);
+});
+
+test("A missing Firestore transaction identifier never degrades into an unguarded write",async t=>{
+  let entered=false;
+  t.mock.method(globalThis,"fetch",async()=>Response.json({}));
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  await assert.rejects(db.runTransaction(async tx=>{
+    entered=true;
+    tx.set("users/a",{xp:1});
+  }),{code:"unavailable"});
+  assert.equal(entered,false);
+});
+
+test("Firestore collection discovery follows page tokens for account cleanup",async t=>{
+  const tokens=[];
+  t.mock.method(globalThis,"fetch",async (_,init)=>{
+    const token=JSON.parse(init.body).pageToken;
+    tokens.push(token);
+    return Response.json(token ? {collectionIds:["sessions"]} : {collectionIds:["quests"],nextPageToken:"two"});
+  });
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  assert.deepEqual(await db.listCollectionIds("users/a"),["quests","sessions"]);
+  assert.deepEqual(tokens,[undefined,"two"]);
+});
+
+test("Account cleanup makes progress even when many additional collections exist",async t=>{
+  const job="account_deletion_jobs/a";
+  const db=memoryFirestore({[job]:{nextAttemptMillis:0},"users/a":{deletingAccount:true}});
+  for(let i=0;i<18;i++) db.docs.set("users/a/extra"+i+"/x",{});
+  db.listCollectionIds=async path=>[...new Set([...db.docs.keys()].filter(k=>k.startsWith(path+"/")).map(k=>k.split("/")[2]))];
+  const auth=t.mock.method(globalThis,"fetch",async()=>Response.json({}));
+  for(let i=0;i<10&&!db.docs.get(job).purgeAfterMillis;i++)
+    await workerMod.advanceAccountDeletion({FIREBASE_PROJECT_ID:"demo"},db,async()=>"token","a");
+  assert.ok(db.docs.get(job).purgeAfterMillis);
+  assert.equal(auth.mock.callCount(),1);
+  assert.ok(![...db.docs.keys()].some(k=>k.startsWith("users/a/")));
+});
+
+test("One failed group does not block other due groups or pool cleanup",async()=>{
+  const db=memoryFirestore({"potato_pools/expired":{expires:1}});
+  for(let i=0;i<7;i++) db.docs.set("potato_groups/g"+i,{due:1,week:1,rows:[]});
+  const transaction=db.runTransaction.bind(db);
+  let attempts=0;
+  db.runTransaction=async fn=>{
+    if(++attempts===1) throw Error("interrupted commit");
+    return transaction(fn);
+  };
+  await assert.rejects(cups.sweepGroups(db,options));
+  assert.equal(attempts,6);
+  assert.deepEqual([...db.docs.keys()],["potato_groups/g0","potato_groups/g6"]);
+  await cups.sweepGroups(db,options);
+  assert.equal(db.docs.size,0);
+});
