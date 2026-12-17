@@ -1066,13 +1066,9 @@ class CloudSyncRepository(
                 CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL -> localProfile.copy(ownerUid = uid)
             }
 
-            val removedUnlocks = cloudEvents.asSequence()
-                .filter { it.sourceType == "MASCOT_PURCHASE" || it.sourceType == "REWARD_PURCHASE" }
-                .groupBy { it.sourceId }
-                .filterValues { events -> events.maxBy { it.createdAtMillis }.syncStatus == "REVERTED" }
-                .keys - unconfirmedEvents.filter { it.direction == "SPEND" }.map { it.sourceId }.toSet()
-            val cloudInventory = cloud.unlockedRewardIds.toSet() +
-                (if (com.example.BuildConfig.DEVELOPER_FEATURES) cloud.testerRewardIds else emptyList())
+            val testerItems = if (com.example.BuildConfig.DEVELOPER_FEATURES) cloud.testerRewardIds else emptyList()
+            val removedUnlocks = revokedPurchaseItems(cloudEvents, unconfirmedEvents, testerItems)
+            val cloudInventory = cloud.unlockedRewardIds.toSet() + testerItems
             val mergedUnlockedIds = (if (strategy == CloudRestoreStrategy.USE_CLOUD) {
                 cloudInventory
             } else {
@@ -1232,7 +1228,10 @@ class CloudSyncRepository(
             }
 
             val claimKeySet = linkedSetOf<ClaimedRewardKeyEntity>()
-            if (strategy != CloudRestoreStrategy.USE_CLOUD) claimKeySet.addAll(localClaimedKeys)
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) {
+                val returnedKeys = removedUnlocks.mapTo(hashSetOf()) { "unlock:$it" }
+                localClaimedKeys.filterTo(claimKeySet) { it.claimKey !in returnedKeys }
+            }
             eventsMap.values.forEach { ev ->
                 if (!ev.claimKey.isNullOrBlank() && (ev.syncStatus == "ACCEPTED" || ev.syncStatus == "PENDING")) {
                     claimKeySet.add(ClaimedRewardKeyEntity(ev.claimKey))
@@ -1363,21 +1362,25 @@ class CloudSyncRepository(
                 auth = auth,
                 expectedUid = accountUid
             )
+            requireUserId()
             requireWalletTotals(map)
-            val reverted = (map["revertedEventIds"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
-            val revokedRewards = (map["revokedRewardIds"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
-            val freezeRefunds = (map["streakFreezeRefundCount"] as? Number)?.toInt() ?: 0
-            val starRefunds = (map["prestigeStarRefundCount"] as? Number)?.toInt() ?: 0
+            val reverted = walletIds(map, "revertedEventIds")
+            check(revertEventIds.containsAll(reverted) && map["overspendConflict"] is Boolean)
+            val revokedRewards = walletIds(map, "revokedRewardIds")
+            val freezeRefunds = walletCount(map, "streakFreezeRefundCount")
+            val starRefunds = walletCount(map, "prestigeStarRefundCount")
+            check(freezeRefunds.toLong() + starRefunds <= reverted.size)
 
-            // A lost reply may mean a previous attempt already removed the items.
-            // Read the authoritative events instead of guessing from an empty retry result.
-            if (reverted.isEmpty() && map["overspendConflict"] == false) {
+            // A retry may acknowledge only part of a selection if another phone
+            // already returned an item. Read the ledger even if a deficit remains.
+            if (reverted.isEmpty() || !reverted.containsAll(revertEventIds)) {
                 cachedSyncSnapshot = null
                 return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
             }
             localDao.rollbackSpentEventsAtomically(
+                expectedOwnerUid = uid,
                 revertedEventIds = reverted,
-                revokedRewardIds = revokedRewards,
+                revokedRewardIds = purchaseItems(revokedRewards),
                 streakFreezeRefundCount = freezeRefunds,
                 prestigeStarRefundCount = starRefunds,
                 serverSparkCoins = (map["sparkCoins"] as? Number)?.toInt() ?: 0,
@@ -1552,6 +1555,7 @@ class CloudSyncRepository(
 
             if (recovered.isNotEmpty() || newlyCredited > 0 || purchaseBalanceChanged || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
                 localDao.reconcileServerWalletAtomically(
+                    expectedOwnerUid = uid,
                     refundedHashes = refundedHashes,
                     partialAdjustments = partialAdjustments,
                     recoveredOrders = recovered,
@@ -1736,24 +1740,20 @@ class CloudSyncRepository(
                 auth = auth,
                 expectedUid = accountUid
             )
+            val uid = requireUserId()
             requireWalletTotals(map)
-            repository.league?.earned(map["leagueGain"])
-            val accepted = (map["acceptedEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-            val held = (map["heldEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-            requireWalletAcknowledgements(chunk.map { it.eventId }, accepted, held)
+            val (accepted, held, resolved, duplicates) = walletReceipt(chunk.map { it.eventId }, map)
             lastMap = map
-            // Historical corrections are separate from the exact acknowledgements for this chunk.
-            val resolved = (map["resolvedRewardIds"] as? List<*>)?.filterIsInstance<String>().orEmpty().toSet()
-            val duplicates = (map["duplicateEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty().toSet()
             allResolved.addAll(resolved)
             allDuplicates.addAll(duplicates)
             if (expectedRevision != null) {
                 reconciledCleanly = localDao.reconcileServerWalletAtomically(
+                    expectedOwnerUid = uid,
                     expectedRevision = expectedRevision,
-                    acceptedEventIds = accepted.toSet(),
+                    acceptedEventIds = accepted,
                     resolvedRewardIds = resolved,
                     duplicateEventIds = duplicates,
-                    heldEventIds = held.toSet(),
+                    heldEventIds = held,
                     serverSparkCoins = (map["sparkCoins"] as? Number)?.toInt() ?: 100,
                     serverSparkGems = (map["sparkGems"] as? Number)?.toInt() ?: 0,
                     serverPurchasedCoins = (map["purchasedCoins"] as? Number)?.toInt() ?: 0,
@@ -1768,6 +1768,7 @@ class CloudSyncRepository(
                     hasOverspendConflict = map["overspendConflict"] as? Boolean ?: false
                 ) && reconciledCleanly
             }
+            repository.league?.earned(map["leagueGain"])
         }
 
         return WalletUploadOutcome(
@@ -2098,6 +2099,52 @@ internal fun mergeProfiles(
     )
 }
 
+
+private fun purchaseItems(ids: Collection<String>): Set<String> =
+    ids.toSet() + ids.flatMap { GameCatalog.giftThemeIdsForMascot(it) }
+
+internal fun revokedPurchaseItems(
+    history: List<CurrencyChangeEventEntity>,
+    pending: List<CurrencyChangeEventEntity>,
+    testerItems: List<String>
+): Set<String> {
+    // Returns change the original receipt in place. A duplicate or held attempt
+    // is never proof of ownership, and device clocks can disagree.
+    val purchases = history.filter { it.direction == "SPEND" &&
+        (it.sourceType == "MASCOT_PURCHASE" || it.sourceType == "REWARD_PURCHASE") }
+    val returned = purchases.filter { it.syncStatus == "REVERTED" }.map { it.sourceId }
+    val active = purchases.filter { it.syncStatus == "ACCEPTED" }.map { it.sourceId } +
+        pending.filter { it.direction == "SPEND" }.map { it.sourceId }
+    return purchaseItems(returned) - purchaseItems(active) - testerItems.toSet()
+}
+
+private fun walletIds(map: Map<String, Any?>, key: String): Set<String> {
+    val raw = map[key]
+    check(raw is List<*> && raw.all { it is String && it.isNotBlank() })
+    return raw.filterIsInstance<String>().toSet().also { check(it.size == raw.size) }
+}
+
+private fun walletCount(map: Map<String, Any?>, key: String): Int {
+    val n = map[key]
+    check(n is Number && n.toInt() >= 0 && n.toDouble() == n.toInt().toDouble())
+    return n.toInt()
+}
+
+internal data class WalletReceipt(
+    val accepted: Set<String>, val held: Set<String>, val resolved: Set<String>, val duplicates: Set<String>
+)
+
+internal fun walletReceipt(sent: List<String>, map: Map<String, Any?>): WalletReceipt {
+    val accepted = walletIds(map, "acceptedEventIds")
+    val held = walletIds(map, "heldEventIds")
+    requireWalletAcknowledgements(sent, accepted.toList(), held.toList())
+    // Older Workers may omit historical corrections. An explicit malformed
+    // correction must never turn a duplicate into a paid event.
+    val resolved = if ("resolvedRewardIds" in map) walletIds(map, "resolvedRewardIds") else emptySet()
+    val duplicates = if ("duplicateEventIds" in map) walletIds(map, "duplicateEventIds") else emptySet()
+    check(resolved.none { it in held } && duplicates.all { it in accepted || it in resolved })
+    return WalletReceipt(accepted, held, resolved, duplicates)
+}
 
 internal fun requireWalletAcknowledgements(sent: List<String>, accepted: List<String>, held: List<String>) {
     val received = accepted + held

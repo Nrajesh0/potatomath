@@ -2164,3 +2164,19 @@ test("a gem return remains available behind 100 newer coin spends", async () => 
   const result = await workerMod.handleSyncCloudWallet(db,"alice",{events:[]});
   assert.deepEqual(result.conflictingEvents.map(e => e.eventId),["gem_purchase"]);
 });
+
+test("fourth bot win reviews only the transfer overflow and above-catalog amount", async () => {
+  const now = Date.now(), epochDay = Math.floor(now/86400000);
+  const db = memoryFirestore({"users/alice":{syncVersion:1,offlineTransferDay:epochDay,offlineTransferCoins:49990},
+    [`users/alice/sessions/s_${now}_BOT_DUEL`]:{
+      epochDay,timestampMillis:now,mode:"BOT_DUEL",botName:"Nova",wonBotMatch:true}});
+  for (const bot of ["beeper","zappy","prism"]) {
+    db.docs.set(`users/alice/claimed_rewards/bot_daily:${epochDay}:bot_${bot}`,{userId:"alice"});
+  }
+  const win = {eventId:"win_nova",direction:"EARN",sourceType:"BOT_DAILY_WIN",sourceId:"bot_nova",
+    coinsDelta:103,epochDay,createdAtMillis:now,metadataJson:JSON.stringify({sessionTimestamp:now,sessionMode:"BOT_DUEL"})};
+  const result = await workerMod.handleSyncCloudWallet(db,"alice",{backupVersion:1,events:[win]});
+  assert.equal(result.earnedCoins,10);
+  assert.equal(result.heldCoins,13);
+  assert.match(result.heldReason,/transfer limit/);
+});

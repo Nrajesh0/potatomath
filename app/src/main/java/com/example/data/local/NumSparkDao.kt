@@ -388,9 +388,11 @@ interface NumSparkDao {
         partialAdjustments: List<CreditedPurchaseEntity> = emptyList(),
         recoveredOrders: List<CreditedPurchaseEntity> = emptyList(),
         resolvedRewardIds: Set<String> = emptySet(),
-        duplicateEventIds: Set<String> = emptySet()
+        duplicateEventIds: Set<String> = emptySet(),
+        expectedOwnerUid: String? = null
     ): Boolean {
         val initialProfile = getProfileOnce() ?: return false
+        check(expectedOwnerUid == null || initialProfile.ownerUid == expectedOwnerUid)
         val hadNoConcurrentLocalEdit = initialProfile.localRevision == expectedRevision
         refundedHashes.forEach { applyRefundedPlayPurchaseAtomically(it, "") }
         recoveredOrders.forEach { row ->
@@ -490,8 +492,11 @@ interface NumSparkDao {
         stillConflicted: Boolean = false,
         serverHeldCoins: Int? = null,
         serverHeldGems: Int? = null,
-        serverHeldReason: String? = null
+        serverHeldReason: String? = null,
+        expectedOwnerUid: String? = null
     ) {
+        val p = getProfileOnce() ?: UserProfileEntity()
+        check(expectedOwnerUid == null || p.ownerUid == expectedOwnerUid)
         val events = getAllCurrencyEventsOnce()
         val reverted = events.filter { it.eventId in revertedEventIds }.map { it.copy(syncStatus = "REVERTED") }
         if (reverted.isNotEmpty()) {
@@ -500,7 +505,6 @@ interface NumSparkDao {
         revokedRewardIds.forEach { rewardId ->
             deleteUnlockedReward(rewardId)
         }
-        val p = getProfileOnce() ?: UserProfileEntity()
         val remainingPending = getPendingCurrencyEventsOnce()
         val pendingEarnCoins = remainingPending.filter { it.direction == "EARN" }.sumOf { it.coinsDelta.coerceAtLeast(0) }
         val pendingSpendCoins = remainingPending.filter { it.direction == "SPEND" }.sumOf { it.coinsDelta.coerceAtLeast(0) }

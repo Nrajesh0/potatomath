@@ -1440,6 +1440,26 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun lateWalletRepliesCannotChangeTheNextAccount() = runBlocking {
+        repo.ensureInitialized()
+        val before = dao.currentProfile().copy(ownerUid = "bob", sparkCoins = 425)
+        dao.upsertProfile(before)
+        dao.insertUnlockedReward(UnlockedRewardEntity("hat_red"))
+        val undo = runCatching {
+            dao.rollbackSpentEventsAtomically(emptySet(), setOf("hat_red"), 0, 0,
+                100, 0, 0, 0, 0, 0, 0, 0, expectedOwnerUid = "alice")
+        }
+        assertTrue(undo.exceptionOrNull() is IllegalStateException)
+        val sync = runCatching {
+            dao.reconcileServerWalletAtomically(before.localRevision, emptySet(), emptySet(),
+                100, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", false, expectedOwnerUid = "alice")
+        }
+        assertTrue(sync.exceptionOrNull() is IllegalStateException)
+        assertEquals(before, dao.currentProfile())
+        assertTrue(dao.isRewardUnlocked("hat_red"))
+    }
+
+    @Test
     fun resetLocalForAccountSwitch_clearsPreviousUsersRecords() = runBlocking {
         repo.ensureInitialized()
         dao.upsertProfile(dao.currentProfile().copy(ownerUid = "uid_alice"))

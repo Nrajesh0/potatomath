@@ -423,3 +423,20 @@ test("wallet recovery pages past unrelated holds and pays delayed mastery once",
   assert.deepEqual(retry.duplicateEventIds,["mastery_repeated"]);
   assert.equal((await db.getDoc(user + "/currency_events/mastery_original")).data().syncStatus,"ACCEPTED");
 });
+
+test("Freya return commits balance, gift, claim and event together across a lost reply", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  await db.createDoc(user, {userId:uid, syncVersion:1, unlockedRewardIds:["fx_glacier_palace"]});
+  const purchase = {eventId:"freya_01",direction:"SPEND",sourceType:"MASCOT_PURCHASE",
+    sourceId:"mascot_frost_queen",coinsDelta:6000,createdAtMillis:Date.now()};
+  await worker.handleSyncCloudWallet(db,uid,{backupVersion:1,events:[purchase]});
+  const undo = () => worker.handleSyncCloudWallet(db,uid,{revertEventIds:[purchase.eventId]});
+  await undo();
+  assert.deepEqual((await undo()).revertedEventIds,[]);
+  const profile = (await db.getDoc(user)).data();
+  assert.equal(profile.sparkCoins,100);
+  assert.deepEqual(profile.unlockedRewardIds,["fx_glacier_palace"]);
+  assert.equal((await db.getDoc(user+"/claimed_rewards/unlock:mascot_frost_queen")).exists,false);
+  assert.equal((await db.getDoc(user+"/currency_events/freya_01")).data().syncStatus,"REVERTED");
+});

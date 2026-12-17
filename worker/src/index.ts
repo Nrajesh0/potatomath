@@ -881,6 +881,11 @@ export async function handleReconcilePlayPurchases(
   };
 }
 
+// Grant and reverse the same bundle. Glacier Palace is sold separately.
+function purchaseItems(id: string): string[] {
+  return id === "mascot_frost_queen" ? [id, "fx_frost_blizzard"] : [id];
+}
+
 export async function handleSyncCloudWallet(
   db: FirestoreRestClient,
   uid: string,
@@ -1216,8 +1221,10 @@ export async function handleSyncCloudWallet(
       const sType = String(revData.sourceType ?? "");
       const sId = String(revData.sourceId ?? "");
       if ((sType === "MASCOT_PURCHASE" || sType === "REWARD_PURCHASE") && sId) {
-        unlockedSet.delete(sId);
-        revokedRewardIds.push(sId);
+        for (const item of purchaseItems(sId)) {
+          unlockedSet.delete(item);
+          revokedRewardIds.push(item);
+        }
       } else if (sType === "STREAK_FREEZE_BUY") {
         streakFreezes = Math.max(0, streakFreezes - 1);
         streakFreezeRefundCount++;
@@ -1396,7 +1403,14 @@ export async function handleSyncCloudWallet(
         // Migration differences and already-paid milestone gems are final
         // adjustments. Keep daily transfer limits and unrelated holds intact.
         const legacy = ev.sourceType === "LEGACY_BALANCE";
-        const excessCoins = Math.max(0, (legacy ? eligibleCoins : ev.coinsDelta) - finalServerCoins);
+        // A second device may still expect the full medal or first-win payout.
+        // Only the outstanding portion can hit the cap. Preserve any overclaim
+        // above the full catalog price for review.
+        const adjusted = ev.sourceType === "DAILY_CHALLENGE_MEDAL" || ev.sourceType === "BOT_DAILY_WIN";
+        const expectedCoins = legacy ? eligibleCoins : adjusted
+          ? eligibleCoins + Math.max(0, ev.coinsDelta - evalRes.serverCoins)
+          : ev.coinsDelta;
+        const excessCoins = Math.max(0, expectedCoins - finalServerCoins);
         const excessGems = Math.max(0, (legacy ? eligibleGems :
           existingExtraClaim ? Math.max(0, ev.gemsDelta - evalRes.serverGems) : ev.gemsDelta) - finalServerGems);
         if (excessCoins > 0 || excessGems > 0) {
@@ -1416,8 +1430,7 @@ export async function handleSyncCloudWallet(
         spentCoins += finalServerCoins;
         spentGems += finalServerGems;
         if (ev.sourceType === "MASCOT_PURCHASE" || ev.sourceType === "REWARD_PURCHASE") {
-          unlockedSet.add(ev.sourceId);
-          if (ev.sourceId === "mascot_frost_queen") unlockedSet.add("fx_frost_blizzard");
+          for (const item of purchaseItems(ev.sourceId)) unlockedSet.add(item);
           inventoryChanged = true;
         }
         if (ev.sourceType === "STREAK_FREEZE_BUY") {
@@ -1517,7 +1530,7 @@ export async function handleSyncCloudWallet(
         ],
         100, ["createdAtMillis"]
       );
-      activeSpendsSnap.forEach((d) => {
+      const remember = (d: (typeof activeSpendsSnap)[number]) => {
         const sd = d.data() ?? {};
         if (sd.sourceType === "LEGACY_SPEND" || revertedPaths.has(d.path) || activeSpendMap.has(d.id)) return;
         activeSpendMap.set(d.id, {
@@ -1528,7 +1541,33 @@ export async function handleSyncCloudWallet(
           gemsDelta: Math.max(0, Math.floor(Number(sd.gemsDelta ?? 0))),
           createdAtMillis: Math.max(0, Math.floor(Number(sd.createdAtMillis ?? 0))),
         });
-      });
+      };
+      activeSpendsSnap.forEach(remember);
+      // An arbitrary number of newer consumables can hide a permanent unlock.
+      // Equality-only lookups stay bounded by the catalog (one active claim per
+      // item). For consumables skip up to this request's own buffered returns.
+      if (activeSpendsSnap.length === 100) {
+        const seen = [...activeSpendMap.values()];
+        const missingCoins = overspendCoins > holds.refundDebtCoins && !seen.some(e =>
+          e.coinsDelta > 0 && (e.sourceType !== "STREAK_FREEZE_BUY" || streakFreezes > 0) &&
+          (e.sourceType !== "PRESTIGE_STAR_BUY" || prestigeStars > 0));
+        const missingGems = overspendGems > holds.refundDebtGems && !seen.some(e => e.gemsDelta > 0);
+        const include = async (sourceType: string, limit: number) => {
+          const rows = await tx.query(`${userPath}/currency_events`, [
+            {field:"direction", op:"EQUAL", value:"SPEND"},
+            {field:"syncStatus", op:"EQUAL", value:"ACCEPTED"},
+            {field:"sourceType", op:"EQUAL", value:sourceType},
+          ], limit);
+          rows.forEach(remember);
+        };
+        if (missingCoins || missingGems) await include("REWARD_PURCHASE", Object.keys(REWARD_COSTS).length);
+        if (missingCoins) {
+          await include("MASCOT_PURCHASE", Object.keys(MASCOT_COSTS).length);
+          if (streakFreezes) await include("STREAK_FREEZE_BUY", revertedPaths.size + 1);
+          if (prestigeStars) await include("PRESTIGE_STAR_BUY", revertedPaths.size + 1);
+        }
+      }
+
     }
 
     const userPatch: DocData = {

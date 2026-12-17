@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.cloud.AccountRequests
+import com.example.cloud.walletReceipt
+import com.example.cloud.revokedPurchaseItems
 import com.example.cloud.ConfirmedBackup
 import com.example.cloud.mergeProfiles
 import com.example.cloud.DeviceAccess
@@ -147,6 +149,40 @@ class CloudConflictTest {
         assertThrows(IllegalStateException::class.java) {
             requireWalletAcknowledgements(sent, sent, listOf("two"))
         }
+    }
+
+    @Test fun onlyConfirmedOrPendingPurchasesProtectAMascotAndHerGift() {
+        val freya = "mascot_frost_queen"
+        val gift = "fx_frost_blizzard"
+        val returned = CurrencyChangeEventEntity("old", "SPEND", "MASCOT_PURCHASE",
+            sourceId = freya, syncStatus = "REVERTED", createdAtMillis = 100L)
+        val history = listOf(returned,
+            returned.copy(eventId = "copy", syncStatus = "DUPLICATE_IGNORED", createdAtMillis = 200L),
+            returned.copy(eventId = "held", syncStatus = "HELD", createdAtMillis = 300L))
+        val fresh = returned.copy(eventId = "new", syncStatus = "PENDING", createdAtMillis = 10L)
+        val removed = revokedPurchaseItems(history, emptyList(), emptyList())
+        assertEquals(setOf(freya, gift), removed)
+        assertEquals(setOf(freya), revokedPurchaseItems(history, emptyList(), listOf(gift)))
+        assertTrue(revokedPurchaseItems(history, listOf(fresh), emptyList()).isEmpty())
+        assertTrue(revokedPurchaseItems(history + fresh.copy(syncStatus = "ACCEPTED"), emptyList(), emptyList()).isEmpty())
+        val p = UserProfileEntity(equippedMascotId = freya, equippedThemeId = gift)
+        val result = applyCloudRevocations(p, UserCloudBackup(), history, emptyList(), removed)
+        assertEquals("mascot_pip", result.equippedMascotId)
+        assertEquals("theme_default", result.equippedThemeId)
+    }
+
+    @Test fun historicalCorrectionsMustAgreeWithThisChunk() {
+        val sent = listOf("paid", "waiting")
+        val good = mapOf("acceptedEventIds" to listOf("paid"), "heldEventIds" to listOf("waiting"),
+            "resolvedRewardIds" to listOf("old"), "duplicateEventIds" to listOf("old", "paid"))
+        assertEquals(setOf("old", "paid"), walletReceipt(sent, good).duplicates)
+        for (bad in listOf(
+            good + ("duplicateEventIds" to listOf("foreign")),
+            good + ("resolvedRewardIds" to listOf("old", "waiting")),
+            good + ("duplicateEventIds" to listOf("paid", "paid")),
+            good + ("acceptedEventIds" to listOf("paid", 5)),
+            good + ("resolvedRewardIds" to "old")
+        )) assertThrows(IllegalStateException::class.java) { walletReceipt(sent, bad) }
     }
 
     @Test fun canceledWaitingSyncCannotRaceAnotherAccountOrLeaveQueueLocked() = runBlocking {
