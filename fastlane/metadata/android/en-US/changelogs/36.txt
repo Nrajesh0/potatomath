@@ -1,0 +1,3 @@
+Returning players should see fewer prompts to choose between phone and cloud saves. Potato Math now combines progress automatically when it can verify a previous backup on the same device.
+
+Choose “Skip this version” to stop reminders for a specific update, or “Maybe later” to be reminded again.
