@@ -2242,3 +2242,31 @@ test("a non-numeric Play state must never become a completed purchase", async t 
   assert.equal(result.serverSparkGems,0);
   assert.ok(![...db.docs.keys()].some(k=>k.startsWith("play_purchase_tokens/")));
 });
+
+test("recovery names the pending token and never confuses it with a second sale of the same SKU", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  t.mock.method(globalThis,"fetch",async url => playResponse(url.endsWith("/waiting")?2:0));
+  const result = await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{
+    purchases:["waiting","paid"].map(purchaseToken=>({productId:"pack_gems_starter",purchaseToken}))});
+  assert.deepEqual(result.pendingTokenHashes,[await catalog.sha256Hex("waiting")]);
+  assert.deepEqual(result.pendingProductIds,["pack_gems_starter"]);
+  assert.equal(result.newlyCreditedCount,1);
+  assert.equal(result.serverSparkGems,80);
+});
+
+test("refund cancels delayed delivery and a conflicting quantity cannot change original credit", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  let quantity=2, state=0;
+  t.mock.method(globalThis,"fetch",async url => url.endsWith(":consume")
+    ? new Response(null,{status:503}) : playResponse(state,{quantity,consumptionState:0}));
+  const first = await verifySample(db);
+  const path = "play_delivery_jobs/"+first.tokenHash;
+  assert.ok(db.docs.has(path));
+  quantity=1;
+  await assert.rejects(verifySample(db),{code:"failed-precondition"});
+  assert.equal(db.docs.get("users/alice").sparkGems,160);
+  state=1;
+  assert.equal((await verifySample(db)).refunded,true);
+  assert.equal(db.docs.has(path),false);
+  assert.equal(db.docs.get("users/alice").sparkGems,0);
+});

@@ -1440,13 +1440,18 @@ class CloudSyncRepository(
             var totalNewlyCredited = 0
             val refundedInResponse = mutableListOf<String>()
             val pendingProducts = mutableListOf<String>()
+            val confirmedPending = mutableSetOf<String>()
             val unsettled = localDao.getAllCreditedPurchasesOnce()
                 .filter { it.purchaseState == "CHECKING" || it.purchaseState == "PENDING" }
                 .sortedByDescending { it.purchaseState == "CHECKING" }.associateBy { it.tokenHash }
 
-            suspend fun callReconcileBatch(batch: List<Pair<String, String>>): Map<String, Any?> {
+            // A permanently pending first page must not hide a consumed order.
+            val recoveryPages = unsettled.keys.chunked(20)
+            suspend fun callReconcileBatch(
+                batch: List<Pair<String, String>>, hashes: List<String> = recoveryPages.firstOrNull().orEmpty()
+            ): Map<String, Any?> {
                 val payload = hashMapOf(
-                    "recoverHashes" to unsettled.keys.take(20),
+                    "recoverHashes" to hashes,
                     "checkedHashes" to checked.toList(),
                     "purchases" to batch.map { (productId, token) ->
                         hashMapOf("productId" to productId, "purchaseToken" to token)
@@ -1464,14 +1469,22 @@ class CloudSyncRepository(
             fun recordBatchResult(batchResp: Map<String, Any?>): Boolean {
                 response = batchResp
                 val before = checked.size
-                checked += (batchResp["checkedHashes"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-                if ((batchResp["failedCount"] as? Number)?.toInt() != 0) incomplete = true
-                val batchCredited = (batchResp["newlyCreditedCount"] as? Number)?.toInt() ?: 0
-                val batchRefunded = (batchResp["refundedTokenHashes"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-                val batchPending = (batchResp["pendingProductIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                val batchChecked = walletIds(batchResp, "checkedHashes")
+                checked += batchChecked
+                if (walletCount(batchResp, "failedCount") != 0) incomplete = true
+                val batchCredited = walletCount(batchResp, "newlyCreditedCount")
+                val batchRefunded = walletIds(batchResp, "refundedTokenHashes")
+                val batchPending = batchResp["pendingProductIds"]
+                check(batchPending is List<*> && batchPending.all { it is String && it.isNotBlank() })
+                check(batchResp["hasMore"] is Boolean && batchChecked.containsAll(batchRefunded))
+                if ("pendingTokenHashes" in batchResp) {
+                    val waiting = walletIds(batchResp, "pendingTokenHashes")
+                    check(waiting.size == batchPending.size && batchChecked.containsAll(waiting))
+                    confirmedPending += waiting
+                }
                 totalNewlyCredited += batchCredited
                 refundedInResponse += batchRefunded
-                pendingProducts += batchPending
+                pendingProducts += batchPending.filterIsInstance<String>()
                 return checked.size > before
             }
 
@@ -1486,23 +1499,35 @@ class CloudSyncRepository(
                 shouldTryPendingDrain = recordBatchResult(callReconcileBatch(emptyList()))
             }
 
-            val recovered = (response["recoveredOrders"] as? List<*>).orEmpty().mapNotNull { entry ->
-                val data = entry as? Map<*, *> ?: return@mapNotNull null
-                val hash = data["tokenHash"] as? String ?: return@mapNotNull null
-                val old = unsettled[hash] ?: return@mapNotNull null
-                if (data["productId"] != old.productId) return@mapNotNull null
+            val recoveredRows = mutableListOf<Any?>()
+            fun readRecoveryPage() {
+                val rows = response["recoveredOrders"]
+                check(rows is List<*>)
+                recoveredRows.addAll(rows)
+            }
+            readRecoveryPage()
+            // Keep receipt-only lookups bounded and leave room for retry within
+            // the Worker's per-minute reconciliation limit.
+            for (page in recoveryPages.drop(1).take((8 - incomingChunks.size - drainRounds).coerceAtLeast(0))) {
+                recordBatchResult(callReconcileBatch(emptyList(), page))
+                readRecoveryPage()
+            }
+            val recovered = recoveredRows.mapNotNull { entry ->
+                val data = entry as? Map<*, *> ?: error("Invalid Google Play receipt.")
+                val hash = data["tokenHash"] as? String ?: error("Missing Google Play receipt.")
+                val old = checkNotNull(unsettled[hash])
+                check(data["productId"] == old.productId && data["refunded"] is Boolean)
                 if (data["refunded"] == true) {
                     refundedInResponse += hash
                     return@mapNotNull null
                 }
-                val coins = (data["coins"] as? Number)?.toInt() ?: return@mapNotNull null
-                val gems = (data["gems"] as? Number)?.toInt() ?: return@mapNotNull null
-                if (coins < 0 || gems < 0 || coins + gems <= 0) return@mapNotNull null
+                val coins = walletCount(data, "coins")
+                val gems = walletCount(data, "gems")
+                check(coins > 0 || gems > 0)
                 old.copy(purchaseState = "VERIFIED", coinsCredited = coins, gemsCredited = gems,
                     verifiedAtMillis = System.currentTimeMillis())
             }
             val distinctRefundedInResponse = refundedInResponse.distinct()
-            val distinctPendingProducts = pendingProducts.distinct()
             val cloudRefunds = db.collection("users").document(uid).collection("receipts")
                 .where(Filter.or(Filter.equalTo("refunded", true), Filter.greaterThan("refundedQuantity", 0L)))
                 .get(Source.SERVER).await().documents
@@ -1540,7 +1565,9 @@ class CloudSyncRepository(
                 val gems = ((doc.getLong("gemsAdded") ?: 0L) - (doc.getLong("gemsRefunded") ?: 0L)).toInt().coerceAtLeast(0)
                 old.copy(coinsCredited = coins, gemsCredited = gems).takeIf { it != old }
             }
-            val newlyCredited = maxOf(totalNewlyCredited, recovered.size)
+            val terminal = recovered.mapTo(mutableSetOf()) { it.tokenHash } + refundedHashes + knownRefunds
+            val outstanding = unresolvedPlayOrders(unsettled.values, terminal, confirmedPending)
+            val newlyCredited = maxOf(totalNewlyCredited, recovered.count { it.tokenHash !in refundedHashes })
             val serverPurchasedCoins = (map["serverPurchasedCoins"] as? Number)?.toInt() ?: profileSnapshot.purchasedCoinsSynced
             val serverPurchasedGems = (map["serverPurchasedGems"] as? Number)?.toInt() ?: profileSnapshot.purchasedGemsSynced
             val purchaseBalanceChanged = ((map["earnedCoins"] as? Number)?.toInt() ?: 0) > profileSnapshot.earnedCoins ||
@@ -1581,10 +1608,9 @@ class CloudSyncRepository(
                 PlayReconcileSummary(
                     checkoutReady = response["checkoutReady"] == true,
                     incomplete = incomplete || response["hasMore"] == true ||
-                        unsettled.any { (hash, row) -> row.purchaseState == "CHECKING" &&
-                            hash !in refundedHashes && recovered.none { it.tokenHash == hash } },
+                        outstanding.requiresVerification,
                     newlyCreditedCount = newlyCredited,
-                    pendingProductIds = distinctPendingProducts,
+                    pendingProductIds = (pendingProducts + outstanding.products).distinct(),
                     refundedTokenHashes = refundedHashes,
                     serverSparkCoins = (map["serverSparkCoins"] as? Number)?.toInt() ?: profileSnapshot.sparkCoins,
                     serverSparkGems = (map["serverSparkGems"] as? Number)?.toInt() ?: profileSnapshot.sparkGems,
@@ -2100,6 +2126,18 @@ internal fun mergeProfiles(
 }
 
 
+internal data class OutstandingPlayOrders(val products: Set<String>, val requiresVerification: Boolean)
+
+internal fun unresolvedPlayOrders(
+    orders: Collection<CreditedPurchaseEntity>, terminal: Set<String>, confirmedPending: Set<String>
+): OutstandingPlayOrders {
+    val waiting = orders.filter { it.tokenHash !in terminal && it.purchaseState in setOf("CHECKING", "PENDING") }
+    return OutstandingPlayOrders(
+        products = waiting.mapTo(mutableSetOf()) { it.productId },
+        requiresVerification = waiting.any { it.purchaseState == "CHECKING" && it.tokenHash !in confirmedPending }
+    )
+}
+
 private fun purchaseItems(ids: Collection<String>): Set<String> =
     ids.toSet() + ids.flatMap { GameCatalog.giftThemeIdsForMascot(it) }
 
@@ -2124,7 +2162,7 @@ private fun walletIds(map: Map<String, Any?>, key: String): Set<String> {
     return raw.filterIsInstance<String>().toSet().also { check(it.size == raw.size) }
 }
 
-private fun walletCount(map: Map<String, Any?>, key: String): Int {
+private fun walletCount(map: Map<*, *>, key: String): Int {
     val n = map[key]
     check(n is Number && n.toInt() >= 0 && n.toDouble() == n.toInt().toDouble())
     return n.toInt()

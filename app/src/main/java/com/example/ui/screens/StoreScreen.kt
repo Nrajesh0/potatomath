@@ -507,7 +507,7 @@ fun StoreScreen(
                         checkoutPaused && !isSignedIn -> "Sign in to check purchases and pack availability."
                         checkoutPaused -> "Connect and finish account sync to check purchases."
                         billingState.checkingOrders -> "Checking Google Play orders and your balance…"
-                        isSignedIn && billingState.ordersUnavailable -> "Order check incomplete. Retry before buying again."
+                        isSignedIn && billingState.ordersUnavailable -> "Order check incomplete. Retry Google Play. If you were charged, don’t buy again."
                         !remoteFlags.storeCurrencyPacksEnabled -> "New pack purchases are closed."
                         billingState.checkoutPaused -> "New purchases are paused. You can still recover existing orders."
                         isLoadingPrices -> "Loading prices from Google Play…"
@@ -534,7 +534,7 @@ fun StoreScreen(
                             .testTag("store_pending_purchase_banner")
                     ) {
                         Text(
-                            text = "Waiting for Google Play ($pendingNames). After approval, reopen the app online with this account. Please don’t buy again.",
+                            text = "Waiting for Google Play ($pendingNames). Reopen the app online with this account. If charged, keep your Google Play receipt and don’t buy again.",
                             style = MaterialTheme.typography.bodySmall,
                             color = palette.skyDeep,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)

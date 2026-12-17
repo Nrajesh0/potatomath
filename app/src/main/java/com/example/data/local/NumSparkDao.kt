@@ -233,8 +233,12 @@ interface NumSparkDao {
         tokenHash: String,
         productId: String,
         nowMillis: Long = System.currentTimeMillis(),
-        checking: Boolean = false
+        checking: Boolean = false,
+        expectedOwnerUid: String? = null
     ) {
+        check(expectedOwnerUid == null || getProfileOnce()?.ownerUid == expectedOwnerUid) {
+            "The active save changed. Retry Google Play on the original account."
+        }
         if (tokenHash.isBlank()) return
         val existing = getCreditedPurchaseOnce(tokenHash)
         if (checking && existing?.purchaseState == "PENDING") {
@@ -259,9 +263,14 @@ interface NumSparkDao {
         serverSparkCoins: Int,
         serverSparkGems: Int,
         serverPurchasedCoins: Int,
-        serverPurchasedGems: Int
+        serverPurchasedGems: Int,
+        expectedOwnerUid: String? = null
     ): Boolean {
+        check(expectedOwnerUid == null || getProfileOnce()?.ownerUid == expectedOwnerUid) {
+            "The active save changed. Retry Google Play on the original account."
+        }
         val existing = getCreditedPurchaseOnce(purchase.tokenHash)
+        check(existing == null || existing.productId == purchase.productId || existing.purchaseState == "REFUNDED")
         if (existing != null && existing.purchaseState !in setOf("PENDING", "CHECKING")) {
             return false
         }
@@ -321,8 +330,12 @@ interface NumSparkDao {
     suspend fun applyRefundedPlayPurchaseAtomically(
         tokenHash: String,
         productId: String,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        expectedOwnerUid: String? = null
     ): Boolean {
+        check(expectedOwnerUid == null || getProfileOnce()?.ownerUid == expectedOwnerUid) {
+            "The active save changed. Retry Google Play on the original account."
+        }
         val existing = getCreditedPurchaseOnce(tokenHash)
         if (existing != null && existing.purchaseState == "REFUNDED") {
             return false

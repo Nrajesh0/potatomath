@@ -72,7 +72,8 @@ class NumSparkRepository(
         serverSparkCoins: Int,
         serverSparkGems: Int,
         serverPurchasedCoins: Int,
-        serverPurchasedGems: Int
+        serverPurchasedGems: Int,
+        expectedOwnerUid: String? = null
     ): Boolean {
         if (tokenHash.isBlank()) return false
         val safeCoins = coinsForToken.coerceAtLeast(0)
@@ -89,20 +90,21 @@ class NumSparkRepository(
             serverSparkCoins = serverSparkCoins,
             serverSparkGems = serverSparkGems,
             serverPurchasedCoins = serverPurchasedCoins,
-            serverPurchasedGems = serverPurchasedGems
+            serverPurchasedGems = serverPurchasedGems,
+            expectedOwnerUid = expectedOwnerUid
         )
     }
 
-    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean = false) {
+    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean = false, expectedOwnerUid: String? = null) {
         if (tokenHash.isBlank()) return
         ensureInitialized()
-        dao.recordPendingPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId, checking = checking)
+        dao.recordPendingPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId, checking = checking, expectedOwnerUid = expectedOwnerUid)
     }
 
-    suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String): Boolean {
+    suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String, expectedOwnerUid: String? = null): Boolean {
         if (tokenHash.isBlank()) return false
         ensureInitialized()
-        return dao.applyRefundedPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId)
+        return dao.applyRefundedPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId, expectedOwnerUid = expectedOwnerUid)
     }
 
     suspend fun pendingCurrencyEvents(): List<CurrencyChangeEventEntity> =

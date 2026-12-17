@@ -2,6 +2,8 @@ package com.example
 
 import android.content.Context
 import com.example.cloud.DeletionRecovery
+import com.example.cloud.unresolvedPlayOrders
+import com.example.data.local.CreditedPurchaseEntity
 import com.example.cloud.ConfirmedBackup
 import com.example.cloud.UserCloudBackup
 import com.example.cloud.mergeProfiles
@@ -434,6 +436,38 @@ class AccountDatabaseLifecycleTest {
         assertEquals(0, rows.getValue("duplicate").coinsDelta)
         assertEquals("PENDING", rows.getValue("new").syncStatus)
         assertEquals(120, dao.getProfileOnce()!!.sparkCoins)
+    }
+
+    @Test
+    fun lateBillingCallbacksCannotCreateCreditOrRefundOnAnotherSave() = runBlocking {
+        val dao = NumSparkDatabase.forAccount(context, "bob").numSparkDao()
+        val before = UserProfileEntity(ownerUid = "bob", sparkGems = 120, purchasedGemsSynced = 120)
+        dao.upsertProfile(before)
+        val sku = "pack_gems_starter"
+        val purchase = CreditedPurchaseEntity("late", sku, 0, 80)
+        val pending = runCatching { dao.recordPendingPlayPurchaseAtomically("late", sku, expectedOwnerUid = "alice") }
+        val credit = runCatching { dao.applyVerifiedPlayPurchaseAtomically(purchase,100,80,0,80,expectedOwnerUid = "alice") }
+        val refund = runCatching { dao.applyRefundedPlayPurchaseAtomically("late", sku, expectedOwnerUid = "alice") }
+        assertTrue(listOf(pending, credit, refund).all { it.exceptionOrNull() is IllegalStateException })
+        assertEquals(null, dao.getCreditedPurchaseOnce("late"))
+        assertEquals(before, dao.getProfileOnce())
+        dao.recordPendingPlayPurchaseAtomically("late", sku, expectedOwnerUid = "bob")
+        assertTrue(dao.applyVerifiedPlayPurchaseAtomically(purchase,100,200,0,200,expectedOwnerUid = "bob"))
+        assertEquals(200, dao.getProfileOnce()!!.sparkGems)
+    }
+
+    @Test
+    fun oneCompletedOrderCannotClearAnotherPendingOrderForTheSamePack() {
+        val pending = CreditedPurchaseEntity("a", "pack_gems_starter", 0, 0, purchaseState = "PENDING")
+        val orders = listOf(pending, pending.copy(tokenHash = "b", purchaseState = "CHECKING"))
+        val unresolved = unresolvedPlayOrders(orders, setOf("b"), emptySet())
+        assertEquals(setOf(pending.productId), unresolved.products)
+        assertFalse(unresolved.requiresVerification)
+        assertTrue(unresolvedPlayOrders(orders, setOf("a"), emptySet()).requiresVerification)
+        val confirmed = unresolvedPlayOrders(orders, setOf("a"), setOf("b"))
+        assertFalse(confirmed.requiresVerification)
+        assertEquals(setOf(pending.productId), confirmed.products)
+        assertTrue(unresolvedPlayOrders(orders, setOf("a","b"), emptySet()).products.isEmpty())
     }
 
     @Test

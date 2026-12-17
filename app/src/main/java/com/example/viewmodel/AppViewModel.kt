@@ -949,7 +949,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         serverPurchasedCoins: Int,
         serverPurchasedGems: Int,
         label: String,
-        alreadyCreditedOnServer: Boolean
+        alreadyCreditedOnServer: Boolean,
+        expectedOwnerUid: String
     ): Boolean {
         val newlyCreditedLocally = repository.applyVerifiedPlayPurchase(
             tokenHash = tokenHash,
@@ -959,7 +960,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             serverSparkCoins = serverSparkCoins,
             serverSparkGems = serverSparkGems,
             serverPurchasedCoins = serverPurchasedCoins,
-            serverPurchasedGems = serverPurchasedGems
+            serverPurchasedGems = serverPurchasedGems,
+            expectedOwnerUid = expectedOwnerUid
         )
         if (newlyCreditedLocally && !alreadyCreditedOnServer) {
             SoundEffectEngine.playUnlockFanfare()
@@ -968,12 +970,12 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         return newlyCreditedLocally
     }
 
-    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean) {
-        repository.recordPendingPlayPurchase(tokenHash, productId, checking)
+    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean, expectedOwnerUid: String) {
+        repository.recordPendingPlayPurchase(tokenHash, productId, checking, expectedOwnerUid)
     }
 
-    suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String) {
-        repository.applyRefundedPlayPurchase(tokenHash = tokenHash, productId = productId)
+    suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String, expectedOwnerUid: String) {
+        repository.applyRefundedPlayPurchase(tokenHash = tokenHash, productId = productId, expectedOwnerUid = expectedOwnerUid)
     }
 
     fun showToast(message: String) {

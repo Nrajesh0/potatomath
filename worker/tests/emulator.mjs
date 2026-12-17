@@ -440,3 +440,30 @@ test("Freya return commits balance, gift, claim and event together across a lost
   assert.equal((await db.getDoc(user+"/claimed_rewards/unlock:mascot_frost_queen")).exists,false);
   assert.equal((await db.getDoc(user+"/currency_events/freya_01")).data().syncStatus,"REVERTED");
 });
+
+test("simultaneous checkout and recovery grant once and converge on a partial refund", async t => {
+  const uid = crypto.randomUUID();
+  const env = {PLAY_PACKAGE_NAME:"com.byrj.potato"};
+  const getToken = async () => "test";
+  let remaining = 3;
+  const {db,user} = fixture(t,uid,() => Response.json({obfuscatedExternalAccountId:uid,
+    purchaseState:0,consumptionState:1,quantity:3,refundableQuantity:remaining}));
+  await db.createDoc(user,{userId:uid,sparkCoins:100});
+  const order = {productId:"pack_bundle_starter",purchaseToken:crypto.randomUUID()};
+  const verify = () => worker.handleVerifyPlayPurchase(env,db,getToken,uid,order);
+  const recover = () => worker.handleReconcilePlayPurchases(env,db,getToken,uid,{purchases:[order]});
+  const [first,second] = await Promise.all([verify(),recover()]);
+  assert.equal(Number(!first.alreadyCredited) + second.newlyCreditedCount,1);
+  assert.equal((await db.getDoc(user)).data().sparkGems,150);
+  remaining = 1;
+  const [updated,retry] = await Promise.all([verify(),recover()]);
+  assert.equal(retry.failedCount,0);
+  assert.equal(updated.totalCoinsForToken,2000);
+  assert.equal(updated.totalGemsForToken,50);
+  const balance = (await db.getDoc(user)).data();
+  assert.equal(balance.sparkCoins,2100);
+  assert.equal(balance.sparkGems,50);
+  const receipt = (await db.getDoc(user+"/receipts/"+first.tokenHash)).data();
+  assert.equal(receipt.refundedQuantity,2);
+  assert.equal(receipt.status,"PARTIALLY_REFUNDED");
+});

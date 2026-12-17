@@ -468,8 +468,9 @@ internal fun NumSparkApp(
     val requireSignInHandler = remember { mutableStateOf<() -> Unit>({}) }
 
     val billingManager = remember(context, currentUser?.uid) {
+        val billingUid = currentUser?.uid
         PlayBillingManager(
-            accountUid = currentUser?.uid,
+            accountUid = billingUid,
             context = context.applicationContext,
             onPersistVerifiedPurchase = { tokenHash, productId, coinsForToken, gemsForToken, serverSparkCoins, serverSparkGems, serverPurchasedCoins, serverPurchasedGems, label, alreadyCreditedOnServer ->
                 appViewModel.applyVerifiedPlayPurchase(
@@ -482,11 +483,16 @@ internal fun NumSparkApp(
                     serverPurchasedCoins = serverPurchasedCoins,
                     serverPurchasedGems = serverPurchasedGems,
                     label = label,
-                    alreadyCreditedOnServer = alreadyCreditedOnServer
+                    alreadyCreditedOnServer = alreadyCreditedOnServer,
+                    expectedOwnerUid = checkNotNull(billingUid)
                 )
             },
-            onRecordPendingPurchase = appViewModel::recordPendingPlayPurchase,
-            onApplyRefundedPurchase = appViewModel::applyRefundedPlayPurchase,
+            onRecordPendingPurchase = { hash, id, checking ->
+                appViewModel.recordPendingPlayPurchase(hash, id, checking, checkNotNull(billingUid))
+            },
+            onApplyRefundedPurchase = { hash, id ->
+                appViewModel.applyRefundedPlayPurchase(hash, id, checkNotNull(billingUid))
+            },
             onRequireSignIn = {
                 requireSignInHandler.value.invoke()
             },
