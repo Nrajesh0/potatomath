@@ -2438,3 +2438,89 @@ for(const via of ["scheduler","poll"]) for(const timing of ["during","after"]) {
     for(const uid of [alice,bob]) assert.equal(db.docs.get("users/"+uid).xp,timing==="during"?undefined:30);
   });
 }
+
+test("League posts rollover practice without another visit, in acceptance order, exactly once",async t=>{
+  const {db,add,tick}=cupFixture(t);
+  const a=await add("a"),b=await add("b");
+  const member=uid=>db.docs.get("users/"+uid+"/potato_league/member");
+  const old=member("a").group;
+  tick(a.ends-Date.now()+30000);
+  for(const [uid,board] of [["b",b],["a",a]]) {
+    tick(1000);
+    const event={createdAtMillis:Date.now(),sourceType:"TRAINING_BONUS",direction:"EARN",
+      metadata:{solvedCount:10,leagueTicket:board.ticket}};
+    const gain=await db.runTransaction(tx=>cups.creditPractice(tx,uid,{},[event],options));
+    assert.equal(gain.points,20);
+  }
+  tick(100000);
+  db.failBeforeCommit=true;
+  await assert.rejects(cups.settleGroup(db,old,Date.now(),options),/interrupted/);
+  assert.equal(member("a").pending,20);
+  await cups.sweepGroups(db,options);
+  await cups.settleGroup(db,old,Date.now(),options);
+  assert.ok(member("a").group);
+  assert.equal(member("a").group,member("b").group);
+  const group=db.docs.get("potato_groups/"+member("b").group);
+  assert.equal(group.week,a.week+1);
+  assert.deepEqual(group.rows.map(r=>[r.uid,r.xp]),[["b",20],["a",20]]);
+  tick(7*86400000);
+  await cups.sweepGroups(db,options);
+  assert.equal(member("b").history[0].rank,1);
+  assert.equal(member("a").history[0].rank,2);
+});
+
+test("League sprint across UTC midnight keeps the issuance day budget",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  const a=await add("a");
+  tick(Date.parse("2026-12-16T23:59:30Z")-Date.now());
+  await db.runTransaction(tx=>cups.creditSprint(tx,"a",a.week,a.ticket,990,30,options));
+  const {weekKey,challengeId}=await league.issueSprint(db,"a",{...ranked,leagueVersion:3},options);
+  const answers=db.docs.get("users/a/leaderboard_challenges/active").questions.slice(0,10)
+    .map(({qid,expectedAnswer},i)=>({qid,answer:expectedAnswer,answeredAtOffsetMs:1000*(i+1)}));
+  tick(60000);
+  const submit=()=>league.submitSprint(db,"a",{weekKey,challengeId,answers},options);
+  assert.equal((await submit()).points,10);
+  assert.equal((await submit()).weeklyXp,1000);
+  assert.equal((await read("a")).sprintToday,0);
+  assert.equal((await db.runTransaction(tx=>cups.creditSprint(tx,"a",a.week,a.ticket,1000,40,options))).points,1000);
+});
+
+test("League cannot score with another installation's ticket before refreshing membership",async t=>{
+  const {db,add,read,tick}=cupFixture(t);
+  await add("a");
+  const session=db.docs.get("device_sessions/a");
+  session.deviceHash="first";
+  const {ticket}=await read("a");
+  tick(3000);
+  session.deviceHash="second";
+  session.authTime=Math.floor(Date.now()/1000);
+  tick(1000);
+  const event={createdAtMillis:Date.now(),sourceType:"TRAINING_BONUS",direction:"EARN",
+    metadata:{solvedCount:10,leagueTicket:ticket}};
+  const score=()=>db.runTransaction(tx=>cups.creditPractice(tx,"a",{},[event],options));
+  assert.equal(await score(),null);
+  await assert.rejects(league.issueSprint(db,"a",{...ranked,leagueVersion:3},options));
+  event.metadata.leagueTicket=(await read("a")).ticket;
+  assert.equal((await score()).points,20);
+});
+
+test("League displays only possible tier changes",()=>{
+  const people=Array.from({length:10},(_,i)=>({uid:String(i),xp:100-i}));
+  const projection=tier=>cups.outcome({tier,demotion:true},people[9],people);
+  assert.equal(projection(0).drop,0);
+  assert.equal(projection(6).promote,0);
+  assert.equal(projection(1).drop,1);
+  assert.equal(projection(1).promote,3);
+});
+
+test("League sprint pace still breaks XP ties once both players reach the daily XP cap",async t=>{
+  const {db,add,read}=cupFixture(t);
+  const a=await add("a"),b=await add("b");
+  for(const [uid,board] of [["a",a],["b",b]])
+    await db.runTransaction(tx=>cups.creditSprint(tx,uid,board.week,board.ticket,1000,30,options));
+  const result=await db.runTransaction(tx=>cups.creditSprint(tx,"b",b.week,b.ticket,115,40,options));
+  assert.equal(result.points,0);
+  assert.equal(result.bestQpm,40);
+  assert.equal((await read("b")).rank,1);
+  assert.equal((await read("a")).rank,2);
+});
