@@ -92,7 +92,8 @@ data class GameSessionUiState(
 
 class GameSessionViewModel(
     private val repository: NumSparkRepository,
-    private val leaderboardRepository: LeaderboardRepository? = null
+    private val leaderboardRepository: LeaderboardRepository? = null,
+    nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModel() {
 
     private val generator = MathQuestionGenerator()
@@ -106,7 +107,7 @@ class GameSessionViewModel(
     private var tierBannerJob: Job? = null
     private var feedbackResetJob: Job? = null
     private var challengeFetchJob: Job? = null
-    private val clock = ActiveGameClock()
+    private val clock = ActiveGameClock(nowMs)
     private var sessionNumber = 0L
     val hasStarted: Boolean get() = sessionNumber != 0L
     private var questionShownAtMs = 0L
