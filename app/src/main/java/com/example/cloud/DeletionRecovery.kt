@@ -60,7 +60,8 @@ internal object DeletionRecovery {
     private suspend fun finish(context: Context, prefs: SharedPreferences, uid: String) {
         NumSparkDatabase.handleDeletedCloudAccount(
             context, uid, prefs.getBoolean("erase:$uid", false), prefs.getBoolean("replace:$uid", false),
-            expectedGuest = prefs.getString("guest:$uid", null)
+            // Legacy journals have no evidence of which Guest was reviewed.
+            expectedGuest = prefs.getString("guest:$uid", null) ?: "unreviewed"
         )
         DeviceSession.erase(context, uid)
         context.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE).edit()
@@ -74,16 +75,22 @@ internal object DeletionRecovery {
         val prefs = store(context)
         val uid = prefs.all.keys.firstOrNull { it.startsWith("accepted:") && prefs.getBoolean(it, false) }
             ?.removePrefix("accepted:") ?: return@withContext null
-        finish(context, prefs, uid)
+        try {
+            finish(context, prefs, uid)
+        } catch (changed: com.example.data.local.GuestChangedException) {
+            throw GuestConflict(uid, checkNotNull(prefs.getString("op:$uid", null)), changed.fingerprint)
+        }
         uid
     }
 
-    suspend fun reviewGuest(context: Context, replace: Boolean) = withContext(Dispatchers.IO) {
+    class GuestConflict(val uid: String, val operation: String, val fingerprint: String) : Exception()
+
+    suspend fun reviewGuest(context: Context, conflict: GuestConflict, replace: Boolean) = withContext(Dispatchers.IO) {
         val prefs = store(context)
-        val uid = prefs.all.keys.first { it.startsWith("accepted:") && prefs.getBoolean(it, false) }
-            .removePrefix("accepted:")
+        val uid = conflict.uid
+        check(prefs.getBoolean("accepted:$uid", false) && prefs.getString("op:$uid", null) == conflict.operation)
         check(prefs.edit().putBoolean("erase:$uid", !replace).putBoolean("replace:$uid", replace)
-            .putString("guest:$uid", NumSparkDatabase.guestFingerprint(context)).commit())
+            .putString("guest:$uid", conflict.fingerprint).commit())
     }
 
     suspend fun unresolved(context: Context): List<String> = withContext(Dispatchers.IO) {

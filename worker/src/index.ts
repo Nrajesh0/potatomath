@@ -1580,7 +1580,10 @@ export async function handleDeleteUserAccountData(
   const receiptHash = typeof receipt === "string" && receipt.length === 115 ? await sha256Hex(receipt) : null;
   const jobPath = `${ACCOUNT_DELETION_JOBS}/${uid}`;
   await db.runTransaction(async (tx) => {
-    const job = await tx.get(jobPath);
+    const [job, profile] = await tx.getAll(jobPath, `users/${uid}`);
+    if (job.exists && profile.data()?.deletingAccount !== true) {
+      throw new ApiError("failed-precondition", "Deletion lock is missing.");
+    }
     if (!job.exists) {
       tx.set(`users/${uid}`, { deletingAccount: true }, { merge: true });
       tx.create(jobPath, { nextAttemptMillis: 0, ...(receiptHash ? {receiptHash} : {}) });
@@ -1600,51 +1603,75 @@ export async function advanceAccountDeletion(
   const userPath = `users/${uid}`;
   const jobPath = `${ACCOUNT_DELETION_JOBS}/${uid}`;
   const now = Date.now();
+  const leaseId = crypto.randomUUID();
+  const leaseUntil = now + DELETION_LEASE_MS;
   const job = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(jobPath);
+    const [snap, profile] = await tx.getAll(jobPath, userPath);
     const data = snap.data();
-    if (data && Number(data.nextAttemptMillis) <= now) {
-      tx.update(jobPath, { nextAttemptMillis: now + DELETION_LEASE_MS });
+    if (data && profile.data()?.deletingAccount !== true) {
+      // Let other due jobs run while this inconsistency is investigated.
+      tx.update(jobPath, { nextAttemptMillis: now + 3600000 });
+      return { data, acquired: false, invalid: true };
+    }
+    if (data && Number(data.nextAttemptMillis) <= now && Number(data.purgeAfterMillis ?? 0) <= now) {
+      tx.update(jobPath, { nextAttemptMillis: leaseUntil, leaseId });
       return { data, acquired: true };
     }
     return { data, acquired: false };
   });
+  if (job.invalid) throw new ApiError("failed-precondition", "Deletion lock is missing.");
   const purgeAfter = Number(job.data?.purgeAfterMillis ?? 0);
   if (!job.acquired) {
     const stillRunning = purgeAfter === 0 && !!job.data;
     return { deleted: !stillRunning, continuationRequired: stillRunning, retryLater: stillRunning };
   }
 
+  // A slow sweep can outlive its lease. Fence every destructive commit,
+  // including paged deletes, against the job and the profile in one transaction.
+  class Superseded extends Error {}
+  const guarded = (apply: (tx: FirestoreTx) => void | Promise<void>) =>
+    db.runTransaction(async tx => {
+      const [current, profile] = await tx.getAll(jobPath, userPath);
+      if (current.data()?.leaseId !== leaseId || current.data()?.nextAttemptMillis !== leaseUntil ||
+          profile.data()?.deletingAccount !== true || Date.now() >= leaseUntil) throw new Superseded();
+      await apply(tx);
+    });
   try {
     if (purgeAfter > 0) {
-      await db.deleteDocs([userPath, jobPath, devicePath(uid)]);
+      await guarded(tx => {
+        tx.delete(userPath);
+        tx.delete(jobPath);
+        tx.delete(devicePath(uid));
+      });
       return { deleted: true, continuationRequired: false };
     }
 
-    await db.runTransaction(async tx => { await eraseRival(tx,uid); await eraseLeague(tx,uid); });
-    if (!(await cleanDeletedAccountData(db, uid))) {
-      await db.updateDoc(jobPath, { nextAttemptMillis: 0 });
+    await guarded(async tx => { await eraseRival(tx,uid); await eraseLeague(tx,uid); });
+    if (!(await cleanDeletedAccountData(db, uid, guarded))) {
+      await guarded(tx => tx.update(jobPath, { nextAttemptMillis: 0 }));
       return { deleted: false, continuationRequired: true };
     }
 
-    // The job survives a failure after Auth deletion. Redact the profile and
-    // keep the write lock until previously issued ID tokens have expired.
+    // Auth is external to Firestore. Check immediately before calling it and
+    // leave the job retryable if ownership changes while the request is in flight.
     const accessToken = await getToken();
+    await guarded(() => {});
     await deleteFirebaseAuthUser(accessToken, env.FIREBASE_PROJECT_ID, uid);
     const purgeAfterMillis = Date.now() + 65 * 60_000;
-    await db.runTransaction(async (tx) => {
+    await guarded(tx => {
       tx.set(userPath, { deletingAccount: true });
       tx.set(jobPath, { purgeAfterMillis, nextAttemptMillis: purgeAfterMillis,
         ...(job.data?.receiptHash ? { receiptHash: job.data.receiptHash } : {}) });
     });
     return { deleted: true, continuationRequired: false };
   } catch (err) {
+    if (err instanceof Superseded) return { deleted: false, continuationRequired: true, retryLater: true };
     console.error("Account deletion job will retry", { phase: purgeAfter > 0 ? "purge" : "cleanup" });
     // Yield the next cron slot to other due accounts. Never resurrect a
     // completed job or overwrite a newer lease.
     await db.runTransaction(async tx => {
       const current = (await tx.get(jobPath)).data();
-      if (current?.nextAttemptMillis !== now + DELETION_LEASE_MS) return;
+      if (current?.leaseId !== leaseId || current.nextAttemptMillis !== leaseUntil) return;
       const attempts = Number(current.attempts ?? 0) + 1;
       tx.update(jobPath, { attempts, nextAttemptMillis: Date.now() + Math.min(360, 15 * 2 ** Math.min(attempts - 1, 5)) * 60000 });
     }).catch(() => undefined);
@@ -1652,8 +1679,12 @@ export async function advanceAccountDeletion(
   }
 }
 
-async function cleanDeletedAccountData(db: FirestoreRestClient, uid: string): Promise<boolean> {
+async function cleanDeletedAccountData(
+  db: FirestoreRestClient, uid: string, guarded: (apply: (tx: FirestoreTx) => void) => Promise<void>
+): Promise<boolean> {
   const userPath = `users/${uid}`;
+  // A guarded mutation uses begin, batchGet and commit requests.
+  const writeCost = 3;
   let budget = 28;
   const discovered = await db.listCollectionIds(userPath);
   budget--;
@@ -1667,9 +1698,9 @@ async function cleanDeletedAccountData(db: FirestoreRestClient, uid: string): Pr
       for (const collection of subcollections) {
         if (!(await clearCollection(`${path}/${collection}`))) return false;
       }
-      if (budget < 1) return false;
-      await db.deleteDocs([path]);
-      budget--;
+      if (budget < writeCost) return false;
+      await guarded(tx => tx.delete(path));
+      budget -= writeCost;
     }
     if (snapshots.more) return false;
     if (snapshots.paths.length) {
@@ -1684,29 +1715,28 @@ async function cleanDeletedAccountData(db: FirestoreRestClient, uid: string): Pr
   for (const collection of ["weekly_leaderboard", PLAY_DELIVERY_JOBS, REFUND_RETRY_JOBS, PENDING_JOBS, PLAY_ACCOUNTS]) {
     if (!(await clearCollection(collection, uid))) return false;
   }
-  while (budget >= 2) {
+  while (budget > writeCost) {
     const tokens = await db.queryCollection("play_purchase_tokens", [
       { field: "userId", op: "EQUAL", value: uid },
     ], 300);
     budget--;
     if (tokens.length === 0) return true;
-    await db.updateDocs(tokens.map((token) => ({
-      path: token.path,
-      data: { userId: "__deleted__", orderId: "", accountDeletedAt: SERVER_TIMESTAMP },
+    await guarded(tx => tokens.forEach(token => tx.update(token.path, {
+      userId: "__deleted__", orderId: "", accountDeletedAt: SERVER_TIMESTAMP
     })));
-    budget--;
+    budget -= writeCost;
     if (tokens.length < 300) return true;
   }
   return false;
 
   async function clearCollection(path: string, owner?: string): Promise<boolean> {
     const filters = owner ? [{ field: "userId", op: "EQUAL" as const, value: owner }] : [];
-    while (budget >= 2) {
+    while (budget > writeCost) {
       const batch = await db.queryCollection(path, filters, 300);
       budget--;
       if (batch.length === 0) return true;
-      await db.deleteDocs(batch.map((doc) => doc.path));
-      budget--;
+      await guarded(tx => batch.forEach(doc => tx.delete(doc.path)));
+      budget -= writeCost;
       if (batch.length < 300) return true;
     }
     return false;

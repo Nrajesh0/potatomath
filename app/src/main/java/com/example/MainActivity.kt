@@ -56,13 +56,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             var ready by remember { mutableStateOf(false) }
             var failed by remember { mutableStateOf(false) }
-            var guestChanged by remember { mutableStateOf(false) }
+            var conflict by remember { mutableStateOf<DeletionRecovery.GuestConflict?>(null) }
             var replacement by remember { mutableStateOf<Boolean?>(null) }
-            LaunchedEffect(failed, replacement) {
+            LaunchedEffect(failed) {
                 if (!failed) {
                     try {
                         AccountRequests.serial {
-                            replacement?.let { DeletionRecovery.reviewGuest(applicationContext, it) }
+                            val decision = replacement
+                            val reviewed = conflict
+                            replacement = null
+                            conflict = null
+                            if (decision != null) DeletionRecovery.reviewGuest(applicationContext, checkNotNull(reviewed), decision)
                             while (true) {
                                 val deleted = DeletionRecovery.finishConfirmed(applicationContext) ?: break
                                 if (Firebase.auth.currentUser?.uid == deleted) Firebase.auth.signOut()
@@ -71,15 +75,15 @@ class MainActivity : ComponentActivity() {
                         ready = true
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
-                    } catch (_: com.example.data.local.GuestChangedException) {
-                        guestChanged = true
+                    } catch (changed: DeletionRecovery.GuestConflict) {
+                        conflict = changed
                         failed = true
                     } catch (_: Exception) {
                         failed = true
                     }
                 }
             }
-            if (failed && guestChanged) {
+            if (failed && conflict != null) {
                 com.example.ui.theme.NumSparkTheme {
                     androidx.compose.material3.AlertDialog(
                         onDismissRequest = {},
@@ -87,12 +91,10 @@ class MainActivity : ComponentActivity() {
                         text = { androidx.compose.material3.Text("Cloud deletion was accepted. Choose which save to keep on this phone. The other save will be erased permanently.") },
                         confirmButton = { androidx.compose.material3.TextButton(onClick = {
                             replacement = false
-                            guestChanged = false
                             failed = false
                         }) { androidx.compose.material3.Text("Keep current Guest save") } },
                         dismissButton = { androidx.compose.material3.TextButton(onClick = {
                             replacement = true
-                            guestChanged = false
                             failed = false
                         }) { androidx.compose.material3.Text("Replace Guest with account save") } }
                     )

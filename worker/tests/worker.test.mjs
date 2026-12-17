@@ -332,6 +332,24 @@ test("deletion needs a matching profile lock for cleanup and purge", async t => 
   }
 });
 
+test("deletion loses its lock between a page read and its commit", async () => {
+  const path = "account_deletion_jobs/u";
+  const session = "users/u/sessions/s";
+  const db = memoryFirestore({
+    "users/u": { deletingAccount: true }, [path]: { nextAttemptMillis: 0 }, [session]: { score: 4 }
+  });
+  const query = db.queryCollection.bind(db);
+  db.queryCollection = async (...args) => {
+    const rows = await query(...args);
+    if (args[0] === "users/u/sessions") db.docs.set("users/u", { xp: 7 });
+    return rows;
+  };
+  const result = await workerMod.advanceAccountDeletion({}, db, async () => "test", "u");
+  assert.equal(result.deleted, false);
+  assert.equal(db.docs.get(session).score, 4);
+  assert.equal(db.docs.get("users/u").xp, 7);
+});
+
 for (const stage of ["partial", "before Auth", "after Auth"]) {
   test("expired deletion cannot overwrite successor " + stage, async t => {
     const path = "account_deletion_jobs/u";

@@ -120,7 +120,7 @@ class AccountDatabaseLifecycleTest {
         context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE).edit()
             .putString("uid", "alice").putBoolean("accepted", true).putBoolean("replace", true).commit()
         val result = runCatching { DeletionRecovery.finishConfirmed(context) }
-        assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        assertTrue(result.exceptionOrNull() is DeletionRecovery.GuestConflict)
         assertEquals(42, guest.getProfileOnce()!!.xp)
     }
 
@@ -136,9 +136,19 @@ class AccountDatabaseLifecycleTest {
         assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
         assertEquals(55, guest.getProfileOnce()!!.xp)
         assertEquals(160, account.getProfileOnce()!!.xp)
-        DeletionRecovery.reviewGuest(context, replace = false)
+        val conflict = runCatching { DeletionRecovery.finishConfirmed(context) }.exceptionOrNull()
+            as DeletionRecovery.GuestConflict
+        guest.upsertProfile(UserProfileEntity(xp = 56))
+        DeletionRecovery.reviewGuest(context, conflict, replace = true)
+        val refreshed = runCatching { DeletionRecovery.finishConfirmed(context) }.exceptionOrNull()
+            as DeletionRecovery.GuestConflict
+        assertEquals(56, guest.getProfileOnce()!!.xp)
+        DeletionRecovery.reviewGuest(context, refreshed, replace = false)
         assertEquals("alice", DeletionRecovery.finishConfirmed(context))
-        assertEquals(55, guest.getProfileOnce()!!.xp)
+        DeletionRecovery.begin(context, "alice", erase = true, replace = false)
+        assertTrue(runCatching { DeletionRecovery.reviewGuest(context, refreshed, replace = true) }.isFailure)
+        DeletionRecovery.forgetUnconfirmed(context, "alice")
+        assertEquals(56, guest.getProfileOnce()!!.xp)
     }
 
     @Test
