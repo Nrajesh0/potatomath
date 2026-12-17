@@ -79,6 +79,15 @@ class CloudConflictTest {
         assertNotNull(backup.reconcile(guest, "device1", 100).conflict)
     }
 
+    @Test fun legacyLocalOnlyChangeStillNeedsEvidenceOfTheSameLogin() {
+        val old = backup.copy(generation = null)
+        val localOnly = inspectProgress(phone, remote.copy(syncVersion = 5), false)
+        assertNotNull(localOnly.conflict)
+        assertNull(old.reconcile(localOnly, "device1", 100).conflict)
+        assertNotNull(old.reconcile(localOnly, "other", 201).conflict)
+        assertNotNull(old.reconcile(localOnly, null, 100).conflict)
+    }
+
     @Test fun onlyMatchingServerRewardCanSkipDuelRestorePrompt() {
         val local=UserProfileEntity(ownerUid="a",xp=90)
         val cloud=UserCloudBackup(userId="a",syncVersion=6,xp=125,level=2,rivalBaseXp=90,rivalRewardVersion=6)
