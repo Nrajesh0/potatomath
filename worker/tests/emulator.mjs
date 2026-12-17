@@ -150,6 +150,8 @@ test("confirmed takeover is atomic, replayable and invalidates the earlier phone
   assert.equal((await claim("b", now-10, {confirmGeneration:a.generation})).status,"reauth");
   const transferred = await claim("b", now, {confirmGeneration:b.generation});
   assert.equal(transferred.status,"active");
+  const boundary=(await db.getDoc("device_sessions/"+uid)).data().generationStartedMillis;
+  assert.ok(Number.isSafeInteger(boundary) && boundary>0);
   assert.deepEqual(await claim("b", now, {confirmGeneration:b.generation}), transferred);
   assert.equal((await claim("c", now, {confirmGeneration:a.generation})).status, "confirm");
   assert.equal((await claim("a", now-10, {resume:true})).status, "moved");
@@ -160,6 +162,7 @@ test("confirmed takeover is atomic, replayable and invalidates the earlier phone
   // A password check for deletion refreshes auth_time on the same phone.
   const renewed = await claim("b", now+1, {resume:true});
   assert.deepEqual(renewed, transferred);
+  assert.equal((await db.getDoc("device_sessions/"+uid)).data().generationStartedMillis,boundary);
   await assert.rejects(current.runTransaction(async tx => tx.update(user,{xp:77})), /no longer active/);
   const legacy = await guarded("c", now+1);
   await assert.rejects(legacy.runTransaction(async tx => tx.update(user,{xp:77})), /no longer active/);
@@ -316,6 +319,19 @@ test("Two Rivals clients collecting the same result credit each profile once",as
     const p=(await db.getDoc("users/"+uid)).data();
     assert.deepEqual([p.xp,p.earnedCoins,p.level,p.syncVersion],[130,20,2,2]);
     assert.equal((await db.getDoc("users/"+uid+"/currency_events/rival_"+id)).data().coinsDelta,20);
+  }
+  const rematch=(uid,recap)=>call(uid,"invite",{id,linkId:recap.friends[0].linkId,
+    code:recap.opponent,mode:"+",level:"Easy"});
+  const invites=await Promise.all([rematch(a,first),rematch(b,second)]);
+  assert.equal(invites[0].id,invites[1].id);
+  assert.deepEqual(invites.map(r=>r.phase).sort(),["invited","waiting"]);
+  for (const uid of [a,b]) {
+    const retry=await call(uid,"answer",{liveId:id,id,index:0,answers});
+    assert.equal(retry.id,invites[0].id);
+    assert.equal(retry.previousResult.id,id);
+    assert.equal(retry.previousResult.score,8);
+    assert.equal(retry.previousResult.review,undefined);
+    assert.equal((await db.getDoc("users/"+uid)).data().xp,130);
   }
 });
 

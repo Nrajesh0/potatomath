@@ -70,17 +70,18 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     val phase = state.text("phase")
     val id = state.text("id")
     val refreshBalance by rememberUpdatedState(refreshRewards)
-    LaunchedEffect(id,phase,state.text("reason")) {
-        if(phase=="result" && state.text("reason")=="earned") refreshBalance()
+    val earnedRound = state.earnedRoundId()
+    LaunchedEffect(earnedRound) {
+        if (earnedRound.isNotBlank()) refreshBalance()
     }
     val incoming = state.incomingRefs()
     val prompt = incoming.firstOrNull { it !in dismissed }.orEmpty()
     val isDuel = phase == "invited" && prompt == id
     val friend = state.records("friends").firstOrNull { it.text("linkId") == prompt }?.text("code").orEmpty()
-    suspend fun request(action: String, extra: StateMap = emptyMap()) {
-        if (!connected) return
+    suspend fun request(action: String, extra: StateMap = emptyMap()): Boolean {
+        if (!connected) return false
         // Polls never hold up a tap. Discard an older response after a mutation.
-        if (action == "state" && (busy || pending.isNotEmpty())) return
+        if (action == "state" && (busy || pending.isNotEmpty())) return false
         val ticket = ++revision
         try {
             val payload = if (action == "alerts" && extra["token"] != "") {
@@ -92,12 +93,16 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val live = state.text("phase") in listOf("countdown", "playing") &&
                 (action == "state" || action == "answer")
             val hint = if (live) mapOf("liveId" to state.text("id"), "liveCode" to state.text("opponent")) else emptyMap()
-            val response = context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
+            // Bound authentication waits as well as the underlying HTTP calls.
+            val response = withTimeoutOrNull(if (live) 9_000L else 15_000L) {
+                context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
+            } ?: throw WorkerApiException("deadline-exceeded", "Rivals took too long to respond.")
             currentCoroutineContext().ensureActive()
-            if (ticket != revision) return
+            if (ticket != revision) return false
             val fresh = state.withRivalReply(response)
             val reply = if ((action == "state" || action == "alerts") && opened && hiddenResult != state.text("id"))
                 state.keepOpenRecap(fresh) else fresh
+            val remainingAnswers = reply.remainingAnswers(state, pending)
             pollFailures = 0
             syncFailures = 0
             syncProblem = ""
@@ -105,8 +110,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             lastRoundReply = if (reply.text("phase") in listOf("playing", "countdown")) received else -1L
             deadline = received + ((reply["remaining"] as? Number)?.toLong() ?: 0L) - (received-started)/2
             val prior = state
-            pending = if (reply.text("phase") == "playing" && reply["id"] == prior["id"])
-                pending.drop((reply.number("index") - prior.number("index")).coerceAtLeast(0)) else emptyList()
+            pending = remainingAnswers
             state = reply
             if (reply["enabled"] != true) {
                 if (opened) android.widget.Toast.makeText(context,
@@ -129,10 +133,11 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             if (action == "state") verifiedTap = pendingInvite.value?.takeIf { it.first == uid }?.second.orEmpty()
             if (action != "state" || reply.text("phase") != prior.text("phase") || reply["id"] != prior["id"])
                 problem = ""
+            return false
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            if (ticket != revision) return
+            if (ticket != revision) return false
             val code = (e as? WorkerApiException)?.code.orEmpty()
             val automatic = action == "state" || action == "answer"
             if (action == "state") pollFailures = (pollFailures + 1).coerceAtMost(6)
@@ -151,6 +156,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 opened = false
             }
             if (automatic) syncProblem = message else problem = message
+            return rivalReadBack(action, code)
         }
     }
     fun send(action: String, extra: StateMap = emptyMap()) {
@@ -165,16 +171,15 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             pending = pending + extra.number("answer")
             return
         }
-        if (action == "leave") pending = emptyList()
         problem = ""
         busy = true
         val params = extra + ("id" to id) + if (action == "invite")
             mapOf("linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
         scope.launch {
-            try { request(action, params) } finally { busy = false }
-            // The other player may have invited us first, or a reply may have
-            // been lost after commit. Read back the state instead of resending.
-            if (action == "invite" && problem.isNotBlank() && connected && state["enabled"] == true) {
+            val readBack = try { request(action, params) } finally { busy = false }
+            // Never repeat a control after an ambiguous reply. A queued answer
+            // will itself read back the latest frame when the control finishes.
+            if (readBack && connected && state["enabled"] == true) {
                 request("state")
                 if (!busy && problem.startsWith("Couldn’t confirm the invitation"))
                     problem = "Invitation unconfirmed. Check your connection and try again."
@@ -186,8 +191,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var retry = 450L
             while (isActive) {
-                snapshotFlow { pending.isNotEmpty() }.first { it }
+                snapshotFlow { !busy && pending.isNotEmpty() }.first { it }
                 if (state.text("id") != id || state.text("phase") != "playing") break
+                if (busy || pending.isEmpty()) continue
                 if (SystemClock.elapsedRealtime() >= deadline) {
                     // Reconcile with the authoritative score. Never replay a late batch.
                     pending = emptyList()
@@ -226,7 +232,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     }
                     if (state["enabled"] == false) break
                     if (state.isEmpty()) {
-                        delay(maxOf(30000L, rivalRetryDelay(pollFailures)))
+                        // A transient first failure must not hide the entry for 30 seconds.
+                        delay(maxOf(2000L, rivalRetryDelay(pollFailures)))
                         continue
                     }
                     if (!tokenChecked && !busy && pending.isEmpty() && state["alerts"] == true &&

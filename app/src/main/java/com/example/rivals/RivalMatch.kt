@@ -70,6 +70,15 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
             else if(s["rewards"]==true) "Finish with 3 correct answers each. Only the first 3 qualifying duels each day earn rewards."
             else "No coins or weekly ranking points are at stake.",color = Gold)
     }
+    s.previousDuel()?.let { last ->
+        Tile {
+            Caption("LAST DUEL", Mint)
+            Headline("You ${last.number("score")}  ·  ${s.friendName()} ${last.number("rival")}", 18)
+            if (last.text("reason") == "earned") {
+                Text("+${last.number("xp")} XP  ·  +${last.number("coins")} coins", color = Gold)
+            }
+        }
+    }
     if (ready) {
         Text("Both players must tap Ready within 12 seconds of each other. Stay here for the countdown.",color = Mist)
         RivalButton(if (s["ready"] == true) "Ready · waiting…" else "Ready", Icons.Rounded.Check,

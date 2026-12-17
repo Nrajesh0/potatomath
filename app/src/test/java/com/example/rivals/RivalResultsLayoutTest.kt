@@ -22,7 +22,13 @@ import org.robolectric.annotation.Config
 class RivalResultsLayoutTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun rematchAndBackAreReachableAfterExpandingReview() {
+    @Test fun rematchAndBackAreReachableAfterExpandingReview() = checkResultActions()
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w640dp-h320dp-land-xhdpi")
+    fun shortLandscapeRecapCanScrollToBothActions() = checkResultActions()
+
+    private fun checkResultActions() {
         var returned = false
         var invitation: StateMap = emptyMap()
         val result: StateMap = mapOf(

@@ -39,7 +39,10 @@ export async function claimDevice(db: FirestoreRestClient, uid: string, authTime
     if (!authTime || (active && authTime <= Number(active.authTime))) return { status: "reauth" };
     const generation = active?.deviceHash === hash && data.resume === true
       ? String(active.generation) : crypto.randomUUID();
-    tx.set(path, { deviceHash: hash, generation, authTime });
+    // A renewal of the same generation must not move the transfer boundary.
+    const generationStartedMillis = active?.generation === generation
+      ? active?.generationStartedMillis : Date.now();
+    tx.set(path, { deviceHash: hash, generation, authTime, generationStartedMillis });
     return { status: "active", generation };
   });
 }

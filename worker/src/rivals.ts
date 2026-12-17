@@ -126,13 +126,15 @@ export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,strin
     const candidate=due.find(d=>d.path===match);
     if(!candidate) continue;
     await db.runTransaction(async tx=>{
-      const [m,l,h,first,second]=await tx.getAll(match,edge,history,"users/"+a,"users/"+b);
+      const [m,l,h,first,second,local,remote]=await tx.getAll(match,edge,history,
+        "users/"+a,"users/"+b,"device_sessions/"+a,"device_sessions/"+b);
       const game=structuredClone(m.data() as Match|undefined);
       const link=l.data() as Link|undefined;
       if(!game || game.id!==candidate.data()?.id || !(game.end<=now)) return;
       if(!link?.accepted || link.prefs.some(p=>p.blocked) ||
           [first,second].some(p=>!p.exists || p.data()?.deletingAccount)) return;
       if(game.end>now-30*day) {
+        applyTransfer(game,[local.data(),remote.data()],now);
         await awardDuel(tx,game,[first,second],rewards);
         const games=(h.data()?.games as Match[]|undefined)??[];
         tx.set(history,{games:[game,...games.filter(g=>g.id!==game.id && g.end>now-30*day)].slice(0,12)});
@@ -146,6 +148,21 @@ export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,strin
 function changedDevice(game:Match,side:number,local:unknown,remote:unknown) {
   if(!game.sessions) return -1;
   return game.sessions[side]!==local ? side : game.sessions[1-side]!==remote ? 1-side : -1;
+}
+
+// Settlement may be the first read after a device change. A switch after
+// the final bell must not forfeit an already completed match.
+function applyTransfer(game:Match, sessions:(DocData|undefined)[], now:number) {
+  if (!game.sessions || game.left!==-1) return;
+  for (const [side,session] of sessions.entries()) {
+    if (game.sessions[side]===session?.generation) continue;
+    const changedAt=Number(session?.generationStartedMillis);
+    if (game.end<=now && !(changedAt>0 && changedAt<game.end)) continue;
+    game.left=side;
+    game.transferred=true;
+    game.end=Math.min(game.end,now);
+    return;
+  }
 }
 
 // Select only among the caller's own pairs. Check both endpoints in the
@@ -259,13 +276,8 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     if (invite && now>=invite.expires) { invite=undefined; notice("Invitation expired."); }
     const ready=(n:number)=>!!invite && invite.ready[n]>now &&
       invite.sessions[n]===(n===side?generation:remote.data()?.generation);
-    if(game && active && game.end>now) {
-      const changed=changedDevice(game,side,generation,remote.data()?.generation);
-      if(changed>=0) {
-        game.left=changed;
-        game.transferred=true;
-        game.end=now;
-      }
+    if (game && active) {
+      applyTransfer(game,side===0 ? [session.data(),remote.data()] : [remote.data(),session.data()],now);
     }
     const busy=()=>!!invite || (!!game && game.end>now);
     const requireLink=()=>{
@@ -344,7 +356,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       case "answer": case "leave":
         if (!active || !game || game.id!==data.id) {
           // A final tap can race the other phone archiving the result.
-          if (active && link.accepted && action==="answer" && !game && !invite && Number(link.lastEnd)>now-120000) {
+          if (active && link.accepted && action==="answer" && !game && link.lastEnd && link.lastEnd>now-120000) {
             const last=((await tx.get(history)).data()?.games as Match[]|undefined)?.[0];
             if (last && last.id===data.id) break;
           }
@@ -359,7 +371,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     const showHistory=action==="history";
     const purge=action==="unfriend" || action==="block";
     let recent:Match[]=[];
-    if (available && (finished || showHistory || (!invite && !game && Number(link.lastEnd)>now-120000))) {
+    if (available && (finished || showHistory || (!game && link.lastEnd && link.lastEnd>now-120000))) {
       const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
       if (finished) await awardDuel(tx,finished,side===0?[account,peer]:[peer,account],rewards);
       recent=[...(finished?[finished]:[]),...(saved??[])]
@@ -418,8 +430,14 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     if (!link.accepted) return {result,push};
     Object.assign(result,{opponent,peerMascot:friendMascot(peer.data()?.equippedMascotId)});
     if (showHistory) result.history=recent.map(g=>({...summary(g,side),review:review(g,side)}));
-    if (invite) Object.assign(result,settings({...invite}),{id:invite.id,phase:invite.joined?"ready":invite.from===side?"waiting":"invited",
-      remaining:invite.expires-now,ready:ready(side),peerReady:ready(other)});
+    if (invite) {
+      Object.assign(result,settings({...invite}),{id:invite.id,phase:invite.joined?"ready":invite.from===side?"waiting":"invited",
+        remaining:invite.expires-now,ready:ready(side),peerReady:ready(other)});
+      // A new invitation can arrive before the second phone sees the final
+      // score. Include only this pair's last summary, never its answer stream.
+      const last=recent[0];
+      if (last && last.end>now-120000) result.previousResult=summary(last,side);
+    }
     else if (game) {
       Object.assign(result,liveRound(game,side,now));
     } else {

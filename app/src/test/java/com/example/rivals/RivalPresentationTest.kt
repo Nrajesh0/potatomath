@@ -93,4 +93,38 @@ class RivalPresentationTest {
         assertEquals("Invitation expired.", rivalProblem("join","failed-precondition","Invitation expired.",1))
         assertTrue(rivalProblem("invite","unavailable","",1).contains("invitation"))
     }
+
+    @Test fun retryOnlyDropsConfirmedIndicesAndNeverTransfersAnswersToANewRound() {
+        val prior: StateMap = mapOf("phase" to "playing", "id" to "first", "index" to 8)
+        val pending = listOf(9, 3, 4, 12)
+        assertEquals(pending, prior.remainingAnswers(prior, pending))
+        assertEquals(listOf(4,12), (prior + ("index" to 10)).remainingAnswers(prior, pending))
+        assertTrue((prior + ("id" to "second")).remainingAnswers(prior, pending).isEmpty())
+        assertTrue((prior + ("phase" to "result")).remainingAnswers(prior, pending).isEmpty())
+        assertThrows(IllegalStateException::class.java) {
+            (prior + ("index" to 7)).remainingAnswers(prior, pending)
+        }
+    }
+
+    @Test fun controlTimeoutsRequestStateWithoutRepeatingTheAction() {
+        for (action in listOf("invite", "join", "ready", "cancel", "leave", "accept")) {
+            assertTrue(rivalReadBack(action, "deadline-exceeded"))
+            assertTrue(rivalReadBack(action, "unavailable"))
+            assertFalse(rivalReadBack(action, "permission-denied"))
+            assertFalse(rivalReadBack(action, "resource-exhausted"))
+        }
+        assertFalse(rivalReadBack("answer", "unavailable"))
+        assertFalse(rivalReadBack("state", "unavailable"))
+    }
+
+    @Test fun aRematchRetainsOnlyThePreviousEarnedRoundForBalanceRefresh() {
+        val recap: StateMap = mapOf("phase" to "result", "id" to "old", "reason" to "earned")
+        val next: StateMap = mapOf("phase" to "invited", "id" to "new", "previousResult" to recap)
+        assertEquals("old", recap.earnedRoundId())
+        assertEquals("old", next.earnedRoundId())
+        assertEquals("new", next.incomingRef())
+        assertEquals("", (next + ("id" to "old")).earnedRoundId())
+        assertEquals("", (next + ("phase" to "playing")).earnedRoundId())
+        assertEquals("", (next + ("previousResult" to (recap + ("reason" to "left")))).earnedRoundId())
+    }
 }
