@@ -8,8 +8,8 @@ The review starts at [Android 1.1.26, code 37](https://github.com/Nrajesh0/potat
 | 02 | [Currency and reward reconciliation](02-wallet.md) | Ready with limitations |
 | 03 | [Store and Play delivery](03-store.md) | Ready with limitations |
 | 04 | [Rivals connectivity and results](04-rivals.md) | Ready with limitations |
-| 05 | Authentication, guest import and deletion | Next after review |
-| 06 | Arithmetic, scoring and game modes | Pending |
+| 05 | [Authentication, Guest import and deletion](05-accounts.md) | Ready with limitations |
+| 06 | Arithmetic, scoring and game modes | Next after review |
 | 07 | Learning, retention and progression | Pending |
 | 08 | Leagues and competition | Pending |
 | 09 | Backend consistency, capacity and cost | Pending |
