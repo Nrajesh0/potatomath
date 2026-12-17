@@ -218,7 +218,7 @@ export class FirestoreTx {
 
 export class FirestoreRestClient {
   // Per-client counters for this request, not billed units. Never collect paths or payloads.
-  readonly usage = { lookups: 0, queries: 0, returnedRows: 0, committedWrites: 0, transactions: 0 };
+  readonly usage = { requests: 0, lookups: 0, queries: 0, returnedRows: 0, committedWrites: 0, transactions: 0 };
   private readonly baseDocsPath: string;
   private readonly baseUrl: string;
 
@@ -244,6 +244,7 @@ export class FirestoreRestClient {
 
   private async requestJson<T>(url: string, init: RequestInit): Promise<T> {
     const token = await this.getToken();
+    this.usage.requests++;
     const res = await fetch(url, {
       ...init,
       headers: {
@@ -258,7 +259,8 @@ export class FirestoreRestClient {
       try {
         parsed = JSON.parse(text);
       } catch {
-        parsed = { raw: text };
+        if (res.ok) throw new ApiError("unavailable", "Invalid database response.");
+        parsed = {};
       }
     }
     if (!res.ok) {
@@ -286,6 +288,9 @@ export class FirestoreRestClient {
       }
       throw new ApiError("internal", `Firestore error (${status || res.status}): ${message}`);
     }
+    if (!text || !parsed || typeof parsed !== "object" || "error" in parsed) {
+      throw new ApiError("unavailable", "Incomplete database response.");
+    }
     return parsed as T;
   }
 
@@ -298,8 +303,9 @@ export class FirestoreRestClient {
     if (relPaths.length === 0) return [];
     const resultsByPath = new Map<string, FirestoreDocSnapshot>();
 
-    for (let i = 0; i < relPaths.length; i += 100) {
-      const chunk = relPaths.slice(i, i + 100);
+    const unique = [...new Set(relPaths)];
+    for (let i = 0; i < unique.length; i += 100) {
+      const chunk = unique.slice(i, i + 100);
       this.usage.lookups += chunk.length;
       const body: Record<string, unknown> = {
         documents: chunk.map((p) => this.docResourceName(p)),
@@ -313,7 +319,13 @@ export class FirestoreRestClient {
         body: JSON.stringify(body),
       });
 
+      const outstanding = new Set(chunk.map(path => this.docResourceName(path)));
+      if (!Array.isArray(entries)) throw new ApiError("unavailable", "Invalid database batch.");
       for (const entry of entries) {
+        const name = entry?.found?.name ?? entry?.missing;
+        if (!name || !outstanding.delete(name) || (entry.found && entry.missing)) {
+          throw new ApiError("unavailable", "Unexpected database document.");
+        }
         if (entry.found) {
           const rel = this.relPathFromName(entry.found.name);
           resultsByPath.set(rel, makeSnapshot(rel, entry.found));
@@ -322,9 +334,10 @@ export class FirestoreRestClient {
           resultsByPath.set(rel, makeSnapshot(rel, undefined));
         }
       }
+      if (outstanding.size) throw new ApiError("unavailable", "Incomplete database batch.");
     }
 
-    return relPaths.map((p) => resultsByPath.get(p) ?? makeSnapshot(p, undefined));
+    return relPaths.map(p => resultsByPath.get(p)!);
   }
 
   async queryCollection(
@@ -380,6 +393,9 @@ export class FirestoreRestClient {
       }
     );
 
+    if (!Array.isArray(rows) || rows.some(row => !row || "error" in row)) {
+      throw new ApiError("unavailable", "Incomplete database query.");
+    }
     this.usage.returnedRows += rows.filter(r => r.document).length;
     return rows
       .filter((r): r is { document: FirestoreRestDocument } => Boolean(r.document))
@@ -420,14 +436,18 @@ export class FirestoreRestClient {
     if (writes.length === 0 && !transactionId) return;
     const body: Record<string, unknown> = { writes };
     if (transactionId) body.transaction = transactionId;
-    await this.requestJson(`${this.baseUrl}:commit`, {
+    const result = await this.requestJson<{ writeResults?: unknown[] }>(`${this.baseUrl}:commit`, {
       method: "POST",
       body: JSON.stringify(body),
     });
+    if (writes.length && (!Array.isArray(result.writeResults) || result.writeResults.length !== writes.length)) {
+      // The outcome is unknown. Never replay the callback as a contention retry.
+      throw new ApiError("unavailable", "Incomplete database commit response.");
+    }
     this.usage.committedWrites += writes.length;
   }
 
-  async runTransaction<T>(fn: (tx: FirestoreTx) => Promise<T>, options: { contentionBackoff?: boolean } = {}): Promise<T> {
+  async runTransaction<T>(fn: (tx: FirestoreTx) => Promise<T>, options: { contentionBackoff?: boolean; deferContention?: boolean } = {}): Promise<T> {
     let attempt = 0;
     while (true) {
       attempt++;
@@ -440,6 +460,9 @@ export class FirestoreRestClient {
         }
       );
       const txId = beginRes.transaction;
+      if (typeof txId !== "string" || !txId.trim()) {
+        throw new ApiError("unavailable", "Database transaction did not start.");
+      }
       const tx = new FirestoreTx(this, txId);
       try {
         await this.checkSession?.(tx);
@@ -454,7 +477,7 @@ export class FirestoreRestClient {
 
         const isRetryableAbort =
           err instanceof ApiError &&
-          err.status === 409 &&
+          err.status === 409 && !options.deferContention &&
           /ABORTED|transaction/i.test(err.message) &&
           attempt < (options.contentionBackoff ? 5 : 3);
         if (isRetryableAbort) {
@@ -486,15 +509,27 @@ export class FirestoreRestClient {
     return { paths, more: Boolean(page.nextPageToken) };
   }
 
-  async listCollectionIds(docRelPath: string): Promise<string[]> {
-    const res = await this.requestJson<{ collectionIds?: string[] }>(
-      `${this.baseUrl}/${docRelPath}:listCollectionIds`,
-      {
-        method: "POST",
-        body: JSON.stringify({ pageSize: 100 }),
+  async listCollectionIds(docRelPath: string, allowNextPage?: () => boolean): Promise<string[]> {
+    const ids = new Set<string>();
+    const tokens = new Set<string>();
+    let pageToken: string | undefined;
+    do {
+      const page: { collectionIds?: string[]; nextPageToken?: string } = await this.requestJson(
+        `${this.baseUrl}/${docRelPath}:listCollectionIds`,
+        { method: "POST", body: JSON.stringify({ pageSize: 100, pageToken }) }
+      );
+      for (const id of page.collectionIds ?? []) {
+        if (!id || id.includes("/")) throw new ApiError("unavailable", "Invalid collection ID.");
+        ids.add(id);
       }
-    );
-    return res.collectionIds ?? [];
+      pageToken = page.nextPageToken;
+      if (pageToken) {
+        if (tokens.has(pageToken)) throw new ApiError("unavailable", "Repeated database cursor.");
+        tokens.add(pageToken);
+        if (allowNextPage && !allowNextPage()) break;
+      }
+    } while (pageToken);
+    return [...ids];
   }
 
   async recursiveDelete(docRelPath: string): Promise<void> {

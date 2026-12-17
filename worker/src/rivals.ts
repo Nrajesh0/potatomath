@@ -116,10 +116,10 @@ function friendRow(link:Link, side:number, code:string, seen:unknown, profile?:D
 // A pair hash never comes from the client. The small approved roster gives
 // at most three possible pairs. Recheck the snapshot before issuing receipts.
 export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean) {
-  if(ids.size!==2 && ids.size!==3) return;
+  if(ids.size!==2 && ids.size!==3) return false;
   const now=Date.now();
   const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],8);
-  if(!due.length) return;
+  if(!due.length) return false;
   const users=[...ids.keys()].sort();
   for(const [n,a] of users.entries()) for(const b of users.slice(n+1)) {
     const [edge,,match,history]=pairPaths(await sha256Hex(a+":"+b));
@@ -143,6 +143,7 @@ export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,strin
       tx.delete(match);
     }, {contentionBackoff:true});
   }
+  return true;
 }
 
 function changedDevice(game:Match,side:number,local:unknown,remote:unknown) {

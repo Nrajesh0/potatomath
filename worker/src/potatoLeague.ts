@@ -343,7 +343,7 @@ export async function creditSprint(tx:FirestoreTx,uid:string,week:number,ticket:
     after:competitionRank(g,row)};
 }
 
-export async function settleGroup(db:FirestoreRestClient,id:string,now:number,opts:Options) {
+export async function settleGroup(db:FirestoreRestClient,id:string,now:number,opts:Options,scheduled=false) {
   return db.runTransaction(async tx=>{
     const path=groupPath(id),g=(await tx.get(path)).data() as Group|undefined;
     if(!g || now<g.due) return;
@@ -376,6 +376,14 @@ export async function settleGroup(db:FirestoreRestClient,id:string,now:number,op
     // Credit Monday practice even if nobody opens the board again. A retry
     // rebuilds the batch together with prize receipts and the old group removal.
     const batch:PlacementBatch={pools:new Map(),groups:new Map()};
+    // Warm the transaction cache in two reads even if the cohort splits
+    // across promotion, retention and relegation pools.
+    if(waiting.length) {
+      const paths=new Set(waiting.map(({m})=>"potato_pools/"+week+"_"+m.tier));
+      const pools=await tx.getAll(...paths);
+      const open=pools.flatMap(p=>p.data()?.id ? [groupPath(String(p.data()!.id))] : []);
+      if(open.length) await tx.getAll(...open);
+    }
     waiting.sort((a,b)=>(a.m.pendingAt??0)-(b.m.pendingAt??0));
     for(const {m,uid,user} of waiting) {
       await place(tx,m,uid,user,opts,week,batch);
@@ -385,14 +393,21 @@ export async function settleGroup(db:FirestoreRestClient,id:string,now:number,op
     for(const [id,group] of batch.groups) tx.set(groupPath(id),group);
     // Consuming the group is the settlement marker. No identities remain in the pool.
     tx.delete(path);
-  });
+  }, {deferContention:scheduled});
 }
 
 export async function sweepGroups(db:FirestoreRestClient,opts:Options,now=Date.now()) {
-  const due=await db.queryCollection("potato_groups",[{field:"due",op:"LESS_THAN_OR_EQUAL",value:now}],2);
-  for(const g of due) await settleGroup(db,g.id,now,opts);
+  // Six groups at up to seven calls each (including rollback), two scans
+  // and one pool cleanup commit. Contention retries on the next scheduled pass.
+  const due=await db.queryCollection("potato_groups",[{field:"due",op:"LESS_THAN_OR_EQUAL",value:now}],6);
+  let failed=0;
+  for(const g of due) {
+    try { await settleGroup(db,g.id,now,opts,true); }
+    catch { failed++; }
+  }
   const stale=await db.queryCollection("potato_pools",[{field:"expires",op:"LESS_THAN_OR_EQUAL",value:now}],30);
   if(stale.length) await db.deleteDocs(stale.map(d=>d.path));
+  if(failed) throw new Error("League settlement deferred for "+failed+" group(s).");
 }
 
 export function payPrize(tx:FirestoreTx,user:import("./firestoreRest").FirestoreDocSnapshot,weekKey:string,

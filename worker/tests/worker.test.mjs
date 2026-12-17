@@ -2607,3 +2607,38 @@ test("One failed group does not block other due groups or pool cleanup",async()=
   await cups.sweepGroups(db,options);
   assert.equal(db.docs.size,0);
 });
+
+test("Maintenance separates deletion and duel scans and returns idle slots to Play",async t=>{
+  const db=memoryFirestore({});
+  const query=t.mock.method(db,"queryCollection");
+  const env={RIVALS_ACCESS:"private",RIVALS_ROSTER:JSON.stringify({player_one:"123456",player_two:"234567"})};
+  const run=async minute=>{
+    query.mock.resetCalls();
+    await workerMod.runMaintenanceSlot(env,db,async()=>"token",new Date(Date.UTC(2026,11,21,1,minute)));
+    return query.mock.calls.map(c=>c.arguments[0]);
+  };
+  assert.deepEqual(await run(4),["account_deletion_jobs","play_delivery_jobs"]);
+  assert.deepEqual(await run(9),["rivals_matches","play_delivery_jobs"]);
+  db.docs.set("account_deletion_jobs/u",{nextAttemptMillis:1,purgeAfterMillis:1});
+  db.docs.set("users/u",{deletingAccount:true});
+  assert.deepEqual(await run(14),["account_deletion_jobs"]);
+  assert.ok(!db.docs.has("users/u"));
+});
+
+test("A truncated commit response is ambiguous and does not retry the transaction",async t=>{
+  let attempts=0;
+  t.mock.method(globalThis,"fetch",async url=>Response.json(String(url).endsWith(":beginTransaction")?{transaction:"tx"}:{}));
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  await assert.rejects(db.runTransaction(async tx=>{
+    attempts++;
+    tx.set("users/a",{xp:1});
+  }),{code:"unavailable"});
+  assert.equal(attempts,1);
+});
+
+test("Repeated collection page tokens stop cleanup safely",async t=>{
+  t.mock.method(globalThis,"fetch",async()=>Response.json({collectionIds:["quests"],nextPageToken:"same"}));
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  await assert.rejects(db.listCollectionIds("users/a"),{code:"unavailable"});
+  assert.equal(db.usage.requests,2);
+});

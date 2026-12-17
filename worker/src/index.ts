@@ -82,7 +82,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function createClients(env: Env) {
   const sa = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT_JSON);
-  const getToken = () => getGoogleAccessToken(sa, GOOGLE_SCOPES);
+  // Share cold OAuth exchanges only inside this invocation.
+  let pending: Promise<string> | undefined;
+  const getToken = () => pending ??= getGoogleAccessToken(sa, GOOGLE_SCOPES)
+    .finally(() => { pending = undefined; });
   const db = new FirestoreRestClient(
     env.FIREBASE_PROJECT_ID,
     env.FIRESTORE_DATABASE_ID,
@@ -1686,19 +1689,24 @@ async function cleanDeletedAccountData(
   // A guarded mutation uses begin, batchGet and commit requests.
   const writeCost = 3;
   let budget = 28;
-  const discovered = await db.listCollectionIds(userPath);
+  // Drain the first page and list again on the next lease. Never delete the
+  // parent or call Auth while a child collection page is outstanding.
+  let moreCollections = false;
+  const deferPage = () => { moreCollections = true; return false; };
+  const discovered = await db.listCollectionIds(userPath, deferPage);
   budget--;
-  const collections = new Set([...KNOWN_USER_SUBCOLLECTIONS, ...discovered]);
+  const collections = new Set([...discovered, ...KNOWN_USER_SUBCOLLECTIONS]);
   if (collections.delete("backup_snapshots")) {
     const snapshots = await db.listBackupParents(userPath);
     budget--;
     for (const path of snapshots.paths) {
-      const subcollections = await db.listCollectionIds(path);
+      let moreChildren = false;
+      const subcollections = await db.listCollectionIds(path, () => { moreChildren = true; return false; });
       budget--;
       for (const collection of subcollections) {
         if (!(await clearCollection(`${path}/${collection}`))) return false;
       }
-      if (budget < writeCost) return false;
+      if (moreChildren || budget < writeCost) return false;
       await guarded(tx => tx.delete(path));
       budget -= writeCost;
     }
@@ -1712,6 +1720,7 @@ async function cleanDeletedAccountData(
   for (const name of collections) {
     if (!(await clearCollection(`${userPath}/${name}`))) return false;
   }
+  if (moreCollections) return false;
   for (const collection of ["weekly_leaderboard", PLAY_DELIVERY_JOBS, REFUND_RETRY_JOBS, PENDING_JOBS, PLAY_ACCOUNTS]) {
     if (!(await clearCollection(collection, uid))) return false;
   }
@@ -1750,6 +1759,7 @@ async function runAccountDeletionJobs(env: Env, db: FirestoreRestClient, getToke
   for (const job of jobs) {
     await advanceAccountDeletion(env, db, getToken, job.id);
   }
+  return jobs.length > 0;
 }
 
 const REFUND_RETRY_JOBS = "play_refund_retry_jobs";
@@ -2163,6 +2173,8 @@ export default {
             ["https://www.googleapis.com/auth/pubsub"]);
           await pullPlayOrders(db, sub, env.PLAY_PACKAGE_NAME, token, await getToken(), verify);
         })());
+      } else if (minute % 5 === 4) {
+        ctx.waitUntil(runMaintenanceSlot(env,db,getToken,new Date(controller.scheduledTime)));
       } else ctx.waitUntil(runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME));
       return;
     }
@@ -2179,17 +2191,30 @@ export default {
     } else if (controller.cron === "*/10 * * * *") {
       ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {
-      ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
       const groups=finishing ? controls(env) : trialOptions(env,"settle");
       // A closed board still drains previously enrolled groups. Keep idle
       // scans hourly and preserve the independent reward/demotion switches.
       if (leagueRunning && groups) ctx.waitUntil(sweepGroups(db,groups));
       else if(new Date(controller.scheduledTime).getUTCMinutes()===15)
         ctx.waitUntil(sweepGroups(db,controls(env)));
-      ctx.waitUntil(settleDueDuels(db,roster(env),env.RIVALS_REWARDS==="true"));
-      // Reuse the existing :05 tick, away from Play reconciliation.
-      const tick = new Date(controller.scheduledTime);
-      if (tick.getUTCMinutes() === 5 && tick.getUTCHours() % 6 === 0) ctx.waitUntil(pruneRivals(db));
     }
   },
 };
+
+// The ten-minute league trigger gets its own subrequest budget. Use existing
+// delivery slots for isolated deletion and duel jobs, falling through to
+// delivery when idle. Dedicated delivery slots remain even under full load.
+export async function runMaintenanceSlot(env:Env,db:FirestoreRestClient,getToken:()=>Promise<string>,tick:Date) {
+  const minute=tick.getUTCMinutes();
+  if(minute%10===4) {
+    if(await runAccountDeletionJobs(env,db,getToken)) return;
+  } else {
+    const active=await settleDueDuels(db,roster(env),env.RIVALS_REWARDS==="true");
+    if(minute===9 && tick.getUTCHours()%6===0) {
+      await pruneRivals(db);
+      return;
+    }
+    if(active) return;
+  }
+  await runPlayDeliveryJobs(db,getToken,env.PLAY_PACKAGE_NAME);
+}

@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditPractice, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditPractice, creditSprint, settleGroup, sweepGroups, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -521,5 +521,46 @@ test("League rollover atomically pays three winners and places their pending pra
     assert.equal(next.tier,i===2?0:1);
     assert.equal(next.rows.length,i===2?1:2);
     assert.equal(next.rows.find(r=>r.uid===uid).xp,2*(i+1));
+  }
+});
+
+test("Monday sweep handles six full 30-member groups in at most 39 Firestore requests",async t=>{
+  const {db}=fixture(t,crypto.randomUUID());
+  const week=2000, now=((week+1)*7-3)*86400000+300000;
+  const opts={size:30,simulated:false,demotion:true,rewards:true};
+  const entrants=[];
+  for(let i=0;i<6;i++) {
+    const group=crypto.randomUUID();
+    await db.runTransaction(async tx=>{
+      const rows=Array.from({length:30},(_,j)=>{
+        const uid=crypto.randomUUID();
+        entrants.push(uid);
+        tx.create("users/"+uid,{earnedCoins:0,earnedGems:0});
+        tx.create("users/"+uid+"/potato_league/member",{group,week,joined:1,name:"Runner",
+          tier:2,highest:2,history:[],streak:0,pendingWeek:week+1,pending:20});
+        return {uid,key:uid,name:"Runner",xp:500-j,best:10};
+      });
+      tx.create("potato_groups/"+group,{rows,week,tier:2,size:30,due:now-1,demotion:true,rewards:true});
+    });
+  }
+  await db.createDoc("potato_pools/old",{expires:now-1});
+  const before={...db.usage};
+  await worker.sweepGroups(db,opts,now);
+  const requests=db.usage.requests-before.requests;
+  console.log("Synthetic league sweep", {requests,lookups:db.usage.lookups-before.lookups,
+    writes:db.usage.committedWrites-before.committedWrites});
+  assert.ok(requests<=39);
+  assert.equal(db.usage.transactions-before.transactions,6);
+  const members=await db.batchGet(entrants.map(uid=>"users/"+uid+"/potato_league/member"));
+  const groups=await db.batchGet(members.map(doc=>"potato_groups/"+doc.data().group));
+  for(const [i,m] of members.entries()) {
+    const data=m.data(), g=groups[i].data();
+    assert.equal(data.week,week+1);
+    assert.equal(data.pending,0);
+    assert.equal(data.history.length,1);
+    assert.equal(data.tier,i%30<8 ? 3 : i%30>=25 ? 1 : 2);
+    assert.equal(g.tier,data.tier);
+    assert.ok(g.rows.length<=30);
+    assert.equal(g.rows.find(r=>r.uid===entrants[i]).xp,20);
   }
 });
