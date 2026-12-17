@@ -316,6 +316,41 @@ test("a failed partial refund is queued without blocking the next full refund", 
   assert.ok(db.docs.get("billing_jobs/voided_play_purchases").throughMillis > when);
 });
 
+test("deletion needs a matching profile lock for cleanup and purge", async t => {
+  let calls = 0;
+  t.mock.method(globalThis, "fetch", async () => { calls++; return Response.json({}); });
+  for (const purgeAfterMillis of [0, 1]) {
+    const db = memoryFirestore({
+      "users/u": { xp: 7 }, "users/u/sessions/s": { score: 4 },
+      "account_deletion_jobs/u": { nextAttemptMillis: 0, purgeAfterMillis },
+    });
+    await assert.rejects(workerMod.advanceAccountDeletion({}, db, async () => "test", "u"), { code: "failed-precondition" });
+    assert.equal(calls, 0);
+    assert.equal(db.docs.get("users/u").xp, 7);
+    assert.ok(db.docs.has("users/u/sessions/s"));
+    await assert.rejects(workerMod.handleDeleteUserAccountData(db, "u", Math.floor(Date.now()/1000)), { code: "failed-precondition" });
+  }
+});
+
+for (const stage of ["partial", "before Auth", "after Auth"]) {
+  test("expired deletion cannot overwrite successor " + stage, async t => {
+    const path = "account_deletion_jobs/u";
+    const db = memoryFirestore({ "users/u": { deletingAccount: true }, [path]: { nextAttemptMillis: 0 } });
+    const newer = { nextAttemptMillis: Date.now() + 300000, receiptHash: "newer" };
+    const takeover = () => db.docs.set(path, { ...newer });
+    let calls = 0;
+    if (stage === "partial") db.listBackupParents = async () => { takeover(); return { paths: [], more: true }; };
+    t.mock.method(globalThis, "fetch", async () => { calls++; takeover(); return Response.json({}); });
+    const result = await workerMod.advanceAccountDeletion({}, db, async () => {
+      if (stage === "before Auth") takeover();
+      return "test";
+    }, "u");
+    assert.deepEqual(db.docs.get(path), newer);
+    assert.equal(result.deleted, false);
+    assert.equal(calls, stage === "after Auth" ? 1 : 0);
+  });
+}
+
 test("deletion can finish after Auth is removed and the profile cleanup commit fails", async (t) => {
   const jobPath = "account_deletion_jobs/u";
   const db = memoryFirestore({

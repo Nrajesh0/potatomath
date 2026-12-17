@@ -89,6 +89,42 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun importConsentExpiresWhenOnlyLedgerChanges() = runBlocking {
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 55))
+        val review = requireNotNull(NumSparkDatabase.guestForImport(context, "alice"))
+        guest.upsertCurrencyEvent(CurrencyChangeEventEntity("new", "EARN", "PRACTICE", coinsDelta = 5))
+        assertTrue(runCatching { NumSparkDatabase.forAccount(context, "alice", review) }.isFailure)
+        assertEquals("", guest.getProfileOnce()!!.ownerUid)
+    }
+
+    @Test
+    fun deletionCannotDiscardALateReceipt() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity())
+        DeletionRecovery.begin(context, "alice", erase = false, replace = true)
+        guest.recordPendingPlayPurchaseAtomically("late", "pack_gems_starter")
+        val result = runCatching { DeletionRecovery.accept(context, "alice") }
+        assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        assertTrue(NumSparkDatabase.hasSavedGuestProgress(context))
+        assertEquals(1, guest.getAllCreditedPurchasesOnce().size)
+        assertTrue(NumSparkDatabase.hasOwnedSave(context, "alice"))
+    }
+
+    @Test
+    fun legacyReplacementNeedsGuestReview() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 42))
+        context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE).edit()
+            .putString("uid", "alice").putBoolean("accepted", true).putBoolean("replace", true).commit()
+        val result = runCatching { DeletionRecovery.finishConfirmed(context) }
+        assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        assertEquals(42, guest.getProfileOnce()!!.xp)
+    }
+
+    @Test
     fun lateDeletionCannotOverwriteNewGuestProgress() = runBlocking {
         val account = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
         account.upsertProfile(UserProfileEntity(ownerUid = "alice", xp = 160))
