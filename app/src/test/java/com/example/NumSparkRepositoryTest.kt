@@ -76,6 +76,63 @@ class NumSparkRepositoryTest {
     // -------------------------------------------------------------------------
 
     @Test
+    fun trainingRejectsMissingOrExcessiveEvidenceAndCapsWarmup() = runBlocking {
+        repo.ensureInitialized()
+        val before = dao.currentProfile()
+        assertFalse(repo.grantTrainingBonus(10, 50, 0))
+        assertFalse(repo.grantTrainingBonus(10, 50, 601))
+        assertEquals(before, dao.currentProfile())
+        assertEquals(220, GameCatalog.trainingCoins(1200, 600, false))
+        assertEquals(81, GameCatalog.trainingCoins(900, 1, true))
+        assertEquals(50, GameCatalog.trainingCoins(900, 1, false))
+    }
+
+    @Test
+    fun levelBannerUsesActualRewardsAcrossMultipleLevelsAndStopsAtWorkerLimit() = runBlocking {
+        repo.ensureInitialized()
+        suspend fun run() = repo.recordCompletedSession(
+            GameMode.SPEED_DRILL, Difficulty.EXPERT, 120, 120, 70, 0, 2000, 70, 4, emptyList()
+        )
+        val result = run()
+        assertTrue(result.newLevel >= 5)
+        assertEquals((result.newLevel - 1) * 50, result.levelCoins)
+        assertEquals(10, result.levelGems)
+        val xp = (1..1000).sumOf { GameCatalog.xpForLevel(it) } - 1
+        dao.upsertProfile(dao.currentProfile().copy(xp = xp, level = 1000))
+        val high = run()
+        assertEquals(1001, high.newLevel)
+        assertEquals(0, high.levelCoins)
+        assertTrue(repo.pendingCurrencyEvents().none { it.sourceType == "LEVEL_UP" && it.sourceId == "1001" })
+    }
+
+    @Test
+    fun fullFreezeInventoryDoesNotAdvertiseAnotherFreeze() = runBlocking {
+        repo.ensureInitialized()
+        dao.upsertProfile(dao.currentProfile().copy(currentStreak = 29, bestStreak = 29,
+            lastPlayedEpochDay = repo.currentEpochDay() - 1, claimedStreakMilestones = "14",
+            streakFreezes = GameCatalog.STREAK_FREEZE_MAX))
+        val result = repo.recordCompletedSession(GameMode.SPEED_DRILL, Difficulty.EASY, 60, 60, 1, 0, 10, 1, 1, emptyList())
+        assertFalse(result.dailyStreakRewardLabel.orEmpty().contains("Freeze"))
+        assertEquals(GameCatalog.STREAK_FREEZE_MAX, dao.currentProfile().streakFreezes)
+        assertEquals(45, result.gemsEarned)
+    }
+
+    @Test
+    fun allActiveChaptersCanReachTheirChestAndNextChapter() {
+        val stars = mutableMapOf<String, Int>()
+        for (chest in GameCatalog.activeChapterChests.sortedBy { it.chapter }) {
+            val stages = GameCatalog.activeQuestNodes.filter { it.chapter == chest.chapter }
+            assertTrue(stages.isNotEmpty())
+            for (node in stages) {
+                assertTrue(node.id, QuestCampaignCatalog.isNodeUnlocked(node, stars))
+                stars[node.id] = 3
+            }
+            assertTrue(QuestCampaignCatalog.starsEarnedInChapter(chest.chapter, stars) >= chest.requiredStars)
+        }
+        assertEquals(GameCatalog.activeQuestNodes.size, stars.size)
+    }
+
+    @Test
     fun longTablePracticeKeepsXpAndMatchesWorkerCoinLimit() = runBlocking {
         repo.ensureInitialized()
         val count = MemoryCatalog.buildCustomTablesDrillQueue(
@@ -1302,7 +1359,7 @@ class NumSparkRepositoryTest {
         )
 
         // Earn training bonus and spend coins on Streak Freeze
-        repo.grantTrainingBonus(coins = 700, xp = 50)
+        repeat(4) { repo.grantTrainingBonus(coins = 175, xp = if (it < 2) 13 else 12, solvedCount = 70) }
         assertTrue(repo.buyStreakFreeze().first)
         val afterSpend = dao.currentProfile()
         assertEquals(GameCatalog.STREAK_FREEZE_COST, afterSpend.spentCoins)
@@ -1377,7 +1434,7 @@ class NumSparkRepositoryTest {
     @Test
     fun currencyEventLedger_recordsEventsAndPreventsDoubleClaims() = runBlocking {
         repo.ensureInitialized()
-        repo.grantTrainingBonus(coins = 700, xp = 50)
+        repeat(4) { repo.grantTrainingBonus(coins = 175, xp = if (it < 2) 13 else 12, solvedCount = 70) }
         assertTrue(repo.buyStreakFreeze().first)
 
         val chest = GameCatalog.activeChapterChests.first()
@@ -1389,7 +1446,7 @@ class NumSparkRepositoryTest {
         assertFalse("Duplicate chest claim must be rejected", repo.claimChapterChest(chest))
 
         val events = repo.pendingCurrencyEvents()
-        assertTrue(events.any { it.direction == "EARN" && it.coinsDelta == 700 })
+        assertEquals(700, events.filter { it.sourceType == "TRAINING_BONUS" }.sumOf { it.coinsDelta })
         assertTrue(events.any { it.direction == "SPEND" && it.sourceType == "STREAK_FREEZE_BUY" && it.coinsDelta == GameCatalog.STREAK_FREEZE_COST })
         assertEquals(1, events.count { it.sourceType == "CHAPTER_CHEST" && it.sourceId == chest.chestId })
         assertEquals(events.size, events.map { it.eventId }.toSet().size)
@@ -1477,12 +1534,12 @@ class NumSparkRepositoryTest {
     @Test
     fun reconcileServerWallet_preservesConcurrentLocalPendingEvents() = runBlocking {
         repo.ensureInitialized()
-        repo.grantTrainingBonus(coins = 100, xp = 10)
+        repo.grantTrainingBonus(coins = 100, xp = 10, solvedCount = 50)
         val initialEventIds = repo.pendingCurrencyEvents().map { it.eventId }.toSet()
         val oldRevision = dao.currentProfile().localRevision
 
         // Concurrent gameplay occurs while network sync request is in flight
-        repo.grantTrainingBonus(coins = 50, xp = 10)
+        repo.grantTrainingBonus(coins = 50, xp = 10, solvedCount = 25)
         val concurrentEvent = repo.pendingCurrencyEvents().first { it.eventId !in initialEventIds }
 
         val revisionMatched = repo.reconcileServerWallet(
@@ -1565,7 +1622,7 @@ class NumSparkRepositoryTest {
     fun resetLocalForAccountSwitch_clearsPreviousUsersRecords() = runBlocking {
         repo.ensureInitialized()
         dao.upsertProfile(dao.currentProfile().copy(ownerUid = "uid_alice"))
-        repo.grantTrainingBonus(coins = 500, xp = 120)
+        repo.grantTrainingBonus(coins = 200, xp = 120, solvedCount = 100)
         dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
         dao.upsertMistake(
             MistakeRecordEntity(
@@ -1845,7 +1902,7 @@ class NumSparkRepositoryTest {
             xpJustBelowNext++
         }
         dao.upsertProfile(afterChest.copy(xp = xpJustBelowNext, sparkCoins = 0))
-        repo.grantTrainingBonus(coins = 10, xp = 1)
+        repo.grantTrainingBonus(coins = 10, xp = 1, solvedCount = 1)
         assertEquals(nextLevel, dao.currentProfile().level)
         assertEquals(10 + 50, dao.currentProfile().sparkCoins)
 

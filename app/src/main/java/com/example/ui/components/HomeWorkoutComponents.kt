@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import com.example.data.repository.streakAfterPractice
+import com.example.data.repository.canClaimStreak
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -85,16 +87,9 @@ fun StreakDailyPulseCard(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
-    val claimedToday = profile.lastStreakRewardEpochDay == todayEpochDay
-
-    val projectedStreak = when {
-        claimedToday -> maxOf(1, profile.currentStreak)
-        profile.lastPlayedEpochDay == todayEpochDay -> maxOf(1, profile.currentStreak)
-        profile.lastPlayedEpochDay == todayEpochDay - 1L -> profile.currentStreak + 1
-        profile.lastPlayedEpochDay == todayEpochDay - 2L && profile.currentStreak > 0 && profile.streakFreezes > 0 ->
-            profile.currentStreak + 1
-        else -> 1
-    }
+    val claimedToday = !profile.canClaimStreak(todayEpochDay)
+    val projectedStreak = if (claimedToday) maxOf(1, profile.currentStreak)
+        else profile.streakAfterPractice(todayEpochDay).days
     val activeCycleDay = ((projectedStreak - 1) % 7) + 1
     val todayReward = GameCatalog.streakRewardForStreak(projectedStreak)
     val isGemReward = todayReward.gems > 0

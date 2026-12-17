@@ -290,5 +290,7 @@ data class SessionSummaryResult(
     val dailyChallengeMedal: String? = null,
     val missedQuestions: List<MissedQuestionReview> = emptyList(),
     val gemsEarned: Int = 0,
-    val dailyStreakRewardLabel: String? = null
+    val dailyStreakRewardLabel: String? = null,
+    val levelCoins: Int = 0,
+    val levelGems: Int = 0
 )

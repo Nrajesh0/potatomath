@@ -273,12 +273,18 @@ fun MemoryVaultScreen(
                 val instantCount = remember(deckFacts, memoryFacts) {
                     deckFacts.count { MemoryCatalog.classifyMastery(memoryFacts[it.key]) == FactMasteryTier.INSTANT }
                 }
-                val dueCount = remember(deckFacts, memoryFacts) {
-                    val now = System.currentTimeMillis()
-                    deckFacts.count {
-                        val rec = memoryFacts[it.key]
-                        rec != null && (rec.streak == 0 || rec.nextReviewAtMillis <= now)
+                var reviewTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+                LaunchedEffect(deckFacts, memoryFacts, isLifecycleStarted) {
+                    while (isLifecycleStarted) {
+                        val now = System.currentTimeMillis()
+                        reviewTime = now
+                        val next = deckFacts.mapNotNull { memoryFacts[it.key]?.nextReviewAtMillis }
+                            .filter { it > now }.minOrNull() ?: break
+                        delay((next - now).coerceIn(1L, 60_000L))
                     }
+                }
+                val dueCount = deckFacts.count {
+                    memoryFacts[it.key]?.let { record -> MemoryCatalog.isDue(record, reviewTime) } == true
                 }
                 val masteryPct = ((instantCount * 100f) / deckFacts.size.coerceAtLeast(1)).toInt()
 
@@ -454,7 +460,7 @@ fun MemoryVaultScreen(
                                         text = if (isTablesDeck) {
                                             "$instantCount/${deckFacts.size} core (×2–9) instant · $dueCount due"
                                         } else {
-                                            "$instantCount/${deckFacts.size} instant (<1.75s) · $dueCount due now"
+                                            "$instantCount/${deckFacts.size} instant (≤1.75s) · $dueCount due now"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.heroMutedInk

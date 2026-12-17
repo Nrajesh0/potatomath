@@ -4,6 +4,16 @@ import com.example.BuildConfig
 import kotlin.math.roundToInt
 
 object GameCatalog {
+    // Keep these limits aligned with Worker catalog.evaluateIncomingEvent.
+    const val MAX_TRAINING_SOLVES = 600
+    const val MAX_REWARDED_LEVEL = 1000
+
+    fun trainingCoins(requested: Int, solved: Int, warmup: Boolean): Int {
+        if (solved !in 1..MAX_TRAINING_SOLVES) return 0
+        val limit = if (warmup) 80 + solved else maxOf(50, solved * 4)
+        return requested.coerceIn(0, minOf(220, limit))
+    }
+
 
     val unreleasedCompanionsEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
     val redeemCodesEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES

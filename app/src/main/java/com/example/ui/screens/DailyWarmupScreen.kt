@@ -111,10 +111,8 @@ fun DailyWarmupScreen(
     val palette = LocalNumSparkPalette.current
     val generator = remember { MathQuestionGenerator() }
     var runGeneration by remember { mutableIntStateOf(0) }
-    val memoryPool = remember(memoryFacts.keys.toSet(), runGeneration) {
-        MemoryCatalog.buildDrillQueue(null, memoryFacts, count = 24)
-            .filter { it.numericAnswer != null }
-    }
+    // Keep one queue for the run. Saving an answer updates memoryFacts.
+    var memoryPool by remember { mutableStateOf(emptyList<com.example.data.model.MemoryFactItem>()) }
     val activeMistakes = remember(mistakes) { mistakes.filter { !it.mastered } }
     val seenMistakes = remember(runGeneration) { mutableSetOf<String>() }
 
@@ -172,7 +170,7 @@ fun DailyWarmupScreen(
         }
     }
 
-    var currentPrompt by remember { mutableStateOf(nextPromptFor(WarmupStage.MEMORY)) }
+    var currentPrompt by remember { mutableStateOf(WarmupPrompt("", 0)) }
 
     var paused by remember { mutableStateOf(false) }
     fun requestExit() {
@@ -255,7 +253,7 @@ fun DailyWarmupScreen(
     }
 
     fun submitAttempt(isCorrect: Boolean) {
-        if (paused || !started || finished || feedbackCorrect != null) return
+        if (paused || !started || finished || feedbackCorrect != null || !isLifecycleStarted || clock.expired(stage.durationSec)) return
         val ms = (clock.elapsedMs() - shownAtMs).coerceIn(200L, 12_000L)
         totalAttempts++
         if (isCorrect) {
@@ -312,6 +310,7 @@ fun DailyWarmupScreen(
                 totalAttempts = 0
                 memoryCursor = 0
                 runGeneration++
+                memoryPool = MemoryCatalog.buildDrillQueue(null, memoryFacts, count = 24)
                 seenMistakes.clear()
                 typedInput = ""
                 feedbackCorrect = null
@@ -399,6 +398,7 @@ fun DailyWarmupScreen(
                                 onClick = {
                                     stage = WarmupStage.MEMORY
                                     stageRemaining = WarmupStage.MEMORY.durationSec
+                                    memoryPool = MemoryCatalog.buildDrillQueue(null, memoryFacts, count = 24)
                                     currentPrompt = nextPromptFor(WarmupStage.MEMORY)
                                     clock.reset()
                                     shownAtMs = 0L

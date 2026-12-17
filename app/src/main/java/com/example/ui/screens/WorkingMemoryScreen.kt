@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.GameCatalog
 import com.example.data.model.Difficulty
 import com.example.data.model.MathQuestion
 import com.example.data.model.OperationType
@@ -168,12 +169,13 @@ fun WorkingMemoryScreen(
         audioActive = false
         ttsEngine?.stop()
         if (audioSolved > 0) {
+            val coins = GameCatalog.trainingCoins(audioSolved * 2, audioSolved, warmup = false)
             onGrantBonus(
-                audioSolved * 2,
+                coins,
                 audioSolved * 4,
                 audioSolved,
                 1,
-                "Audio session saved! +${audioSolved * 2}c"
+                "Audio session saved! +${coins}c"
             )
         }
     }
@@ -245,7 +247,8 @@ fun WorkingMemoryScreen(
         val fb = audioFeedback ?: return@LaunchedEffect
         delay(if (fb) 650L else 1300L)
         if (audioActive) {
-            nextAudioQuestion()
+            if (audioSolved >= GameCatalog.MAX_TRAINING_SOLVES) finishAudioSession()
+            else nextAudioQuestion()
         }
     }
 

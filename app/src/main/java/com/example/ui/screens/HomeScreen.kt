@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.data.repository.canClaimStreak
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
@@ -842,7 +843,7 @@ fun HomeScreen(
                 }
             }
 
-            if (showStreakReward && profile.lastStreakRewardEpochDay != todayEpochDay) {
+            if (showStreakReward && profile.canClaimStreak(todayEpochDay)) {
                 item(key = "home_streak_reward_bar") {
                     StreakDailyPulseCard(
                         profile = profile,

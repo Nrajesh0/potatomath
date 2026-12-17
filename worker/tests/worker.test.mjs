@@ -1051,6 +1051,21 @@ test("rate limits block excess calls and allow allowWhileDeleting routes while d
   );
 });
 
+test("level payouts match the XP curve and stop after level 1000", () => {
+  for (const level of [2, 5, 10, 999, 1000, 1001]) {
+    const event = {direction: "EARN", sourceType: "LEVEL_UP", sourceId: String(level), metadata: {},
+      epochDay: Math.floor(Date.now()/86400000), createdAtMillis: Date.now()};
+    const reward = catalog.evaluateIncomingEvent(event);
+    assert.equal(reward.valid, level <= 1000);
+    if (!reward.valid) continue;
+    assert.equal(reward.serverCoins, 50);
+    assert.equal(reward.serverGems, level % 5 === 0 ? 10 : 0);
+    const xp = 40 * (level * level - 1);
+    assert.ok(catalog.validateActivity(event, {xp: xp - 1}, new Map(), []).reason);
+    assert.equal(catalog.validateActivity(event, {xp}, new Map(), []).claimKey, "level_up:" + level);
+  }
+});
+
 test("large practice rewards require bounded amounts and backed-up solves", () => {
   const event = { direction: "EARN", sourceType: "TRAINING_BONUS", coinsDelta: 220, gemsDelta: 0,
     metadata: { solvedCount: 240, workoutStepBit: 2 }, epochDay: Math.floor(Date.now()/86400000), createdAtMillis: Date.now() };

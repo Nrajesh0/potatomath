@@ -1229,9 +1229,12 @@ private fun SessionSummaryView(
 
     val bannerText = when {
         summary.leveledUp -> buildString {
-            append("Level Up · Welcome to Level ${summary.newLevel} (+50c")
-            if (summary.newLevel % 5 == 0) append(" & +${GameCatalog.LEVEL_FIVE_MILESTONE_GEMS} Gems")
-            append(")")
+            append("Level Up · Welcome to Level ${summary.newLevel}")
+            if (summary.levelCoins > 0) {
+                append(" (+${summary.levelCoins}c")
+                if (summary.levelGems > 0) append(" & +${summary.levelGems} Gems")
+                append(")")
+            }
         }
         summary.mode == GameMode.QUEST && !summary.questCleared && summary.questAssistNextRun ->
             "Adaptive Assist Ready · Next try uses easier numbers & targets"
