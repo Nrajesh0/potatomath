@@ -2200,3 +2200,45 @@ test("Freya's gift cannot be purchased separately for zero coins", async () => {
   assert.deepEqual(response.heldEventIds,["gift_only"]);
   assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,[]);
 });
+
+test("recovery reconciles an existing partial refund once and ignores older Play quantities", async t => {
+  const db = memoryFirestore({"users/alice":{purchasedGems:50, sparkGems:50}});
+  let remaining = 3;
+  t.mock.method(globalThis,"fetch", async () => playResponse(0,{quantity:3,refundableQuantity:remaining}));
+  const {tokenHash} = await verifySample(db);
+  for (remaining of [2,2,3,1,0,0]) {
+    const result = await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{
+      purchases:[{productId:"pack_gems_starter",purchaseToken:"sample"}], recoverHashes:[tokenHash]
+    });
+    const net = Math.min(remaining,2)*80;
+    assert.equal(result.failedCount,0);
+    assert.equal(result.newlyCreditedCount,0);
+    assert.equal(result.serverSparkGems,50+net);
+    assert.equal(result.recoveredOrders[0].gems,net);
+    assert.equal(db.docs.get("users/alice/receipts/"+tokenHash).gemsRefunded,240-net);
+  }
+});
+
+test("verification refreshes cancellation after credit even when the order token is known", async t => {
+  const db = memoryFirestore({"users/alice":{sparkGems:10,earnedGems:10}});
+  let state = 0;
+  t.mock.method(globalThis,"fetch",async () => playResponse(state));
+  assert.equal((await verifySample(db)).serverSparkGems,90);
+  state = 1;
+  for (const reply of [await verifySample(db),await verifySample(db)]) {
+    assert.equal(reply.refunded,true);
+    assert.equal(reply.serverSparkGems,10);
+    assert.equal(reply.totalGemsForToken,0);
+  }
+});
+
+test("a non-numeric Play state must never become a completed purchase", async t => {
+  const db = memoryFirestore({"users/alice":{sparkGems:0}});
+  t.mock.method(globalThis,"fetch", async () => playResponse(false));
+  await assert.rejects(verifySample(db),{code:"failed-precondition"});
+  const result = await workerMod.handleReconcilePlayPurchases(playEnv,db,async()=>"test","alice",{
+    purchases:[{productId:"pack_gems_starter",purchaseToken:"sample"}]});
+  assert.equal(result.failedCount,1);
+  assert.equal(result.serverSparkGems,0);
+  assert.ok(![...db.docs.keys()].some(k=>k.startsWith("play_purchase_tokens/")));
+});
