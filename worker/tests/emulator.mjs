@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditPractice, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -482,4 +482,44 @@ test("simultaneous checkout and recovery grant once and converge on a partial re
   const receipt = (await db.getDoc(user+"/receipts/"+first.tokenHash)).data();
   assert.equal(receipt.refundedQuantity,2);
   assert.equal(receipt.status,"PARTIALLY_REFUNDED");
+});
+
+test("League rollover atomically pays three winners and places their pending practice by new tier",async t=>{
+  const ids=Array.from({length:3},()=>crypto.randomUUID());
+  const {db}=fixture(t,ids[0]);
+  let now=Date.now()+28*86400000;
+  t.mock.method(Date,"now",()=>now);
+  const opts={simulated:false,size:10,rewards:true,demotion:true};
+  const member=async uid=>(await db.getDoc("users/"+uid+"/potato_league/member")).data();
+  const boards=[];
+  for(const [i,uid] of ids.entries()) {
+    await db.createDoc("users/"+uid,{userId:uid,earnedCoins:0,earnedGems:0});
+    await db.createDoc("device_sessions/"+uid,{authTime:Math.floor(now/1000)-60,deviceHash:uid});
+    const board=await worker.leagueBoard(db,uid,{action:"join",name:"Runner"+i},opts);
+    boards.push(board);
+    await db.runTransaction(tx=>worker.creditSprint(tx,uid,board.week,board.ticket,[400,350,100][i],20,opts));
+  }
+  const group=(await member(ids[0])).group;
+  now=boards[0].ends+30000;
+  for(const [i,uid] of ids.entries()) {
+    const event={createdAtMillis:now,sourceType:"TRAINING_BONUS",direction:"EARN",
+      metadata:{solvedCount:i+1,leagueTicket:boards[i].ticket}};
+    await db.runTransaction(tx=>worker.creditPractice(tx,uid,{},[event],opts));
+  }
+  now+=100000;
+  await worker.settleGroup(db,group,now,opts);
+  await worker.settleGroup(db,group,now,opts);
+  for(const [i,uid] of ids.entries()) {
+    const m=await member(uid);
+    const user=(await db.getDoc("users/"+uid)).data();
+    assert.equal(user.earnedCoins,(3-i)*100);
+    assert.equal(user.earnedGems,(3-i)*5);
+    assert.equal(m.pending,0);
+    assert.equal(m.history.length,1);
+    const next=(await db.getDoc("potato_groups/"+m.group)).data();
+    assert.equal(next.week,boards[i].week+1);
+    assert.equal(next.tier,i===2?0:1);
+    assert.equal(next.rows.length,i===2?1:2);
+    assert.equal(next.rows.find(r=>r.uid===uid).xp,2*(i+1));
+  }
 });

@@ -40,7 +40,7 @@ type Group = { sequence?:number; week:number; tier:number; size:number; seed:num
 type Receipt = {week:number; tier:number; next:number; rank:number; xp:number; coins:number; gems:number};
 type TicketWindow = { ticket:string; login:number; until:number };
 type Member = { login?:number; installation?:string; prior?:TicketWindow[]; joined:number; ticket:string; name:string; tier:number; highest:number; streak:number;
-  group:string; week:number; history:Receipt[]; day:number; earned:number; daily?:Record<string,number>; pendingWeek:number; pending:number };
+  group:string; week:number; history:Receipt[]; day:number; earned:number; daily?:Record<string,number>; pendingWeek:number; pending:number; pendingAt?:number };
 const profile = (uid:string)=>"users/"+uid+"/potato_league/member";
 const groupPath = (id:string)=>"potato_groups/"+id;
 const face = (u:DocData)=>faces.includes(String(u.equippedMascotId)) ? String(u.equippedMascotId) : faces[0];
@@ -116,7 +116,7 @@ export function outcome(g:Group, r:Row, humans:Row[]) {
   const up=rank>0 && (r.xp>=targets[g.tier] || (!small && rank<=Math.ceil(humans.length*.25)));
   const down=!up && !small && g.demotion && rank>humans.length-Math.floor(humans.length/6);
   return {rank,next:Math.max(0,Math.min(6,g.tier+(up?1:down?-1:0))),target:targets[g.tier],
-    promote:small?0:Math.ceil(humans.length*.25),drop:!small&&g.demotion?Math.floor(humans.length/6):0};
+    promote:small || g.tier===tiers.length-1?0:Math.ceil(humans.length*.25),drop:!small&&g.tier>0&&g.demotion?Math.floor(humans.length/6):0};
 }
 function view(g:Group,uid:string,opts:Options,now:number) {
   const me=g.rows.find(r=>r.uid===uid)!;
@@ -159,15 +159,18 @@ export function activityPoints(ev:IncomingCurrencyEvent,m:Member,now:number,logi
   }
 }
 
-async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Options,week:number) {
+// A settlement may seat several members in the same new group. Firestore reads
+// see the pre-transaction snapshot, so share staged seats within this attempt.
+type PlacementBatch = { pools:Map<string,string>; groups:Map<string,Group> };
+async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Options,week:number,batch?:PlacementBatch) {
   let g:Group;
   if(m.group && m.week===week) {
     g=structuredClone((await tx.get(groupPath(m.group))).data() as Group);
     if(!g || !g.rows.some(r=>r.uid===uid)) fail("This group is unavailable. Please refresh.");
   } else {
     const pointer="potato_pools/"+week+"_"+m.tier;
-    const open=(await tx.get(pointer)).data()?.id as string|undefined;
-    const saved=open?(await tx.get(groupPath(open))).data() as Group:undefined;
+    const open=batch?.pools.get(pointer) ?? ((await tx.get(pointer)).data()?.id as string|undefined);
+    const saved=open ? batch?.groups.get(open) ?? ((await tx.get(groupPath(open))).data() as Group) : undefined;
     if(open && saved && saved.rows.length<saved.size) {
       g=structuredClone(saved);
       m.group=open;
@@ -175,8 +178,10 @@ async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Option
       m.group=crypto.randomUUID();
       g={week,tier:m.tier,size:opts.size,seed:crypto.getRandomValues(new Uint32Array(1))[0],
         rows:[],due:start(week+1)+120000,demotion:opts.demotion,rewards:opts.rewards};
-      tx.set(pointer,{id:m.group,expires:start(week+1)+day});
+      if(!batch) tx.set(pointer,{id:m.group,expires:start(week+1)+day});
     }
+    batch?.pools.set(pointer,m.group);
+    batch?.groups.set(m.group,g);
     m.week=week;
     const last=m.history[0];
     g.rows.push({uid,key:crypto.randomUUID(),name:m.name,face:face(user),xp:0,best:0,
@@ -189,6 +194,7 @@ async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Option
   row.name=m.name;
   if(m.pendingWeek===week) score(g,row,m.pending);
   m.pending=0;
+  delete m.pendingAt;
   return {g,row,changed};
 }
 
@@ -196,7 +202,7 @@ export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,even
   if(!events.some(e=>e.metadata.leagueTicket)) return null;
   const [p,s]=await tx.getAll(profile(uid),"device_sessions/"+uid);
   const m=member(p.data()),now=Date.now(),week=serverUtcWeekNumber(now);
-  if(!m.joined) return null;
+  if(!m.joined || (m.installation && s.data()?.deviceHash!==m.installation)) return null;
   // Enforce the cap on the UTC day played, even for delayed, out-of-order
   // uploads. Carry the previous one-day counter forward on migration.
   const today=Math.floor(now/day);
@@ -231,6 +237,7 @@ export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,even
   if(m.group && m.week!==week) {
     m.pending=(m.pendingWeek===week?m.pending:0)+points;
     m.pendingWeek=week;
+    m.pendingAt=now;
     tx.set(profile(uid),m);
     return {points,week};
   }
@@ -305,26 +312,33 @@ export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData
 }
 
 export async function checkSprint(tx:FirestoreTx,uid:string,week:number) {
-  const m=member((await tx.get(profile(uid))).data());
+  const [membership,session]=await tx.getAll(profile(uid),"device_sessions/"+uid);
+  const m=member(membership.data());
+  if(m.installation && session.data()?.deviceHash!==m.installation) fail("Refresh your league membership on this device.");
   if(!m.joined || !m.group || m.week!==week) fail("Open Potato League and join before starting.");
   return m;
 }
-export async function creditSprint(tx:FirestoreTx,uid:string,week:number,ticket:unknown,xp:number,qpm:number,opts:Options) {
+export async function creditSprint(tx:FirestoreTx,uid:string,week:number,ticket:unknown,xp:number,qpm:number,opts:Options,issuedAtMs=Date.now()) {
   const m=await checkSprint(tx,uid,week);
   const path=groupPath(m.group),g=structuredClone((await tx.get(path)).data() as Group);
   const row=g?.rows.find(r=>r.uid===uid);
   if(!row || ticket!==m.ticket) fail("Your league membership changed.");
-  const now=Date.now(), before=competitionRank(g,row);
-  const today=Math.floor(now/day);
+  const before=competitionRank(g,row);
+  // Only one sprint can be active. Its server issuance binds both week and day,
+  // even if a submission or retry crosses midnight.
+  const today=Math.floor(issuedAtMs/day);
+  if(serverUtcWeekNumber(issuedAtMs)!==week || (row.sprintDay??-1)>today) fail("This sprint has expired.");
   const used=row.sprintDay===today ? row.sprintXp??0 : 0;
   const points=Math.max(0,Math.min(xp,sprintCap-used));
   if(points>0) {
     row.sprintDay=today;
     row.sprintXp=used+points;
-    row.best=Math.max(row.best,qpm);
     score(g,row,points);
   }
-  tx.set(path,g);
+  // The cap applies to XP. A verified personal best still decides tied scores.
+  const improved=qpm>row.best;
+  if(improved) row.best=qpm;
+  if(points>0 || improved) tx.set(path,g);
   return {division:tiers[m.tier],weeklyXp:row.xp,bestQpm:row.best,points,week,before,
     after:competitionRank(g,row)};
 }
@@ -338,6 +352,8 @@ export async function settleGroup(db:FirestoreRestClient,id:string,now:number,op
       "users/"+r.uid+"/currency_events/league_"+key]));
     const eligible=g.rows.filter((r,i)=>docs[3*i].data()?.group===id && docs[3*i+1].exists &&
       !docs[3*i+1].data()?.deletingAccount && r.xp>0).sort(order);
+    const week=serverUtcWeekNumber(now);
+    const waiting:{m:Member; uid:string; user:DocData}[]=[];
     g.rows.forEach((r,i)=>{
       const m=member(docs[3*i].data()),user=docs[3*i+1];
       if(m.group!==id || !user.exists || user.data()?.deletingAccount) return;
@@ -353,8 +369,20 @@ export async function settleGroup(db:FirestoreRestClient,id:string,now:number,op
         m.highest=Math.max(next,m.highest);
       }
       if(!rank) m.streak=0;
-      tx.set(profile(r.uid),m);
+      if(m.joined && m.pendingWeek===week && m.pending>0) {
+        waiting.push({m,uid:r.uid,user:user.data()!});
+      } else tx.set(profile(r.uid),m);
     });
+    // Credit Monday practice even if nobody opens the board again. A retry
+    // rebuilds the batch together with prize receipts and the old group removal.
+    const batch:PlacementBatch={pools:new Map(),groups:new Map()};
+    waiting.sort((a,b)=>(a.m.pendingAt??0)-(b.m.pendingAt??0));
+    for(const {m,uid,user} of waiting) {
+      await place(tx,m,uid,user,opts,week,batch);
+      tx.set(profile(uid),m);
+    }
+    for(const [pointer,id] of batch.pools) tx.set(pointer,{id,expires:start(week+1)+day});
+    for(const [id,group] of batch.groups) tx.set(groupPath(id),group);
     // Consuming the group is the settlement marker. No identities remain in the pool.
     tx.delete(path);
   });
