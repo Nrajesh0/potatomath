@@ -154,6 +154,25 @@ test("generateServerQuestion produces valid arithmetic questions", () => {
   assert.ok(Number.isInteger(q.expectedAnswer));
 });
 
+test("Rivals contention retries fresh transactions, never duplicate-key failures", async t => {
+  let begins=0, commits=0, rollbacks=0;
+  let failure="ABORTED";
+  t.mock.method(globalThis,"fetch",async url=>{
+    if (String(url).endsWith(":beginTransaction")) return Response.json({transaction:"tx"+(++begins)});
+    if (String(url).endsWith(":rollback")) { rollbacks++; return Response.json({}); }
+    assert.ok(String(url).endsWith(":commit"));
+    if (++commits!==5) return Response.json({error:{status:failure}},{status:409});
+    return Response.json({});
+  });
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token");
+  const run=()=>db.runTransaction(async()=>begins,{contentionBackoff:true});
+  assert.equal(await run(),5);
+  assert.deepEqual([begins,commits,rollbacks],[5,5,4]);
+  failure="ALREADY_EXISTS";
+  await assert.rejects(run(),e=>e.status===409);
+  assert.deepEqual([begins,commits,rollbacks],[6,6,5]);
+});
+
 test("FirestoreRestClient executes transaction begin, batchGet, and commit", async () => {
   const calls = [];
   const origFetch = globalThis.fetch;

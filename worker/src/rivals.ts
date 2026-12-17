@@ -139,7 +139,7 @@ export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,strin
         tx.set(edge,{...link,lastEnd:game.end});
       }
       tx.delete(match);
-    });
+    }, {contentionBackoff:true});
   }
 }
 
@@ -428,7 +428,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         Object.assign(result,summary(latest,side),{phase:"result",review:review(latest,side)});
     }
     return {result,push};
-  });
+  }, {contentionBackoff:true});
 }
 
 export async function notifyRival(env: Env, db: FirestoreRestClient, push: Push) {

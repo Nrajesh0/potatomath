@@ -427,7 +427,7 @@ export class FirestoreRestClient {
     this.usage.committedWrites += writes.length;
   }
 
-  async runTransaction<T>(fn: (tx: FirestoreTx) => Promise<T>): Promise<T> {
+  async runTransaction<T>(fn: (tx: FirestoreTx) => Promise<T>, options: { contentionBackoff?: boolean } = {}): Promise<T> {
     let attempt = 0;
     while (true) {
       attempt++;
@@ -456,8 +456,14 @@ export class FirestoreRestClient {
           err instanceof ApiError &&
           err.status === 409 &&
           /ABORTED|transaction/i.test(err.message) &&
-          attempt < 3;
+          attempt < (options.contentionBackoff ? 5 : 3);
         if (isRetryableAbort) {
+          // Both players and the settlement job can hold overlapping reads.
+          // Stagger fresh transactions after rollback so one writer can finish.
+          if (options.contentionBackoff) {
+            const windowMs = 25 * 2 ** (attempt - 1);
+            await new Promise(resolve => setTimeout(resolve, windowMs * (1 + Math.random())));
+          }
           continue;
         }
         throw err;
