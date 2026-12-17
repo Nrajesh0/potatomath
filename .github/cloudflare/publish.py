@@ -51,7 +51,8 @@ def upload(module, metadata):
 
 
 def healthy():
-    with urlopen(HEALTH, timeout=10) as response:
+    request = Request(HEALTH, headers={"User-Agent": "PotatoMath-Release/1.0"})
+    with urlopen(request, timeout=10) as response:
         return json.load(response) == {"ok": True, "service": NAME}
 
 
