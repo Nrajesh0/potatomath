@@ -2047,6 +2047,9 @@ private class FakeNumSparkDao : NumSparkDao {
     override fun observeCurrencyEvents(): Flow<List<CurrencyChangeEventEntity>> =
         currencyEventsFlow.map { map -> map.values.sortedBy { it.createdAtMillis } }
 
+    override suspend fun appliedRivalEventIds(): List<String> =
+        getAllCurrencyEventsOnce().filter { it.sourceType == "RIVALS_REWARD" }.map { it.eventId }
+
     override suspend fun getAllCurrencyEventsOnce(): List<CurrencyChangeEventEntity> =
         currencyEventsFlow.value.values.sortedBy { it.createdAtMillis }
 

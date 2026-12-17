@@ -20,17 +20,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CloudConflictTest {
-    @Test fun onlyTheSameAccountsUnchangedCloudCanSkipTheOfflineChoice() {
-        val local = UserProfileEntity(ownerUid = "alice", xp = 150, localRevision = 8)
-        val cloud = UserCloudBackup(userId = "alice", xp = 100, syncVersion = 5)
-        fun safe(user: String, version: Long, revision: Long) =
-            com.example.cloud.onlyLocalProgressChanged(local, cloud, user, version, revision)
-        assertTrue(safe("alice", 5, 7))
-        assertFalse(safe("bob", 5, 7))
-        assertFalse(safe("alice", 4, 7))
-        assertFalse(safe("alice", 5, 8))
-        assertFalse(safe("alice", 5, -1))
-        assertFalse(com.example.cloud.onlyLocalProgressChanged(local, cloud.copy(userId = "bob"), "alice", 5, 7))
+    @Test fun onlyTheSameVerifiedSaveCanSkipTheOfflineChoice() {
+        val changed = inspectProgress(phone, remote.copy(syncVersion = 5), false)
+        assertNotNull(changed.conflict)
+        assertNull(backup.reconcile(changed, "device1", 100).conflict)
+        assertNotNull(backup.reconcile(changed, "device2", 100).conflict)
+        assertNotNull(backup.copy(revision = -1).reconcile(changed, "device1", 100).conflict)
+        assertNotNull(backup.copy(uid = "bob").reconcile(changed, "device1", 100).conflict)
     }
 
     private val backup = ConfirmedBackup("alice", version = 5, revision = 7, time = 200, generation = "device1")
@@ -86,6 +82,25 @@ class CloudConflictTest {
         assertNull(old.reconcile(localOnly, "device1", 100).conflict)
         assertNotNull(old.reconcile(localOnly, "other", 201).conflict)
         assertNotNull(old.reconcile(localOnly, null, 100).conflict)
+    }
+
+    @Test fun overlappingRewardsRequireAnUnbrokenChainOfUnseenServerReceipts() {
+        val common = backup.copy(xp = 6970)
+        val awards = mapOf("rival_first" to 30L, "rival_second" to 10L)
+        val paid = remote.copy(rivalBaseXp = 6970, rivalRewardVersion = 7, syncVersion = 7)
+        fun extra(c: UserCloudBackup = paid, ids: Set<String> = emptySet(), generation: String = "device1") =
+            common.unmergedDuelXp(phone, c, generation, awards, ids)
+        assertEquals(40, extra())
+        assertEquals(7040, mergeProfiles(phone, paid, "alice", emptyList(), extra()).xp)
+        assertEquals(0, extra(ids = awards.keys))
+        assertEquals(0, extra(ids = setOf("rival_first")))
+        assertEquals(0, extra(generation = "other"))
+        assertEquals(0, extra(paid.copy(syncVersion = 8)))
+        assertEquals(0, extra(paid.copy(userId = "bob")))
+        assertEquals(0, extra(paid.copy(xp = 7011)))
+        assertEquals(0, extra(paid.copy(rivalBaseXp = 6980)))
+        assertEquals(0, backup.unmergedDuelXp(phone, paid, "device1", awards, emptySet()))
+        assertEquals(0, common.unmergedDuelXp(phone, paid, "device1", mapOf("rival_x" to 40L), emptySet()))
     }
 
     @Test fun onlyMatchingServerRewardCanSkipDuelRestorePrompt() {

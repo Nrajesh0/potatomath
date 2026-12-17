@@ -2,6 +2,10 @@ package com.example
 
 import android.content.Context
 import com.example.cloud.DeletionRecovery
+import com.example.cloud.ConfirmedBackup
+import com.example.cloud.UserCloudBackup
+import com.example.cloud.mergeProfiles
+import com.example.data.local.CurrencyChangeEventEntity
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.NumSparkDatabase
 import com.example.data.local.UnlockedRewardEntity
@@ -360,6 +364,38 @@ class AccountDatabaseLifecycleTest {
         assertEquals(210, dao("bob").getProfileOnce()!!.xp)
         assertEquals(0, dao("charlie").getProfileOnce()!!.xp)
         assertEquals(91, dao(null).getProfileOnce()!!.xp)
+    }
+
+    @Test
+    fun offlineXpAndDuelAwardSurviveRestartBeforeBackupPush() = runBlocking {
+        val db = NumSparkDatabase.forAccount(context, "alice")
+        val dao = db.numSparkDao()
+        val phone = UserProfileEntity(ownerUid = "alice", xp = 115, level = 1, localRevision = 8)
+        dao.upsertProfile(phone)
+        val checkpoint = ConfirmedBackup("alice", 5, 7, 200, "session", xp = 100)
+        val cloud = UserCloudBackup(userId = "alice", xp = 110, level = 1, syncVersion = 6,
+            rivalBaseXp = 100, rivalRewardVersion = 6, earnedCoins = 5, sparkCoins = 105)
+        val award = CurrencyChangeEventEntity("rival_one", "EARN", "RIVALS_REWARD",
+            coinsDelta = 5, syncStatus = "ACCEPTED")
+        suspend fun restore(current: UserProfileEntity, ids: List<String>): UserProfileEntity {
+            val extra = checkpoint.unmergedDuelXp(current, cloud, "session",
+                mapOf(award.eventId to 10L), ids.toSet())
+            return mergeProfiles(current, cloud, "alice", emptyList(), extra)
+        }
+        val merged = restore(phone, dao.appliedRivalEventIds())
+        assertEquals(125, merged.xp)
+        assertEquals(2, merged.level)
+        assertTrue(dao.replaceAllDataAtomically(
+            profile = merged, sessions = emptyList(), questProgress = emptyList(),
+            unlockedRewards = emptyList(), claimedChests = emptyList(), dailyMissions = emptyList(),
+            operationStats = emptyList(), memoryFacts = emptyList(), mistakes = emptyList(),
+            currencyEvents = listOf(award), expectedProfile = phone
+        ))
+        NumSparkDatabase.clearCachedInstancesForTests()
+        val reopened = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        val retried = restore(reopened.getProfileOnce()!!, reopened.appliedRivalEventIds())
+        assertEquals(125, retried.xp)
+        assertEquals(105, retried.sparkCoins)
     }
 
     @Test

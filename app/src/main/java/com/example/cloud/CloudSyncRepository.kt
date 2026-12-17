@@ -152,11 +152,6 @@ internal fun isSameProgressSnapshot(local: UserProfileEntity, cloud: UserCloudBa
 
 internal data class SignInInspection(val version: Long, val conflict: CloudConflictSnapshot?)
 
-internal fun onlyLocalProgressChanged(local: UserProfileEntity, cloud: UserCloudBackup?, uid: String,
-                                      savedVersion: Long, savedRevision: Long): Boolean =
-    uid.isNotBlank() && local.ownerUid == uid && cloud?.userId == uid && savedVersion > 0 &&
-        cloud.syncVersion == savedVersion && savedRevision >= 0 && local.localRevision > savedRevision
-
 // A completed sync establishes a common save on this installation. Never
 // remember an overwrite choice: later changes use the normal verified merge.
 internal data class ConfirmedBackup(
@@ -164,8 +159,30 @@ internal data class ConfirmedBackup(
     val version: Long,
     val revision: Long,
     val time: Long,
-    val generation: String?
+    val generation: String?,
+    val xp: Long = -1L
 ) {
+    private fun matches(local: UserProfileEntity, cloud: UserCloudBackup): Boolean =
+        uid.isNotBlank() && local.ownerUid == uid && cloud.userId == uid &&
+            version > 0 && revision >= 0 && cloud.syncVersion >= version && local.localRevision >= revision
+
+    // Add only a proven server delta to independently earned local XP. Room
+    // replaces the profile and receipt IDs together, even if the next push fails.
+    fun unmergedDuelXp(
+        local: UserProfileEntity, cloud: UserCloudBackup, activeGeneration: String?,
+        receipts: Map<String, Long>, appliedIds: Set<String>
+    ): Int {
+        if (!matches(local, cloud) || generation.isNullOrBlank() || activeGeneration != generation ||
+            local.localRevision <= revision || xp < 0 || local.xp <= xp ||
+            cloud.rivalRewardVersion != cloud.syncVersion || cloud.rivalBaseXp !in 0L..xp ||
+            cloud.xp !in (xp + 1)..100_000_000L) return 0
+        val unseen = receipts.filterKeys { it !in appliedIds }
+        if (unseen.size.toLong() != cloud.syncVersion - version ||
+            unseen.any { (id, amount) -> !id.startsWith("rival_") || amount !in 1L..35L } ||
+            unseen.values.sum() != cloud.xp - xp) return 0
+        return (cloud.xp - xp).toInt()
+    }
+
     fun reconcile(
         inspection: SignInInspection,
         activeGeneration: String?,
@@ -174,17 +191,13 @@ internal data class ConfirmedBackup(
         val conflict = inspection.conflict ?: return inspection
         val local = conflict.localProfile
         val cloud = conflict.cloudBackup
-        val sameSave = uid.isNotBlank() && local.ownerUid == uid && cloud.userId == uid &&
-            version > 0 && revision >= 0 && cloud.syncVersion >= version && local.localRevision >= revision
         // Older installations saved the checkpoint time but no device generation.
         // Migrate only if the current verified login predates the successful sync.
         val continuingSession = !activeGeneration.isNullOrBlank() && when (generation) {
             null -> loginTime > 0 && time >= loginTime
             else -> generation == activeGeneration
         }
-        val localOnly = generation == null &&
-            onlyLocalProgressChanged(local, cloud, uid, version, revision)
-        return if (sameSave && (continuingSession || localOnly)) inspection.copy(conflict = null)
+        return if (matches(local, cloud) && continuingSession) inspection.copy(conflict = null)
         else inspection.copy(conflict = conflict.copy(lastSyncMillis = time))
     }
 }
@@ -236,7 +249,15 @@ class CloudSyncRepository(
             checkpoints?.edit()?.putString("rewardNotice:$uid", value)?.apply()
         }
 
-    private suspend fun recordCheckpoint(uid: String, version: Long, revision: Long) {
+    private fun checkpoint(uid: String): ConfirmedBackup? = checkpoints?.let { saved ->
+        ConfirmedBackup(
+            uid, saved.getLong("cloud:$uid", -1L), saved.getLong("local:$uid", -1L),
+            saved.getLong("time:$uid", 0L), saved.getString("generation:$uid", null),
+            saved.getLong("xp:$uid", -1L)
+        )
+    }
+
+    private suspend fun recordCheckpoint(uid: String, version: Long, revision: Long, xp: Int) {
         val saved = checkpoints ?: return
         val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
         val generation = DeviceSession.cached(uid, login)?.generation.orEmpty()
@@ -244,6 +265,7 @@ class CloudSyncRepository(
         saved.edit().putLong("cloud:$uid", version)
             .putLong("local:$uid", revision)
             .putString("generation:$uid", generation)
+            .putLong("xp:$uid", xp.toLong())
             .putLong("time:$uid", System.currentTimeMillis()).apply()
     }
 
@@ -478,22 +500,20 @@ class CloudSyncRepository(
         val uid = requireUserId()
         check(local.ownerUid == uid)
         check(cloud == null || cloud.userId.isBlank() || cloud.userId == uid)
-        val saved = checkpoints
+        val saved = checkpoint(uid)
         val inspection = inspectProgress(local, cloud, localDao.getPendingCurrencyEventsOnce().isNotEmpty())
         if (inspection.conflict == null || saved == null) return@mapCatching inspection
         val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
         val active = DeviceSession.cached(uid, login)
         requireUserId()
-        ConfirmedBackup(
-            uid, saved.getLong("cloud:$uid", -1L), saved.getLong("local:$uid", -1L),
-            saved.getLong("time:$uid", 0L), saved.getString("generation:$uid", null)
-        ).reconcile(inspection, active?.generation, login)
+        saved.reconcile(inspection, active?.generation, login)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun pushIncrementalBackupIfInSync(forceRefresh: Boolean = false): Result<CloudSyncSummary> {
         val uid = auth.currentUser?.uid
         val baseline = cachedSyncSnapshot?.takeIf { !uid.isNullOrBlank() && it.uid == uid }
-            ?: return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+            // Let the ViewModel recheck ownership and durable history before merging.
+            ?: return Result.failure(CloudSyncVersionConflictException())
         val profile = localDao.getProfileOnce()
         val pendingEvents = localDao.getPendingCurrencyEventsOnce()
         if (profile != null &&
@@ -505,13 +525,15 @@ class CloudSyncRepository(
             // A quiet device can still be behind another phone or a server payout.
             val remote = checkCloudBackup().getOrElse { return Result.failure(it) }
                 ?: return Result.failure(IllegalStateException("Cloud backup missing. Check your account before syncing."))
+            if (remote.syncVersion != baseline.cloudSyncVersion || !isSameProgressSnapshot(profile, remote)) {
+                cachedSyncSnapshot = null
+                return Result.failure(CloudSyncVersionConflictException())
+            }
             if (forceRefresh || profile.pendingSpendConflict || remote.pendingSpendConflict ||
-                remote.syncVersion != baseline.cloudSyncVersion ||
                 remote.sparkCoins != profile.sparkCoins.toLong() ||
                 remote.sparkGems != profile.sparkGems.toLong() ||
                 remote.heldCoins != profile.heldCoins.toLong() ||
-                remote.heldGems != profile.heldGems.toLong() ||
-                !isSameProgressSnapshot(profile, remote)) {
+                remote.heldGems != profile.heldGems.toLong()) {
                 cachedSyncSnapshot = null
                 return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH, remote.syncVersion)
             }
@@ -855,7 +877,7 @@ class CloudSyncRepository(
             // A concurrent edit invalidates the fast path, not the successful
             // backup. Only mark the revision actually committed, never a later edit.
             if (postSyncRevision != null && postSyncRevision >= revisionSnapshot) {
-                recordCheckpoint(uid, committedVersion, revisionSnapshot)
+                recordCheckpoint(uid, committedVersion, revisionSnapshot, profile.xp)
             }
             if (stagedSnapshotId != null) pruneInactiveBackupSnapshot(userDocRef, stagedSnapshotId)
 
@@ -1004,6 +1026,7 @@ class CloudSyncRepository(
 
             val localProfile = requireNotNull(localDao.getProfileOnce())
             check(localProfile.ownerUid == uid)
+            if (selectedDevice != null && localProfile != selectedDevice) throw CloudSyncVersionConflictException()
             val localUnlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
             val localChests = localDao.getAllClaimedChestsOnce().map { it.chestId }.toSet()
             val localQuests = localDao.getAllQuestProgressOnce().associateBy { it.nodeId }
@@ -1024,7 +1047,22 @@ class CloudSyncRepository(
             val baseProfile = when (strategy) {
                 CloudRestoreStrategy.USE_CLOUD -> cloud.toLocalProfile(localProfile, uid)
                 CloudRestoreStrategy.MERGE_BOTH -> if (freshDevice) cloud.toLocalProfile(localProfile, uid)
-                    else mergeProfiles(localProfile, cloud, uid, unconfirmedEvents)
+                    else {
+                        val saved = checkpoint(uid)
+                        val duelXp = if (saved != null && cloud.rivalRewardVersion == cloud.syncVersion &&
+                            cloud.syncVersion > saved.version && localProfile.xp > saved.xp && saved.xp >= 0) {
+                            val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
+                            val receipts = cloudEventsSnap.documents.mapNotNull { doc ->
+                                if (doc.getString("sourceType") != "RIVALS_REWARD" ||
+                                    doc.getString("userId") != uid || doc.getString("syncStatus") != "ACCEPTED" ||
+                                    doc.getString("eventId") != doc.id || doc.getString("direction") != "EARN") null
+                                else doc.id to (doc.getLong("xpAdded") ?: 0L)
+                            }.toMap()
+                            saved.unmergedDuelXp(localProfile, cloud, DeviceSession.cached(uid, login)?.generation,
+                                receipts, localDao.appliedRivalEventIds().toSet())
+                        } else 0
+                        mergeProfiles(localProfile, cloud, uid, unconfirmedEvents, duelXp)
+                    }
                 CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL -> localProfile.copy(ownerUid = uid)
             }
 
@@ -1285,7 +1323,7 @@ class CloudSyncRepository(
 
             val walletCheck = requireNotNull(preCheckedWallet)
             cachedSyncSnapshot = loadedCloudBaseline
-            recordCheckpoint(uid, cloud.syncVersion, postRestoreRevision)
+            recordCheckpoint(uid, cloud.syncVersion, postRestoreRevision, effectiveMergedProfile.xp)
             Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),
@@ -1966,8 +2004,10 @@ internal fun mergeProfiles(
     local: UserProfileEntity,
     cloud: UserCloudBackup,
     uid: String,
-    pending: List<CurrencyChangeEventEntity>
+    pending: List<CurrencyChangeEventEntity>,
+    unmergedDuelXp: Int = 0
 ): UserProfileEntity {
+    val mergedXp = maxOf(local.xp.toLong() + unmergedDuelXp, cloud.xp).coerceAtMost(100_000_000L).toInt()
     val useCloudChallenge = cloud.dailyChallengeDay > local.dailyChallengeDay ||
         (cloud.dailyChallengeDay == local.dailyChallengeDay && cloud.dailyChallengeBestScore > local.dailyChallengeBestScore)
     val localLessons = local.completedLessonIds.split(",").filter { it.isNotBlank() }.toSet()
@@ -1992,8 +2032,9 @@ internal fun mergeProfiles(
     return local.copy(
         ownerUid = uid,
         displayName = if (cloud.xp > local.xp) cloud.displayName else local.displayName,
-        xp = maxOf(local.xp, cloud.xp.toInt()),
-        level = maxOf(local.level, cloud.level.toInt()),
+        xp = mergedXp,
+        level = maxOf(local.level, cloud.level.toInt(),
+            if (unmergedDuelXp > 0) GameCatalog.calculateLevelFromXp(mergedXp).first else 0),
         sparkCoins = (100 + cloudPurchasedCoins + earnedCoins - spentCoins).coerceAtLeast(0),
         sparkGems = (cloudPurchasedGems + earnedGems - spentGems).coerceAtLeast(0),
         purchasedCoinsSynced = cloudPurchasedCoins,
