@@ -143,7 +143,8 @@ fun SettingsScreen(
     onRedeemCode: (String) -> Unit,
     currentUser: FirebaseUser? = null,
     backupPending: Boolean = false,
-    backupNotice: String? = null,
+    checkingBackup: Boolean = false,
+    accountActionRequired: Boolean = false,
     reviewSaves: Boolean = false,
     isSyncing: Boolean = false,
     emailVerified: Boolean? = true,
@@ -310,13 +311,7 @@ fun SettingsScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = when {
-                                            currentUser == null -> "GUEST · ON THIS DEVICE"
-                                            isSyncing -> "SYNCING…"
-                                            backupNotice != null -> "SAVED ON DEVICE"
-                                            backupPending -> "SYNC PENDING"
-                                            else -> "CLOUD SYNCED"
-                                        },
+                                        text = if (currentUser == null) "GUEST · ON THIS DEVICE" else "SIGNED IN",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontSize = 10.sp,
@@ -375,14 +370,6 @@ fun SettingsScreen(
                                 }
                             }
 
-                            if (backupNotice != null) {
-                                Text(
-                                    text = backupNotice,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.heroMutedInk,
-                                    modifier = Modifier.testTag("settings_backup_notice")
-                                )
-                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -392,6 +379,7 @@ fun SettingsScreen(
                                     text = when {
                                         currentUser == null -> "Sign In"
                                         isSyncing -> "Syncing..."
+                                        accountActionRequired -> "Account"
                                         reviewSaves -> "Review saves"
                                         else -> "Sync Now"
                                     },
@@ -632,15 +620,16 @@ fun SettingsScreen(
                         currentUser == null -> "Sign in to sync"
                         isSyncing -> "Syncing..."
                         reviewSaves -> "Review saves"
-                        backupNotice != null -> "Saved on device"
-                        backupPending -> "Sync pending"
-                        else -> currentUser.email ?: "Signed in"
+                        accountActionRequired -> "Review account"
+                        checkingBackup -> "Checking…"
+                        backupPending -> "Saved on device"
+                        else -> "Up to date"
                     }
                     SettingsValueRow(
                         icon = Icons.Rounded.Backup,
-                        title = "Cloud Backup",
+                        title = "Cloud Sync",
                         value = cloudValue,
-                        leadingValueDotColor = if (currentUser != null && !backupPending && backupNotice == null) palette.emerald else null,
+                        leadingValueDotColor = if (currentUser != null && !backupPending && !isSyncing) palette.emerald else null,
                         onClick = {
                             SoundEffectEngine.playTap()
                             onOpenAuth()

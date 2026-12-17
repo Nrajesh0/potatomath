@@ -404,16 +404,8 @@ internal fun NumSparkApp(
     val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
         storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
     )
-    val needsLogin = deviceAccess == CloudAccess.Reauthenticate || deviceAccess == CloudAccess.SwitchRequired
-    val backupNotice = when {
-        currentUser == null || isCloudSyncing -> null
-        pendingConflict != null -> "Two saves found. Review them to resume backup."
-        deviceAccess == CloudAccess.SwitchRequired -> "Another device is active. Review the switch to back up here."
-        needsLogin -> "Your progress is on this phone. Sign out and sign back in with this account to resume backups."
-        !internetAvailable -> "Offline. Keep practising on this device. We’ll check for changes when you reconnect."
-        !verified || syncPending -> "Cloud backup is paused. Your progress stays on this phone. We’ll retry automatically."
-        else -> null
-    }
+    val backupNotice = if (currentUser == null || isCloudSyncing) null else
+        cloudSyncDetail(deviceAccess, internetAvailable, syncPending, pendingConflict != null)
     var lastRetry by remember { mutableStateOf(-10000L) }
     val retryBackup: () -> Unit = {
         val now = android.os.SystemClock.elapsedRealtime()
@@ -434,18 +426,7 @@ internal fun NumSparkApp(
         if (pendingConflict != null) appViewModel.showToast("Review your saves in Account before spending.")
         else if (!isDeletingAccount) action()
     }
-    var showBackupNotice by remember { mutableStateOf(false) }
-    var dismissedBackupNotice by remember { mutableStateOf(false) }
-    val waitingForBackup = currentUser != null && (!verified || syncPending)
-    LaunchedEffect(waitingForBackup, internetAvailable, needsLogin) {
-        if (!waitingForBackup) dismissedBackupNotice = false
-        // No banner for normal offline use or a quick reconnect.
-        if (!waitingForBackup || !internetAvailable) showBackupNotice = false
-        else if (!showBackupNotice) {
-            delay(if (needsLogin) 500L else 6000L)
-            showBackupNotice = true
-        }
-    }
+    var dismissedAccountNotice by remember(currentUser?.uid, deviceAccess) { mutableStateOf(false) }
     LaunchedEffect(internetAvailable) {
         if (internetAvailable && deviceAccess == CloudAccess.Paused) retryDevice()
     }
@@ -945,13 +926,10 @@ internal fun NumSparkApp(
                             HomeScreen(
                                 backupStatus = if (pendingConflict != null && reviewDeferred) {
                                     { SaveReviewNotice(cloudReady, isCloudSyncing, retryBackup) }
-                                } else if (showBackupNotice && !dismissedBackupNotice && waitingForBackup &&
-                                    internetAvailable && !showAppTour && pendingConflict == null && !isDeletingAccount) {
-                                    {
-                                        OfflineNotice(needsLogin, isCloudSyncing, switchRequired = deviceAccess == CloudAccess.SwitchRequired,
-                                            onAction = if (needsLogin) openAuth else retryBackup,
-                                            dismiss = { dismissedBackupNotice = true })
-                                    }
+                                } else if (currentUser != null && deviceAccess.requiresAccountAction &&
+                                    !dismissedAccountNotice && internetAvailable && !showAppTour &&
+                                    pendingConflict == null && !isDeletingAccount) {
+                                    { AccountActionNotice(deviceAccess, openAuth) { dismissedAccountNotice = true } }
                                 } else null,
                                 leagueShortcut = if (remoteFlags.potatoLeague) {
                                     { com.example.league.LeagueShortcut(league,openLeague) }
@@ -1405,13 +1383,14 @@ internal fun NumSparkApp(
                                     appViewModel.replayGuidedTour()
                                 },
                                 onRedeemCode = appViewModel::redeemCode,
-                                backupPending = pendingConflict != null || !verified || syncPending || syncedRevision != profile.localRevision,
-                                backupNotice = backupNotice,
+                                backupPending = pendingConflict != null || !cloudReady || syncPending || syncedRevision != profile.localRevision,
+                                checkingBackup = deviceAccess == CloudAccess.Checking && internetAvailable,
+                                accountActionRequired = deviceAccess.requiresAccountAction,
                                 reviewSaves = pendingConflict != null,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 emailVerified = emailVerified,
-                                onSyncNow = retryBackup,
+                                onSyncNow = if (deviceAccess.requiresAccountAction) openAuth else retryBackup,
                                 onOpenAuth = openAuth,
                                 onOpenSignUp = openSignUp,
                                 onOpenEmailVerification = openAuth,
@@ -1431,7 +1410,7 @@ internal fun NumSparkApp(
                             val initialMode = AuthMode.entries.firstOrNull {
                                 it.name == entry.arguments?.getString("mode")
                             } ?: AuthMode.LOGIN
-                            val needsBackup = pendingConflict != null || !verified || syncPending || syncedRevision != profile.localRevision
+                            val needsBackup = pendingConflict != null || !cloudReady || syncPending || syncedRevision != profile.localRevision
                             val lastSyncLabel = when {
                                 isCloudSyncing -> "Syncing…"
                                 backupNotice != null -> backupNotice

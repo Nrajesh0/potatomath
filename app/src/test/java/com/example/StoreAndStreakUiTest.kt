@@ -10,6 +10,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.billing.BillingUiState
 import com.example.billing.StoreProductOffer
 import com.example.cloud.RemoteFeatureFlags
+import com.example.cloud.CloudAccess
+import com.example.ui.cloudSyncDetail
 import com.example.data.local.NumSparkDatabase
 import com.example.data.local.UserProfileEntity
 import com.example.data.repository.NumSparkRepository
@@ -84,20 +86,37 @@ class StoreAndStreakUiTest {
     }
 
     @Test
-    fun backupNoticeOffersRecoveryWithoutForcingSignOut() {
-        val needsLogin = mutableStateOf(false)
+    fun syncDetailsDistinguishStartupFromAnActualRetry() {
+        assertEquals("Checking your cloud save…", cloudSyncDetail(CloudAccess.Checking, true, false, false))
+        assertEquals("Saved on this phone. We’ll retry automatically.", cloudSyncDetail(CloudAccess.Ready, true, true, false))
+        assertEquals("Saved on this phone. We’ll sync when you reconnect.", cloudSyncDetail(CloudAccess.Paused, false, true, false))
+        assertEquals(null, cloudSyncDetail(CloudAccess.Ready, true, false, false))
+    }
+
+    @Test
+    fun homeStaysQuietUntilAccountActionIsRequired() {
+        val access = mutableStateOf(CloudAccess.Checking)
         var actions = 0
         var dismissals = 0
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     NumSparkTheme {
-                        com.example.ui.OfflineNotice(needsLogin.value, false, { actions++ }, { dismissals++ })
+                        com.example.ui.AccountActionNotice(access.value, { actions++ }, { dismissals++ })
                     }
                 }
             }
-            compose.onNodeWithText("Retry backup").performClick()
-            compose.runOnIdle { needsLogin.value = true }
+            compose.mainClock.advanceTimeBy(10_000L)
+            compose.onNodeWithTag("local_save_notice").assertDoesNotExist()
+            for (state in listOf(CloudAccess.Paused, CloudAccess.Ready)) {
+                compose.runOnIdle { access.value = state }
+                compose.onNodeWithTag("local_save_notice").assertDoesNotExist()
+            }
+            compose.runOnIdle { access.value = CloudAccess.Reauthenticate }
+            compose.onNodeWithText("Sign-in needed for backup").assertExists()
+            compose.onNodeWithText("Manage account").performClick()
+            compose.runOnIdle { access.value = CloudAccess.SwitchRequired }
+            compose.onNodeWithText("Another device is active").assertExists()
             compose.onNodeWithText("Manage account").performClick()
             compose.onNodeWithContentDescription("Dismiss backup notice").performClick()
             compose.runOnIdle {
