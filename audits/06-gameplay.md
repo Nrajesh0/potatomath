@@ -1,0 +1,34 @@
+# 06 · Arithmetic, scoring and game modes
+
+**Ready with limitations for review.** Started at [Batch 5](https://github.com/Nrajesh0/potatomath/tree/d8b3c86). This review covers question generation, how input becomes a scored attempt, session timing, local rewards and ranked scoring. No player data, production configuration, app versions or deployed services changed.
+
+## Findings and fixes
+
+| ID | Severity | Finding | Change and evidence |
+| --- | --- | --- | --- |
+| G1 | P1 | Late input could beat the timer callback. A correct answer at the end of a 60-second sprint earned 10 points. A correct answer at the first Survival deadline avoided losing a heart. | Score against active elapsed time, including bot actions. Survival uses the same question start and tier limit for the timer and the submission. Freeze elapsed time at finish for save retries. Tests cover manual and automatic submit, 59,999 and 60,000 ms, Survival turnover, pause and the fifth-answer combo. |
+| G2 | P1 | Rounding accuracy before checking it gave 7/8 the 88% mission and 26/29 the 90% tie-break or XP bonus. The Worker already required the exact ratio. | Use completed whole percentage points for the app’s integer thresholds and display. This also applies to quest stars and assisted clears. Check mission progress, bot ties and Worker XP below and at the cutoffs. Previously saved scores, rewards and stars stay intact. |
+| G3 | P1 | Math Drop immediately submits matching digits. With 4 and 42 on screen, answering 42 would clear 4 before the player could finish typing. | Reject equal answers and digit prefixes in either direction. Skip a spawn after eight unsuccessful candidates. A deterministic test covers shorter, longer and duplicate answers plus a blocked pool. Check the effect on spawn density during device play. |
+| G4 | P2 | The ranked parser could accept a fractional answer as an integer or wrap an overflow. It returned 3 for 7 ÷ 2 and a negative number for 46341². These were synthetic malformed prompts. There is no evidence that the live generator sent them. | Require exact division, integral percentages and perfect roots. Check arithmetic bounds including missing terms and chains. Existing challenge validation rejects a partial parse. A separate seeded test compares 2,560 generated Android prompts with the evaluator across four difficulties, ten operation filters and four tiers. |
+| G5 | P2 | Custom division silently excluded 1. Selecting 1–2 for both ranges produced only 4 ÷ 2 in 80 seeded draws. | Honor both endpoints for quotient and divisor. The same test requires all four expressions. |
+| G6 | P2 | Audio Drill replaced the superscript before the radical, reading a cube root as a cube followed by a square root. Spoken equations also relied on punctuation for missing terms and grouping. | Expand cube roots first and verbalize blanks, equality, percentages and brackets. Text tests cover roots, powers, missing values and grouping. Actual voice output remains unverified. |
+| G7 | P1 | Several input handlers trusted the last rendered state. A second queued tap could answer the next card or re-enter the Flash Anzan reward path. | Bind True/False and Operator Rush taps to the displayed question. Guard Matrix selections, expired timed modes, and obsolete Target 24 tiles. Move Flash Anzan to its result state before issuing a reward and reject repeat submits. These are source findings. No duplicate payout was observed on a live account. |
+
+## Scoring review and professional practice
+
+- [Kahoot’s scoring guide](https://support.kahoot.com/hc/en-us/articles/115002303908-How-points-work) explains how time and accuracy influence scores. Potato Math uses different measures for local points, profile XP and ranked XP. Keep the formulas distinct. Explain the difference in the results screen, especially when a mascot perk changes local XP.
+- Speed Sprint, Daily Challenge, Quest and Bot Duel use the session clock. Local practice allows retries. A ranked question ends on its first wrong answer. The Worker checks the issued question order, integer answers, minimum answer spacing, submission window and replay status. The ranked XP bonus requires at least eight answers and 90% accuracy. No Worker runtime change was needed.
+- [Android’s interval clock guidance](https://developer.android.com/reference/android/os/SystemClock) and [coroutine testing guidance](https://developer.android.com/kotlin/coroutines/test) support testing timing independently of wall-clock changes. The tests advance an injected monotonic clock without advancing the delayed UI callback. This reproduces the ordering issue without sleeping or changing a device clock.
+- Reviewed Custom Drill, Split Duel, Exam Blitz, Exam Dojo, Memory Vault, Flash Anzan, Audio Drill, Math Drop, True/False, Matrix, Operator Rush and Target 24. Existing tests cover deterministic daily generation, the quest catalog, lesson generation, memory facts, exact rational arithmetic and Target 24 solution replay. Rivals uses server-side question generation, deadlines and indexed submissions. See [Batch 4](04-rivals.md) for its network and settlement checks.
+
+## GitHub evidence
+
+1. [Baseline aadd152](https://github.com/Nrajesh0/potatomath/actions/runs/50064131163) reproduced five failures in G1, G4 and G5. Four additional UI classes could not fetch the Robolectric Android 14 dependency. Those failures are separate from the gameplay assertions.
+2. [First fixes a19d70d](https://github.com/Nrajesh0/potatomath/actions/runs/50064659198) passed all three jobs with the arithmetic, range, threshold and timer changes.
+3. [Complete changes 2f93694](https://github.com/Nrajesh0/potatomath/actions/runs/50065012722) added the Math Drop, queued input and spoken prompt changes. GitHub passed 115 Worker tests, 13 Firestore rules tests, 17 Worker emulator tests and three deployment logic tests. Android debug assembly, unit and Robolectric tests, optimized developer assembly and cloud model mapping checks passed. The job log confirms the test task ran but does not list individual passing or skipped UI cases.
+
+## Remaining evidence
+
+- On physical devices check rapid taps, background/resume near deadline, navigation away during feedback, long sessions, low frame rates, TTS pronunciation and the on-screen keyboard. Compare a real ranked session with its final score and reconnect behavior. No production account, Play build or physical phone was used.
+- The seeded arithmetic sample is finite. It does not replay live Worker payloads on Android. Consider a shared fixture suite for future prompt formats. Track input and scoring regressions by mode without collecting raw player answers.
+- No schema changes or backend deployment are required for this batch. Review progression, retention and reward pacing in Batch 7 and competitive caps and standings in Batch 8.
