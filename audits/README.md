@@ -5,8 +5,8 @@ The review starts at [Android 1.1.26, code 37](https://github.com/Nrajesh0/potat
 | Batch | Area | Status |
 | --- | --- | --- |
 | 01 | [Accounts and save synchronization](01-sync.md) | Ready with limitations |
-| 02 | Currency and reward reconciliation | Next after review |
-| 03 | Store and Play delivery | Pending |
+| 02 | [Currency and reward reconciliation](02-wallet.md) | Ready with limitations |
+| 03 | Store and Play delivery | Next after review |
 | 04 | Rivals connectivity and results | Pending |
 | 05 | Authentication, guest import and deletion | Pending |
 | 06 | Arithmetic, scoring and game modes | Pending |
