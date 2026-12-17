@@ -2121,3 +2121,46 @@ test("invalid mastery amounts and unattributed legacy holds cannot be released b
   assert.equal(reply.sparkCoins,100);
   assert.deepEqual(reply.resolvedRewardIds,[]);
 });
+
+test("a returned Freya takes only her gift with her and permits a fresh purchase", async () => {
+  const db = memoryFirestore({"users/alice": {syncVersion:1, unlockedRewardIds:["fx_glacier_palace"]}});
+  const buy = eventId => workerMod.handleSyncCloudWallet(db,"alice",{
+    backupVersion:db.docs.get("users/alice").syncVersion, events:[{eventId, direction:"SPEND",
+      sourceType:"MASCOT_PURCHASE",sourceId:"mascot_frost_queen",coinsDelta:6000,createdAtMillis:Date.now()}]});
+  const inventory = () => db.docs.get("users/alice").unlockedRewardIds;
+  await buy("buy_freya");
+  assert.ok(inventory().includes("fx_frost_blizzard"));
+  const undo = () => workerMod.handleSyncCloudWallet(db,"alice",{revertEventIds:["buy_freya"]});
+  assert.deepEqual((await undo()).revokedRewardIds,["mascot_frost_queen","fx_frost_blizzard"]);
+  assert.deepEqual(inventory(),["fx_glacier_palace"]);
+  assert.deepEqual((await undo()).revokedRewardIds,[]);
+  await buy("buy_freya_again");
+  assert.ok(inventory().includes("fx_frost_blizzard"));
+});
+
+test("medals out of order pay the highest tier once without a false review", async () => {
+  const now = Date.now(), epochDay = Math.floor(now/86400000);
+  const db = memoryFirestore({"users/alice": {syncVersion:1},
+    [`users/alice/sessions/s_${now}_DAILY_CHALLENGE`]: {
+      timestampMillis:now,epochDay,mode:"DAILY_CHALLENGE",score:9999}});
+  const medal = (sourceId,coinsDelta) => ({eventId:"medal_"+sourceId,sourceId,coinsDelta,
+    sourceType:"DAILY_CHALLENGE_MEDAL",direction:"EARN",epochDay,createdAtMillis:now,
+    metadataJson:JSON.stringify({sessionTimestamp:now,sessionMode:"DAILY_CHALLENGE"})});
+  const sync = () => workerMod.handleSyncCloudWallet(db,"alice",{backupVersion:1,
+    events:[medal("SILVER",50),medal("GOLD",85),medal("BRONZE",25)]});
+  for (const result of [await sync(),await sync()]) {
+    assert.equal(result.earnedCoins,85);
+    assert.equal(result.heldCoins,0);
+    assert.equal(result.heldReason,"");
+  }
+});
+
+test("a gem return remains available behind 100 newer coin spends", async () => {
+  const db = memoryFirestore({"users/alice":{earnedCoins:65000,spentCoins:65000,spentGems:10},
+    "users/alice/currency_events/gem_purchase":{direction:"SPEND",syncStatus:"ACCEPTED",
+      sourceType:"REWARD_PURCHASE",sourceId:"hat_red",gemsDelta:10,createdAtMillis:1}});
+  for(let i=0;i<100;i++) db.docs.set("users/alice/currency_events/freeze_"+i,{
+    direction:"SPEND",syncStatus:"ACCEPTED",sourceType:"STREAK_FREEZE_BUY",coinsDelta:650,createdAtMillis:i+2});
+  const result = await workerMod.handleSyncCloudWallet(db,"alice",{events:[]});
+  assert.deepEqual(result.conflictingEvents.map(e => e.eventId),["gem_purchase"]);
+});
