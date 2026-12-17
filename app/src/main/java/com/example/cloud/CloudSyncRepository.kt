@@ -157,6 +157,38 @@ internal fun onlyLocalProgressChanged(local: UserProfileEntity, cloud: UserCloud
     uid.isNotBlank() && local.ownerUid == uid && cloud?.userId == uid && savedVersion > 0 &&
         cloud.syncVersion == savedVersion && savedRevision >= 0 && local.localRevision > savedRevision
 
+// A completed sync establishes a common save on this installation. Never
+// remember an overwrite choice: later changes use the normal verified merge.
+internal data class ConfirmedBackup(
+    val uid: String,
+    val version: Long,
+    val revision: Long,
+    val time: Long,
+    val generation: String?
+) {
+    fun reconcile(
+        inspection: SignInInspection,
+        activeGeneration: String?,
+        loginTime: Long
+    ): SignInInspection {
+        val conflict = inspection.conflict ?: return inspection
+        val local = conflict.localProfile
+        val cloud = conflict.cloudBackup
+        val sameSave = uid.isNotBlank() && local.ownerUid == uid && cloud.userId == uid &&
+            version > 0 && revision >= 0 && cloud.syncVersion >= version && local.localRevision >= revision
+        // Older installations saved the checkpoint time but no device generation.
+        // Migrate only if the current verified login predates the successful sync.
+        val continuingSession = !activeGeneration.isNullOrBlank() && when (generation) {
+            null -> loginTime > 0 && time >= loginTime
+            else -> generation == activeGeneration
+        }
+        val localOnly = generation == null &&
+            onlyLocalProgressChanged(local, cloud, uid, version, revision)
+        return if (sameSave && (continuingSession || localOnly)) inspection.copy(conflict = null)
+        else inspection.copy(conflict = conflict.copy(lastSyncMillis = time))
+    }
+}
+
 internal fun inspectProgress(local: UserProfileEntity, cloud: UserCloudBackup?, hasPending: Boolean): SignInInspection {
     if (cloud == null) return SignInInspection(0, null)
     val hasCloud = cloud.totalSolved > 0 || cloud.xp > 0 || cloud.bestStreak > 0 ||
@@ -204,10 +236,15 @@ class CloudSyncRepository(
             checkpoints?.edit()?.putString("rewardNotice:$uid", value)?.apply()
         }
 
-    private fun recordCheckpoint(snapshot: SubcollectionSyncSnapshot) {
-        checkpoints?.edit()?.putLong("cloud:${snapshot.uid}", snapshot.cloudSyncVersion)
-            ?.putLong("local:${snapshot.uid}", snapshot.localRevision)
-            ?.putLong("time:${snapshot.uid}", System.currentTimeMillis())?.apply()
+    private suspend fun recordCheckpoint(uid: String, version: Long, revision: Long) {
+        val saved = checkpoints ?: return
+        val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
+        val generation = DeviceSession.cached(uid, login)?.generation.orEmpty()
+        requireUserId()
+        saved.edit().putLong("cloud:$uid", version)
+            .putLong("local:$uid", revision)
+            .putString("generation:$uid", generation)
+            .putLong("time:$uid", System.currentTimeMillis()).apply()
     }
 
     suspend fun deletionPending(): Boolean = appContext?.let { context ->
@@ -443,9 +480,14 @@ class CloudSyncRepository(
         check(cloud == null || cloud.userId.isBlank() || cloud.userId == uid)
         val saved = checkpoints
         val inspection = inspectProgress(local, cloud, localDao.getPendingCurrencyEventsOnce().isNotEmpty())
-        if (onlyLocalProgressChanged(local, cloud, uid, saved?.getLong("cloud:$uid", -1) ?: -1,
-                saved?.getLong("local:$uid", -1) ?: -1)) inspection.copy(conflict = null)
-        else inspection.copy(conflict = inspection.conflict?.copy(lastSyncMillis = saved?.getLong("time:$uid", 0) ?: 0))
+        if (inspection.conflict == null || saved == null) return@mapCatching inspection
+        val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
+        val active = DeviceSession.cached(uid, login)
+        requireUserId()
+        ConfirmedBackup(
+            uid, saved.getLong("cloud:$uid", -1L), saved.getLong("local:$uid", -1L),
+            saved.getLong("time:$uid", 0L), saved.getString("generation:$uid", null)
+        ).reconcile(inspection, active?.generation, login)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun pushIncrementalBackupIfInSync(forceRefresh: Boolean = false): Result<CloudSyncSummary> {
@@ -810,7 +852,11 @@ class CloudSyncRepository(
                 null
             }
 
-            cachedSyncSnapshot?.let(::recordCheckpoint)
+            // A concurrent edit invalidates the fast path, not the successful
+            // backup. Only mark the revision actually committed, never a later edit.
+            if (postSyncRevision != null && postSyncRevision >= revisionSnapshot) {
+                recordCheckpoint(uid, committedVersion, revisionSnapshot)
+            }
             if (stagedSnapshotId != null) pruneInactiveBackupSnapshot(userDocRef, stagedSnapshotId)
 
             Result.success(
@@ -1239,7 +1285,7 @@ class CloudSyncRepository(
 
             val walletCheck = requireNotNull(preCheckedWallet)
             cachedSyncSnapshot = loadedCloudBaseline
-            recordCheckpoint(loadedCloudBaseline)
+            recordCheckpoint(uid, cloud.syncVersion, postRestoreRevision)
             Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),

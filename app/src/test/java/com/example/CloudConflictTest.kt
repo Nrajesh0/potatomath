@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.cloud.AccountRequests
+import com.example.cloud.ConfirmedBackup
+import com.example.cloud.mergeProfiles
 import com.example.cloud.DeviceAccess
 import com.example.cloud.deviceAccess
 import com.example.cloud.UserCloudBackup
@@ -29,6 +31,52 @@ class CloudConflictTest {
         assertFalse(safe("alice", 5, 8))
         assertFalse(safe("alice", 5, -1))
         assertFalse(com.example.cloud.onlyLocalProgressChanged(local, cloud.copy(userId = "bob"), "alice", 5, 7))
+    }
+
+    private val backup = ConfirmedBackup("alice", version = 5, revision = 7, time = 200, generation = "device1")
+    private val phone = UserProfileEntity(ownerUid = "alice", level = 13, xp = 7000, totalSolved = 401,
+        localRevision = 8, sparkCoins = 125, completedLessonIds = "1,2")
+    private val remote = UserCloudBackup(userId = "alice", level = 13, xp = 7010, totalSolved = 400,
+        syncVersion = 6, sparkCoins = 120, earnedCoins = 20, completedLessonIds = "1,3")
+
+    @Test fun routineSyncCombinesOfflinePlayAndCloudRewardsWithoutAnotherChoice() {
+        val inspection = inspectProgress(phone, remote, hasPending = true)
+        assertNotNull(inspection.conflict)
+        val decision = backup.reconcile(inspection, "device1", 100)
+        assertNull(decision.conflict)
+        assertEquals(6L, decision.version)
+        val pending = CurrencyChangeEventEntity("one","EARN","PRACTICE", coinsDelta = 5)
+        val combined = mergeProfiles(phone, remote, "alice", listOf(pending))
+        assertEquals(7010, combined.xp)
+        assertEquals(401, combined.totalSolved)
+        assertEquals(setOf("1","2","3"), combined.completedLessonIds.split(",").toSet())
+        assertEquals(125, combined.sparkCoins)
+    }
+
+    @Test fun returningUserDoesNotSeeAnotherChoiceForHiddenProgressDifferences() {
+        val local = phone.copy(localRevision = 7)
+        val cloud = remote.copy(xp = 7000, completedLessonIds = "1,2")
+        val changed = inspectProgress(local, cloud, false)
+        assertNotNull(changed.conflict)
+        assertNull(backup.reconcile(changed, "device1", 100).conflict)
+        val legacy = backup.copy(generation = null)
+        assertNull(legacy.reconcile(changed, "device1", 100).conflict)
+        assertNotNull(legacy.reconcile(changed, "device1", 201).conflict)
+        assertNotNull(legacy.reconcile(changed, null, 100).conflict)
+    }
+
+    @Test fun noAutomaticMergeAcrossAccountTransferOrRegressedSave() {
+        val changed = inspectProgress(phone, remote, false)
+        for (checkpoint in listOf(backup.copy(uid = "bob"), backup.copy(version = 0),
+            backup.copy(version = 7), backup.copy(revision = -1), backup.copy(revision = 9))) {
+            assertNotNull(checkpoint.reconcile(changed, "device1", 100).conflict)
+        }
+        assertNotNull(backup.reconcile(changed, null, 100).conflict)
+        assertNotNull(backup.reconcile(changed, "device2", 100).conflict)
+        val foreign = inspectProgress(phone, remote.copy(userId = "bob"), false)
+        assertNotNull(backup.reconcile(foreign, "device1", 100).conflict)
+        val guest = inspectProgress(phone.copy(ownerUid = ""), remote, false)
+        assertNotNull(backup.reconcile(guest, "device1", 100).conflict)
     }
 
     @Test fun onlyMatchingServerRewardCanSkipDuelRestorePrompt() {
