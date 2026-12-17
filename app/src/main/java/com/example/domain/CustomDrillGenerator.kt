@@ -294,8 +294,8 @@ object CustomDrillGenerator {
             }
 
             OperationType.DIV -> {
-                val divisor = rng.nextInt(loB.coerceAtLeast(2), hiB.coerceAtLeast(2) + 1)
-                val quotient = rng.nextInt(loA.coerceAtLeast(2), hiA.coerceAtLeast(2) + 1)
+                val divisor = rng.nextInt(loB, hiB + 1)
+                val quotient = rng.nextInt(loA, hiA + 1)
                 val dividend = divisor * quotient
                 GeneratedCandidate(
                     question = MathQuestion(

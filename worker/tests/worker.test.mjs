@@ -514,6 +514,18 @@ test("authentication verifies a signed token locally and keeps provider details 
 
 const league = await import(path.join(outDir, "league.js"));
 
+test("ranked accuracy requires the exact ratio before awarding bonus XP", () => {
+  function score(correct, count) {
+    const questions = Array.from({length: count}, (_, i) => ({qid: String(i), expectedAnswer: 1}));
+    return league.gradeSprint(questions, questions.map(({qid}, i) => ({
+      qid, answer: i < correct ? 1 : 0, answeredAtOffsetMs: (i + 1) * 150
+    })));
+  }
+  assert.deepEqual(score(26, 29), {qpm: 26, xp: 26 * 9});
+  assert.deepEqual(score(9, 10), {qpm: 9, xp: 9 * 9 + 25});
+  assert.deepEqual(score(7, 7), {qpm: 7, xp: 7 * 9});
+});
+
 test("league grades an ordered prefix and derives XP and divisions", () => {
   assert.deepEqual([19, 20, 39, 40].map(league.divisionFor), ["Bronze", "Silver", "Silver", "Gold"]);
   const questions = Array.from({length: 10}, (_, i) => ({qid: String(i), expectedAnswer: i}));

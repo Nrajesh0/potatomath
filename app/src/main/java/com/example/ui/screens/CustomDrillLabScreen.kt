@@ -566,7 +566,7 @@ fun CustomDrillLabScreen(
             )
 
             fun submitAnswer(candidate: String) {
-                if (isPaused || remainingSec == 0) return
+                if (stage != CustomLabStage.PLAYING || isPaused || clock.expired(config.durationSeconds)) return
                 val parsed = candidate.toIntOrNull() ?: return
                 val now = clock.elapsedMs()
                 val elapsedMs = (now - questionStartMs).coerceIn(150L, 15_000L)
@@ -848,8 +848,7 @@ fun CustomDrillLabScreen(
                 RoundSaveStatus(saved) { stage = CustomLabStage.BUILDER }
                 return
             }
-            val total = (correctCount + wrongCount).coerceAtLeast(1)
-            val accuracy = ((correctCount * 100f) / total).roundToInt()
+            val accuracy = saved.result.accuracyPercent
             val qpm = (correctCount * 60.0) / config.durationSeconds.coerceAtLeast(1)
             var mistakesExpanded by remember(runNonce) { mutableStateOf(false) }
 

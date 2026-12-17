@@ -2,6 +2,11 @@ package com.example.data.model
 
 import kotlin.math.roundToInt
 
+// Whole percentage thresholds must agree with the Worker's exact ratio checks.
+// Rounding 26/29 up to 90 would incorrectly grant the accuracy bonus.
+internal fun earnedAccuracyPercent(correct: Int, total: Int): Int =
+    if (total <= 0) 0 else (correct.toLong() * 100 / total).coerceIn(0L, 100L).toInt()
+
 enum class Difficulty(
     val label: String,
     val subtitle: String,

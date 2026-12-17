@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.pow
+import com.example.data.model.earnedAccuracyPercent
 import kotlin.math.roundToInt
 
 data class OperationAttemptRecord(
@@ -768,7 +769,7 @@ class NumSparkRepository(
                 missedQuestions = missedQuestions
             )
         }
-        val accuracy = ((correctCount.toDouble() / totalAnswered) * 100.0).roundToInt().coerceIn(0, 100)
+        val accuracy = earnedAccuracyPercent(correctCount, totalAnswered)
 
         val effectiveMinutes = (elapsedSeconds.coerceAtLeast(5)) / 60.0
         val qpm = if (correctCount > 0) (correctCount / effectiveMinutes) else 0.0

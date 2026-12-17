@@ -69,6 +69,27 @@ class GameDeadlineTest {
         assertEquals(0, game.uiState.value.correctCount)
     }
 
+    @Test fun autoSubmitAtDeadlineAndJustBefore() {
+        start(GameMode.SPEED_DRILL)
+        now = 59999
+        typeAnswer()
+        assertEquals(1, game.uiState.value.correctCount)
+        now = 60000
+        typeAnswer()
+        assertEquals(1, game.uiState.value.correctCount)
+        assertTrue(game.uiState.value.isFinished)
+    }
+
+    @Test fun survivalClockRestartsAfterACorrectAnswer() {
+        start(GameMode.SURVIVAL)
+        now = 9499
+        typeAnswer()
+        now += 9499
+        typeAnswer()
+        assertEquals(2, game.uiState.value.correctCount)
+        assertEquals(3, game.uiState.value.heartsRemaining)
+    }
+
     @Test fun pausePreservesTimeAndComboThresholds() {
         start(GameMode.SPEED_DRILL)
         repeat(4) { now += 1000; typeAnswer() }

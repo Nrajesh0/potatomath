@@ -104,6 +104,23 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun accuracyBoundariesUseExactRatiosForMissionsAndTiedDuels() = runBlocking {
+        suspend fun duel(correct: Int, wrong: Int) = repo.recordCompletedSession(
+            GameMode.BOT_DUEL, Difficulty.EASY, 60, 60, correct, wrong, 200, 3, 1, emptyList(),
+            botId = GameCatalog.bots.first().id, botScore = 200
+        )
+        suspend fun progress() = repo.observeDailyMissions().first().single { it.missionType == "HIGH_ACCURACY" }.currentCount
+        assertEquals(87, duel(7, 1).accuracyPercent)
+        assertEquals(0, progress())
+        assertEquals(88, duel(22, 3).accuracyPercent)
+        assertEquals(1, progress())
+        val below = duel(26, 3)
+        assertEquals(89, below.accuracyPercent)
+        assertFalse(below.wonBotMatch)
+        assertTrue(duel(9, 1).wonBotMatch)
+    }
+
+    @Test
     fun incompleteDuelCannotEarnWinOrFirstWinReward() = runBlocking {
         val result = repo.recordCompletedSession(
             GameMode.BOT_DUEL, Difficulty.EASY, 60, 2, 1, 0, 12, 1, 1, emptyList(),

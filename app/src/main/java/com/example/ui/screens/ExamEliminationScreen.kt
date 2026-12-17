@@ -92,6 +92,7 @@ import kotlinx.coroutines.delay
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.abs
+import com.example.data.model.earnedAccuracyPercent
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -712,7 +713,8 @@ fun ExamEliminationScreen(
                                         }
                                         Surface(
                                             onClick = {
-                                                if (pickedOption != null || isPaused) return@Surface
+                                                if (phase != ElimPhase.PLAY || pickedOption != null || isPaused || !isLifecycleStarted) return@Surface
+                                                if (selectedFormat.questionCap == null && elimClock.expired(selectedFormat.durationSec)) return@Surface
                                                 pickedOption = opt
                                                 answeredCount++
                                                 if (isRight) {
@@ -874,7 +876,7 @@ fun ExamEliminationScreen(
 
         ElimPhase.SUMMARY -> {
             val total = correctCount + wrongCount
-            val acc = if (total == 0) 0 else ((correctCount * 100.0) / total).roundToInt()
+            val acc = earnedAccuracyPercent(correctCount, total)
             val avgSec = if (total > 0 && elapsedSec > 0) elapsedSec.toDouble() / total else 0.0
             val headline = when {
                 correctCount == 0 -> "Warm-Up Round"
