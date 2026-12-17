@@ -54,6 +54,7 @@ class StoreAndStreakUiTest {
                 displayName = "Alex", onboardingCompleted = true,
                 soundEnabled = false, musicEnabled = false, mascotVoicesEnabled = false,
                 frostPromoPopupShownCount = 3, frostThemeTourCompleted = true,
+                aureliaPromoPopupShownCount = com.example.data.model.GameCatalog.AURELIA_PROMO_MAX_POPUPS,
                 lastPlayedEpochDay = repo.currentEpochDay()
             ))
         }
