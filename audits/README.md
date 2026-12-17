@@ -1,0 +1,26 @@
+# Potato Math production audit
+
+The review starts at [Android 1.1.26, code 37](https://github.com/Nrajesh0/potatomath/tree/55727b0500411c6f0363f1b8b0f0dab766395bc2). Reports distinguish a source finding, an automated reproduction, and evidence from a released app. Changes on an audit branch have no effect on installed versions.
+
+| Batch | Area | Status |
+| --- | --- | --- |
+| 01 | [Accounts and save synchronization](01-sync.md) | Ready with limitations |
+| 02 | Currency and reward reconciliation | Next after review |
+| 03 | Store and Play delivery | Pending |
+| 04 | Rivals connectivity and results | Pending |
+| 05 | Authentication, guest import and deletion | Pending |
+| 06 | Arithmetic, scoring and game modes | Pending |
+| 07 | Learning, retention and progression | Pending |
+| 08 | Leagues and competition | Pending |
+| 09 | Backend consistency, capacity and cost | Pending |
+| 10 | Security and privacy | Pending |
+| 11 | Performance and stability | Pending |
+| 12 | Interface and accessibility | Pending |
+| 13 | Release and update compatibility | Pending |
+| 14 | Integrated production assessment | Pending |
+
+## Evidence and release criteria
+
+Use a separate branch for each batch and carry forward verified fixes. Run automated checks on GitHub with synthetic data. Do not put player records, credentials or raw production logs in these reports. Record the exact revision and workflow for each verdict. Keep prior failed runs when a rerun succeeds and investigate the difference.
+
+P0 covers data loss, incorrect financial outcomes and unauthorized access. P1 covers material failures of core features. P2 covers recoverable reliability or usability problems. P3 covers minor polish. Track optional enhancements separately. Treat any open P0 or in-scope P1 as a release blocker. Missing device, upgrade or payment evidence must remain visible in the final assessment.
