@@ -602,7 +602,9 @@ async function processPlayOrder(
   });
 
   let consumed = verification.consumptionState === 1;
-  if (!txResult.refunded && !consumed) {
+  // Only the transaction that created the grant owns immediate delivery.
+  // Existing orders already have a durable retry job or completed delivery.
+  if (!txResult.alreadyCredited && !txResult.refunded && !consumed) {
     await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
       `${PLAY_DELIVERY_JOBS}/${tokenHash}`, productId, purchaseToken).then(() => { consumed = true; }).catch(() => {
       console.warn("Google Play purchase delivery queued for retry");

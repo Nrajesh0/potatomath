@@ -3,6 +3,7 @@ package com.example
 import android.content.Context
 import com.example.cloud.DeletionRecovery
 import com.example.cloud.unresolvedPlayOrders
+import com.example.cloud.restorePlayReceipts
 import com.example.data.local.CreditedPurchaseEntity
 import com.example.cloud.ConfirmedBackup
 import com.example.cloud.UserCloudBackup
@@ -454,6 +455,17 @@ class AccountDatabaseLifecycleTest {
         dao.recordPendingPlayPurchaseAtomically("late", sku, expectedOwnerUid = "bob")
         assertTrue(dao.applyVerifiedPlayPurchaseAtomically(purchase,100,200,0,200,expectedOwnerUid = "bob"))
         assertEquals(200, dao.getProfileOnce()!!.sparkGems)
+    }
+
+    @Test
+    fun cloudGameplayRestoreRetainsUnresolvedOrdersUntilServerReceiptsArrive() {
+        val a = CreditedPurchaseEntity("a", "pack_gems_starter", 0, 0, purchaseState = "PENDING")
+        val b = a.copy(tokenHash = "b", purchaseState = "CHECKING")
+        val old = a.copy(tokenHash = "old", purchaseState = "VERIFIED", gemsCredited = 80)
+        assertEquals(listOf(a,b), restorePlayReceipts(listOf(a,b,old), emptyList(), useCloud = true))
+        val receipt = b.copy(purchaseState = "VERIFIED", gemsCredited = 80)
+        assertEquals(listOf(a,receipt), restorePlayReceipts(listOf(a,b,old), listOf(receipt), useCloud = true))
+        assertEquals(listOf(a,receipt,old), restorePlayReceipts(listOf(a,b,old), listOf(receipt), useCloud = false))
     }
 
     @Test

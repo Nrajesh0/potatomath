@@ -1210,16 +1210,9 @@ class CloudSyncRepository(
                 mistakeMap[cm.expression] = if (existing == null) incoming else mergeMistake(existing, incoming)
             }
 
-            val mergedCreditedPurchases = if (strategy == CloudRestoreStrategy.USE_CLOUD) {
-                cloudReceipts
-            } else {
-                val map = LinkedHashMap<String, CreditedPurchaseEntity>()
-                localCredited.forEach { map[it.tokenHash] = it }
-                cloudReceipts.forEach { cr ->
-                    map[cr.tokenHash] = cr
-                }
-                map.values.toList()
-            }
+            val mergedCreditedPurchases = restorePlayReceipts(
+                localCredited, cloudReceipts, useCloud = strategy == CloudRestoreStrategy.USE_CLOUD
+            )
 
             val eventsMap = LinkedHashMap<String, CurrencyChangeEventEntity>()
             cloudEvents.forEach { eventsMap[it.eventId] = it }
@@ -2125,6 +2118,17 @@ internal fun mergeProfiles(
     )
 }
 
+
+// Gameplay restore must not discard an unresolved payment on this account.
+// A terminal server receipt supersedes the device entry for the same token.
+internal fun restorePlayReceipts(
+    local: List<CreditedPurchaseEntity>, cloud: List<CreditedPurchaseEntity>, useCloud: Boolean
+): List<CreditedPurchaseEntity> {
+    val rows = local.filter { !useCloud || it.purchaseState in setOf("CHECKING", "PENDING") }
+        .associateByTo(linkedMapOf()) { it.tokenHash }
+    cloud.forEach { rows[it.tokenHash] = it }
+    return rows.values.toList()
+}
 
 internal data class OutstandingPlayOrders(val products: Set<String>, val requiresVerification: Boolean)
 

@@ -2270,3 +2270,34 @@ test("refund cancels delayed delivery and a conflicting quantity cannot change o
   assert.equal(db.docs.has(path),false);
   assert.equal(db.docs.get("users/alice").sparkGems,0);
 });
+
+test("void notifications refresh Play quantities before acknowledgement and cannot charge twice", async t => {
+  const db = memoryFirestore({"users/alice":{}});
+  let remaining = 3, refundType = 2, acks = 0;
+  t.mock.method(globalThis,"fetch",async url => {
+    if (url.endsWith(":pull")) return Response.json({receivedMessages:[{
+      ackId:"notice", message:{data:btoa(JSON.stringify({packageName:playEnv.PLAY_PACKAGE_NAME,
+        voidedPurchaseNotification:{productType:2,refundType,purchaseToken:"sample"}}))}
+    }]});
+    if (url.endsWith(":acknowledge")) {
+      acks++;
+      assert.equal(db.docs.get("users/alice").purchasedGems,remaining*80);
+      return Response.json({});
+    }
+    return playResponse(0,{quantity:3,refundableQuantity:remaining});
+  });
+  await verifySample(db);
+  const pull = () => notices.pullPlayOrders(db,"projects/demo/subscriptions/play",
+    playEnv.PLAY_PACKAGE_NAME,"test","test",(uid,id,token)=>verifySample(db,token,uid,id));
+  await pull();
+  assert.equal(acks,0);
+  for (remaining of [2,2,1]) await pull();
+  refundType=1;
+  await pull();
+  assert.equal(acks,3);
+  remaining=0;
+  await pull();
+  await pull();
+  assert.equal(acks,5);
+  assert.equal(db.docs.get("users/alice").sparkGems,0);
+});
