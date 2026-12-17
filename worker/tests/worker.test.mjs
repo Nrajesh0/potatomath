@@ -1845,6 +1845,9 @@ test("lost deletion response has a scoped receipt which never authorizes a mutat
   assert.equal(await check("b", ticket), false);
   assert.equal(await check("a", ticket.slice(0,-1)+"!"), false);
   assert.equal(await check("a", await workerMod.issueReceipt("test-key","a")), false);
+  db.docs.set("users/a", { xp: 17 });
+  assert.equal(await check("a", ticket), false);
+  db.docs.set("users/a", { deletingAccount: true });
   db.docs.delete("account_deletion_jobs/a");
   assert.equal(await check("a", ticket), false);
 });

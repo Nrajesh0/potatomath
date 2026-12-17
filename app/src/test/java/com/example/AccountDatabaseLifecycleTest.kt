@@ -125,6 +125,42 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun recoveryChoiceOnlyChangesTheReviewedJournal() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        NumSparkDatabase.forAccount(context, "bob")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 10))
+        for (uid in listOf("alice", "bob")) {
+            DeletionRecovery.begin(context, uid, erase = false, replace = true)
+        }
+        guest.upsertProfile(UserProfileEntity(xp = 11))
+        for (uid in listOf("alice", "bob")) {
+            val failed = runCatching { DeletionRecovery.accept(context, uid) }
+            assertTrue(failed.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        }
+        val first = runCatching { DeletionRecovery.finishConfirmed(context) }.exceptionOrNull()
+            as DeletionRecovery.GuestConflict
+        val other = if (first.uid == "alice") "bob" else "alice"
+        val prefs = context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE)
+        val second = DeletionRecovery.GuestConflict(other, requireNotNull(prefs.getString("op:$other", null)), first.fingerprint)
+        DeletionRecovery.reviewGuest(context, second, replace = false)
+        assertFalse(prefs.getBoolean("erase:${first.uid}", false))
+        assertTrue(prefs.getBoolean("erase:$other", false))
+    }
+
+    @Test
+    fun occupiedGuestBeforeJournalCannotSilentlyEraseAccountCopy() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 70))
+        DeletionRecovery.begin(context, "alice", erase = false, replace = false)
+        val result = runCatching { DeletionRecovery.accept(context, "alice") }
+        assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        assertTrue(NumSparkDatabase.hasOwnedSave(context, "alice"))
+        assertEquals(70, guest.getProfileOnce()!!.xp)
+    }
+
+    @Test
     fun lateDeletionCannotOverwriteNewGuestProgress() = runBlocking {
         val account = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
         account.upsertProfile(UserProfileEntity(ownerUid = "alice", xp = 160))

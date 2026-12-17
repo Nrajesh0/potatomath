@@ -545,6 +545,11 @@ abstract class NumSparkDatabase : RoomDatabase() {
                 hasProgress(guest.numSparkDao())
             }
             if (guestAlreadyHasSave && !overwriteExistingGuest) {
+                // A journal that requested an empty slot cannot authorize erasing
+                // the account copy if Guest became occupied before it was recorded.
+                if (expectedGuest != null) {
+                    throw GuestChangedException(guest.withTransaction { fingerprint(guest) })
+                }
                 // Keep unrelated offline guest progress untouched in its own slot.
                 account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
                 return@withLock
