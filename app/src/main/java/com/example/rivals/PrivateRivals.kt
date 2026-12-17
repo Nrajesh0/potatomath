@@ -32,6 +32,7 @@ import com.example.cloud.WorkerApiException
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun PrivateRivals(uid: String?, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
@@ -59,6 +60,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     var page by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf("") }
+    var syncProblem by remember { mutableStateOf("") }
+    var syncFailures by remember { mutableIntStateOf(0) }
     var dismissed by remember { mutableStateOf(emptySet<String>()) }
     var pollFailures by remember { mutableIntStateOf(0) }
     var lastRoundReply by remember { mutableLongStateOf(-1L) }
@@ -81,7 +84,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         val ticket = ++revision
         try {
             val payload = if (action == "alerts" && extra["token"] != "") {
-                mapOf("token" to FirebaseMessaging.getInstance().token.await())
+                val token = withTimeoutOrNull(3000L) { FirebaseMessaging.getInstance().token.await() }
+                    ?: throw WorkerApiException("failed-precondition", "Couldn’t enable notifications. In-app invites still work.")
+                mapOf("token" to token)
             } else extra
             val started = SystemClock.elapsedRealtime()
             val live = state.text("phase") in listOf("countdown", "playing") &&
@@ -94,6 +99,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val reply = if ((action == "state" || action == "alerts") && opened && hiddenResult != state.text("id"))
                 state.keepOpenRecap(fresh) else fresh
             pollFailures = 0
+            syncFailures = 0
+            syncProblem = ""
             val received = SystemClock.elapsedRealtime()
             lastRoundReply = if (reply.text("phase") in listOf("playing", "countdown")) received else -1L
             deadline = received + ((reply["remaining"] as? Number)?.toLong() ?: 0L) - (received-started)/2
@@ -102,6 +109,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 pending.drop((reply.number("index") - prior.number("index")).coerceAtLeast(0)) else emptyList()
             state = reply
             if (reply["enabled"] != true) {
+                if (opened) android.widget.Toast.makeText(context,
+                    if (reply["updateRequired"] == true) "Update Potato Math to play Rivals."
+                    else "Rivals is unavailable for this account.", android.widget.Toast.LENGTH_LONG).show()
                 opened = false
                 history = emptyList()
             }
@@ -117,30 +127,41 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             }
             if (action == "alerts") tokenChecked = true
             if (action == "state") verifiedTap = pendingInvite.value?.takeIf { it.first == uid }?.second.orEmpty()
-            if (action != "state" || problem.startsWith("Connection")) problem = ""
+            if (action != "state" || reply.text("phase") != prior.text("phase") || reply["id"] != prior["id"])
+                problem = ""
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (ticket != revision) return
+            val code = (e as? WorkerApiException)?.code.orEmpty()
+            val automatic = action == "state" || action == "answer"
             if (action == "state") pollFailures = (pollFailures + 1).coerceAtMost(6)
-            if (action == "answer" && e is WorkerApiException && e.code == "failed-precondition" &&
-                !e.message.contains("slow down")) pending = emptyList()
-            if (e is WorkerApiException && e.code in listOf("permission-denied", "unauthenticated", "not-found")) {
+            if (automatic) syncFailures = (syncFailures + 1).coerceAtMost(6)
+            val message = rivalProblem(action, code, e.message.orEmpty(), syncFailures)
+            if (action == "answer" && code == "failed-precondition" &&
+                !e.message.orEmpty().contains("slow down")) {
+                pending = emptyList()
+                problem = message
+                scope.launch { request("state") }
+            }
+            if (code in listOf("permission-denied", "unauthenticated", "not-found")) {
+                if (opened) android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_LONG).show()
                 pending = emptyList()
                 state = mapOf("enabled" to false)
                 opened = false
             }
-            problem = if (e is WorkerApiException && e.code == "failed-precondition") e.message
-                else if (e is WorkerApiException && e.code == "resource-exhausted") "Too many requests. Wait a minute and try again."
-                else "Connection interrupted. Checking again…"
+            if (automatic) syncProblem = message else problem = message
         }
     }
     fun send(action: String, extra: StateMap = emptyMap()) {
         if (!connected) {
-            problem = "Connection interrupted. Waiting to reconnect…"
             return
         }
-        if (busy || state.text("id") != id) return
+        if (busy) return
+        if (state.text("id") != id) {
+            if (action != "answer") problem = "The duel changed. Check the latest invitation."
+            return
+        }
         if (action == "answer") {
             if (pending.size >= 4 || state.text("phase") != "playing" ||
                 extra.number("index") != state.number("index") + pending.size) return
@@ -152,13 +173,24 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         busy = true
         val params = extra + ("id" to id) + if (action == "invite")
             mapOf("linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
-        scope.launch { try { request(action, params) } finally { busy = false } }
+        scope.launch {
+            try { request(action, params) } finally { busy = false }
+            // The other player may have invited us first, or a reply may have
+            // been lost after commit. Read back the state instead of resending.
+            if (action == "invite" && problem.isNotBlank() && connected && state["enabled"] == true) {
+                request("state")
+                if (!busy && problem.startsWith("Couldn’t confirm the invitation"))
+                    problem = "Invitation unconfirmed. Check your connection and try again."
+            }
+        }
     }
-    LaunchedEffect(online, id, pending.isNotEmpty()) {
-        if (!online) return@LaunchedEffect
+    LaunchedEffect(online, owner, id, phase) {
+        if (!online || phase != "playing") return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var retry = 450L
-            while (isActive && pending.isNotEmpty() && state.text("id") == id && state.text("phase") == "playing") {
+            while (isActive) {
+                snapshotFlow { pending.isNotEmpty() }.first { it }
+                if (state.text("id") != id || state.text("phase") != "playing") break
                 if (SystemClock.elapsedRealtime() >= deadline) {
                     // Reconcile with the authoritative score. Never replay a late batch.
                     pending = emptyList()
@@ -200,7 +232,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                         continue
                     }
                     if (!tokenChecked && !busy && pending.isEmpty() && state["alerts"] == true &&
-                        state.text("phase") !in listOf("playing","countdown","ready","invited","waiting")) {
+                        state.text("phase").isEmpty()) {
                         tokenChecked = true
                         send("alerts",if (context.canNotifyRivals()) emptyMap() else mapOf("token" to ""))
                     }
@@ -211,7 +243,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     val untilChange = deadline - SystemClock.elapsedRealtime()
                     val normalDelay = if (state.text("phase") in listOf("playing","countdown","waiting","invited","ready") && untilChange > 0)
                         minOf(interval,untilChange + 80L) else interval
-                    delay(maxOf(normalDelay, rivalRetryDelay(pollFailures)))
+                    delay(rivalNextPoll(currentPhase, normalDelay, pollFailures, untilChange))
                 }
             } finally { RivalMessages.foreground = false }
         }
@@ -239,7 +271,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     if (!opened && canPrompt && (phase in listOf("ready","waiting","playing","countdown") || recap)) {
         androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
             Button(onClick = ::show, modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp)) {
-                Text(if (recap) "View duel results" else if (problem.isEmpty()) "Resume duel" else "Reconnecting · Resume duel")
+                Text(if (recap) "View duel results" else if (syncProblem.startsWith("Connection")) "Reconnecting · Resume duel" else "Resume duel")
             }
         }
     }
@@ -263,7 +295,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 else -> close()
             }
         }
-        Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
             DisposableEffect(window, phase) {
                 val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -274,9 +306,14 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val question = state.records("questions").getOrNull(pending.size.coerceAtMost(3)).orEmpty()
             val display = state + question + mapOf("pendingCount" to pending.size, "offline" to !online, "confirmed" to state.number("index"), "history" to history,
                 "historyPeer" to historyPeer, "mascot" to equippedMascot.ifBlank { state.text("mascot") })
-            RivalScreen(display,deadline,busy || pending.size >= 4 || !online,problem,if (showMatch) phase else "",page,
+            val banner = when {
+                !online -> "Rivals is offline. Waiting to reconnect…"
+                problem.isNotEmpty() -> problem
+                else -> syncProblem
+            }
+            RivalScreen(display,deadline,busy || pending.size >= 4 || !online,banner,if (showMatch) phase else "",page,
                 navigate = { page = it; problem = "" }, back = ::back, send = ::send,
-                dismissProblem = { problem = "" }, alerts = {
+                dismissProblem = { problem = ""; syncProblem = "" }, alerts = {
                     when {
                         state["alerts"] == true -> send("alerts",mapOf("token" to ""))
                         Build.VERSION.SDK_INT >= 33 -> permission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -341,7 +378,7 @@ internal fun RivalScreen(
                     Surface(color = Color(0xff462938),shape = RoundedCornerShape(16.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(problem,Modifier.weight(1f).padding(12.dp).semantics { liveRegion = LiveRegionMode.Polite },color = Peach)
-                            IconButton(onClick = dismissProblem) { Icon(Icons.Rounded.Close,"Dismiss",tint = Peach) }
+                            if (state["offline"] != true) IconButton(onClick = dismissProblem) { Icon(Icons.Rounded.Close,"Dismiss",tint = Peach) }
                         }
                     }
                 }
@@ -353,10 +390,14 @@ internal fun RivalScreen(
                         translationY = (1f-visible.value)*16.dp.toPx()
                     }) {
                         if (phase == "playing") LiveDuel(state,seconds,busy,send) { confirmLeave = true }
-                        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = if (phase == "result") 4.dp else 24.dp),
+                        else Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 32.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             when (route) {
-                                "result" -> Finish(state,busy,send)
+                                "result" -> {
+                                    Finish(state,busy,send)
+                                    RivalButton("Back to friends", Icons.Rounded.Group,
+                                        Modifier.fillMaxWidth(), Panel, true, back)
+                                }
                                 "history" -> History(state)
                                 "ready","waiting","invited","countdown" -> Invitation(state,seconds,busy,send)
                                 "add" -> AddFriend(state,busy,send)
@@ -366,11 +407,7 @@ internal fun RivalScreen(
                         }
                     }
                 }
-                // Reserve space inside the safe drawing area even with a long answer review.
-                if (phase == "result") {
-                    RivalButton("Back to friends", Icons.Rounded.Group,
-                        Modifier.fillMaxWidth().padding(bottom = 12.dp), Panel, true, back)
-                }
+
             }
         }
         if (confirmLeave && live) ConfirmRival("End this duel?", "Leaving ends the round for both players. The clock keeps running while you decide.",

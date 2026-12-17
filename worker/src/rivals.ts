@@ -311,6 +311,12 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       case "invite":
         requireLink();
         if (!active || !link.accepted) invalid("Add each other before playing.");
+        // Both recap screens can send before either sees the other invitation.
+        // Return the existing pair's invitation without joining or resetting it.
+        if (invite && typeof data.id==="string" && data.id) {
+          const last=((await tx.get(history)).data()?.games as Match[]|undefined)?.[0];
+          if (last && last.id===data.id) break;
+        }
         if (busy()) invalid("A duel is already open.");
         invite={...settings(data),id:crypto.randomUUID(),from:side,expires:now+90000,joined:false,ready:[0,0],sessions:["",""]};
         notice(""); notify(invite.id);

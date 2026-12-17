@@ -1279,6 +1279,32 @@ test("Rivals readiness expires without the host and after a session change",asyn
   assert.equal((await call(alice)).notice,"Invitation expired.");
 });
 
+test("Rivals rematches from two open recaps reuse the invitation and still require consent",async t=>{
+  let now=100000;
+  t.mock.method(Date,"now",()=>now);
+  const {call,connect,invite}=privateRoom();
+  await connect();
+  const {id}=await invite();
+  await call(bob,"join",{id});
+  await call(bob,"ready",{id});
+  await call(alice,"ready",{id});
+  now+=66000;
+  const a=await call(alice), b=await call(bob);
+  assert.equal(a.phase,"result");
+  assert.equal(b.phase,"result");
+  const rematch=(uid,s)=>call(uid,"invite",{id:s.id,code:s.opponent,linkId:s.friends[0].linkId,
+    mode:s.mode,level:s.level,seconds:s.seconds,format:s.format});
+  const waiting=await rematch(alice,a);
+  assert.equal(waiting.phase,"waiting");
+  now+=1000;
+  const incoming=await rematch(bob,b);
+  assert.equal(incoming.phase,"invited");
+  assert.equal(incoming.id,waiting.id);
+  assert.equal(incoming.remaining,waiting.remaining-1000);
+  assert.equal((await rematch(alice,a)).id,waiting.id);
+  assert.equal((await call(bob,"join",{id:incoming.id})).phase,"ready");
+});
+
 test("Rivals grades batches once and preserves reviews over immediate rematches",async t=>{
   let now=100000;
   t.mock.method(Date,"now",()=>now);

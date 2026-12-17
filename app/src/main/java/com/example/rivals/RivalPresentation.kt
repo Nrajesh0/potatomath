@@ -56,6 +56,7 @@ internal fun rivalPollInterval(phase: String, opened: Boolean, alerts: Boolean):
     "countdown" -> 5000L // the server deadline wakes us for the first question
     "playing" -> LIVE_INTERVAL
     "waiting", "invited" -> 2400L
+    "result" -> if (opened) 2400L else if (alerts) 40000L else 30000L
     else -> when {
         opened -> 12000L
         alerts -> 40000L // FCM wakes immediately, fallback fits the 55s presence window
@@ -100,4 +101,32 @@ internal fun StateMap.keepOpenRecap(next: StateMap): StateMap {
     val link = friendFor(peer)?.text("linkId")?.takeIf { it.isNotEmpty() } ?: return next
     if (next.friendFor(peer)?.text("linkId") != link) return next
     return this + next.filterKeys { it in setOf("friends","alerts","rewardDays","rewardCount","mascot") }
+}
+
+// A single slow poll isn't evidence that the duel was lost. Answers have their
+// own indexed retry loop. Never delay a deadline check by the lobby backoff.
+internal fun rivalNextPoll(phase: String, normal: Long, failures: Int, remaining: Long): Long {
+    if (failures == 0) return normal
+    val retry = rivalRetryDelay(failures)
+    if (phase !in setOf("ready","waiting","invited","countdown","playing","result"))
+        return maxOf(normal, retry)
+    val delay = minOf(4000L, retry)
+    return if (remaining > 0) minOf(delay, remaining + 80L) else delay
+}
+
+internal fun rivalProblem(action: String, code: String, message: String, failures: Int): String = when (code) {
+    "unauthenticated" -> "Sign in again to use Rivals."
+    "permission-denied" -> "This device can’t access Rivals. Check your active device and sign in again."
+    "not-found" -> "Rivals is unavailable. Check for an app update."
+    "resource-exhausted" -> "Too many requests. Wait a minute and try again."
+    "failed-precondition" -> message
+    "already-exists", "unavailable", "deadline-exceeded", "internal" -> when {
+        action == "invite" -> "Couldn’t confirm the invitation. Checking for an open duel…"
+        action !in listOf("state","answer") -> "Couldn’t confirm that action. Check the latest status and try again."
+        failures < 2 -> ""
+        code == "already-exists" -> "Both players updated the duel. Syncing scores…"
+        code == "internal" -> "Rivals is slow to respond. Retrying…"
+        else -> "Connection interrupted. Reconnecting…"
+    }
+    else -> "Couldn’t update Rivals. Please try again."
 }

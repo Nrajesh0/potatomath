@@ -388,8 +388,11 @@ internal fun NumSparkApp(
     }
     val verified = deviceAccess == CloudAccess.Ready
     val cloudReady = verified && internetAvailable && !isDeletingAccount
-    val onlineFeatures = cloudReady && firstSaveChecked && !syncPending && !isDeletingAccount && pendingConflict == null &&
+    // Rivals validates each request against the active device. A retryable save
+    // failure must not suspend its answer queue or block a rematch.
+    val rivalsOnline = cloudReady && firstSaveChecked && pendingConflict == null &&
         pendingAccountSwitch == null && overspendConflict.isEmpty()
+    val onlineFeatures = rivalsOnline && !syncPending
     val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
         storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
     )
@@ -663,7 +666,7 @@ internal fun NumSparkApp(
             currentUser?.uid?.takeIf { emailVerified == true && !isDeletingAccount },
             loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
                 currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
-            online = onlineFeatures,
+            online = rivalsOnline,
             equippedMascot = profile.equippedMascotId,
             refreshRewards = {
                 if (onlineFeatures) cloudViewModel?.let { account ->

@@ -75,4 +75,22 @@ class RivalPresentationTest {
             assertEquals(next,result.keepOpenRecap(next))
         }
     }
+
+    @Test fun recapChecksForInvitesAndYieldsToAnIncomingDuel() {
+        assertEquals(2400L, rivalPollInterval("result", true, true))
+        assertEquals(40000L, rivalPollInterval("result", false, true))
+        val recap = state + mapOf("phase" to "result", "id" to "old", "opponent" to "456123")
+        val incoming = recap + mapOf("enabled" to true, "phase" to "invited", "id" to "new")
+        assertEquals(incoming, recap.keepOpenRecap(incoming))
+    }
+
+    @Test fun activeRetriesRespectTheClockAndKeepLobbyBackoff() {
+        assertEquals(4000L, rivalNextPoll("playing",3500L,6,20000L))
+        assertEquals(180L, rivalNextPoll("countdown",5000L,3,100L))
+        assertEquals(60000L, rivalNextPoll("",12000L,6,0L))
+        assertEquals("", rivalProblem("answer","unavailable","",1))
+        assertTrue(rivalProblem("state","unavailable","",2).contains("Reconnecting"))
+        assertEquals("Invitation expired.", rivalProblem("join","failed-precondition","Invitation expired.",1))
+        assertTrue(rivalProblem("invite","unavailable","",1).contains("invitation"))
+    }
 }

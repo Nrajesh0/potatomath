@@ -3,6 +3,7 @@ package com.example.rivals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -21,9 +22,11 @@ import org.robolectric.annotation.Config
 class RivalResultsLayoutTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun backButtonStaysVisibleWhileReviewingAnswers() {
+    @Test fun rematchAndBackAreReachableAfterExpandingReview() {
         var returned = false
+        var invitation: StateMap = emptyMap()
         val result: StateMap = mapOf(
+            "opponent" to "654321", "level" to "Easy", "mode" to "+", "seconds" to 60, "format" to "Sprint",
             "id" to "test", "phase" to "result", "reason" to "earned",
             "index" to 20, "correct" to 20, "rivalIndex" to 20, "rivalCorrect" to 20,
             "score" to 40, "rival" to 40,
@@ -31,16 +34,20 @@ class RivalResultsLayoutTest {
         )
         ui.setContent {
             NumSparkTheme {
-                RivalScreen(result, 0L, false, "", "result", "", {}, { returned = true }, { _, _ -> }, {}, {})
+                RivalScreen(result, 0L, false, "", "result", "", {}, { returned = true }, { action, data -> if (action == "invite") invitation = data }, {}, {})
             }
         }
         val back = ui.onNodeWithText("Back to friends")
-        back.assertIsDisplayed().assertHeightIsAtLeast(52.dp)
-        val initial = back.fetchSemanticsNode().boundsInRoot
+        val header = ui.onNodeWithContentDescription("Back to friends")
+        header.assertIsDisplayed()
         ui.onNodeWithText("Review answers").performScrollTo().performClick()
-        ui.onNodeWithText("Invite to rematch").performScrollTo().assertIsDisplayed()
-        assertEquals(initial, back.fetchSemanticsNode().boundsInRoot)
-        back.assertIsDisplayed().assertHeightIsAtLeast(52.dp).performClick()
+        ui.onNodeWithText("Invite to rematch").performScrollTo().assertIsDisplayed().performClick()
+        ui.runOnIdle {
+            assertEquals(result.filterKeys { it in setOf("mode","level","seconds","format") } +
+                ("code" to "654321"), invitation)
+        }
+        header.assertIsDisplayed()
+        back.performScrollTo().assertIsDisplayed().assertHeightIsAtLeast(52.dp).performClick()
         ui.runOnIdle { assertTrue(returned) }
     }
 }
