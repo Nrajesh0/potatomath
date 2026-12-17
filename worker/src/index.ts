@@ -1567,7 +1567,6 @@ export async function handleSyncCloudWallet(
           if (prestigeStars) await include("PRESTIGE_STAR_BUY", revertedPaths.size + 1);
         }
       }
-
     }
 
     const userPatch: DocData = {
@@ -1633,14 +1632,23 @@ export async function handleSyncCloudWallet(
       });
     }
 
-    const conflictingEvents = overspendConflict
+    const eligibleReturns = overspendConflict
       ? Array.from(activeSpendMap.values())
           .filter(e => (e.sourceType !== "STREAK_FREEZE_BUY" || streakFreezes > 0) &&
                        (e.sourceType !== "PRESTIGE_STAR_BUY" || prestigeStars > 0))
           .filter(e => (overspendCoins > holds.refundDebtCoins && e.coinsDelta > 0) || (overspendGems > holds.refundDebtGems && e.gemsDelta > 0))
           .sort((a, b) => b.createdAtMillis - a.createdAtMillis)
-          .slice(0, 30)
       : [];
+    const conflictingEvents = eligibleReturns.slice(0, 30);
+    // A long run of one currency must not crowd the other out of the dialog.
+    if (overspendCoins > holds.refundDebtCoins && overspendGems > holds.refundDebtGems &&
+        eligibleReturns.length > conflictingEvents.length) {
+      for (const key of ["coinsDelta", "gemsDelta"] as const) {
+        if (conflictingEvents.some(item => item[key] > 0)) continue;
+        const other = eligibleReturns.find(item => item[key] > 0);
+        if (other) conflictingEvents[conflictingEvents.length - 1] = other;
+      }
+    }
 
     return {
       leagueGain,

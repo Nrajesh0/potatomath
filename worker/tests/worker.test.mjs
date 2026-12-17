@@ -2169,7 +2169,7 @@ test("fourth bot win reviews only the transfer overflow and above-catalog amount
   const now = Date.now(), epochDay = Math.floor(now/86400000);
   const db = memoryFirestore({"users/alice":{syncVersion:1,offlineTransferDay:epochDay,offlineTransferCoins:49990},
     [`users/alice/sessions/s_${now}_BOT_DUEL`]:{
-      epochDay,timestampMillis:now,mode:"BOT_DUEL",botName:"Nova",wonBotMatch:true}});
+      epochDay,timestampMillis:now,mode:"BOT_DUEL",botName:"Nova Core",wonBotMatch:true}});
   for (const bot of ["beeper","zappy","prism"]) {
     db.docs.set(`users/alice/claimed_rewards/bot_daily:${epochDay}:bot_${bot}`,{userId:"alice"});
   }
@@ -2179,4 +2179,24 @@ test("fourth bot win reviews only the transfer overflow and above-catalog amount
   assert.equal(result.earnedCoins,10);
   assert.equal(result.heldCoins,13);
   assert.match(result.heldReason,/transfer limit/);
+});
+
+test("a full return dialog includes both currencies when both are short", async () => {
+  const db = memoryFirestore({"users/alice":{spentCoins:20000,spentGems:10,streakFreezes:1},
+    "users/alice/currency_events/old_gems":{direction:"SPEND",syncStatus:"ACCEPTED",
+      sourceType:"REWARD_PURCHASE",sourceId:"hat_red",gemsDelta:10,createdAtMillis:1}});
+  for (let i=0;i<31;i++) db.docs.set("users/alice/currency_events/freeze_"+i,{
+    direction:"SPEND",syncStatus:"ACCEPTED",sourceType:"STREAK_FREEZE_BUY",coinsDelta:650,createdAtMillis:i+2});
+  const result = await workerMod.handleSyncCloudWallet(db,"alice",{events:[]});
+  assert.equal(result.conflictingEvents.length,30);
+  assert.equal(result.conflictingEvents.at(-1).eventId,"old_gems");
+});
+
+test("Freya's gift cannot be purchased separately for zero coins", async () => {
+  const db = memoryFirestore({"users/alice":{syncVersion:1,unlockedRewardIds:[]}});
+  const response = await workerMod.handleSyncCloudWallet(db,"alice",{backupVersion:1,events:[{
+    eventId:"gift_only",direction:"SPEND",sourceType:"REWARD_PURCHASE",sourceId:"fx_frost_blizzard",
+    coinsDelta:0,createdAtMillis:Date.now()}]});
+  assert.deepEqual(response.heldEventIds,["gift_only"]);
+  assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,[]);
 });
