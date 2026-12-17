@@ -2301,3 +2301,48 @@ test("void notifications refresh Play quantities before acknowledgement and cann
   assert.equal(acks,5);
   assert.equal(db.docs.get("users/alice").sparkGems,0);
 });
+
+async function completedRivalRound(t, transfer = "none") {
+  let now = 900000;
+  t.mock.method(Date,"now",()=>now);
+  const room = privateRoom(true);
+  const {connect,call,db,invite} = room;
+  await connect();
+  const {id} = await invite();
+  await call(bob,"join",{id});
+  for (const uid of [alice,bob]) await call(uid,"ready",{id,rewardVersion:1});
+  now += 7000;
+  const answers = (await call(alice)).questions.map(q=>q.question.split(" + ").map(Number).reduce((a,b)=>a+b));
+  for (const uid of [alice,bob]) await call(uid,"answer",{id,index:0,answers});
+  if (transfer === "during") db.docs.set("device_sessions/"+bob,{generation:"new",generationStartedMillis:now});
+  now += 61000;
+  if (transfer === "after") db.docs.set("device_sessions/"+bob,{generation:"new",generationStartedMillis:now});
+  return {...room,id,answers};
+}
+
+test("an indexed retry after the rematch invite returns the invite and prior score without joining",async t=>{
+  const {call,id,answers,db} = await completedRivalRound(t);
+  const recap = await call(alice);
+  const next = await call(alice,"invite",{id,code:recap.opponent,linkId:recap.friends[0].linkId,mode:"+",level:"Easy"});
+  const late = await call(bob,"answer",{id,liveId:id,index:0,answers});
+  assert.equal(late.phase,"invited");
+  assert.equal(late.id,next.id);
+  assert.equal(late.previousResult.id,id);
+  assert.equal(late.previousResult.score,8);
+  assert.equal(late.previousResult.reason,"earned");
+  assert.equal((await call(bob)).previousResult.id,id);
+  assert.equal((await call(alice)).phase,"waiting");
+  assert.equal(db.docs.get("users/"+bob).xp,30);
+  await assert.rejects(call(bob,"answer",{id:"foreign",index:0,answers}));
+});
+
+for(const via of ["scheduler","poll"]) for(const timing of ["during","after"]) {
+  test("Rivals "+via+" checks transfer "+timing+" a finished round when neither phone polled",async t=>{
+    const {call,db,ids} = await completedRivalRound(t,timing);
+    if (via==="scheduler") await settleDueDuels(db,ids,true);
+    const result=await call(alice);
+    assert.equal(result.transferred,timing==="during");
+    assert.equal(result.reason,timing==="during"?"left":"earned");
+    for(const uid of [alice,bob]) assert.equal(db.docs.get("users/"+uid).xp,timing==="during"?undefined:30);
+  });
+}
