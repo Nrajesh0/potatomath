@@ -112,6 +112,18 @@ private class FloatingScoreTag(
     var life by mutableFloatStateOf(initialLife)
 }
 
+// The keypad submits immediately, so "4" and "42" cannot be live together.
+internal fun nextDropQuestion(active: Set<Int>, generate: () -> MathQuestion): MathQuestion? {
+    val prefixes = active.map { it.toString() }
+    repeat(8) {
+        val question = generate()
+        val digits = question.correctAnswer.toString()
+        if (prefixes.none { digits.startsWith(it) || it.startsWith(digits) }) return question
+    }
+    // A narrow operation pool can be blocked. Retry at the next spawn interval.
+    return null
+}
+
 @Composable
 fun MathDropGameScreen(
     difficulty: Difficulty,
@@ -202,14 +214,16 @@ fun MathDropGameScreen(
         }
         val opCandidates = weightedOps.filter { it != lastSpawnOp }.ifEmpty { weightedOps }
         val pickedOp = opCandidates.random(rng)
-        lastSpawnOp = pickedOp
         val activeAnswers = blocks.map { it.question.correctAnswer }.toSet()
-        val q = generator.nextQuestion(
-            difficulty = difficulty,
-            operationFilter = pickedOp,
-            tier = tier,
-            excludedAnswers = activeAnswers
-        )
+        val q = nextDropQuestion(activeAnswers) {
+            generator.nextQuestion(
+                difficulty = difficulty,
+                operationFilter = pickedOp,
+                tier = tier,
+                excludedAnswers = activeAnswers
+            )
+        } ?: return
+        lastSpawnOp = pickedOp
         val baseSpeed = when (difficulty) {
             Difficulty.EASY -> 0.080f
             Difficulty.MEDIUM -> 0.098f

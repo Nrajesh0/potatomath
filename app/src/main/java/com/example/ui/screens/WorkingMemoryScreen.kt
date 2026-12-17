@@ -86,6 +86,23 @@ private enum class WorkingMemoryTab(val label: String) {
     AUDIO_DRILL("Audio Drill")
 }
 
+internal fun spokenArithmetic(expression: String): String = expression
+    .replace("³√", "cube root of ")
+    .replace("√", "square root of ")
+    .replace("³", " cubed")
+    .replace("²", " squared")
+    .replace("×", " times ")
+    .replace("÷", " divided by ")
+    .replace("−", " minus ")
+    .replace("-", " minus ")
+    .replace("+", " plus ")
+    .replace("%", " percent")
+    .replace("?", " what ")
+    .replace("=", " equals ")
+    .replace("(", " open bracket ")
+    .replace(")", " close bracket ")
+    .trim().replace(Regex(" +"), " ")
+
 private enum class FlashState { CONFIG, FLASHING, ANSWER, RESULT }
 
 @Composable
@@ -128,15 +145,7 @@ fun WorkingMemoryScreen(
 
     fun speakQuestion(q: MathQuestion) {
         if (!ttsReady) return
-        val spoken = q.expression
-            .replace("×", " times ")
-            .replace("÷", " divided by ")
-            .replace("−", " minus ")
-            .replace("-", " minus ")
-            .replace("+", " plus ")
-            .replace("²", " squared")
-            .replace("³", " cubed")
-            .replace("√", "square root of ")
+        val spoken = spokenArithmetic(q.expression)
         ttsEngine?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "numspark_q_${q.id}")
     }
 
@@ -528,7 +537,8 @@ fun WorkingMemoryScreen(
                             onBackspace = { if (flashInput.isNotEmpty()) flashInput = flashInput.dropLast(1) },
                             onClear = { flashInput = "" },
                             onSubmit = {
-                                if (flashInput.isEmpty()) return@CleanSpeedNumpad
+                                if (flashState != FlashState.ANSWER || flashInput.isEmpty()) return@CleanSpeedNumpad
+                                flashState = FlashState.RESULT
                                 val ok = flashInput.toIntOrNull() == expectedSum
                                 flashLastCorrect = ok
                                 if (ok) {
@@ -540,7 +550,6 @@ fun WorkingMemoryScreen(
                                     flashStreak = 0
                                     SoundEffectEngine.playWrong()
                                 }
-                                flashState = FlashState.RESULT
                             },
                             autoSubmitEnabled = false,
                             hapticsEnabled = profile.hapticsEnabled

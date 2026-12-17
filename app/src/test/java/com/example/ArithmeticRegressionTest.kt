@@ -1,5 +1,8 @@
 package com.example
 
+import com.example.data.model.MathQuestion
+import com.example.ui.screens.nextDropQuestion
+import com.example.ui.screens.spokenArithmetic
 import com.example.domain.MathExpressionEvaluator
 import com.example.domain.MathQuestionGenerator
 import com.example.data.model.Difficulty
@@ -42,5 +45,26 @@ class ArithmeticRegressionTest {
                 assertEquals(q.expression, q.correctAnswer, MathExpressionEvaluator.evaluate(q.expression))
             }
         }
+    }
+
+    @Test fun mathDropSkipsConflictingAnswersInBothDirections() {
+        val values = listOf(4, 42, 426, 24, 36).iterator()
+        val next = nextDropQuestion(setOf(42, 2)) {
+            MathQuestion(1, "test", values.next(), OperationType.ADD, 1)
+        }
+        assertEquals(36, next?.correctAnswer)
+        var calls = 0
+        assertNull(nextDropQuestion(setOf(4)) {
+            MathQuestion(++calls, "test", 42, OperationType.ADD, 1)
+        })
+        assertEquals(8, calls)
+    }
+
+    @Test fun audioDrillPreservesRootOrderAndMissingOperands() {
+        assertEquals("cube root of 125", spokenArithmetic("³√125"))
+        assertEquals("square root of 25", spokenArithmetic("√25"))
+        assertEquals("5 cubed", spokenArithmetic("5³"))
+        assertEquals("what divided by 3 equals 4", spokenArithmetic("? ÷ 3 = 4"))
+        assertEquals("open bracket 2 plus 3 close bracket times 4", spokenArithmetic("(2 + 3) × 4"))
     }
 }
