@@ -1,0 +1,1 @@
+Home stays quiet while your progress syncs in the background. Check your backup status in Settings → Cloud Sync. Home still lets you know when you need to review a save or manage your account.
