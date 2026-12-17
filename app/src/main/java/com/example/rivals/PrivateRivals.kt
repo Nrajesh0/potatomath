@@ -154,10 +154,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         }
     }
     fun send(action: String, extra: StateMap = emptyMap()) {
-        if (!connected) {
-            return
-        }
-        if (busy) return
+        if (!connected || busy) return
         if (state.text("id") != id) {
             if (action != "answer") problem = "The duel changed. Check the latest invitation."
             return
@@ -194,8 +191,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 if (SystemClock.elapsedRealtime() >= deadline) {
                     // Reconcile with the authoritative score. Never replay a late batch.
                     pending = emptyList()
-                    scope.launch { request("state") }
-                    break
+                    request("state")
+                    // Clock correction can leave the same round playing.
+                    continue
                 }
                 val index = state.number("index")
                 request("answer",mapOf("id" to id,"index" to index,"answers" to pending))
@@ -238,12 +236,13 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     }
                     val currentPhase = state.text("phase")
                     val age = SystemClock.elapsedRealtime() - lastRoundReply
+                    val pollPhase = if (currentPhase == "result" && hiddenResult == state.text("id")) "" else currentPhase
                     val interval = if (currentPhase == "playing" && lastRoundReply >= 0L && age in 0L until LIVE_INTERVAL)
-                        LIVE_INTERVAL - age else rivalPollInterval(currentPhase, opened, state["alerts"] == true)
+                        LIVE_INTERVAL - age else rivalPollInterval(pollPhase, opened, state["alerts"] == true)
                     val untilChange = deadline - SystemClock.elapsedRealtime()
                     val normalDelay = if (state.text("phase") in listOf("playing","countdown","waiting","invited","ready") && untilChange > 0)
                         minOf(interval,untilChange + 80L) else interval
-                    delay(rivalNextPoll(currentPhase, normalDelay, pollFailures, untilChange))
+                    delay(rivalNextPoll(pollPhase, normalDelay, pollFailures, untilChange))
                 }
             } finally { RivalMessages.foreground = false }
         }

@@ -390,9 +390,17 @@ internal fun NumSparkApp(
     val cloudReady = verified && internetAvailable && !isDeletingAccount
     // Rivals validates each request against the active device. A retryable save
     // failure must not suspend its answer queue or block a rematch.
-    val rivalsOnline = cloudReady && firstSaveChecked && pendingConflict == null &&
+    val accountReady = verified && !isDeletingAccount && firstSaveChecked && pendingConflict == null &&
         pendingAccountSwitch == null && overspendConflict.isEmpty()
-    val onlineFeatures = rivalsOnline && !syncPending
+    val onlineFeatures = accountReady && internetAvailable && !syncPending
+    // A network handover may briefly lose validation. Keep in-flight requests
+    // alive during that gap, but never delay an account or device restriction.
+    var rivalsNetwork by remember(currentUser?.uid) { mutableStateOf(internetAvailable) }
+    LaunchedEffect(internetAvailable, currentUser?.uid) {
+        if (!internetAvailable) delay(1200L)
+        rivalsNetwork = internetAvailable
+    }
+    val rivalsOnline = accountReady && (internetAvailable || rivalsNetwork)
     val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
         storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
     )
