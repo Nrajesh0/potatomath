@@ -1051,6 +1051,15 @@ test("rate limits block excess calls and allow allowWhileDeleting routes while d
   );
 });
 
+test("large practice rewards require bounded amounts and backed-up solves", () => {
+  const event = { direction: "EARN", sourceType: "TRAINING_BONUS", coinsDelta: 220, gemsDelta: 0,
+    metadata: { solvedCount: 240, workoutStepBit: 2 }, epochDay: Math.floor(Date.now()/86400000), createdAtMillis: Date.now() };
+  assert.equal(catalog.evaluateIncomingEvent(event).valid, true);
+  assert.equal(catalog.evaluateIncomingEvent({...event, coinsDelta: 720}).valid, false);
+  assert.equal(catalog.validateActivity(event, { totalSolved: 240 }, new Map(), []).reason, undefined);
+  assert.ok(catalog.validateActivity(event, { totalSolved: 239 }, new Map(), []).reason);
+});
+
 test("Phase A hardening blocks training/replay farming, non-canonical milestone IDs, and unowned mascot spoofing", async () => {
   const today = Math.floor(Date.now() / 86400000);
   const now = Date.now();

@@ -18,6 +18,8 @@ import com.example.data.local.UnlockedRewardEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.Difficulty
 import com.example.data.model.GameCatalog
+import com.example.data.model.MemoryCatalog
+import com.example.data.model.MemoryDeckType
 import com.example.data.model.GameMode
 import com.example.data.model.OperationType
 import com.example.data.model.QuestCampaignCatalog
@@ -72,6 +74,89 @@ class NumSparkRepositoryTest {
     // -------------------------------------------------------------------------
     // 1. Streaks & Automatic Streak Freeze Protection
     // -------------------------------------------------------------------------
+
+    @Test
+    fun longTablePracticeKeepsXpAndMatchesWorkerCoinLimit() = runBlocking {
+        repo.ensureInitialized()
+        val count = MemoryCatalog.buildCustomTablesDrillQueue(
+            MemoryCatalog.allTableBases.toSet(), emptyMap(), count = 0, includeTrivialEnds = true
+        ).size
+        assertEquals(240, count)
+        val before = dao.currentProfile()
+        repo.grantTrainingBonus(count * 3, count * 4 + 12, count, 2)
+        val after = dao.currentProfile()
+        val events = repo.pendingCurrencyEvents()
+        assertEquals(220, events.single { it.sourceType == "TRAINING_BONUS" }.coinsDelta)
+        assertEquals(before.sparkCoins + 220 + events.filter { it.sourceType == "LEVEL_UP" }.sumOf { it.coinsDelta }, after.sparkCoins)
+        assertEquals(before.xp + 972, after.xp)
+        assertEquals(before.totalCorrect + count, after.totalCorrect)
+    }
+
+    @Test
+    fun allFractionCardsRoundToNearestHundredthAndHaveUniqueOptions() {
+        for (fact in MemoryCatalog.fractionsFacts) {
+            val (a, b) = fact.gridLabel.split("/").map { it.toInt() }
+            val hundredths = (10000 * a + b / 2) / b
+            assertEquals(fact.gridLabel, hundredths / 100.0, fact.answerDisplay.removeSuffix("%").toDouble(), 0.00001)
+            assertEquals(4, (fact.distractors + fact.answerDisplay).toSet().size)
+        }
+    }
+
+    @Test
+    fun dueFactsBeatFreshMissesAndRecentlyPracticedFacts() {
+        val now = 1000000L
+        val (a, b, c) = MemoryCatalog.squaresFacts
+        val missed = MemoryFactEntity(a.key, a.deck.id, attempts = 1, nextReviewAtMillis = now + 60000)
+        val overdue = missed.copy(factKey = b.key, correct = 1, streak = 1, nextReviewAtMillis = now - 10)
+        val oldest = overdue.copy(factKey = c.key, nextReviewAtMillis = now - 10000)
+        val records = listOf(missed, overdue, oldest).associateBy { it.factKey }
+        fun next(time: Long) = MemoryCatalog.buildDrillQueue(MemoryDeckType.SQUARES, records, 1, time).single().key
+        assertEquals(c.key, next(now))
+        assertEquals(a.key, next(now + 60000))
+    }
+
+    @Test
+    fun warmupIncludesOverdueTablesBeyondFirstThirty() {
+        val fact = MemoryCatalog.factsForTable(25, false).last()
+        val record = MemoryFactEntity(fact.key, fact.deck.id, attempts = 1, nextReviewAtMillis = 100)
+        val queue = MemoryCatalog.buildDrillQueue(null, mapOf(fact.key to record), 24, 101)
+        assertTrue(fact in queue)
+        assertTrue(queue.all { it.numericAnswer != null })
+    }
+
+    @Test
+    fun westboundCalendarChangeDoesNotResetOrDoublePayStreak() = runBlocking {
+        repo.ensureInitialized()
+        val tomorrow = repo.currentEpochDay() + 1
+        dao.upsertProfile(dao.currentProfile().copy(currentStreak = 9, bestStreak = 9,
+            lastPlayedEpochDay = tomorrow, lastStreakRewardEpochDay = tomorrow, streakFreezes = 1))
+        repo.grantTrainingBonus(10, 5, 1, 2)
+        assertEquals(9, dao.currentProfile().currentStreak)
+        assertEquals(tomorrow, dao.currentProfile().lastPlayedEpochDay)
+        assertEquals(null, repo.claimDailyStreakReward())
+        repo.recordCompletedSession(GameMode.SPEED_DRILL, Difficulty.EASY, 60, 60, 1, 0, 10, 1, 1, emptyList())
+        assertEquals(9, dao.currentProfile().currentStreak)
+        assertEquals(tomorrow, dao.currentProfile().lastPlayedEpochDay)
+        assertEquals(1, dao.currentProfile().streakFreezes)
+        assertTrue(repo.pendingCurrencyEvents().none { it.sourceType == "STREAK_DAY" })
+    }
+
+    @Test
+    fun legacyMissionCannotDisplaceRequiredWeeklyObjective() = runBlocking {
+        repo.ensureInitialized()
+        val weekly = repo.observeWeeklyMissions().first()
+        val legacy = weekly.last().copy(missionKey = "obsolete", currentCount = 0)
+        dao.clearAllDailyMissions()
+        dao.upsertDailyMissions(weekly.take(2) + legacy)
+        repo.ensureMissions()
+        val current = repo.observeWeeklyMissions().first()
+        assertEquals(weekly.map { it.missionKey }.toSet(), current.map { it.missionKey }.toSet())
+        for (row in current) {
+            dao.upsertDailyMission(row.copy(currentCount = row.targetCount))
+            assertTrue(repo.claimMission(row))
+        }
+        assertEquals(1, repo.pendingCurrencyEvents().count { it.sourceType == "WEEKLY_ALL_MISSIONS_GEM" })
+    }
 
     @Test
     fun partialStudyAndDeletionTriggerBackupAndHideRemovedMistakes() = runBlocking {
