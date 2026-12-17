@@ -21,6 +21,7 @@ jobs:
     outputs:
       build: ${{ steps.check.outputs.build }}
       rules: ${{ steps.check.outputs.rules }}
+      verify_only: ${{ steps.check.outputs.verify_only }}
       code: ${{ steps.check.outputs.code }}
     steps:
       - uses: actions/checkout@v4
@@ -64,11 +65,20 @@ jobs:
             build=false
           fi
           rules=false
+          verify_only=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$build" == true ]]; then
             rules=true
+            if [[ "$RELEASE_MODE" == verify ]]; then
+              verify_only=true
+            fi
           elif ! git diff --quiet "$BEFORE_SHA" HEAD -- firestore.rules firebase.json; then
             rules=true
+          elif ! git diff --quiet "$BEFORE_SHA" HEAD -- .github/workflows/release.yml .github/firebase/; then
+            # Check the Google identity after setup changes without publishing rules.
+            rules=true
+            verify_only=true
           fi
+          echo "verify_only=$verify_only" >> "$GITHUB_OUTPUT"
           echo "rules=$rules" >> "$GITHUB_OUTPUT"
           echo "Current versionCode: $current"
           echo "Build requested: $build"
@@ -129,7 +139,7 @@ jobs:
       - name: Verify or deploy named database rules
         env:
           RULES_TOKEN: ${{ steps.auth.outputs.access_token }}
-          DEPLOY_MODE: ${{ inputs.mode || 'rules' }}
+          DEPLOY_MODE: ${{ needs.version.outputs.verify_only == 'false' && 'rules' || 'verify' }}
         run: python3 .github/firebase/publish.py
 
   build:
