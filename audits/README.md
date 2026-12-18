@@ -15,8 +15,8 @@ The review starts at [Android 1.1.26, code 37](https://github.com/Nrajesh0/potat
 | 09 | [Backend consistency, capacity and cost](09-backend.md) | Ready with limitations |
 | 10 | [Security and privacy](10-security.md) | Ready with limitations |
 | 11 | [Performance and stability](11-performance.md) | Ready with limitations |
-| 12 | Interface and accessibility | Next after review |
-| 13 | Release and update compatibility | Pending |
+| 12 | [Interface and accessibility](12-accessibility.md) | Ready with limitations |
+| 13 | Release and update compatibility | Next after review |
 | 14 | Integrated production assessment | Pending |
 
 ## Evidence and release criteria
