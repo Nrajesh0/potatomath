@@ -17,7 +17,7 @@ The review starts at [Android 1.1.26, code 37](https://github.com/Nrajesh0/potat
 | 11 | [Performance and stability](11-performance.md) | Ready with limitations |
 | 12 | [Interface and accessibility](12-accessibility.md) | Ready with limitations |
 | 13 | [Release and update compatibility](13-release.md) | Ready with limitations |
-| 14 | Integrated production assessment | Next after review |
+| 14 | [Integrated production assessment](14-integration.md) | Audit complete · Hold public rollout |
 
 ## Evidence and release criteria
 
