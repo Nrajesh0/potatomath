@@ -3,6 +3,7 @@ from pathlib import Path
 import html
 import json
 import re
+import xml.etree.ElementTree as ET
 
 md = Path("PRIVACY_POLICY.md").read_text()
 kt = Path("app/src/main/java/com/example/ui/components/LegalDocuments.kt").read_text()
@@ -26,3 +27,21 @@ for phrase in ("Rivals", "90 days", "180 days", "seven days", "support@potatomat
     if phrase not in md or phrase not in clean(deletion):
         raise SystemExit("Check deletion disclosure for " + phrase)
 print("Privacy and retention disclosures agree")
+
+manifest = ET.parse("app/src/main/AndroidManifest.xml")
+ns = "{http://schemas.android.com/apk/res/android}"
+metadata = {tag.get(ns + "name"): tag.get(ns + "value")
+            for tag in manifest.findall("application/meta-data")}
+for flag in ("firebase_crashlytics_collection_enabled", "firebase_messaging_auto_init_enabled"):
+    if metadata.get(flag) != "false":
+        raise SystemExit("Privacy review needed for " + flag)
+reviewed = {"android.permission." + key for key in (
+    "INTERNET", "RECEIVE_BOOT_COMPLETED", "ACCESS_NETWORK_STATE", "VIBRATE", "POST_NOTIFICATIONS")}
+for tag in manifest.getroot():
+    if tag.tag.startswith("uses-permission") and tag.get(ns + "name") not in reviewed:
+        raise SystemExit("Review new permission against Data safety and update the reviewed set")
+auth = Path("app/src/main/java/com/example/ui/screens/AuthScreen.kt").read_text()
+for label in ("Delete cloud account", "Delete forever"):
+    if label not in auth or label not in clean(deletion):
+        raise SystemExit("Reconcile deletion instructions with " + label)
+print("Privacy defaults, declared permissions and deletion labels checked")
