@@ -680,3 +680,26 @@ test("only the owner reads receipts and only the backend changes payment records
     await assertFails(alice.collection(collection).doc(hash).set({userId:ALICE_UID}));
   }
 });
+
+test("deletion locks server reads of private child records while preserving owner recovery",async()=>{
+  const alice=testEnv.authenticatedContext(ALICE_UID,{auth_time:100}).firestore();
+  const path="users/"+ALICE_UID;
+  const records=["backup_snapshots/demo","backup_snapshots/demo/sessions/example",
+    "receipts/demo","currency_events/demo","leaderboard_sessions/demo"];
+  await testEnv.withSecurityRulesDisabled(async ctx=>{
+    const db=ctx.firestore();
+    await db.doc("device_sessions/"+ALICE_UID).set({authTime:100});
+    await db.doc(path).set({userId:ALICE_UID});
+    for(const record of records) await db.doc(path+"/"+record).set({userId:ALICE_UID});
+  });
+  for(const record of records) await assertSucceeds(alice.doc(path+"/"+record).get({source:"server"}));
+  await testEnv.withSecurityRulesDisabled(async ctx=>{
+    await ctx.firestore().doc(path).update({deletingAccount:true});
+  });
+  assert.equal((await assertSucceeds(alice.doc(path).get({source:"server"}))).data().deletingAccount,true);
+  for(const record of records) {
+    const doc=alice.doc(path+"/"+record);
+    await assertFails(doc.get({source:"server"}));
+    await assertFails(doc.parent.get({source:"server"}));
+  }
+});

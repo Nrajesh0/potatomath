@@ -2642,3 +2642,24 @@ test("Repeated collection page tokens stop cleanup safely",async t=>{
   await assert.rejects(db.listCollectionIds("users/a"),{code:"unavailable"});
   assert.equal(db.usage.requests,2);
 });
+
+test("Auth deletion failures omit provider diagnostics and preserve the recovery job",async t=>{
+  const db=memoryFirestore({"users/u":{deletingAccount:true},"account_deletion_jobs/u":{nextAttemptMillis:0}});
+  t.mock.method(globalThis,"fetch",async()=>Response.json({error:{message:"synthetic-private-marker"}},{status:503}));
+  await assert.rejects(workerMod.advanceAccountDeletion({FIREBASE_PROJECT_ID:"demo"},db,async()=>"token","u"),
+    error=>error.code==="internal" && !error.message.includes("synthetic-private-marker"));
+  assert.ok(!db.docs.get("account_deletion_jobs/u").purgeAfterMillis);
+});
+
+test("Auth deletion requires structured confirmation before final cleanup",async t=>{
+  const db=memoryFirestore({"users/u":{deletingAccount:true},"account_deletion_jobs/u":{nextAttemptMillis:0}});
+  t.mock.method(globalThis,"fetch",async()=>Response.json({error:{message:"UNAVAILABLE",details:"USER_NOT_FOUND"}},{status:503}));
+  await assert.rejects(workerMod.advanceAccountDeletion({FIREBASE_PROJECT_ID:"demo"},db,async()=>"token","u"));
+  assert.ok(!db.docs.get("account_deletion_jobs/u").purgeAfterMillis);
+});
+
+test("Deletion status applies its byte limit even without a declared length",async()=>{
+  const req=new Request("https://example.com/deletionStatus",{method:"POST",body:JSON.stringify({receipt:"x".repeat(1024)})});
+  const response=await workerMod.default.fetch(req,{});
+  assert.equal(response.status,413);
+});

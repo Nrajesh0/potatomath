@@ -48,6 +48,23 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun acceptedDeletionClearsOnlyThatPlayersLeagueMembership() = runBlocking {
+        val league = context.getSharedPreferences("league_membership", Context.MODE_PRIVATE)
+        for (uid in listOf("alice", "bob")) {
+            league.edit().putString("ticket:$uid", "demo-$uid")
+                .putInt("week:$uid", 15).putLong("login:$uid", 400L).commit()
+        }
+        DeletionRecovery.begin(context, "alice", erase = true, replace = false)
+        assertEquals("demo-alice", league.getString("ticket:alice", null))
+        DeletionRecovery.accept(context, "alice")
+        for (key in listOf("ticket", "week", "login")) {
+            assertFalse(league.contains("$key:alice"))
+            assertTrue(league.contains("$key:bob"))
+        }
+        assertEquals("demo-bob", league.getString("ticket:bob", null))
+    }
+
+    @Test
     fun offlineLookupOnlyFindsTheOwnerAndLeavesGuestUnclaimed() = runBlocking {
         val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
         guest.upsertProfile(UserProfileEntity(xp = 450, onboardingCompleted = true))
