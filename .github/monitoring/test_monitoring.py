@@ -54,6 +54,11 @@ class DashboardTests(unittest.TestCase):
 
 
 class AggregateTests(unittest.TestCase):
+    def test_query_errors_expose_only_status(self):
+        for value, expected in [(403, "HTTP 403"), ("private detail", "unexpected query response")]:
+            fetch = Mock(side_effect=signals.QueryFailure(value))
+            self.assertEqual(signals.check(fetch), f"Aggregate telemetry unavailable ({expected})")
+
     def test_no_raw_data_and_only_fixed_service(self):
         for _, _, filters in signals.POLICIES:
             request = signals.payload(2000000, filters)

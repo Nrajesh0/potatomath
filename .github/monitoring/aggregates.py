@@ -51,6 +51,10 @@ def count(data):
     return value
 
 
+class QueryFailure(Exception):
+    pass
+
+
 def query(end, filters):
     account = os.environ["MONITOR_ACCOUNT"]
     token = os.environ["MONITOR_TOKEN"]
@@ -59,12 +63,15 @@ def query(end, filters):
     conn = http.client.HTTPSConnection("api.cloudflare.com", timeout=10)
     try:
         conn.request("POST", f"/client/v4/accounts/{account}/workers/observability/telemetry/query",
-                     json.dumps(payload(end, filters)), {"Content-Type": "application/json",
+                     json.dumps(payload(end, filters)), {"Content-Type": "application/json", "User-Agent": "PotatoMath-Monitor/1",
                      "Authorization": "Bearer " + token})
         response = conn.getresponse()
         if response.status != 200:
-            raise ValueError()
-        return count(json.loads(response.read(1_000_000)))
+            raise QueryFailure(response.status)
+        try:
+            return count(json.loads(response.read(1_000_000)))
+        except (ValueError, TypeError, KeyError) as error:
+            raise QueryFailure(None) from error
     finally:
         conn.close()
 
@@ -77,6 +84,11 @@ def check(fetch=query):
             return "Telemetry heartbeat missing"
         if any(fetch(end, filters) >= threshold for _, threshold, filters in POLICIES):
             return "Review private Worker and commerce signals"
+    except QueryFailure as error:
+        status, = error.args
+        if type(status) is int and 100 <= status <= 599:
+            return f"Aggregate telemetry unavailable (HTTP {status})"
+        return "Aggregate telemetry unavailable (unexpected query response)"
     except Exception:
         return "Aggregate telemetry unavailable"
     return "No configured threshold crossed"
