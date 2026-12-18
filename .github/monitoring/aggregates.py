@@ -30,7 +30,7 @@ POLICIES = (
 def payload(end, filters):
     return {"queryId": "potato-aggregate", "view": "calculations",
             "timeframe": {"from": end - 30 * 60_000, "to": end},
-            "parameters": {"calculations": [{"operator": "count"}], "filterCombination": "and",
+            "parameters": {"datasets": ["cloudflare-workers"], "calculations": [{"operator": "count"}], "filterCombination": "and",
                            "filters": [field("$metadata.service", "potatomath-api"), *filters]}}
 
 
@@ -55,9 +55,39 @@ class QueryFailure(Exception):
     pass
 
 
+class AccessFailure(Exception):
+    pass
+
+
+def diagnose(response, token):
+    # Never expose response bodies, provider messages, token IDs or headers.
+    code = "unknown"
+    try:
+        number = json.loads(response.read(65536))["errors"][0]["code"]
+        if type(number) is int and 0 < number < 1000000:
+            code = str(number)
+    except Exception:
+        pass
+    state = "unverified"
+    conn = http.client.HTTPSConnection("api.cloudflare.com", timeout=10)
+    try:
+        conn.request("GET", "/client/v4/user/tokens/verify",
+                     headers={"Authorization": "Bearer " + token, "User-Agent": "PotatoMath-Monitor/1"})
+        result = conn.getresponse()
+        if result.status == 200 and json.loads(result.read(65536))["result"]["status"] == "active":
+            state = "active"
+        elif result.status in (401, 403):
+            state = "verification denied"
+    except Exception:
+        pass
+    finally:
+        conn.close()
+    return f"Aggregate telemetry unavailable (HTTP {response.status}, provider code {code}, token {state})"
+
+
 def query(end, filters):
     account = os.environ["MONITOR_ACCOUNT"]
-    token = os.environ["MONITOR_TOKEN"]
+    token = os.environ["MONITOR_TOKEN"].strip()
     if not re.fullmatch("[a-f0-9]{32}", account) or not token:
         raise ValueError()
     conn = http.client.HTTPSConnection("api.cloudflare.com", timeout=10)
@@ -66,6 +96,8 @@ def query(end, filters):
                      json.dumps(payload(end, filters)), {"Content-Type": "application/json", "User-Agent": "PotatoMath-Monitor/1",
                      "Authorization": "Bearer " + token})
         response = conn.getresponse()
+        if response.status in (401, 403):
+            raise AccessFailure(diagnose(response, token))
         if response.status != 200:
             raise QueryFailure(response.status)
         try:
@@ -84,6 +116,8 @@ def check(fetch=query):
             return "Telemetry heartbeat missing"
         if any(fetch(end, filters) >= threshold for _, threshold, filters in POLICIES):
             return "Review private Worker and commerce signals"
+    except AccessFailure as error:
+        return str(error)
     except QueryFailure as error:
         status, = error.args
         if type(status) is int and 100 <= status <= 599:
