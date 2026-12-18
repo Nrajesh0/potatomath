@@ -82,9 +82,20 @@ def check(fetch=query):
     return "No configured threshold crossed"
 
 
-if __name__ == "__main__":
+def configured_check():
+    account = os.getenv("MONITOR_ACCOUNT")
+    token = os.getenv("MONITOR_TOKEN")
+    if not account and not token and os.getenv("REQUIRE_MONITORING") != "true":
+        return "Unverified - awaiting Cloudflare monitoring setup", 0
+    if not account or not token:
+        return "Incomplete cloudflare-monitoring configuration", 1
     status = check()
+    return status, int(status != "No configured threshold crossed")
+
+
+if __name__ == "__main__":
+    status, code = configured_check()
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
         out.write("### Protected aggregate checks\n\n" + status + "\n")
-    print(status)
-    raise SystemExit(int(status != "No configured threshold crossed"))
+    print(("::notice::" if not code else "::error::") + status)
+    raise SystemExit(code)

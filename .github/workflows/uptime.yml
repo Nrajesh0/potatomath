@@ -2,7 +2,7 @@ name: Potato Math API uptime
 
 on:
   schedule:
-    - cron: '3-59/10 * * * *'
+    - cron: '6,16,26,36,46,56 * * * *'
   workflow_dispatch:
   workflow_call:
 

@@ -1,6 +1,6 @@
 import unittest
 from datetime import datetime, timedelta, timezone
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 import dashboard
 import aggregates as signals
 
@@ -28,6 +28,22 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(self.check_rows([self.run_at(46)])[0][2])
         self.assertTrue(self.check_rows([self.run_at(2, "cancelled")])[0][2])
 
+    def test_only_same_revision_published_after_failure_counts(self):
+        failed = dict(self.run_at(60, "failure"), head_sha="current", updated_at="2026-12-18T09:00:00Z")
+        manual = dict(self.run_at(), id=42, head_sha="current", updated_at="2026-12-18T10:00:00Z")
+        for candidate, conclusion, recovered in [
+            (manual, "success", True),
+            (manual, "skipped", False),
+            (dict(manual, head_sha="other"), "success", False),
+            (dict(manual, updated_at=failed["updated_at"]), "success", False),
+            (dict(manual, conclusion="failure"), "success", False),
+        ]:
+            jobs = {"jobs": [{"name": "publish", "conclusion": conclusion}]}
+            with patch.object(dashboard, "history", side_effect=[[failed], [candidate]]), patch.object(
+                    dashboard, "actions", return_value=jobs):
+                rows = self.check_rows(release=dashboard.release_history()[0])
+                self.assertEqual(rows[1][2], not recovered)
+
     def test_release_and_revision(self):
         self.assertTrue(self.check_rows(release=self.run_at(1, "failure"))[1][2])
         self.assertTrue(self.check_rows(matches=False)[2][2])
@@ -46,6 +62,22 @@ class AggregateTests(unittest.TestCase):
             self.assertEqual(params["calculations"], [{"operator": "count"}])
             self.assertEqual(params["filters"][0]["value"], "potatomath-api")
             self.assertEqual(request["timeframe"]["from"], 200000)
+
+    def test_credential_activation_and_fail_closed(self):
+        for env, code in [
+            ({}, 0), ({"REQUIRE_MONITORING": "true"}, 1),
+            ({"MONITOR_TOKEN": "private"}, 1), ({"MONITOR_ACCOUNT": "a"*32}, 1),
+        ]:
+            with patch.dict(signals.os.environ, env, clear=True), patch.object(signals, "check") as check:
+                message, actual = signals.configured_check()
+                self.assertNotIn("private", message)
+                self.assertEqual(actual, code)
+                check.assert_not_called()
+        env = {"MONITOR_TOKEN": "private", "MONITOR_ACCOUNT": "a"*32}
+        with patch.dict(signals.os.environ, env, clear=True), patch.object(
+                signals, "check", return_value="Telemetry heartbeat missing") as check:
+            self.assertEqual(signals.configured_check()[1], 1)
+            check.assert_called_once()
 
     def test_every_threshold(self):
         values = [1] + [threshold - 1 for _, threshold, _ in signals.POLICIES]
