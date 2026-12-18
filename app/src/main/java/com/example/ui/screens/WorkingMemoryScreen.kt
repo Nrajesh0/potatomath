@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -257,7 +258,7 @@ fun WorkingMemoryScreen(
     LaunchedEffect(audioActive, audioQuestion, ttsReady, resumed) {
         if (audioActive && resumed && ttsReady && audioFeedback == null) speakQuestion(audioQuestion)
     }
-    AudioAdvance(audioFeedback, audioActive, resumed) {
+    AudioAdvance(audioFeedback, audioActive, lifecycle) {
         if (audioActive && lifecycle.currentState == Lifecycle.State.RESUMED) {
             if (audioSolved >= GameCatalog.MAX_TRAINING_SOLVES) finishAudioSession()
             else nextAudioQuestion()
@@ -906,11 +907,19 @@ fun WorkingMemoryScreen(
 }
 
 @Composable
-internal fun AudioAdvance(feedback: Boolean?, active: Boolean, resumed: Boolean, advance: () -> Unit) {
+internal fun AudioAdvance(feedback: Boolean?, active: Boolean, lifecycle: Lifecycle, advance: () -> Unit) {
     val currentAdvance by androidx.compose.runtime.rememberUpdatedState(advance)
-    LaunchedEffect(feedback, active, resumed) {
-        if (!active || !resumed || feedback == null) return@LaunchedEffect
-        delay(if (feedback) 650L else 1300L)
-        currentAdvance()
+    LaunchedEffect(feedback, active, lifecycle) {
+        if (!active || feedback == null) return@LaunchedEffect
+        var advanced = false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!advanced) {
+                delay(if (feedback) 650L else 1300L)
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    advanced = true
+                    currentAdvance()
+                }
+            }
+        }
     }
 }

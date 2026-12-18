@@ -3,7 +3,9 @@ package com.example
 import android.content.Context
 import android.os.Looper
 import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -54,16 +56,28 @@ class PerformanceRegressionTest {
     }
 
     @Test fun backgroundingCancelsAudioAdvanceUntilResumed() {
-        val resumed = mutableStateOf(true)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this)
+        }
         var advances = 0
         ui.mainClock.autoAdvance = false
-        ui.setContent { AudioAdvance(true, true, resumed.value) { advances++ } }
+        ui.runOnUiThread { owner.lifecycle.currentState = Lifecycle.State.RESUMED }
+        ui.setContent { AudioAdvance(true, true, owner.lifecycle) { advances++ } }
         ui.mainClock.advanceTimeBy(320)
-        ui.runOnIdle { resumed.value = false }
+        ui.runOnIdle {
+            assertEquals(0, advances)
+            owner.lifecycle.currentState = Lifecycle.State.STARTED
+        }
         ui.mainClock.advanceTimeBy(2000)
-        ui.runOnIdle { assertEquals(0, advances); resumed.value = true }
+        ui.runOnIdle {
+            assertEquals(0, advances)
+            owner.lifecycle.currentState = Lifecycle.State.RESUMED
+        }
         ui.mainClock.advanceTimeBy(2000)
-        ui.runOnIdle { assertEquals(1, advances) }
+        ui.runOnIdle {
+            assertEquals(1, advances)
+            owner.lifecycle.currentState = Lifecycle.State.DESTROYED
+        }
     }
 
     @Test fun aggregateCountsMatchDetailedRecordsAndSaveChecks() = runBlocking {
