@@ -1,10 +1,5 @@
 name: Build or deploy production Worker
 on:
-  workflow_call:
-    inputs:
-      deploy:
-        type: boolean
-        required: true
   workflow_dispatch:
     inputs:
       deploy:
@@ -27,6 +22,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
       - name: Check deployment safeguards
         run: python3 .github/cloudflare/test_publish.py
       - name: Test and bundle

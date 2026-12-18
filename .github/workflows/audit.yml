@@ -17,6 +17,7 @@ on:
       - '.github/cloudflare/**'
       - '.github/workflows/worker.yml'
       - '.github/android/**'
+      - '.github/actions/robolectric/**'
       - '.github/workflows/release.yml'
       - 'app/**'
       - 'worker/**'
@@ -70,6 +71,7 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: ./.github/actions/robolectric
       - name: Install Android SDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
@@ -158,6 +160,8 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: worker/package-lock.json
       - run: npm ci
       - run: npm run build
       - run: npm test

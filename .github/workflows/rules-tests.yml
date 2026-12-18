@@ -24,6 +24,10 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            worker/package-lock.json
+            .github/workflows/rules-tests.yml
       - name: Test Firestore permissions on a demo database
         run: |
           npm ci --prefix worker
