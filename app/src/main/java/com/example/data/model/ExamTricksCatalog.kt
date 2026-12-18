@@ -489,7 +489,7 @@ object ExamTricksCatalog {
                 ExamLessonStep(
                     stepTitle = "Scale by the numerator",
                     mathDisplay = "8 × 3 = 24",
-                    takeaway = "Keep 1/6 = 16.67%, 1/7 = 14.28%, and 1/9 = 11.11% handy too."
+                    takeaway = "Keep 1/6 ≈ 16.67%, 1/7 ≈ 14.29%, and 1/9 ≈ 11.11% handy too."
                 )
             ),
             generatePractice = { rng ->

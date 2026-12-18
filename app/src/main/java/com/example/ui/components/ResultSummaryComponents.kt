@@ -9,6 +9,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -104,6 +107,7 @@ private fun formatRollingHeroValue(raw: String, progress: Float): String {
  * - Earned stars animate in sequentially
  * - Reward pills and metric cells stagger into place
  */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun UnifiedResultSummaryScaffold(
     kicker: String,
@@ -225,7 +229,10 @@ fun UnifiedResultSummaryScaffold(
     val displayedHeroValue = formatRollingHeroValue(heroValue, scoreRoll.value)
 
     AtmosphericScreenCanvas(modifier = modifier, auraColor = heroGlow) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val stacked = maxWidth < 360.dp || LocalDensity.current.fontScale > 1.2f
+            val scrollActions = stacked || maxHeight < 400.dp
+            val scroll = rememberScrollState()
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -233,13 +240,13 @@ fun UnifiedResultSummaryScaffold(
                     .align(Alignment.Center)
                     .statusBarsPadding()
                     .navigationBarsPadding()
+                    .then(if (scrollActions) Modifier.verticalScroll(scroll) else Modifier)
             ) {
                 // Scrollable Body (centered vertically when content fits comfortably)
                 Column(
                     modifier = Modifier
-                        .weight(1f)
+                        .then(if (scrollActions) Modifier else Modifier.weight(1f).verticalScroll(scroll))
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
                         .padding(horizontal = 18.dp, vertical = 16.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -602,8 +609,9 @@ fun UnifiedResultSummaryScaffold(
                     }
                 }
 
-                // 3. PINNED MINIMAL SINGLE-ROW FOOTER
-                Row(
+                // Keep all actions reachable when the footer would crowd out the result.
+                FlowRow(
+                    maxItemsInEachRow = if (stacked) 1 else 3,
                     modifier = Modifier
                         .fillMaxWidth()
                         .graphicsLayer {
@@ -613,7 +621,7 @@ fun UnifiedResultSummaryScaffold(
                         }
                         .padding(horizontal = 18.dp, vertical = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     ChunkyButton(
                         text = primaryActionLabel,
@@ -625,7 +633,8 @@ fun UnifiedResultSummaryScaffold(
                             onPrimaryAction()
                         },
                         testTag = primaryActionTag,
-                        modifier = Modifier.weight(1f)
+                        wrapLabel = true,
+                        modifier = if (stacked) Modifier.fillMaxWidth() else Modifier.weight(1f)
                     )
                     ChunkyButton(
                         text = secondaryActionLabel,
@@ -636,7 +645,8 @@ fun UnifiedResultSummaryScaffold(
                             onSecondaryAction()
                         },
                         testTag = secondaryActionTag,
-                        modifier = Modifier.weight(0.58f)
+                        wrapLabel = true,
+                        modifier = if (stacked) Modifier.fillMaxWidth() else Modifier.weight(0.58f)
                     )
                     if (onShare != null) {
                         Surface(

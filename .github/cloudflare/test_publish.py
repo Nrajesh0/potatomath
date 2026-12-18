@@ -1,12 +1,19 @@
+import io
+import json
+from pathlib import Path
+from xml.etree import ElementTree
 import unittest
 from unittest.mock import patch
 import publish
+import revision
 
 
 class PublishTest(unittest.TestCase):
     def setUp(self):
-        self.live = dict.fromkeys(
-            publish.tomllib.loads(publish.Path("worker/wrangler.toml").read_text())["vars"], "live")
+        config = publish.tomllib.loads(publish.Path("worker/wrangler.toml").read_text())
+        self.live = {k: {"type": "plain_text", "text": v} for k, v in config["vars"].items()}
+        self.live["RIVALS_REWARDS"]["text"] = "production override"
+        self.module = publish.revision().encode()
         self.live.update(GOOGLE_SERVICE_ACCOUNT_JSON="secret", EXTRA_FLAG="preserve")
         for name in ("api", "active", "healthy", "upload", "bindings"):
             mock = patch.object(publish, name)
@@ -18,23 +25,60 @@ class PublishTest(unittest.TestCase):
 
     def test_preserves_bindings(self):
         with patch("time.sleep"):
-            publish.publish(b"module")
+            publish.publish(self.module)
         metadata = self.upload.call_args.args[1]
         self.assertFalse(metadata["bindings"])
         self.assertIn("plain_text", metadata["keep_bindings"])
         self.assertIn("secret_text", metadata["keep_bindings"])
         self.assertEqual(self.api.call_args.args[0], "deployments")
 
+    def test_publication_requires_exact_live_revision(self):
+        expected = publish.revision()
+        for value in (None, "older", expected):
+            body = io.BytesIO(b'{"ok":true,"service":"potatomath-api"}')
+            body.headers = {revision.HEADER: value}
+            body.geturl = lambda: revision.HEALTH
+            with patch.object(revision, "urlopen", return_value=body):
+                self.assertEqual(revision.healthy(expected), value == expected)
+
+    def test_android_and_firebase_match_worker_destination(self):
+        xml = ElementTree.parse("app/src/main/res/values/firebase_applet_config.xml")
+        base = xml.findtext("./string[@name='cloud_worker_base_url']")
+        database = xml.findtext("./string[@name='firestore_database_id']")
+        self.assertEqual(base + "/health", revision.HEALTH)
+        self.assertEqual(database, self.live["FIRESTORE_DATABASE_ID"]["text"])
+        self.assertEqual(database, json.loads(Path("firebase.json").read_text())["firestore"][0]["database"])
+
+    def test_wrong_artifact(self):
+        with self.assertRaisesRegex(RuntimeError, "artifact"):
+            publish.publish(b"unrelated")
+        self.upload.assert_not_called()
+
+    def test_wrong_production_target(self):
+        for key in ("FIREBASE_PROJECT_ID", "FIRESTORE_DATABASE_ID", "PLAY_PACKAGE_NAME"):
+            self.active.side_effect = ["old"]
+            self.bindings.return_value = dict(self.live, **{key: {"type": "plain_text", "text": "other"}})
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, key):
+                publish.publish(self.module)
+        self.upload.assert_not_called()
+
+    def test_old_response_after_activation(self):
+        self.active.side_effect = ["old", "old"] + ["candidate"] * 6
+        self.healthy.side_effect = [True] + [False] * 6
+        with patch("time.sleep"), self.assertRaisesRegex(RuntimeError, "deployment and health"):
+            publish.publish(self.module)
+        self.healthy.assert_called_with(publish.revision())
+
     def test_changed_setting(self):
         self.bindings.side_effect = [self.live, dict(self.live, RIVALS_REWARDS="changed")]
         with self.assertRaises(RuntimeError):
-            publish.publish(b"module")
+            publish.publish(self.module)
         self.api.assert_not_called()
 
     def test_concurrent_deploy(self):
         self.active.side_effect = ["old", "other"]
         with self.assertRaises(RuntimeError):
-            publish.publish(b"module")
+            publish.publish(self.module)
         self.api.assert_not_called()
 
 

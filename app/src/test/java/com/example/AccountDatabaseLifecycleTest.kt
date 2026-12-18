@@ -2,6 +2,13 @@ package com.example
 
 import android.content.Context
 import com.example.cloud.DeletionRecovery
+import com.example.cloud.unresolvedPlayOrders
+import com.example.cloud.restorePlayReceipts
+import com.example.data.local.CreditedPurchaseEntity
+import com.example.cloud.ConfirmedBackup
+import com.example.cloud.UserCloudBackup
+import com.example.cloud.mergeProfiles
+import com.example.data.local.CurrencyChangeEventEntity
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.NumSparkDatabase
 import com.example.data.local.UnlockedRewardEntity
@@ -38,6 +45,27 @@ class AccountDatabaseLifecycleTest {
         context.databaseList().forEach { dbName ->
             context.deleteDatabase(dbName)
         }
+    }
+
+    @Test
+    fun acceptedDeletionClearsOnlyThatPlayersLeagueMembership() = runBlocking {
+        val owner = com.example.league.LeagueMembership.register("alice")
+        val league = context.getSharedPreferences("league_membership", Context.MODE_PRIVATE)
+        for (uid in listOf("alice", "bob")) {
+            league.edit().putString("ticket:$uid", "demo-$uid")
+                .putInt("week:$uid", 15).putLong("login:$uid", 400L).commit()
+        }
+        DeletionRecovery.begin(context, "alice", erase = true, replace = false)
+        assertEquals("demo-alice", league.getString("ticket:alice", null))
+        DeletionRecovery.accept(context, "alice")
+        com.example.league.LeagueMembership.update("alice", owner) {
+            league.edit().putString("ticket:alice", "late").apply()
+        }
+        for (key in listOf("ticket", "week", "login")) {
+            assertFalse(league.contains("$key:alice"))
+            assertTrue(league.contains("$key:bob"))
+        }
+        assertEquals("demo-bob", league.getString("ticket:bob", null))
     }
 
     @Test
@@ -82,6 +110,78 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun importConsentExpiresWhenOnlyLedgerChanges() = runBlocking {
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 55))
+        val review = requireNotNull(NumSparkDatabase.guestForImport(context, "alice"))
+        guest.upsertCurrencyEvent(CurrencyChangeEventEntity("new", "EARN", "PRACTICE", coinsDelta = 5))
+        assertTrue(runCatching { NumSparkDatabase.forAccount(context, "alice", review) }.isFailure)
+        assertEquals("", guest.getProfileOnce()!!.ownerUid)
+    }
+
+    @Test
+    fun deletionCannotDiscardALateReceipt() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity())
+        DeletionRecovery.begin(context, "alice", erase = false, replace = true)
+        guest.recordPendingPlayPurchaseAtomically("late", "pack_gems_starter")
+        val result = runCatching { DeletionRecovery.accept(context, "alice") }
+        assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        assertTrue(NumSparkDatabase.hasSavedGuestProgress(context))
+        assertEquals(1, guest.getAllCreditedPurchasesOnce().size)
+        assertTrue(NumSparkDatabase.hasOwnedSave(context, "alice"))
+    }
+
+    @Test
+    fun legacyReplacementNeedsGuestReview() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 42))
+        context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE).edit()
+            .putString("uid", "alice").putBoolean("accepted", true).putBoolean("replace", true).commit()
+        val result = runCatching { DeletionRecovery.finishConfirmed(context) }
+        assertTrue(result.exceptionOrNull() is DeletionRecovery.GuestConflict)
+        assertEquals(42, guest.getProfileOnce()!!.xp)
+    }
+
+    @Test
+    fun recoveryChoiceOnlyChangesTheReviewedJournal() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        NumSparkDatabase.forAccount(context, "bob")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 10))
+        for (uid in listOf("alice", "bob")) {
+            DeletionRecovery.begin(context, uid, erase = false, replace = true)
+        }
+        guest.upsertProfile(UserProfileEntity(xp = 11))
+        for (uid in listOf("alice", "bob")) {
+            val failed = runCatching { DeletionRecovery.accept(context, uid) }
+            assertTrue(failed.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        }
+        val first = runCatching { DeletionRecovery.finishConfirmed(context) }.exceptionOrNull()
+            as DeletionRecovery.GuestConflict
+        val other = if (first.uid == "alice") "bob" else "alice"
+        val prefs = context.getSharedPreferences("pending_account_deletion", Context.MODE_PRIVATE)
+        val second = DeletionRecovery.GuestConflict(other, requireNotNull(prefs.getString("op:$other", null)), first.fingerprint)
+        DeletionRecovery.reviewGuest(context, second, replace = false)
+        assertFalse(prefs.getBoolean("erase:${first.uid}", false))
+        assertTrue(prefs.getBoolean("erase:$other", false))
+    }
+
+    @Test
+    fun occupiedGuestBeforeJournalCannotSilentlyEraseAccountCopy() = runBlocking {
+        NumSparkDatabase.forAccount(context, "alice")
+        val guest = NumSparkDatabase.forAccount(context, null).numSparkDao()
+        guest.upsertProfile(UserProfileEntity(xp = 70))
+        DeletionRecovery.begin(context, "alice", erase = false, replace = false)
+        val result = runCatching { DeletionRecovery.accept(context, "alice") }
+        assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
+        assertTrue(NumSparkDatabase.hasOwnedSave(context, "alice"))
+        assertEquals(70, guest.getProfileOnce()!!.xp)
+    }
+
+    @Test
     fun lateDeletionCannotOverwriteNewGuestProgress() = runBlocking {
         val account = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
         account.upsertProfile(UserProfileEntity(ownerUid = "alice", xp = 160))
@@ -93,9 +193,19 @@ class AccountDatabaseLifecycleTest {
         assertTrue(result.exceptionOrNull() is com.example.data.local.GuestChangedException)
         assertEquals(55, guest.getProfileOnce()!!.xp)
         assertEquals(160, account.getProfileOnce()!!.xp)
-        DeletionRecovery.reviewGuest(context, replace = false)
+        val conflict = runCatching { DeletionRecovery.finishConfirmed(context) }.exceptionOrNull()
+            as DeletionRecovery.GuestConflict
+        guest.upsertProfile(UserProfileEntity(xp = 56))
+        DeletionRecovery.reviewGuest(context, conflict, replace = true)
+        val refreshed = runCatching { DeletionRecovery.finishConfirmed(context) }.exceptionOrNull()
+            as DeletionRecovery.GuestConflict
+        assertEquals(56, guest.getProfileOnce()!!.xp)
+        DeletionRecovery.reviewGuest(context, refreshed, replace = false)
         assertEquals("alice", DeletionRecovery.finishConfirmed(context))
-        assertEquals(55, guest.getProfileOnce()!!.xp)
+        DeletionRecovery.begin(context, "alice", erase = true, replace = false)
+        assertTrue(runCatching { DeletionRecovery.reviewGuest(context, refreshed, replace = true) }.isFailure)
+        DeletionRecovery.forgetUnconfirmed(context, "alice")
+        assertEquals(56, guest.getProfileOnce()!!.xp)
     }
 
     @Test
@@ -363,6 +473,38 @@ class AccountDatabaseLifecycleTest {
     }
 
     @Test
+    fun offlineXpAndDuelAwardSurviveRestartBeforeBackupPush() = runBlocking {
+        val db = NumSparkDatabase.forAccount(context, "alice")
+        val dao = db.numSparkDao()
+        val phone = UserProfileEntity(ownerUid = "alice", xp = 115, level = 1, localRevision = 8)
+        dao.upsertProfile(phone)
+        val checkpoint = ConfirmedBackup("alice", 5, 7, 200, "session", xp = 100)
+        val cloud = UserCloudBackup(userId = "alice", xp = 110, level = 1, syncVersion = 6,
+            rivalBaseXp = 100, rivalRewardVersion = 6, earnedCoins = 5, sparkCoins = 105)
+        val award = CurrencyChangeEventEntity("rival_one", "EARN", "RIVALS_REWARD",
+            coinsDelta = 5, syncStatus = "ACCEPTED")
+        suspend fun restore(current: UserProfileEntity, ids: List<String>): UserProfileEntity {
+            val extra = checkpoint.unmergedDuelXp(current, cloud, "session",
+                mapOf(award.eventId to 10L), ids.toSet())
+            return mergeProfiles(current, cloud, "alice", emptyList(), extra)
+        }
+        val merged = restore(phone, dao.appliedRivalEventIds())
+        assertEquals(125, merged.xp)
+        assertEquals(2, merged.level)
+        assertTrue(dao.replaceAllDataAtomically(
+            profile = merged, sessions = emptyList(), questProgress = emptyList(),
+            unlockedRewards = emptyList(), claimedChests = emptyList(), dailyMissions = emptyList(),
+            operationStats = emptyList(), memoryFacts = emptyList(), mistakes = emptyList(),
+            currencyEvents = listOf(award), expectedProfile = phone
+        ))
+        NumSparkDatabase.clearCachedInstancesForTests()
+        val reopened = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
+        val retried = restore(reopened.getProfileOnce()!!, reopened.appliedRivalEventIds())
+        assertEquals(125, retried.xp)
+        assertEquals(105, retried.sparkCoins)
+    }
+
+    @Test
     fun staleRestoreAfterAccountDeletionCannotReplaceTheGuestOrRetiredSlot() = runBlocking {
         val dao = NumSparkDatabase.forAccount(context, "alice").numSparkDao()
         val expected = dao.getProfileOnce()!!.copy(xp = 70, onboardingCompleted = true)
@@ -398,6 +540,49 @@ class AccountDatabaseLifecycleTest {
         assertEquals(0, rows.getValue("duplicate").coinsDelta)
         assertEquals("PENDING", rows.getValue("new").syncStatus)
         assertEquals(120, dao.getProfileOnce()!!.sparkCoins)
+    }
+
+    @Test
+    fun lateBillingCallbacksCannotCreateCreditOrRefundOnAnotherSave() = runBlocking {
+        val dao = NumSparkDatabase.forAccount(context, "bob").numSparkDao()
+        val before = UserProfileEntity(ownerUid = "bob", sparkGems = 120, purchasedGemsSynced = 120)
+        dao.upsertProfile(before)
+        val sku = "pack_gems_starter"
+        val purchase = CreditedPurchaseEntity("late", sku, 0, 80)
+        val pending = runCatching { dao.recordPendingPlayPurchaseAtomically("late", sku, expectedOwnerUid = "alice") }
+        val credit = runCatching { dao.applyVerifiedPlayPurchaseAtomically(purchase,100,80,0,80,expectedOwnerUid = "alice") }
+        val refund = runCatching { dao.applyRefundedPlayPurchaseAtomically("late", sku, expectedOwnerUid = "alice") }
+        assertTrue(listOf(pending, credit, refund).all { it.exceptionOrNull() is IllegalStateException })
+        assertEquals(null, dao.getCreditedPurchaseOnce("late"))
+        assertEquals(before, dao.getProfileOnce())
+        dao.recordPendingPlayPurchaseAtomically("late", sku, expectedOwnerUid = "bob")
+        assertTrue(dao.applyVerifiedPlayPurchaseAtomically(purchase,100,200,0,200,expectedOwnerUid = "bob"))
+        assertEquals(200, dao.getProfileOnce()!!.sparkGems)
+    }
+
+    @Test
+    fun cloudGameplayRestoreRetainsUnresolvedOrdersUntilServerReceiptsArrive() {
+        val a = CreditedPurchaseEntity("a", "pack_gems_starter", 0, 0, purchaseState = "PENDING")
+        val b = a.copy(tokenHash = "b", purchaseState = "CHECKING")
+        val old = a.copy(tokenHash = "old", purchaseState = "VERIFIED", gemsCredited = 80)
+        assertEquals(listOf(a,b), restorePlayReceipts(listOf(a,b,old), emptyList(), useCloud = true))
+        val receipt = b.copy(purchaseState = "VERIFIED", gemsCredited = 80)
+        assertEquals(listOf(a,receipt), restorePlayReceipts(listOf(a,b,old), listOf(receipt), useCloud = true))
+        assertEquals(listOf(a,receipt,old), restorePlayReceipts(listOf(a,b,old), listOf(receipt), useCloud = false))
+    }
+
+    @Test
+    fun oneCompletedOrderCannotClearAnotherPendingOrderForTheSamePack() {
+        val pending = CreditedPurchaseEntity("a", "pack_gems_starter", 0, 0, purchaseState = "PENDING")
+        val orders = listOf(pending, pending.copy(tokenHash = "b", purchaseState = "CHECKING"))
+        val unresolved = unresolvedPlayOrders(orders, setOf("b"), emptySet())
+        assertEquals(setOf(pending.productId), unresolved.products)
+        assertFalse(unresolved.requiresVerification)
+        assertTrue(unresolvedPlayOrders(orders, setOf("a"), emptySet()).requiresVerification)
+        val confirmed = unresolvedPlayOrders(orders, setOf("a"), setOf("b"))
+        assertFalse(confirmed.requiresVerification)
+        assertEquals(setOf(pending.productId), confirmed.products)
+        assertTrue(unresolvedPlayOrders(orders, setOf("a","b"), emptySet()).products.isEmpty())
     }
 
     @Test

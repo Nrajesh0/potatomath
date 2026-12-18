@@ -87,7 +87,7 @@ export async function submitSprint(db: FirestoreRestClient, uid: string, data: D
     const score = gradeSprint(c.questions as StoredChallengeQuestion[], data.answers);
     if(c.ticket) {
       if(!league) throw new ApiError("failed-precondition","Potato League is paused.");
-      const credited=await creditSprint(tx,uid,Number(weekKey.slice(2)),c.ticket,score.xp,score.qpm,league);
+      const credited=await creditSprint(tx,uid,Number(weekKey.slice(2)),c.ticket,score.xp,score.qpm,league,Number(c.issuedAtMs));
       const result={...credited,weekKey,sessionXpEarned:credited.points};
       tx.set(challengePath,{userId:uid,challengeId:data.challengeId,weekKey,result});
       return result;

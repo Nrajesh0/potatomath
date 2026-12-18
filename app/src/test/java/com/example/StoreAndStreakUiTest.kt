@@ -42,7 +42,7 @@ class StoreAndStreakUiTest {
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
                 .setApplicationId("1:123456789012:android:0000000000000000")
-                .setApiKey("AIzaSy000000000000000000000000000000000")
+                .setApiKey("A00000000000000000000000000000000000000")
                 .setProjectId("demo-potatomath-tests")
                 .build())
         }

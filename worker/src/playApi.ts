@@ -109,7 +109,11 @@ export async function deleteFirebaseAuthUser(
     body: JSON.stringify({ localId: uid }),
   });
   if (res.ok) return;
-  const text = await res.text();
-  if (/USER_NOT_FOUND/i.test(text)) return;
-  throw new ApiError("internal", `Failed to delete Firebase Auth user (${res.status}): ${text.slice(0, 200)}`);
+  // A retry can follow a successful Auth deletion with a lost acknowledgement.
+  // Only an explicit provider result warrants advancing the purge journal.
+  if (res.status === 400 || res.status === 404) {
+    const body = await res.json<{error?: {message?: string}}>().catch(() => null);
+    if (body?.error?.message === "USER_NOT_FOUND") return;
+  }
+  throw new ApiError("internal", `Failed to delete Firebase Auth user (${res.status}).`);
 }

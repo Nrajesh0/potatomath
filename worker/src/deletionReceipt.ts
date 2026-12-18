@@ -27,6 +27,7 @@ export async function deletionAccepted(db: FirestoreRestClient, secret: string, 
   if (age < -60000 || age > 65 * 60000) return false;
   const mac = Uint8Array.from(hex.match(/../g)!, pair => parseInt(pair,16));
   if (!await crypto.subtle.verify("HMAC", await signingKey(secret), mac, bytes.encode(uid + ":" + time + "." + nonce))) return false;
-  const job = await db.getDoc("account_deletion_jobs/" + uid);
-  return job.data()?.receiptHash === await sha256Hex(ticket);
+  // A positive response authorizes local cleanup on the original phone.
+  const [job, profile] = await db.batchGet(["account_deletion_jobs/" + uid, "users/" + uid]);
+  return profile.data()?.deletingAccount === true && job.data()?.receiptHash === await sha256Hex(ticket);
 }

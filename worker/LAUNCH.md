@@ -2,6 +2,12 @@
 
 Keep the league off for public users during validation. Use separate test accounts and a staging database. Developer and Play apps that point at the same Firebase project and database share real accounts, balances and standings.
 
+## Android and Worker release order
+
+Use the [integration checklist](../audits/14-integration.md#live-evidence-and-next-release) before publishing Android. Land the reviewed backend and rules on main before the version bump. Verify rules and deploy the Worker through the [production workflow](../.github/workflows/worker.yml) with deployment enabled. Its default run only builds. Confirm the active version, traffic allocation and runtime flags.
+
+The GitHub build uses the package deployment script to embed a Worker source fingerprint. A plain Wrangler build without this definition cannot satisfy the release check. From the matching checkout, `python3 worker/revision.py verify` performs a read-only health and fingerprint check. If it fails, check the deployed source, endpoint and traffic split before retrying. Do not rerun a production deployment blindly after a post-activation failure. Check Cloudflare for the active version first. If necessary, restore a known compatible version while preserving current bindings and pending work.
+
 ## Wallet reward recovery
 
 Publish the Firestore rules to the configured database first, then deploy the Worker, then release Android. Older backups can omit `masteryEarned`. New Android builds write it to both regular and staged mistake records. Rolling the rules back while these builds are active can block backup writes.

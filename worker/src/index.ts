@@ -43,6 +43,8 @@ import {
 } from "./playApi";
 import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
+declare const POTATO_WORKER_SOURCE: string | undefined;
+
 export interface Env {
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
@@ -82,7 +84,10 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 function createClients(env: Env) {
   const sa = parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT_JSON);
-  const getToken = () => getGoogleAccessToken(sa, GOOGLE_SCOPES);
+  // Share cold OAuth exchanges only inside this invocation.
+  let pending: Promise<string> | undefined;
+  const getToken = () => pending ??= getGoogleAccessToken(sa, GOOGLE_SCOPES)
+    .finally(() => { pending = undefined; });
   const db = new FirestoreRestClient(
     env.FIREBASE_PROJECT_ID,
     env.FIRESTORE_DATABASE_ID,
@@ -255,6 +260,7 @@ function revokePlayPurchaseInTx(
         refundedAt: SERVER_TIMESTAMP,
       };
       tx.update(globalTokenPath, refund);
+      if (fullyRefunded) tx.delete(PLAY_DELIVERY_JOBS + "/" + tokenSnap.id);
       if (receiptSnap.exists) {
         tx.update(receiptPath, {
           ...refund,
@@ -332,39 +338,37 @@ export async function handleVerifyPlayPurchase(
     throw new ApiError("invalid-argument", "Invalid product ID or purchase token.");
   }
 
+  return processPlayOrder(env, db, getToken, uid, productId, purchaseToken);
+}
+
+// Interactive verification, pending sweeps, notifications and client recovery
+// share one state transition. Each caller enforces its own batch/rate limits.
+async function processPlayOrder(
+  env: Env, db: FirestoreRestClient, getToken: () => Promise<string>,
+  uid: string, productId: string, purchaseToken: string
+) {
   const tokenHash = await sha256Hex(purchaseToken);
   const globalTokenPath = `play_purchase_tokens/${tokenHash}`;
   const userPath = `users/${uid}`;
-  const userReceiptPath = `users/${uid}/receipts/${tokenHash}`;
-  const pendingPath = `users/${uid}/pending_purchases/${tokenHash}`;
+  const userReceiptPath = `${userPath}/receipts/${tokenHash}`;
+  const pendingPath = `${userPath}/pending_purchases/${tokenHash}`;
 
-  const [preCheckToken, preUser] = await db.batchGet([globalTokenPath, userPath]);
-  if (preUser.data()?.deletingAccount === true) {
-    throw new ApiError("failed-precondition", "Account deletion is in progress.");
+  const existing = (await db.getDoc(globalTokenPath)).data();
+  if (existing && (existing.userId !== uid || existing.productId !== productId)) {
+    throw new ApiError("permission-denied", "This Google Play purchase belongs to another account or product.");
   }
-  if (preCheckToken.exists) {
-    const tokenData = preCheckToken.data()!;
-    if (tokenData.userId !== uid || tokenData.productId !== productId) {
-      throw new ApiError("permission-denied", "This Google Play purchase is already redeemed under another account.");
-    }
-    const uData = preUser.data();
-    const refunded = tokenData.refunded === true;
+  // Full refunds are terminal. A prior successful credit can still be canceled
+  // or partially refunded, so it cannot substitute for the latest Play state.
+  if (existing?.refunded === true) {
+    const user = (await db.getDoc(userPath)).data();
     return {
-      verified: !refunded,
-      pending: false,
-      refunded,
-      alreadyCredited: !refunded,
-      tokenHash,
-      productId: String(tokenData.productId ?? productId),
-      verifiedQuantity: Number(tokenData.quantity ?? 1) - Number(tokenData.refundedQuantity ?? 0),
-      coinsAdded: 0,
-      gemsAdded: 0,
-      totalCoinsForToken: Math.max(0, Number(tokenData.coinsAdded ?? 0) - Number(tokenData.coinsRefunded ?? 0)),
-      totalGemsForToken: Math.max(0, Number(tokenData.gemsAdded ?? 0) - Number(tokenData.gemsRefunded ?? 0)),
-      serverSparkCoins: Number(uData?.sparkCoins ?? 100),
-      serverSparkGems: Number(uData?.sparkGems ?? 0),
-      serverPurchasedCoins: Number(uData?.purchasedCoins ?? 0),
-      serverPurchasedGems: Number(uData?.purchasedGems ?? 0),
+      verified:false, pending:false, refunded:true, alreadyCredited:false,
+      tokenHash, productId, verifiedQuantity:0, coinsAdded:0, gemsAdded:0,
+      totalCoinsForToken:0, totalGemsForToken:0,
+      serverSparkCoins: Number(user?.sparkCoins ?? 100),
+      serverSparkGems: Number(user?.sparkGems ?? 0),
+      serverPurchasedCoins: Number(user?.purchasedCoins ?? 0),
+      serverPurchasedGems: Number(user?.purchasedGems ?? 0),
     };
   }
 
@@ -380,7 +384,7 @@ export async function handleVerifyPlayPurchase(
     throw new ApiError("permission-denied", "Google Play purchase belongs to a different account.");
   }
 
-  const playState = Number(verification.purchaseState ?? -1);
+  const playState = verification.purchaseState;
   if (playState === 2) {
     const pending = await recordPendingPurchase(db, userPath, pendingPath, {
       userId: uid,
@@ -442,7 +446,7 @@ export async function handleVerifyPlayPurchase(
       alreadyCredited: false,
       tokenHash,
       productId,
-      verifiedQuantity: 1,
+      verifiedQuantity: 0,
       coinsAdded: 0,
       gemsAdded: 0,
       totalCoinsForToken: 0,
@@ -464,44 +468,55 @@ export async function handleVerifyPlayPurchase(
   const gemsAdded = payment.gems;
 
   const txResult = await db.runTransaction(async (tx) => {
-    const [tokenSnap, userSnap, pendingSnap] = await tx.getAll(
-      globalTokenPath,
-      userPath,
-      pendingPath
+    const [tokenSnap, userSnap, pendingSnap, receiptSnap] = await tx.getAll(
+      globalTokenPath, userPath, pendingPath, userReceiptPath
     );
 
     if (userSnap.data()?.deletingAccount === true) {
       throw new ApiError("failed-precondition", "Account deletion is in progress.");
     }
     if (tokenSnap.exists) {
-      const existingData = tokenSnap.data()!;
-      if (existingData.userId !== uid || existingData.productId !== productId) {
-        throw new ApiError(
-          "permission-denied",
-          "This Google Play purchase is already redeemed under another account."
-        );
+      const saved = tokenSnap.data()!;
+      if (saved.userId !== uid || saved.productId !== productId) {
+        throw new ApiError("permission-denied", "Receipt does not match the account and product.");
       }
-      if (pendingSnap.exists) clearPending(tx, pendingPath);
-      const uData = userSnap.data();
+      const quantity = Number(saved.quantity ?? 1);
+      if (payment.record.quantity !== quantity) {
+        throw new ApiError("failed-precondition", "Play quantity differs from the original order.");
+      }
+      const previous = Number(saved.refundedQuantity ?? 0);
+      const next = saved.refunded === true ? quantity : Math.max(previous, payment.record.refundedQuantity);
+      const user = userSnap.data();
+      let balance = {
+        serverSparkCoins: Number(user?.sparkCoins ?? 100),
+        serverSparkGems: Number(user?.sparkGems ?? 0),
+        serverPurchasedCoins: Number(user?.purchasedCoins ?? 0),
+        serverPurchasedGems: Number(user?.purchasedGems ?? 0),
+      };
+      if (saved.refunded !== true && next > previous) {
+        const refund = revokePlayPurchaseInTx(tx, {
+          userPath, receiptPath:userReceiptPath, globalTokenPath, pendingPath,
+          userSnap, tokenSnap, receiptSnap, pendingSnap, uid, productId,
+          reason:"PLAY_VERIFIED_QUANTITY", totalRefundedQuantity:next,
+        });
+        balance = {
+          serverSparkCoins: refund.serverSparkCoins, serverSparkGems: refund.serverSparkGems,
+          serverPurchasedCoins: refund.serverPurchasedCoins, serverPurchasedGems: refund.serverPurchasedGems,
+        };
+      } else if (pendingSnap.exists) {
+        clearPending(tx, pendingPath);
+      }
+      // Use the original grant even if pack pricing has changed since checkout.
+      const net = (added: unknown) => Number(added ?? 0) - Math.floor(Number(added ?? 0) * next / quantity);
       return {
-        verifiedQuantity: Number(existingData.quantity ?? 1) - Number(existingData.refundedQuantity ?? 0),
-        alreadyCredited: existingData.refunded !== true,
-        refunded: existingData.refunded === true,
-        coinsAdded: 0,
-        gemsAdded: 0,
-        totalCoinsForToken: Math.max(0, Number(existingData.coinsAdded ?? coinsAdded) - Number(existingData.coinsRefunded ?? 0)),
-        totalGemsForToken: Math.max(0, Number(existingData.gemsAdded ?? gemsAdded) - Number(existingData.gemsRefunded ?? 0)),
-        serverSparkCoins: Number(uData?.sparkCoins ?? 100),
-        serverSparkGems: Number(uData?.sparkGems ?? 0),
-        serverPurchasedCoins: Number(uData?.purchasedCoins ?? 0),
-        serverPurchasedGems: Number(uData?.purchasedGems ?? 0),
+        verifiedQuantity: quantity - next, alreadyCredited: next < quantity,
+        refunded: next === quantity, coinsAdded: 0, gemsAdded: 0,
+        totalCoinsForToken: net(saved.coinsAdded), totalGemsForToken: net(saved.gemsAdded),
+        ...balance,
       };
     }
 
     const uData = userSnap.exists ? userSnap.data() : undefined;
-    if (uData?.deletingAccount === true) {
-      throw new ApiError("failed-precondition", "Account deletion is in progress.");
-    }
     const prevPurchasedCoins = Math.max(0, Math.floor(Number(uData?.purchasedCoins ?? 0)));
     const prevPurchasedGems = Math.max(0, Math.floor(Number(uData?.purchasedGems ?? 0)));
     const prevEarnedCoins =
@@ -592,7 +607,9 @@ export async function handleVerifyPlayPurchase(
   });
 
   let consumed = verification.consumptionState === 1;
-  if (!txResult.refunded && !consumed) {
+  // Only the transaction that created the grant owns immediate delivery.
+  // Existing orders already have a durable retry job or completed delivery.
+  if (!txResult.alreadyCredited && !txResult.refunded && !consumed) {
     await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
       `${PLAY_DELIVERY_JOBS}/${tokenHash}`, productId, purchaseToken).then(() => { consumed = true; }).catch(() => {
       console.warn("Google Play purchase delivery queued for retry");
@@ -658,174 +675,23 @@ export async function handleReconcilePlayPurchases(
   const remainingCount = Math.max(0, allCandidates.length - batchCandidates.length);
   const hasMore = remainingCount > 0;
 
-  const accessToken = await getToken();
   let failedCount = 0;
   let newlyCreditedCount = 0;
-  let pendingCount = 0;
-  let refundedCount = 0;
   const refundedTokenHashes: string[] = [];
   const pendingProductIds: string[] = [];
-
+  const pendingTokenHashes: string[] = [];
+  let token: Promise<string> | undefined;
+  const publisherToken = () => token ??= getToken();
   for (const [tokenHash, candidate] of batchCandidates) {
     try {
-      const verification = await getPlayProductPurchase(
-        accessToken,
-        env.PLAY_PACKAGE_NAME,
-        candidate.productId,
-        candidate.purchaseToken
-      );
-      if (!(await matchesPlayAccount(verification.obfuscatedExternalAccountId, uid))) { failedCount++; continue; }
-
-      const playState = Number(verification.purchaseState ?? -1);
-      const globalTokenPath = `play_purchase_tokens/${tokenHash}`;
-      const userReceiptPath = `${userPath}/receipts/${tokenHash}`;
-      const pendingPath = `${userPath}/pending_purchases/${tokenHash}`;
-
-      if (playState === 2) {
-        const pending = await recordPendingPurchase(db, userPath, pendingPath, {
-          userId: uid,
-          tokenHash,
-          productId: candidate.productId,
-          purchaseToken: candidate.purchaseToken,
-          orderId: String(verification.orderId ?? ""),
-          state: "PENDING",
-          updatedAt: SERVER_TIMESTAMP,
-        });
-        if (pending) {
-          pendingCount++;
-          pendingProductIds.push(candidate.productId);
-        }
-      } else if (playState === 1) {
-        const rev = await db.runTransaction(async (tx) => {
-          const [userSnap, tokenSnap, receiptSnap, pendSnap] = await tx.getAll(
-            userPath,
-            globalTokenPath,
-            userReceiptPath,
-            pendingPath
-          );
-          return revokePlayPurchaseInTx(tx, {
-            userPath,
-            receiptPath: userReceiptPath,
-            globalTokenPath,
-            pendingPath,
-            userSnap,
-            tokenSnap,
-            receiptSnap,
-            pendingSnap: pendSnap,
-            uid,
-            productId: candidate.productId,
-            reason: "RECONCILE_PLAY_CANCELED",
-          });
-        });
-        if (rev.refunded) {
-          refundedCount++;
-          refundedTokenHashes.push(tokenHash);
-        }
-      } else if (playState === 0) {
-        const payment = verifiedPackCredit(
-          candidate.productId,
-          verification.quantity,
-          verification.refundableQuantity
-        );
-        const coinsAdded = payment.coins;
-        const gemsAdded = payment.gems;
-        const verifiedOrderId = String(verification.orderId ?? "");
-
-        const creditedNow = await db.runTransaction(async (tx) => {
-          const [tokenSnap, userSnap, pendSnap] = await tx.getAll(
-            globalTokenPath,
-            userPath,
-            pendingPath
-          );
-          if (tokenSnap.exists) {
-            if (pendSnap.exists) clearPending(tx, pendingPath);
-            return false;
-          }
-          const uData = userSnap.exists ? userSnap.data() : undefined;
-          if (uData?.deletingAccount === true) {
-            throw new ApiError("failed-precondition", "Account deletion is in progress.");
-          }
-          const prevPurchasedCoins = Math.max(0, Math.floor(Number(uData?.purchasedCoins ?? 0)));
-          const prevPurchasedGems = Math.max(0, Math.floor(Number(uData?.purchasedGems ?? 0)));
-          const prevEarnedCoins =
-            uData?.earnedCoins !== undefined
-              ? Math.max(0, Math.floor(Number(uData.earnedCoins)))
-              : Math.max(0, Number(uData?.sparkCoins ?? 100) - 100 - prevPurchasedCoins);
-          const prevSpentCoins = Math.max(0, Math.floor(Number(uData?.spentCoins ?? 0)));
-          const prevEarnedGems =
-            uData?.earnedGems !== undefined
-              ? Math.max(0, Math.floor(Number(uData.earnedGems)))
-              : Math.max(0, Number(uData?.sparkGems ?? 0) - prevPurchasedGems);
-          const prevSpentGems = Math.max(0, Math.floor(Number(uData?.spentGems ?? 0)));
-          const nextPurchasedCoins = prevPurchasedCoins + coinsAdded;
-          const nextPurchasedGems = prevPurchasedGems + gemsAdded;
-          const newSparkCoins = Math.max(0, 100 + nextPurchasedCoins + prevEarnedCoins - prevSpentCoins);
-          const newSparkGems = Math.max(0, nextPurchasedGems + prevEarnedGems - prevSpentGems);
-
-          tx.create(globalTokenPath, {
-            userId: uid,
-            productId: candidate.productId,
-            orderId: verifiedOrderId,
-            ...payment.record,
-            verifiedAt: SERVER_TIMESTAMP,
-          });
-          tx.create(userReceiptPath, {
-            userId: uid,
-            tokenHash,
-            productId: candidate.productId,
-            orderId: verifiedOrderId,
-            ...payment.record,
-            status: payment.status,
-            verifiedAt: SERVER_TIMESTAMP,
-          });
-          if (!payment.record.refunded && verification.consumptionState !== 1) {
-            queuePlayDelivery(tx, tokenHash, uid, candidate.productId, candidate.purchaseToken);
-          }
-          if (pendSnap.exists) clearPending(tx, pendingPath);
-          tx.set(
-            userPath,
-            {
-              ...(!userSnap.exists
-                ? {
-                    displayName: "Speedster",
-                    xp: 0,
-                    level: 1,
-                    currentStreak: 0,
-                    bestStreak: 0,
-                    totalSolved: 0,
-                    totalCorrect: 0,
-                    bestQpm: 0,
-                    bestScore: 0,
-                    syncVersion: 1,
-                    createdAt: SERVER_TIMESTAMP,
-                  }
-                : {}),
-              userId: uid,
-              sparkCoins: newSparkCoins,
-              sparkGems: newSparkGems,
-              ...settleHolds(uData, 100 + nextPurchasedCoins + prevEarnedCoins - prevSpentCoins,
-                nextPurchasedGems + prevEarnedGems - prevSpentGems),
-              purchasedCoins: nextPurchasedCoins,
-              purchasedGems: nextPurchasedGems,
-              earnedCoins: prevEarnedCoins,
-              spentCoins: prevSpentCoins,
-              earnedGems: prevEarnedGems,
-              spentGems: prevSpentGems,
-              updatedAt: SERVER_TIMESTAMP,
-            },
-            { merge: true }
-          );
-          return payment.remaining > 0;
-        });
-        if (creditedNow) newlyCreditedCount++;
-        if (creditedNow && verification.consumptionState !== 1) {
-          await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
-            `${PLAY_DELIVERY_JOBS}/${tokenHash}`, candidate.productId, candidate.purchaseToken).catch(() => {
-            console.warn("Google Play purchase delivery queued for retry");
-          });
-        }
-      } else {
-        failedCount++;
+      const result = await processPlayOrder(env, db, publisherToken, uid, candidate.productId, candidate.purchaseToken);
+      if (result.pending) {
+        pendingTokenHashes.push(tokenHash);
+        pendingProductIds.push(candidate.productId);
+      } else if (result.refunded) {
+        refundedTokenHashes.push(tokenHash);
+      } else if (result.verified && !result.alreadyCredited) {
+        newlyCreditedCount++;
       }
     } catch {
       // Keep processing unrelated orders without logging purchase tokens.
@@ -860,8 +726,9 @@ export async function handleReconcilePlayPurchases(
     hasMore,
     remainingCount,
     newlyCreditedCount,
-    pendingCount,
-    refundedCount,
+    pendingCount: pendingTokenHashes.length,
+    pendingTokenHashes,
+    refundedCount: refundedTokenHashes.length,
     pendingProductIds,
     refundedTokenHashes,
     serverSparkCoins: Number(uData?.sparkCoins ?? 100),
@@ -879,6 +746,11 @@ export async function handleReconcilePlayPurchases(
     heldReason: String(uData?.heldReason ?? ""),
     pendingSpendConflict: Boolean(uData?.pendingSpendConflict ?? false),
   };
+}
+
+// Grant and reverse the same bundle. Glacier Palace is sold separately.
+function purchaseItems(id: string): string[] {
+  return id === "mascot_frost_queen" ? [id, "fx_frost_blizzard"] : [id];
 }
 
 export async function handleSyncCloudWallet(
@@ -1216,8 +1088,10 @@ export async function handleSyncCloudWallet(
       const sType = String(revData.sourceType ?? "");
       const sId = String(revData.sourceId ?? "");
       if ((sType === "MASCOT_PURCHASE" || sType === "REWARD_PURCHASE") && sId) {
-        unlockedSet.delete(sId);
-        revokedRewardIds.push(sId);
+        for (const item of purchaseItems(sId)) {
+          unlockedSet.delete(item);
+          revokedRewardIds.push(item);
+        }
       } else if (sType === "STREAK_FREEZE_BUY") {
         streakFreezes = Math.max(0, streakFreezes - 1);
         streakFreezeRefundCount++;
@@ -1396,7 +1270,14 @@ export async function handleSyncCloudWallet(
         // Migration differences and already-paid milestone gems are final
         // adjustments. Keep daily transfer limits and unrelated holds intact.
         const legacy = ev.sourceType === "LEGACY_BALANCE";
-        const excessCoins = Math.max(0, (legacy ? eligibleCoins : ev.coinsDelta) - finalServerCoins);
+        // A second device may still expect the full medal or first-win payout.
+        // Only the outstanding portion can hit the cap. Preserve any overclaim
+        // above the full catalog price for review.
+        const adjusted = ev.sourceType === "DAILY_CHALLENGE_MEDAL" || ev.sourceType === "BOT_DAILY_WIN";
+        const expectedCoins = legacy ? eligibleCoins : adjusted
+          ? eligibleCoins + Math.max(0, ev.coinsDelta - evalRes.serverCoins)
+          : ev.coinsDelta;
+        const excessCoins = Math.max(0, expectedCoins - finalServerCoins);
         const excessGems = Math.max(0, (legacy ? eligibleGems :
           existingExtraClaim ? Math.max(0, ev.gemsDelta - evalRes.serverGems) : ev.gemsDelta) - finalServerGems);
         if (excessCoins > 0 || excessGems > 0) {
@@ -1416,8 +1297,7 @@ export async function handleSyncCloudWallet(
         spentCoins += finalServerCoins;
         spentGems += finalServerGems;
         if (ev.sourceType === "MASCOT_PURCHASE" || ev.sourceType === "REWARD_PURCHASE") {
-          unlockedSet.add(ev.sourceId);
-          if (ev.sourceId === "mascot_frost_queen") unlockedSet.add("fx_frost_blizzard");
+          for (const item of purchaseItems(ev.sourceId)) unlockedSet.add(item);
           inventoryChanged = true;
         }
         if (ev.sourceType === "STREAK_FREEZE_BUY") {
@@ -1517,7 +1397,7 @@ export async function handleSyncCloudWallet(
         ],
         100, ["createdAtMillis"]
       );
-      activeSpendsSnap.forEach((d) => {
+      const remember = (d: (typeof activeSpendsSnap)[number]) => {
         const sd = d.data() ?? {};
         if (sd.sourceType === "LEGACY_SPEND" || revertedPaths.has(d.path) || activeSpendMap.has(d.id)) return;
         activeSpendMap.set(d.id, {
@@ -1528,7 +1408,32 @@ export async function handleSyncCloudWallet(
           gemsDelta: Math.max(0, Math.floor(Number(sd.gemsDelta ?? 0))),
           createdAtMillis: Math.max(0, Math.floor(Number(sd.createdAtMillis ?? 0))),
         });
-      });
+      };
+      activeSpendsSnap.forEach(remember);
+      // An arbitrary number of newer consumables can hide a permanent unlock.
+      // Equality-only lookups stay bounded by the catalog (one active claim per
+      // item). For consumables skip up to this request's own buffered returns.
+      if (activeSpendsSnap.length === 100) {
+        const seen = [...activeSpendMap.values()];
+        const missingCoins = overspendCoins > holds.refundDebtCoins && !seen.some(e =>
+          e.coinsDelta > 0 && (e.sourceType !== "STREAK_FREEZE_BUY" || streakFreezes > 0) &&
+          (e.sourceType !== "PRESTIGE_STAR_BUY" || prestigeStars > 0));
+        const missingGems = overspendGems > holds.refundDebtGems && !seen.some(e => e.gemsDelta > 0);
+        const include = async (sourceType: string, limit: number) => {
+          const rows = await tx.query(`${userPath}/currency_events`, [
+            {field:"direction", op:"EQUAL", value:"SPEND"},
+            {field:"syncStatus", op:"EQUAL", value:"ACCEPTED"},
+            {field:"sourceType", op:"EQUAL", value:sourceType},
+          ], limit);
+          rows.forEach(remember);
+        };
+        if (missingCoins || missingGems) await include("REWARD_PURCHASE", Object.keys(REWARD_COSTS).length);
+        if (missingCoins) {
+          await include("MASCOT_PURCHASE", Object.keys(MASCOT_COSTS).length);
+          if (streakFreezes) await include("STREAK_FREEZE_BUY", revertedPaths.size + 1);
+          if (prestigeStars) await include("PRESTIGE_STAR_BUY", revertedPaths.size + 1);
+        }
+      }
     }
 
     const userPatch: DocData = {
@@ -1594,14 +1499,23 @@ export async function handleSyncCloudWallet(
       });
     }
 
-    const conflictingEvents = overspendConflict
+    const eligibleReturns = overspendConflict
       ? Array.from(activeSpendMap.values())
           .filter(e => (e.sourceType !== "STREAK_FREEZE_BUY" || streakFreezes > 0) &&
                        (e.sourceType !== "PRESTIGE_STAR_BUY" || prestigeStars > 0))
           .filter(e => (overspendCoins > holds.refundDebtCoins && e.coinsDelta > 0) || (overspendGems > holds.refundDebtGems && e.gemsDelta > 0))
           .sort((a, b) => b.createdAtMillis - a.createdAtMillis)
-          .slice(0, 30)
       : [];
+    const conflictingEvents = eligibleReturns.slice(0, 30);
+    // A long run of one currency must not crowd the other out of the dialog.
+    if (overspendCoins > holds.refundDebtCoins && overspendGems > holds.refundDebtGems &&
+        eligibleReturns.length > conflictingEvents.length) {
+      for (const key of ["coinsDelta", "gemsDelta"] as const) {
+        if (conflictingEvents.some(item => item[key] > 0)) continue;
+        const other = eligibleReturns.find(item => item[key] > 0);
+        if (other) conflictingEvents[conflictingEvents.length - 1] = other;
+      }
+    }
 
     return {
       leagueGain,
@@ -1671,7 +1585,10 @@ export async function handleDeleteUserAccountData(
   const receiptHash = typeof receipt === "string" && receipt.length === 115 ? await sha256Hex(receipt) : null;
   const jobPath = `${ACCOUNT_DELETION_JOBS}/${uid}`;
   await db.runTransaction(async (tx) => {
-    const job = await tx.get(jobPath);
+    const [job, profile] = await tx.getAll(jobPath, `users/${uid}`);
+    if (job.exists && profile.data()?.deletingAccount !== true) {
+      throw new ApiError("failed-precondition", "Deletion lock is missing.");
+    }
     if (!job.exists) {
       tx.set(`users/${uid}`, { deletingAccount: true }, { merge: true });
       tx.create(jobPath, { nextAttemptMillis: 0, ...(receiptHash ? {receiptHash} : {}) });
@@ -1691,51 +1608,75 @@ export async function advanceAccountDeletion(
   const userPath = `users/${uid}`;
   const jobPath = `${ACCOUNT_DELETION_JOBS}/${uid}`;
   const now = Date.now();
+  const leaseId = crypto.randomUUID();
+  const leaseUntil = now + DELETION_LEASE_MS;
   const job = await db.runTransaction(async (tx) => {
-    const snap = await tx.get(jobPath);
+    const [snap, profile] = await tx.getAll(jobPath, userPath);
     const data = snap.data();
-    if (data && Number(data.nextAttemptMillis) <= now) {
-      tx.update(jobPath, { nextAttemptMillis: now + DELETION_LEASE_MS });
+    if (data && profile.data()?.deletingAccount !== true) {
+      // Let other due jobs run while this inconsistency is investigated.
+      tx.update(jobPath, { nextAttemptMillis: now + 3600000 });
+      return { data, acquired: false, invalid: true };
+    }
+    if (data && Number(data.nextAttemptMillis) <= now && Number(data.purgeAfterMillis ?? 0) <= now) {
+      tx.update(jobPath, { nextAttemptMillis: leaseUntil, leaseId });
       return { data, acquired: true };
     }
     return { data, acquired: false };
   });
+  if (job.invalid) throw new ApiError("failed-precondition", "Deletion lock is missing.");
   const purgeAfter = Number(job.data?.purgeAfterMillis ?? 0);
   if (!job.acquired) {
     const stillRunning = purgeAfter === 0 && !!job.data;
     return { deleted: !stillRunning, continuationRequired: stillRunning, retryLater: stillRunning };
   }
 
+  // A slow sweep can outlive its lease. Fence every destructive commit,
+  // including paged deletes, against the job and the profile in one transaction.
+  class Superseded extends Error {}
+  const guarded = (apply: (tx: FirestoreTx) => void | Promise<void>) =>
+    db.runTransaction(async tx => {
+      const [current, profile] = await tx.getAll(jobPath, userPath);
+      if (current.data()?.leaseId !== leaseId || current.data()?.nextAttemptMillis !== leaseUntil ||
+          profile.data()?.deletingAccount !== true || Date.now() >= leaseUntil) throw new Superseded();
+      await apply(tx);
+    });
   try {
     if (purgeAfter > 0) {
-      await db.deleteDocs([userPath, jobPath, devicePath(uid)]);
+      await guarded(tx => {
+        tx.delete(userPath);
+        tx.delete(jobPath);
+        tx.delete(devicePath(uid));
+      });
       return { deleted: true, continuationRequired: false };
     }
 
-    await db.runTransaction(async tx => { await eraseRival(tx,uid); await eraseLeague(tx,uid); });
-    if (!(await cleanDeletedAccountData(db, uid))) {
-      await db.updateDoc(jobPath, { nextAttemptMillis: 0 });
+    await guarded(async tx => { await eraseRival(tx,uid); await eraseLeague(tx,uid); });
+    if (!(await cleanDeletedAccountData(db, uid, guarded))) {
+      await guarded(tx => tx.update(jobPath, { nextAttemptMillis: 0 }));
       return { deleted: false, continuationRequired: true };
     }
 
-    // The job survives a failure after Auth deletion. Redact the profile and
-    // keep the write lock until previously issued ID tokens have expired.
+    // Auth is external to Firestore. Check immediately before calling it and
+    // leave the job retryable if ownership changes while the request is in flight.
     const accessToken = await getToken();
+    await guarded(() => {});
     await deleteFirebaseAuthUser(accessToken, env.FIREBASE_PROJECT_ID, uid);
     const purgeAfterMillis = Date.now() + 65 * 60_000;
-    await db.runTransaction(async (tx) => {
+    await guarded(tx => {
       tx.set(userPath, { deletingAccount: true });
       tx.set(jobPath, { purgeAfterMillis, nextAttemptMillis: purgeAfterMillis,
         ...(job.data?.receiptHash ? { receiptHash: job.data.receiptHash } : {}) });
     });
     return { deleted: true, continuationRequired: false };
   } catch (err) {
+    if (err instanceof Superseded) return { deleted: false, continuationRequired: true, retryLater: true };
     console.error("Account deletion job will retry", { phase: purgeAfter > 0 ? "purge" : "cleanup" });
     // Yield the next cron slot to other due accounts. Never resurrect a
     // completed job or overwrite a newer lease.
     await db.runTransaction(async tx => {
       const current = (await tx.get(jobPath)).data();
-      if (current?.nextAttemptMillis !== now + DELETION_LEASE_MS) return;
+      if (current?.leaseId !== leaseId || current.nextAttemptMillis !== leaseUntil) return;
       const attempts = Number(current.attempts ?? 0) + 1;
       tx.update(jobPath, { attempts, nextAttemptMillis: Date.now() + Math.min(360, 15 * 2 ** Math.min(attempts - 1, 5)) * 60000 });
     }).catch(() => undefined);
@@ -1743,24 +1684,33 @@ export async function advanceAccountDeletion(
   }
 }
 
-async function cleanDeletedAccountData(db: FirestoreRestClient, uid: string): Promise<boolean> {
+async function cleanDeletedAccountData(
+  db: FirestoreRestClient, uid: string, guarded: (apply: (tx: FirestoreTx) => void) => Promise<void>
+): Promise<boolean> {
   const userPath = `users/${uid}`;
+  // A guarded mutation uses begin, batchGet and commit requests.
+  const writeCost = 3;
   let budget = 28;
-  const discovered = await db.listCollectionIds(userPath);
+  // Drain the first page and list again on the next lease. Never delete the
+  // parent or call Auth while a child collection page is outstanding.
+  let moreCollections = false;
+  const deferPage = () => { moreCollections = true; return false; };
+  const discovered = await db.listCollectionIds(userPath, deferPage);
   budget--;
-  const collections = new Set([...KNOWN_USER_SUBCOLLECTIONS, ...discovered]);
+  const collections = new Set([...discovered, ...KNOWN_USER_SUBCOLLECTIONS]);
   if (collections.delete("backup_snapshots")) {
     const snapshots = await db.listBackupParents(userPath);
     budget--;
     for (const path of snapshots.paths) {
-      const subcollections = await db.listCollectionIds(path);
+      let moreChildren = false;
+      const subcollections = await db.listCollectionIds(path, () => { moreChildren = true; return false; });
       budget--;
       for (const collection of subcollections) {
         if (!(await clearCollection(`${path}/${collection}`))) return false;
       }
-      if (budget < 1) return false;
-      await db.deleteDocs([path]);
-      budget--;
+      if (moreChildren || budget < writeCost) return false;
+      await guarded(tx => tx.delete(path));
+      budget -= writeCost;
     }
     if (snapshots.more) return false;
     if (snapshots.paths.length) {
@@ -1772,32 +1722,32 @@ async function cleanDeletedAccountData(db: FirestoreRestClient, uid: string): Pr
   for (const name of collections) {
     if (!(await clearCollection(`${userPath}/${name}`))) return false;
   }
+  if (moreCollections) return false;
   for (const collection of ["weekly_leaderboard", PLAY_DELIVERY_JOBS, REFUND_RETRY_JOBS, PENDING_JOBS, PLAY_ACCOUNTS]) {
     if (!(await clearCollection(collection, uid))) return false;
   }
-  while (budget >= 2) {
+  while (budget > writeCost) {
     const tokens = await db.queryCollection("play_purchase_tokens", [
       { field: "userId", op: "EQUAL", value: uid },
     ], 300);
     budget--;
     if (tokens.length === 0) return true;
-    await db.updateDocs(tokens.map((token) => ({
-      path: token.path,
-      data: { userId: "__deleted__", orderId: "", accountDeletedAt: SERVER_TIMESTAMP },
+    await guarded(tx => tokens.forEach(token => tx.update(token.path, {
+      userId: "__deleted__", orderId: "", accountDeletedAt: SERVER_TIMESTAMP
     })));
-    budget--;
+    budget -= writeCost;
     if (tokens.length < 300) return true;
   }
   return false;
 
   async function clearCollection(path: string, owner?: string): Promise<boolean> {
     const filters = owner ? [{ field: "userId", op: "EQUAL" as const, value: owner }] : [];
-    while (budget >= 2) {
+    while (budget > writeCost) {
       const batch = await db.queryCollection(path, filters, 300);
       budget--;
       if (batch.length === 0) return true;
-      await db.deleteDocs(batch.map((doc) => doc.path));
-      budget--;
+      await guarded(tx => batch.forEach(doc => tx.delete(doc.path)));
+      budget -= writeCost;
       if (batch.length < 300) return true;
     }
     return false;
@@ -1811,6 +1761,7 @@ async function runAccountDeletionJobs(env: Env, db: FirestoreRestClient, getToke
   for (const job of jobs) {
     await advanceAccountDeletion(env, db, getToken, job.id);
   }
+  return jobs.length > 0;
 }
 
 const REFUND_RETRY_JOBS = "play_refund_retry_jobs";
@@ -2050,7 +2001,7 @@ function isRecord(value: unknown): value is DocData {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export async function readRequestData(request: Request): Promise<DocData> {
+export async function readRequestData(request: Request, byteLimit = MAX_REQUEST_BYTES): Promise<DocData> {
   const reader = request.body?.getReader();
   if (!reader) throw new ApiError("invalid-argument", "JSON body required.");
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -2061,7 +2012,7 @@ export async function readRequestData(request: Request): Promise<DocData> {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_REQUEST_BYTES) {
+      if (size > byteLimit) {
         await reader.cancel().catch(() => {});
         throw tooLarge();
       }
@@ -2094,7 +2045,11 @@ export default {
     const route = url.pathname.replace(/^\/+|\/+$/g, "");
 
     if (request.method === "GET" && (route === "" || route === "health")) {
-      return jsonResponse({ ok: true, service: "potatomath-api" });
+      const response = jsonResponse({ ok: true, service: "potatomath-api" });
+      if (typeof POTATO_WORKER_SOURCE === "string") {
+        response.headers.set("X-Potato-Worker", POTATO_WORKER_SOURCE);
+      }
+      return response;
     }
 
     if (request.method !== "POST") {
@@ -2104,7 +2059,7 @@ export default {
     try {
       if (route === "deletionStatus") {
         if (Number(request.headers.get("Content-Length")) > 1024) throw tooLarge();
-        const data = await readRequestData(request);
+        const data = await readRequestData(request, 1024);
         const accepted = await deletionAccepted(createClients(env).db, env.GOOGLE_SERVICE_ACCOUNT_JSON, data.uid, data.receipt);
         return jsonResponse({ result: { accepted } });
       }
@@ -2224,6 +2179,8 @@ export default {
             ["https://www.googleapis.com/auth/pubsub"]);
           await pullPlayOrders(db, sub, env.PLAY_PACKAGE_NAME, token, await getToken(), verify);
         })());
+      } else if (minute % 5 === 4) {
+        ctx.waitUntil(runMaintenanceSlot(env,db,getToken,new Date(controller.scheduledTime)));
       } else ctx.waitUntil(runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME));
       return;
     }
@@ -2240,17 +2197,30 @@ export default {
     } else if (controller.cron === "*/10 * * * *") {
       ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {
-      ctx.waitUntil(runAccountDeletionJobs(env, db, getToken));
       const groups=finishing ? controls(env) : trialOptions(env,"settle");
       // A closed board still drains previously enrolled groups. Keep idle
       // scans hourly and preserve the independent reward/demotion switches.
       if (leagueRunning && groups) ctx.waitUntil(sweepGroups(db,groups));
       else if(new Date(controller.scheduledTime).getUTCMinutes()===15)
         ctx.waitUntil(sweepGroups(db,controls(env)));
-      ctx.waitUntil(settleDueDuels(db,roster(env),env.RIVALS_REWARDS==="true"));
-      // Reuse the existing :05 tick, away from Play reconciliation.
-      const tick = new Date(controller.scheduledTime);
-      if (tick.getUTCMinutes() === 5 && tick.getUTCHours() % 6 === 0) ctx.waitUntil(pruneRivals(db));
     }
   },
 };
+
+// The ten-minute league trigger gets its own subrequest budget. Use existing
+// delivery slots for isolated deletion and duel jobs, falling through to
+// delivery when idle. Dedicated delivery slots remain even under full load.
+export async function runMaintenanceSlot(env:Env,db:FirestoreRestClient,getToken:()=>Promise<string>,tick:Date) {
+  const minute=tick.getUTCMinutes();
+  if(minute%10===4) {
+    if(await runAccountDeletionJobs(env,db,getToken)) return;
+  } else {
+    const active=await settleDueDuels(db,roster(env),env.RIVALS_REWARDS==="true");
+    if(minute===9 && tick.getUTCHours()%6===0) {
+      await pruneRivals(db);
+      return;
+    }
+    if(active) return;
+  }
+  await runPlayDeliveryJobs(db,getToken,env.PLAY_PACKAGE_NAME);
+}

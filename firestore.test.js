@@ -659,3 +659,47 @@ test("League identity, group membership, scores and assignment are Worker only",
     await assertFails(doc.delete());
   }
 });
+
+test("only the owner reads receipts and only the backend changes payment records", async () => {
+  const alice = testEnv.authenticatedContext(ALICE_UID).firestore();
+  const bob = testEnv.authenticatedContext(BOB_UID).firestore();
+  const hash = "a".repeat(64);
+  const path = "users/" + ALICE_UID + "/receipts/" + hash;
+  await testEnv.withSecurityRulesDisabled(async ctx => {
+    await ctx.firestore().doc(path).set({userId: ALICE_UID, productId:"pack_gems_starter", gemsAdded:80});
+  });
+  await assertSucceeds(alice.doc(path).get());
+  await assertSucceeds(alice.collection("users/" + ALICE_UID + "/receipts").get());
+  await assertFails(bob.doc(path).get());
+  await assertFails(bob.collection("users/" + ALICE_UID + "/receipts").get());
+  await assertFails(alice.doc(path).update({gemsAdded:81}));
+  await assertFails(alice.doc(path).delete());
+  await assertFails(alice.doc(path.replace(hash, "b".repeat(64))).set({userId:ALICE_UID}));
+  for (const collection of ["play_purchase_tokens","play_accounts","play_delivery_jobs","play_pending_jobs","play_refund_retry_jobs"]) {
+    await assertFails(alice.collection(collection).doc(hash).get());
+    await assertFails(alice.collection(collection).doc(hash).set({userId:ALICE_UID}));
+  }
+});
+
+test("deletion locks server reads of private child records while preserving owner recovery",async()=>{
+  const alice=testEnv.authenticatedContext(ALICE_UID,{auth_time:100}).firestore();
+  const path="users/"+ALICE_UID;
+  const records=["backup_snapshots/demo","backup_snapshots/demo/sessions/example",
+    "receipts/demo","currency_events/demo","leaderboard_sessions/demo"];
+  await testEnv.withSecurityRulesDisabled(async ctx=>{
+    const db=ctx.firestore();
+    await db.doc("device_sessions/"+ALICE_UID).set({authTime:100});
+    await db.doc(path).set({userId:ALICE_UID});
+    for(const record of records) await db.doc(path+"/"+record).set({userId:ALICE_UID});
+  });
+  for(const record of records) await assertSucceeds(alice.doc(path+"/"+record).get({source:"server"}));
+  await testEnv.withSecurityRulesDisabled(async ctx=>{
+    await ctx.firestore().doc(path).update({deletingAccount:true});
+  });
+  assert.equal((await assertSucceeds(alice.doc(path).get({source:"server"}))).data().deletingAccount,true);
+  for(const record of records) {
+    const doc=alice.doc(path+"/"+record);
+    await assertFails(doc.get({source:"server"}));
+    await assertFails(doc.parent.get({source:"server"}));
+  }
+});

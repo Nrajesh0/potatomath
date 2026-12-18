@@ -20,6 +20,9 @@ internal class ActiveGameClock(private val nowMs: () -> Long = { System.nanoTime
     }
 
     fun elapsedMs(): Long = (pausedAt ?: nowMs()) - origin
+    // Score against the clock even if the UI coroutine has not drawn its next tick.
+    fun expired(durationSeconds: Int): Boolean = elapsedMs() >= durationSeconds * 1000L
+
     suspend fun awaitNextSecond(): Int {
         kotlinx.coroutines.delay(1000L - elapsedMs() % 1000L)
         return seconds()

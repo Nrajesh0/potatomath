@@ -134,21 +134,21 @@ object MemoryCatalog {
 
     val fractionsFacts: List<MemoryFactItem> = listOf(
         frac("1_2", "1/2", "50%", listOf("25%", "40%", "60%"), "Half = 50%"),
-        frac("1_3", "1/3", "33.33%", listOf("30%", "36.67%", "16.67%"), "100 ÷ 3 = 33.33%"),
-        frac("2_3", "2/3", "66.67%", listOf("62.5%", "60%", "75%"), "Double of 33.33%"),
+        frac("1_3", "1/3", "33.33%", listOf("30%", "36.67%", "16.67%"), "100 ÷ 3 ≈ 33.33%"),
+        frac("2_3", "2/3", "66.67%", listOf("62.5%", "60%", "75%"), "200 ÷ 3 ≈ 66.67%"),
         frac("1_4", "1/4", "25%", listOf("20%", "24%", "12.5%"), "Quarter = 25%"),
         frac("3_4", "3/4", "75%", listOf("72.5%", "80%", "66.67%"), "3 × 25% = 75%"),
         frac("1_5", "1/5", "20%", listOf("25%", "15%", "16.67%"), "100 ÷ 5 = 20%"),
         frac("2_5", "2/5", "40%", listOf("45%", "35%", "37.5%"), "2 × 20% = 40%"),
         frac("3_5", "3/5", "60%", listOf("62.5%", "55%", "66.67%"), "3 × 20% = 60%"),
         frac("4_5", "4/5", "80%", listOf("83.33%", "75%", "85%"), "4 × 20% = 80%"),
-        frac("1_6", "1/6", "16.67%", listOf("14.28%", "12.5%", "18.33%"), "Half of 1/3 (33.33%)"),
+        frac("1_6", "1/6", "16.67%", listOf("14.29%", "12.5%", "18.33%"), "Half of 1/3 (33.33%)"),
         frac("5_6", "5/6", "83.33%", listOf("87.5%", "80%", "85.7%"), "100% − 16.67% = 83.33%"),
-        frac("1_7", "1/7", "14.28%", listOf("12.5%", "16.67%", "11.11%"), "Anchor: 14.28% (7 × 14 ≈ 98)"),
-        frac("2_7", "2/7", "28.57%", listOf("25%", "33.33%", "22.22%"), "Double of 14.28%"),
-        frac("3_7", "3/7", "42.85%", listOf("37.5%", "44.44%", "45%"), "3 × 14.28% ≈ 42.85%"),
-        frac("1_8", "1/8", "12.5%", listOf("14.28%", "11.11%", "16.67%"), "Half of 25% = 12.5%"),
-        frac("3_8", "3/8", "37.5%", listOf("33.33%", "42.85%", "35%"), "3 × 12.5% = 37.5%"),
+        frac("1_7", "1/7", "14.29%", listOf("12.5%", "16.67%", "11.11%"), "100 ÷ 7 ≈ 14.29%"),
+        frac("2_7", "2/7", "28.57%", listOf("25%", "33.33%", "22.22%"), "200 ÷ 7 ≈ 28.57%"),
+        frac("3_7", "3/7", "42.86%", listOf("37.5%", "44.44%", "45%"), "300 ÷ 7 ≈ 42.86%"),
+        frac("1_8", "1/8", "12.5%", listOf("14.29%", "11.11%", "16.67%"), "Half of 25% = 12.5%"),
+        frac("3_8", "3/8", "37.5%", listOf("33.33%", "42.86%", "35%"), "3 × 12.5% = 37.5%"),
         frac("5_8", "5/8", "62.5%", listOf("66.67%", "60%", "57.5%"), "5 × 12.5% = 62.5%"),
         frac("7_8", "7/8", "87.5%", listOf("83.33%", "85%", "91.67%"), "100% − 12.5% = 87.5%"),
         frac("1_9", "1/9", "11.11%", listOf("9.09%", "12.5%", "10%"), "1/9 is all 1s: 11.11%"),
@@ -202,7 +202,7 @@ object MemoryCatalog {
         count: Int = 12,
         nowMillis: Long = System.currentTimeMillis()
     ): List<MemoryFactItem> {
-        val pool = if (deck != null) factsForDeck(deck) else (squaresFacts + cubesFacts + powers2Facts + tablesFacts.take(30))
+        val pool = if (deck != null) factsForDeck(deck) else (squaresFacts + cubesFacts + powers2Facts + allTableBases.flatMap { factsForTable(it, includeTrivial = false) })
         return prioritizePool(pool, progressMap, count, ordered = false, nowMillis = nowMillis)
     }
 
@@ -237,23 +237,21 @@ object MemoryCatalog {
         if (ordered) {
             return pool.take(limit)
         }
-        val scored = pool.mapIndexed { idx, item ->
-            val rec = progressMap[item.key]
-            val priority = when {
-                rec != null && rec.streak == 0 -> 0 // Just missed — drill first
-                rec != null && rec.nextReviewAtMillis <= nowMillis -> 1 // Overdue spaced review
-                rec != null && classifyMastery(rec) == FactMasteryTier.HESITANT -> 2 // Hesitant
-                rec == null -> 3 // New fact in natural order
-                else -> 4 // Already instant — light refresh
-            }
-            Triple(priority, idx, item)
+        // Select by due date before shuffling. An immediate restart should not
+        // crowd out overdue reviews with items still in their retry interval.
+        fun priority(item: MemoryFactItem): Int {
+            val record = progressMap[item.key] ?: return 2
+            if (!isDue(record, nowMillis)) return 3
+            return if (classifyMastery(record) == FactMasteryTier.NEEDS_WORK) 0 else 1
         }
-        return scored
-            .sortedWith(compareBy<Triple<Int, Int, MemoryFactItem>> { it.first }.thenBy { it.second })
+        return pool.sortedWith(compareBy<MemoryFactItem>(::priority)
+            .thenBy { progressMap[it.key]?.nextReviewAtMillis ?: 0L })
             .take(limit)
-            .map { it.third }
             .shuffled()
     }
+
+    fun isDue(record: MemoryFactEntity, nowMillis: Long): Boolean =
+        record.attempts > 0 && record.nextReviewAtMillis <= nowMillis
 
     private fun frac(
         keySuffix: String,

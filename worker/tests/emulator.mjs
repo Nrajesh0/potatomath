@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditSprint, settleGroup, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditPractice, creditSprint, settleGroup, sweepGroups, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -150,6 +150,8 @@ test("confirmed takeover is atomic, replayable and invalidates the earlier phone
   assert.equal((await claim("b", now-10, {confirmGeneration:a.generation})).status,"reauth");
   const transferred = await claim("b", now, {confirmGeneration:b.generation});
   assert.equal(transferred.status,"active");
+  const boundary=(await db.getDoc("device_sessions/"+uid)).data().generationStartedMillis;
+  assert.ok(Number.isSafeInteger(boundary) && boundary>0);
   assert.deepEqual(await claim("b", now, {confirmGeneration:b.generation}), transferred);
   assert.equal((await claim("c", now, {confirmGeneration:a.generation})).status, "confirm");
   assert.equal((await claim("a", now-10, {resume:true})).status, "moved");
@@ -160,6 +162,7 @@ test("confirmed takeover is atomic, replayable and invalidates the earlier phone
   // A password check for deletion refreshes auth_time on the same phone.
   const renewed = await claim("b", now+1, {resume:true});
   assert.deepEqual(renewed, transferred);
+  assert.equal((await db.getDoc("device_sessions/"+uid)).data().generationStartedMillis,boundary);
   await assert.rejects(current.runTransaction(async tx => tx.update(user,{xp:77})), /no longer active/);
   const legacy = await guarded("c", now+1);
   await assert.rejects(legacy.runTransaction(async tx => tx.update(user,{xp:77})), /no longer active/);
@@ -317,6 +320,19 @@ test("Two Rivals clients collecting the same result credit each profile once",as
     assert.deepEqual([p.xp,p.earnedCoins,p.level,p.syncVersion],[130,20,2,2]);
     assert.equal((await db.getDoc("users/"+uid+"/currency_events/rival_"+id)).data().coinsDelta,20);
   }
+  const rematch=(uid,recap)=>call(uid,"invite",{id,linkId:recap.friends[0].linkId,
+    code:recap.opponent,mode:"+",level:"Easy"});
+  const invites=await Promise.all([rematch(a,first),rematch(b,second)]);
+  assert.equal(invites[0].id,invites[1].id);
+  assert.deepEqual(invites.map(r=>r.phase).sort(),["invited","waiting"]);
+  for (const uid of [a,b]) {
+    const retry=await call(uid,"answer",{liveId:id,id,index:0,answers});
+    assert.equal(retry.id,invites[0].id);
+    assert.equal(retry.previousResult.id,id);
+    assert.equal(retry.previousResult.score,8);
+    assert.equal(retry.previousResult.review,undefined);
+    assert.equal((await db.getDoc("users/"+uid)).data().xp,130);
+  }
 });
 
 test("Three private testers keep pair history separate and cannot double-book a duel",async t=>{
@@ -422,4 +438,129 @@ test("wallet recovery pages past unrelated holds and pays delayed mastery once",
   assert.equal(retry.heldCoins,20);
   assert.deepEqual(retry.duplicateEventIds,["mastery_repeated"]);
   assert.equal((await db.getDoc(user + "/currency_events/mastery_original")).data().syncStatus,"ACCEPTED");
+});
+
+test("Freya return commits balance, gift, claim and event together across a lost reply", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  await db.createDoc(user, {userId:uid, syncVersion:1, unlockedRewardIds:["fx_glacier_palace"]});
+  const purchase = {eventId:"freya_01",direction:"SPEND",sourceType:"MASCOT_PURCHASE",
+    sourceId:"mascot_frost_queen",coinsDelta:6000,createdAtMillis:Date.now()};
+  await worker.handleSyncCloudWallet(db,uid,{backupVersion:1,events:[purchase]});
+  const undo = () => worker.handleSyncCloudWallet(db,uid,{revertEventIds:[purchase.eventId]});
+  await undo();
+  assert.deepEqual((await undo()).revertedEventIds,[]);
+  const profile = (await db.getDoc(user)).data();
+  assert.equal(profile.sparkCoins,100);
+  assert.deepEqual(profile.unlockedRewardIds,["fx_glacier_palace"]);
+  assert.equal((await db.getDoc(user+"/claimed_rewards/unlock:mascot_frost_queen")).exists,false);
+  assert.equal((await db.getDoc(user+"/currency_events/freya_01")).data().syncStatus,"REVERTED");
+});
+
+test("simultaneous checkout and recovery grant once and converge on a partial refund", async t => {
+  const uid = crypto.randomUUID();
+  const env = {PLAY_PACKAGE_NAME:"com.byrj.potato"};
+  const getToken = async () => "test";
+  let remaining = 3;
+  const {db,user} = fixture(t,uid,() => Response.json({obfuscatedExternalAccountId:uid,
+    purchaseState:0,consumptionState:1,quantity:3,refundableQuantity:remaining}));
+  await db.createDoc(user,{userId:uid,sparkCoins:100});
+  const order = {productId:"pack_bundle_starter",purchaseToken:crypto.randomUUID()};
+  const verify = () => worker.handleVerifyPlayPurchase(env,db,getToken,uid,order);
+  const recover = () => worker.handleReconcilePlayPurchases(env,db,getToken,uid,{purchases:[order]});
+  const [first,second] = await Promise.all([verify(),recover()]);
+  assert.equal(Number(!first.alreadyCredited) + second.newlyCreditedCount,1);
+  assert.equal((await db.getDoc(user)).data().sparkGems,150);
+  remaining = 1;
+  const [updated,retry] = await Promise.all([verify(),recover()]);
+  assert.equal(retry.failedCount,0);
+  assert.equal(updated.totalCoinsForToken,2000);
+  assert.equal(updated.totalGemsForToken,50);
+  const balance = (await db.getDoc(user)).data();
+  assert.equal(balance.sparkCoins,2100);
+  assert.equal(balance.sparkGems,50);
+  const receipt = (await db.getDoc(user+"/receipts/"+first.tokenHash)).data();
+  assert.equal(receipt.refundedQuantity,2);
+  assert.equal(receipt.status,"PARTIALLY_REFUNDED");
+});
+
+test("League rollover atomically pays three winners and places their pending practice by new tier",async t=>{
+  const ids=Array.from({length:3},()=>crypto.randomUUID());
+  const {db}=fixture(t,ids[0]);
+  let now=Date.now()+28*86400000;
+  t.mock.method(Date,"now",()=>now);
+  const opts={simulated:false,size:10,rewards:true,demotion:true};
+  const member=async uid=>(await db.getDoc("users/"+uid+"/potato_league/member")).data();
+  const boards=[];
+  for(const [i,uid] of ids.entries()) {
+    await db.createDoc("users/"+uid,{userId:uid,earnedCoins:0,earnedGems:0});
+    await db.createDoc("device_sessions/"+uid,{authTime:Math.floor(now/1000)-60,deviceHash:uid});
+    const board=await worker.leagueBoard(db,uid,{action:"join",name:"Runner"+i},opts);
+    boards.push(board);
+    await db.runTransaction(tx=>worker.creditSprint(tx,uid,board.week,board.ticket,[400,350,100][i],20,opts));
+  }
+  const group=(await member(ids[0])).group;
+  now=boards[0].ends+30000;
+  for(const [i,uid] of ids.entries()) {
+    const event={createdAtMillis:now,sourceType:"TRAINING_BONUS",direction:"EARN",
+      metadata:{solvedCount:i+1,leagueTicket:boards[i].ticket}};
+    await db.runTransaction(tx=>worker.creditPractice(tx,uid,{},[event],opts));
+  }
+  now+=100000;
+  await worker.settleGroup(db,group,now,opts);
+  await worker.settleGroup(db,group,now,opts);
+  for(const [i,uid] of ids.entries()) {
+    const m=await member(uid);
+    const user=(await db.getDoc("users/"+uid)).data();
+    assert.equal(user.earnedCoins,(3-i)*100);
+    assert.equal(user.earnedGems,(3-i)*5);
+    assert.equal(m.pending,0);
+    assert.equal(m.history.length,1);
+    const next=(await db.getDoc("potato_groups/"+m.group)).data();
+    assert.equal(next.week,boards[i].week+1);
+    assert.equal(next.tier,i===2?0:1);
+    assert.equal(next.rows.length,i===2?1:2);
+    assert.equal(next.rows.find(r=>r.uid===uid).xp,2*(i+1));
+  }
+});
+
+test("Monday sweep handles six full 30-member groups in at most 39 Firestore requests",async t=>{
+  const {db}=fixture(t,crypto.randomUUID());
+  const week=2000, now=((week+1)*7-3)*86400000+300000;
+  const opts={size:30,simulated:false,demotion:true,rewards:true};
+  const entrants=[];
+  for(let i=0;i<6;i++) {
+    const group=crypto.randomUUID();
+    await db.runTransaction(async tx=>{
+      const rows=Array.from({length:30},(_,j)=>{
+        const uid=crypto.randomUUID();
+        entrants.push(uid);
+        tx.create("users/"+uid,{earnedCoins:0,earnedGems:0});
+        tx.create("users/"+uid+"/potato_league/member",{group,week,joined:1,name:"Runner",
+          tier:2,highest:2,history:[],streak:0,pendingWeek:week+1,pending:20});
+        return {uid,key:uid,name:"Runner",xp:500-j,best:10};
+      });
+      tx.create("potato_groups/"+group,{rows,week,tier:2,size:30,due:now-1,demotion:true,rewards:true});
+    });
+  }
+  await db.createDoc("potato_pools/old",{expires:now-1});
+  const before={...db.usage};
+  await worker.sweepGroups(db,opts,now);
+  const requests=db.usage.requests-before.requests;
+  console.log("Synthetic league sweep", {requests,lookups:db.usage.lookups-before.lookups,
+    writes:db.usage.committedWrites-before.committedWrites});
+  assert.ok(requests<=39);
+  assert.equal(db.usage.transactions-before.transactions,6);
+  const members=await db.batchGet(entrants.map(uid=>"users/"+uid+"/potato_league/member"));
+  const groups=await db.batchGet(members.map(doc=>"potato_groups/"+doc.data().group));
+  for(const [i,m] of members.entries()) {
+    const data=m.data(), g=groups[i].data();
+    assert.equal(data.week,week+1);
+    assert.equal(data.pending,0);
+    assert.equal(data.history.length,1);
+    assert.equal(data.tier,i%30<8 ? 3 : i%30>=25 ? 1 : 2);
+    assert.equal(g.tier,data.tier);
+    assert.ok(g.rows.length<=30);
+    assert.equal(g.rows.find(r=>r.uid===entrants[i]).xp,20);
+  }
 });

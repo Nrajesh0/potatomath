@@ -267,6 +267,7 @@ fun SplitDuelGameScreen(
 
     fun handleAnswer(isPlayerOne: Boolean, choice: Int, expectedRoundId: Int) {
         if (stage != SplitDuelStage.PLAYING || expectedRoundId != roundId) return
+        if (format.timerSec > 0 && clock.expired(format.timerSec)) return
         val now = System.nanoTime() / 1_000_000L
         if (isPlayerOne && now < p1LockUntil) return
         if (!isPlayerOne && now < p2LockUntil) return

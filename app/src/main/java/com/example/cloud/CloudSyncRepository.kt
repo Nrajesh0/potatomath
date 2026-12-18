@@ -28,6 +28,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
@@ -152,11 +154,6 @@ internal fun isSameProgressSnapshot(local: UserProfileEntity, cloud: UserCloudBa
 
 internal data class SignInInspection(val version: Long, val conflict: CloudConflictSnapshot?)
 
-internal fun onlyLocalProgressChanged(local: UserProfileEntity, cloud: UserCloudBackup?, uid: String,
-                                      savedVersion: Long, savedRevision: Long): Boolean =
-    uid.isNotBlank() && local.ownerUid == uid && cloud?.userId == uid && savedVersion > 0 &&
-        cloud.syncVersion == savedVersion && savedRevision >= 0 && local.localRevision > savedRevision
-
 // A completed sync establishes a common save on this installation. Never
 // remember an overwrite choice: later changes use the normal verified merge.
 internal data class ConfirmedBackup(
@@ -164,8 +161,30 @@ internal data class ConfirmedBackup(
     val version: Long,
     val revision: Long,
     val time: Long,
-    val generation: String?
+    val generation: String?,
+    val xp: Long = -1L
 ) {
+    private fun matches(local: UserProfileEntity, cloud: UserCloudBackup): Boolean =
+        uid.isNotBlank() && local.ownerUid == uid && cloud.userId == uid &&
+            version > 0 && revision >= 0 && cloud.syncVersion >= version && local.localRevision >= revision
+
+    // Add only a proven server delta to independently earned local XP. Room
+    // replaces the profile and receipt IDs together, even if the next push fails.
+    fun unmergedDuelXp(
+        local: UserProfileEntity, cloud: UserCloudBackup, activeGeneration: String?,
+        receipts: Map<String, Long>, appliedIds: Set<String>
+    ): Int {
+        if (!matches(local, cloud) || generation.isNullOrBlank() || activeGeneration != generation ||
+            local.localRevision <= revision || xp < 0 || local.xp <= xp ||
+            cloud.rivalRewardVersion != cloud.syncVersion || cloud.rivalBaseXp !in 0L..xp ||
+            cloud.xp !in (xp + 1)..100_000_000L) return 0
+        val unseen = receipts.filterKeys { it !in appliedIds }
+        if (unseen.size.toLong() != cloud.syncVersion - version ||
+            unseen.any { (id, amount) -> !id.startsWith("rival_") || amount !in 1L..35L } ||
+            unseen.values.sum() != cloud.xp - xp) return 0
+        return (cloud.xp - xp).toInt()
+    }
+
     fun reconcile(
         inspection: SignInInspection,
         activeGeneration: String?,
@@ -174,17 +193,13 @@ internal data class ConfirmedBackup(
         val conflict = inspection.conflict ?: return inspection
         val local = conflict.localProfile
         val cloud = conflict.cloudBackup
-        val sameSave = uid.isNotBlank() && local.ownerUid == uid && cloud.userId == uid &&
-            version > 0 && revision >= 0 && cloud.syncVersion >= version && local.localRevision >= revision
         // Older installations saved the checkpoint time but no device generation.
         // Migrate only if the current verified login predates the successful sync.
         val continuingSession = !activeGeneration.isNullOrBlank() && when (generation) {
             null -> loginTime > 0 && time >= loginTime
             else -> generation == activeGeneration
         }
-        val localOnly = generation == null &&
-            onlyLocalProgressChanged(local, cloud, uid, version, revision)
-        return if (sameSave && (continuingSession || localOnly)) inspection.copy(conflict = null)
+        return if (matches(local, cloud) && continuingSession) inspection.copy(conflict = null)
         else inspection.copy(conflict = conflict.copy(lastSyncMillis = time))
     }
 }
@@ -236,7 +251,15 @@ class CloudSyncRepository(
             checkpoints?.edit()?.putString("rewardNotice:$uid", value)?.apply()
         }
 
-    private suspend fun recordCheckpoint(uid: String, version: Long, revision: Long) {
+    private fun checkpoint(uid: String): ConfirmedBackup? = checkpoints?.let { saved ->
+        ConfirmedBackup(
+            uid, saved.getLong("cloud:$uid", -1L), saved.getLong("local:$uid", -1L),
+            saved.getLong("time:$uid", 0L), saved.getString("generation:$uid", null),
+            saved.getLong("xp:$uid", -1L)
+        )
+    }
+
+    private suspend fun recordCheckpoint(uid: String, version: Long, revision: Long, xp: Int) {
         val saved = checkpoints ?: return
         val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
         val generation = DeviceSession.cached(uid, login)?.generation.orEmpty()
@@ -244,6 +267,7 @@ class CloudSyncRepository(
         saved.edit().putLong("cloud:$uid", version)
             .putLong("local:$uid", revision)
             .putString("generation:$uid", generation)
+            .putLong("xp:$uid", xp.toLong())
             .putLong("time:$uid", System.currentTimeMillis()).apply()
     }
 
@@ -470,7 +494,7 @@ class CloudSyncRepository(
         val snapshot = cachedSyncSnapshot ?: return false
         val profile = localDao.getProfileOnce() ?: return false
         return snapshot.uid == requireUserId() && profile.ownerUid == snapshot.uid &&
-            snapshot.localRevision == profile.localRevision && localDao.getPendingCurrencyEventsOnce().isEmpty()
+            snapshot.localRevision == profile.localRevision && !localDao.hasPendingCurrencyEvents()
     }
 
     internal suspend fun inspectSignIn(): Result<SignInInspection> = checkCloudBackup().mapCatching { cloud ->
@@ -478,40 +502,39 @@ class CloudSyncRepository(
         val uid = requireUserId()
         check(local.ownerUid == uid)
         check(cloud == null || cloud.userId.isBlank() || cloud.userId == uid)
-        val saved = checkpoints
+        val saved = checkpoint(uid)
         val inspection = inspectProgress(local, cloud, localDao.getPendingCurrencyEventsOnce().isNotEmpty())
         if (inspection.conflict == null || saved == null) return@mapCatching inspection
         val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
         val active = DeviceSession.cached(uid, login)
         requireUserId()
-        ConfirmedBackup(
-            uid, saved.getLong("cloud:$uid", -1L), saved.getLong("local:$uid", -1L),
-            saved.getLong("time:$uid", 0L), saved.getString("generation:$uid", null)
-        ).reconcile(inspection, active?.generation, login)
+        saved.reconcile(inspection, active?.generation, login)
     }.onFailure { if (it is CancellationException) throw it }
 
     suspend fun pushIncrementalBackupIfInSync(forceRefresh: Boolean = false): Result<CloudSyncSummary> {
         val uid = auth.currentUser?.uid
         val baseline = cachedSyncSnapshot?.takeIf { !uid.isNullOrBlank() && it.uid == uid }
-            ?: return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+            // Let the ViewModel recheck ownership and durable history before merging.
+            ?: return Result.failure(CloudSyncVersionConflictException())
         val profile = localDao.getProfileOnce()
-        val pendingEvents = localDao.getPendingCurrencyEventsOnce()
         if (profile != null &&
             profile.ownerUid == uid &&
             baseline.localRevision >= 0L &&
             profile.localRevision == baseline.localRevision &&
-            pendingEvents.isEmpty()
+            !localDao.hasPendingCurrencyEvents()
         ) {
             // A quiet device can still be behind another phone or a server payout.
             val remote = checkCloudBackup().getOrElse { return Result.failure(it) }
                 ?: return Result.failure(IllegalStateException("Cloud backup missing. Check your account before syncing."))
+            if (remote.syncVersion != baseline.cloudSyncVersion || !isSameProgressSnapshot(profile, remote)) {
+                cachedSyncSnapshot = null
+                return Result.failure(CloudSyncVersionConflictException())
+            }
             if (forceRefresh || profile.pendingSpendConflict || remote.pendingSpendConflict ||
-                remote.syncVersion != baseline.cloudSyncVersion ||
                 remote.sparkCoins != profile.sparkCoins.toLong() ||
                 remote.sparkGems != profile.sparkGems.toLong() ||
                 remote.heldCoins != profile.heldCoins.toLong() ||
-                remote.heldGems != profile.heldGems.toLong() ||
-                !isSameProgressSnapshot(profile, remote)) {
+                remote.heldGems != profile.heldGems.toLong()) {
                 cachedSyncSnapshot = null
                 return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH, remote.syncVersion)
             }
@@ -550,6 +573,15 @@ class CloudSyncRepository(
         preloadedBaseline: SubcollectionSyncSnapshot? = null,
         replaceRecords: Boolean = false,
         verifiedRoot: DocumentSnapshot? = null
+    ): Result<CloudSyncSummary> = withContext(Dispatchers.Default) {
+        pushBackupToCloudInternalInBackground(expectedCloudVersion, preloadedBaseline, replaceRecords, verifiedRoot)
+    }
+
+    private suspend fun pushBackupToCloudInternalInBackground(
+        expectedCloudVersion: Long?,
+        preloadedBaseline: SubcollectionSyncSnapshot?,
+        replaceRecords: Boolean,
+        verifiedRoot: DocumentSnapshot?
     ): Result<CloudSyncSummary> {
         var path = "users/unauthenticated"
         return try {
@@ -855,7 +887,7 @@ class CloudSyncRepository(
             // A concurrent edit invalidates the fast path, not the successful
             // backup. Only mark the revision actually committed, never a later edit.
             if (postSyncRevision != null && postSyncRevision >= revisionSnapshot) {
-                recordCheckpoint(uid, committedVersion, revisionSnapshot)
+                recordCheckpoint(uid, committedVersion, revisionSnapshot, profile.xp)
             }
             if (stagedSnapshotId != null) pruneInactiveBackupSnapshot(userDocRef, stagedSnapshotId)
 
@@ -890,6 +922,14 @@ class CloudSyncRepository(
         strategy: CloudRestoreStrategy,
         expectedVersion: Long? = null,
         selectedDevice: UserProfileEntity? = null
+    ): Result<CloudSyncSummary> = withContext(Dispatchers.Default) {
+        syncWithStrategyInBackground(strategy, expectedVersion, selectedDevice)
+    }
+
+    private suspend fun syncWithStrategyInBackground(
+        strategy: CloudRestoreStrategy,
+        expectedVersion: Long?,
+        selectedDevice: UserProfileEntity?
     ): Result<CloudSyncSummary> {
         var path = "users/unauthenticated"
         return try {
@@ -1004,6 +1044,7 @@ class CloudSyncRepository(
 
             val localProfile = requireNotNull(localDao.getProfileOnce())
             check(localProfile.ownerUid == uid)
+            if (selectedDevice != null && localProfile != selectedDevice) throw CloudSyncVersionConflictException()
             val localUnlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
             val localChests = localDao.getAllClaimedChestsOnce().map { it.chestId }.toSet()
             val localQuests = localDao.getAllQuestProgressOnce().associateBy { it.nodeId }
@@ -1024,17 +1065,28 @@ class CloudSyncRepository(
             val baseProfile = when (strategy) {
                 CloudRestoreStrategy.USE_CLOUD -> cloud.toLocalProfile(localProfile, uid)
                 CloudRestoreStrategy.MERGE_BOTH -> if (freshDevice) cloud.toLocalProfile(localProfile, uid)
-                    else mergeProfiles(localProfile, cloud, uid, unconfirmedEvents)
+                    else {
+                        val saved = checkpoint(uid)
+                        val duelXp = if (saved != null && cloud.rivalRewardVersion == cloud.syncVersion &&
+                            cloud.syncVersion > saved.version && localProfile.xp > saved.xp && saved.xp >= 0) {
+                            val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
+                            val receipts = cloudEventsSnap.documents.mapNotNull { doc ->
+                                if (doc.getString("sourceType") != "RIVALS_REWARD" ||
+                                    doc.getString("userId") != uid || doc.getString("syncStatus") != "ACCEPTED" ||
+                                    doc.getString("eventId") != doc.id || doc.getString("direction") != "EARN") null
+                                else doc.id to (doc.getLong("xpAdded") ?: 0L)
+                            }.toMap()
+                            saved.unmergedDuelXp(localProfile, cloud, DeviceSession.cached(uid, login)?.generation,
+                                receipts, localDao.appliedRivalEventIds().toSet())
+                        } else 0
+                        mergeProfiles(localProfile, cloud, uid, unconfirmedEvents, duelXp)
+                    }
                 CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL -> localProfile.copy(ownerUid = uid)
             }
 
-            val removedUnlocks = cloudEvents.asSequence()
-                .filter { it.sourceType == "MASCOT_PURCHASE" || it.sourceType == "REWARD_PURCHASE" }
-                .groupBy { it.sourceId }
-                .filterValues { events -> events.maxBy { it.createdAtMillis }.syncStatus == "REVERTED" }
-                .keys - unconfirmedEvents.filter { it.direction == "SPEND" }.map { it.sourceId }.toSet()
-            val cloudInventory = cloud.unlockedRewardIds.toSet() +
-                (if (com.example.BuildConfig.DEVELOPER_FEATURES) cloud.testerRewardIds else emptyList())
+            val testerItems = if (com.example.BuildConfig.DEVELOPER_FEATURES) cloud.testerRewardIds else emptyList()
+            val removedUnlocks = revokedPurchaseItems(cloudEvents, unconfirmedEvents, testerItems)
+            val cloudInventory = cloud.unlockedRewardIds.toSet() + testerItems
             val mergedUnlockedIds = (if (strategy == CloudRestoreStrategy.USE_CLOUD) {
                 cloudInventory
             } else {
@@ -1176,16 +1228,9 @@ class CloudSyncRepository(
                 mistakeMap[cm.expression] = if (existing == null) incoming else mergeMistake(existing, incoming)
             }
 
-            val mergedCreditedPurchases = if (strategy == CloudRestoreStrategy.USE_CLOUD) {
-                cloudReceipts
-            } else {
-                val map = LinkedHashMap<String, CreditedPurchaseEntity>()
-                localCredited.forEach { map[it.tokenHash] = it }
-                cloudReceipts.forEach { cr ->
-                    map[cr.tokenHash] = cr
-                }
-                map.values.toList()
-            }
+            val mergedCreditedPurchases = restorePlayReceipts(
+                localCredited, cloudReceipts, useCloud = strategy == CloudRestoreStrategy.USE_CLOUD
+            )
 
             val eventsMap = LinkedHashMap<String, CurrencyChangeEventEntity>()
             cloudEvents.forEach { eventsMap[it.eventId] = it }
@@ -1194,7 +1239,10 @@ class CloudSyncRepository(
             }
 
             val claimKeySet = linkedSetOf<ClaimedRewardKeyEntity>()
-            if (strategy != CloudRestoreStrategy.USE_CLOUD) claimKeySet.addAll(localClaimedKeys)
+            if (strategy != CloudRestoreStrategy.USE_CLOUD) {
+                val returnedKeys = removedUnlocks.mapTo(hashSetOf()) { "unlock:$it" }
+                localClaimedKeys.filterTo(claimKeySet) { it.claimKey !in returnedKeys }
+            }
             eventsMap.values.forEach { ev ->
                 if (!ev.claimKey.isNullOrBlank() && (ev.syncStatus == "ACCEPTED" || ev.syncStatus == "PENDING")) {
                     claimKeySet.add(ClaimedRewardKeyEntity(ev.claimKey))
@@ -1285,7 +1333,7 @@ class CloudSyncRepository(
 
             val walletCheck = requireNotNull(preCheckedWallet)
             cachedSyncSnapshot = loadedCloudBaseline
-            recordCheckpoint(uid, cloud.syncVersion, postRestoreRevision)
+            recordCheckpoint(uid, cloud.syncVersion, postRestoreRevision, effectiveMergedProfile.xp)
             Result.success(
                 CloudSyncSummary(
                     syncedAtMillis = System.currentTimeMillis(),
@@ -1325,21 +1373,25 @@ class CloudSyncRepository(
                 auth = auth,
                 expectedUid = accountUid
             )
+            requireUserId()
             requireWalletTotals(map)
-            val reverted = (map["revertedEventIds"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
-            val revokedRewards = (map["revokedRewardIds"] as? List<*>)?.mapNotNull { it as? String }?.toSet().orEmpty()
-            val freezeRefunds = (map["streakFreezeRefundCount"] as? Number)?.toInt() ?: 0
-            val starRefunds = (map["prestigeStarRefundCount"] as? Number)?.toInt() ?: 0
+            val reverted = walletIds(map, "revertedEventIds")
+            check(revertEventIds.containsAll(reverted) && map["overspendConflict"] is Boolean)
+            val revokedRewards = walletIds(map, "revokedRewardIds")
+            val freezeRefunds = walletCount(map, "streakFreezeRefundCount")
+            val starRefunds = walletCount(map, "prestigeStarRefundCount")
+            check(freezeRefunds.toLong() + starRefunds <= reverted.size)
 
-            // A lost reply may mean a previous attempt already removed the items.
-            // Read the authoritative events instead of guessing from an empty retry result.
-            if (reverted.isEmpty() && map["overspendConflict"] == false) {
+            // A retry may acknowledge only part of a selection if another phone
+            // already returned an item. Read the ledger even if a deficit remains.
+            if (reverted.isEmpty() || !reverted.containsAll(revertEventIds)) {
                 cachedSyncSnapshot = null
                 return syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
             }
             localDao.rollbackSpentEventsAtomically(
+                expectedOwnerUid = uid,
                 revertedEventIds = reverted,
-                revokedRewardIds = revokedRewards,
+                revokedRewardIds = purchaseItems(revokedRewards),
                 streakFreezeRefundCount = freezeRefunds,
                 prestigeStarRefundCount = starRefunds,
                 serverSparkCoins = (map["sparkCoins"] as? Number)?.toInt() ?: 0,
@@ -1382,7 +1434,11 @@ class CloudSyncRepository(
         }
     }
 
-    suspend fun reconcilePlayPurchases(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> {
+    suspend fun reconcilePlayPurchases(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> = withContext(Dispatchers.Default) {
+        reconcilePlayPurchasesInBackground(activePlayPurchases)
+    }
+
+    private suspend fun reconcilePlayPurchasesInBackground(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> {
         return try {
             val uid = requireUserId()
             val profileSnapshot = requireNotNull(localDao.getProfileOnce())
@@ -1399,13 +1455,18 @@ class CloudSyncRepository(
             var totalNewlyCredited = 0
             val refundedInResponse = mutableListOf<String>()
             val pendingProducts = mutableListOf<String>()
+            val confirmedPending = mutableSetOf<String>()
             val unsettled = localDao.getAllCreditedPurchasesOnce()
                 .filter { it.purchaseState == "CHECKING" || it.purchaseState == "PENDING" }
                 .sortedByDescending { it.purchaseState == "CHECKING" }.associateBy { it.tokenHash }
 
-            suspend fun callReconcileBatch(batch: List<Pair<String, String>>): Map<String, Any?> {
+            // A permanently pending first page must not hide a consumed order.
+            val recoveryPages = unsettled.keys.chunked(20)
+            suspend fun callReconcileBatch(
+                batch: List<Pair<String, String>>, hashes: List<String> = recoveryPages.firstOrNull().orEmpty()
+            ): Map<String, Any?> {
                 val payload = hashMapOf(
-                    "recoverHashes" to unsettled.keys.take(20),
+                    "recoverHashes" to hashes,
                     "checkedHashes" to checked.toList(),
                     "purchases" to batch.map { (productId, token) ->
                         hashMapOf("productId" to productId, "purchaseToken" to token)
@@ -1423,14 +1484,22 @@ class CloudSyncRepository(
             fun recordBatchResult(batchResp: Map<String, Any?>): Boolean {
                 response = batchResp
                 val before = checked.size
-                checked += (batchResp["checkedHashes"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-                if ((batchResp["failedCount"] as? Number)?.toInt() != 0) incomplete = true
-                val batchCredited = (batchResp["newlyCreditedCount"] as? Number)?.toInt() ?: 0
-                val batchRefunded = (batchResp["refundedTokenHashes"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
-                val batchPending = (batchResp["pendingProductIds"] as? List<*>)?.mapNotNull { it as? String }.orEmpty()
+                val batchChecked = walletIds(batchResp, "checkedHashes")
+                checked += batchChecked
+                if (walletCount(batchResp, "failedCount") != 0) incomplete = true
+                val batchCredited = walletCount(batchResp, "newlyCreditedCount")
+                val batchRefunded = walletIds(batchResp, "refundedTokenHashes")
+                val batchPending = batchResp["pendingProductIds"]
+                check(batchPending is List<*> && batchPending.all { it is String && it.isNotBlank() })
+                check(batchResp["hasMore"] is Boolean && batchChecked.containsAll(batchRefunded))
+                if ("pendingTokenHashes" in batchResp) {
+                    val waiting = walletIds(batchResp, "pendingTokenHashes")
+                    check(waiting.size == batchPending.size && batchChecked.containsAll(waiting))
+                    confirmedPending += waiting
+                }
                 totalNewlyCredited += batchCredited
                 refundedInResponse += batchRefunded
-                pendingProducts += batchPending
+                pendingProducts += batchPending.filterIsInstance<String>()
                 return checked.size > before
             }
 
@@ -1445,23 +1514,35 @@ class CloudSyncRepository(
                 shouldTryPendingDrain = recordBatchResult(callReconcileBatch(emptyList()))
             }
 
-            val recovered = (response["recoveredOrders"] as? List<*>).orEmpty().mapNotNull { entry ->
-                val data = entry as? Map<*, *> ?: return@mapNotNull null
-                val hash = data["tokenHash"] as? String ?: return@mapNotNull null
-                val old = unsettled[hash] ?: return@mapNotNull null
-                if (data["productId"] != old.productId) return@mapNotNull null
+            val recoveredRows = mutableListOf<Any?>()
+            fun readRecoveryPage() {
+                val rows = response["recoveredOrders"]
+                check(rows is List<*>)
+                recoveredRows.addAll(rows)
+            }
+            readRecoveryPage()
+            // Keep receipt-only lookups bounded and leave room for retry within
+            // the Worker's per-minute reconciliation limit.
+            for (page in recoveryPages.drop(1).take((8 - incomingChunks.size - drainRounds).coerceAtLeast(0))) {
+                recordBatchResult(callReconcileBatch(emptyList(), page))
+                readRecoveryPage()
+            }
+            val recovered = recoveredRows.mapNotNull { entry ->
+                val data = entry as? Map<*, *> ?: error("Invalid Google Play receipt.")
+                val hash = data["tokenHash"] as? String ?: error("Missing Google Play receipt.")
+                val old = checkNotNull(unsettled[hash])
+                check(data["productId"] == old.productId && data["refunded"] is Boolean)
                 if (data["refunded"] == true) {
                     refundedInResponse += hash
                     return@mapNotNull null
                 }
-                val coins = (data["coins"] as? Number)?.toInt() ?: return@mapNotNull null
-                val gems = (data["gems"] as? Number)?.toInt() ?: return@mapNotNull null
-                if (coins < 0 || gems < 0 || coins + gems <= 0) return@mapNotNull null
+                val coins = walletCount(data, "coins")
+                val gems = walletCount(data, "gems")
+                check(coins > 0 || gems > 0)
                 old.copy(purchaseState = "VERIFIED", coinsCredited = coins, gemsCredited = gems,
                     verifiedAtMillis = System.currentTimeMillis())
             }
             val distinctRefundedInResponse = refundedInResponse.distinct()
-            val distinctPendingProducts = pendingProducts.distinct()
             val cloudRefunds = db.collection("users").document(uid).collection("receipts")
                 .where(Filter.or(Filter.equalTo("refunded", true), Filter.greaterThan("refundedQuantity", 0L)))
                 .get(Source.SERVER).await().documents
@@ -1499,7 +1580,9 @@ class CloudSyncRepository(
                 val gems = ((doc.getLong("gemsAdded") ?: 0L) - (doc.getLong("gemsRefunded") ?: 0L)).toInt().coerceAtLeast(0)
                 old.copy(coinsCredited = coins, gemsCredited = gems).takeIf { it != old }
             }
-            val newlyCredited = maxOf(totalNewlyCredited, recovered.size)
+            val terminal = recovered.mapTo(mutableSetOf()) { it.tokenHash } + refundedHashes + knownRefunds
+            val outstanding = unresolvedPlayOrders(unsettled.values, terminal, confirmedPending)
+            val newlyCredited = maxOf(totalNewlyCredited, recovered.count { it.tokenHash !in refundedHashes })
             val serverPurchasedCoins = (map["serverPurchasedCoins"] as? Number)?.toInt() ?: profileSnapshot.purchasedCoinsSynced
             val serverPurchasedGems = (map["serverPurchasedGems"] as? Number)?.toInt() ?: profileSnapshot.purchasedGemsSynced
             val purchaseBalanceChanged = ((map["earnedCoins"] as? Number)?.toInt() ?: 0) > profileSnapshot.earnedCoins ||
@@ -1514,6 +1597,7 @@ class CloudSyncRepository(
 
             if (recovered.isNotEmpty() || newlyCredited > 0 || purchaseBalanceChanged || refundedHashes.isNotEmpty() || partialAdjustments.isNotEmpty()) {
                 localDao.reconcileServerWalletAtomically(
+                    expectedOwnerUid = uid,
                     refundedHashes = refundedHashes,
                     partialAdjustments = partialAdjustments,
                     recoveredOrders = recovered,
@@ -1539,10 +1623,9 @@ class CloudSyncRepository(
                 PlayReconcileSummary(
                     checkoutReady = response["checkoutReady"] == true,
                     incomplete = incomplete || response["hasMore"] == true ||
-                        unsettled.any { (hash, row) -> row.purchaseState == "CHECKING" &&
-                            hash !in refundedHashes && recovered.none { it.tokenHash == hash } },
+                        outstanding.requiresVerification,
                     newlyCreditedCount = newlyCredited,
-                    pendingProductIds = distinctPendingProducts,
+                    pendingProductIds = (pendingProducts + outstanding.products).distinct(),
                     refundedTokenHashes = refundedHashes,
                     serverSparkCoins = (map["serverSparkCoins"] as? Number)?.toInt() ?: profileSnapshot.sparkCoins,
                     serverSparkGems = (map["serverSparkGems"] as? Number)?.toInt() ?: profileSnapshot.sparkGems,
@@ -1698,24 +1781,20 @@ class CloudSyncRepository(
                 auth = auth,
                 expectedUid = accountUid
             )
+            val uid = requireUserId()
             requireWalletTotals(map)
-            repository.league?.earned(map["leagueGain"])
-            val accepted = (map["acceptedEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-            val held = (map["heldEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty()
-            requireWalletAcknowledgements(chunk.map { it.eventId }, accepted, held)
+            val (accepted, held, resolved, duplicates) = walletReceipt(chunk.map { it.eventId }, map)
             lastMap = map
-            // Historical corrections are separate from the exact acknowledgements for this chunk.
-            val resolved = (map["resolvedRewardIds"] as? List<*>)?.filterIsInstance<String>().orEmpty().toSet()
-            val duplicates = (map["duplicateEventIds"] as? List<*>)?.filterIsInstance<String>().orEmpty().toSet()
             allResolved.addAll(resolved)
             allDuplicates.addAll(duplicates)
             if (expectedRevision != null) {
                 reconciledCleanly = localDao.reconcileServerWalletAtomically(
+                    expectedOwnerUid = uid,
                     expectedRevision = expectedRevision,
-                    acceptedEventIds = accepted.toSet(),
+                    acceptedEventIds = accepted,
                     resolvedRewardIds = resolved,
                     duplicateEventIds = duplicates,
-                    heldEventIds = held.toSet(),
+                    heldEventIds = held,
                     serverSparkCoins = (map["sparkCoins"] as? Number)?.toInt() ?: 100,
                     serverSparkGems = (map["sparkGems"] as? Number)?.toInt() ?: 0,
                     serverPurchasedCoins = (map["purchasedCoins"] as? Number)?.toInt() ?: 0,
@@ -1730,6 +1809,7 @@ class CloudSyncRepository(
                     hasOverspendConflict = map["overspendConflict"] as? Boolean ?: false
                 ) && reconciledCleanly
             }
+            repository.league?.earned(map["leagueGain"])
         }
 
         return WalletUploadOutcome(
@@ -1966,8 +2046,10 @@ internal fun mergeProfiles(
     local: UserProfileEntity,
     cloud: UserCloudBackup,
     uid: String,
-    pending: List<CurrencyChangeEventEntity>
+    pending: List<CurrencyChangeEventEntity>,
+    unmergedDuelXp: Int = 0
 ): UserProfileEntity {
+    val mergedXp = maxOf(local.xp.toLong() + unmergedDuelXp, cloud.xp).coerceAtMost(100_000_000L).toInt()
     val useCloudChallenge = cloud.dailyChallengeDay > local.dailyChallengeDay ||
         (cloud.dailyChallengeDay == local.dailyChallengeDay && cloud.dailyChallengeBestScore > local.dailyChallengeBestScore)
     val localLessons = local.completedLessonIds.split(",").filter { it.isNotBlank() }.toSet()
@@ -1992,8 +2074,9 @@ internal fun mergeProfiles(
     return local.copy(
         ownerUid = uid,
         displayName = if (cloud.xp > local.xp) cloud.displayName else local.displayName,
-        xp = maxOf(local.xp, cloud.xp.toInt()),
-        level = maxOf(local.level, cloud.level.toInt()),
+        xp = mergedXp,
+        level = maxOf(local.level, cloud.level.toInt(),
+            if (unmergedDuelXp > 0) GameCatalog.calculateLevelFromXp(mergedXp).first else 0),
         sparkCoins = (100 + cloudPurchasedCoins + earnedCoins - spentCoins).coerceAtLeast(0),
         sparkGems = (cloudPurchasedGems + earnedGems - spentGems).coerceAtLeast(0),
         purchasedCoinsSynced = cloudPurchasedCoins,
@@ -2057,6 +2140,75 @@ internal fun mergeProfiles(
     )
 }
 
+
+// Gameplay restore must not discard an unresolved payment on this account.
+// A terminal server receipt supersedes the device entry for the same token.
+internal fun restorePlayReceipts(
+    local: List<CreditedPurchaseEntity>, cloud: List<CreditedPurchaseEntity>, useCloud: Boolean
+): List<CreditedPurchaseEntity> {
+    val rows = local.filter { !useCloud || it.purchaseState in setOf("CHECKING", "PENDING") }
+        .associateByTo(linkedMapOf()) { it.tokenHash }
+    cloud.forEach { rows[it.tokenHash] = it }
+    return rows.values.toList()
+}
+
+internal data class OutstandingPlayOrders(val products: Set<String>, val requiresVerification: Boolean)
+
+internal fun unresolvedPlayOrders(
+    orders: Collection<CreditedPurchaseEntity>, terminal: Set<String>, confirmedPending: Set<String>
+): OutstandingPlayOrders {
+    val waiting = orders.filter { it.tokenHash !in terminal && it.purchaseState in setOf("CHECKING", "PENDING") }
+    return OutstandingPlayOrders(
+        products = waiting.mapTo(mutableSetOf()) { it.productId },
+        requiresVerification = waiting.any { it.purchaseState == "CHECKING" && it.tokenHash !in confirmedPending }
+    )
+}
+
+private fun purchaseItems(ids: Collection<String>): Set<String> =
+    ids.toSet() + ids.flatMap { GameCatalog.giftThemeIdsForMascot(it) }
+
+internal fun revokedPurchaseItems(
+    history: List<CurrencyChangeEventEntity>,
+    pending: List<CurrencyChangeEventEntity>,
+    testerItems: List<String>
+): Set<String> {
+    // Returns change the original receipt in place. A duplicate or held attempt
+    // is never proof of ownership, and device clocks can disagree.
+    val purchases = history.filter { it.direction == "SPEND" &&
+        (it.sourceType == "MASCOT_PURCHASE" || it.sourceType == "REWARD_PURCHASE") }
+    val returned = purchases.filter { it.syncStatus == "REVERTED" }.map { it.sourceId }
+    val active = purchases.filter { it.syncStatus == "ACCEPTED" }.map { it.sourceId } +
+        pending.filter { it.direction == "SPEND" }.map { it.sourceId }
+    return purchaseItems(returned) - purchaseItems(active) - testerItems.toSet()
+}
+
+private fun walletIds(map: Map<String, Any?>, key: String): Set<String> {
+    val raw = map[key]
+    check(raw is List<*> && raw.all { it is String && it.isNotBlank() })
+    return raw.filterIsInstance<String>().toSet().also { check(it.size == raw.size) }
+}
+
+private fun walletCount(map: Map<*, *>, key: String): Int {
+    val n = map[key]
+    check(n is Number && n.toInt() >= 0 && n.toDouble() == n.toInt().toDouble())
+    return n.toInt()
+}
+
+internal data class WalletReceipt(
+    val accepted: Set<String>, val held: Set<String>, val resolved: Set<String>, val duplicates: Set<String>
+)
+
+internal fun walletReceipt(sent: List<String>, map: Map<String, Any?>): WalletReceipt {
+    val accepted = walletIds(map, "acceptedEventIds")
+    val held = walletIds(map, "heldEventIds")
+    requireWalletAcknowledgements(sent, accepted.toList(), held.toList())
+    // Older Workers may omit historical corrections. An explicit malformed
+    // correction must never turn a duplicate into a paid event.
+    val resolved = if ("resolvedRewardIds" in map) walletIds(map, "resolvedRewardIds") else emptySet()
+    val duplicates = if ("duplicateEventIds" in map) walletIds(map, "duplicateEventIds") else emptySet()
+    check(resolved.none { it in held } && duplicates.all { it in accepted || it in resolved })
+    return WalletReceipt(accepted, held, resolved, duplicates)
+}
 
 internal fun requireWalletAcknowledgements(sent: List<String>, accepted: List<String>, held: List<String>) {
     val received = accepted + held

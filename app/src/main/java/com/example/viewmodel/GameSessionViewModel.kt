@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import com.example.data.model.earnedAccuracyPercent
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
@@ -77,7 +78,7 @@ data class GameSessionUiState(
 ) {
     val totalAnswered: Int get() = correctCount + wrongCount
     val accuracyPercent: Int
-        get() = if (totalAnswered == 0) 100 else ((correctCount * 100.0) / totalAnswered).roundToInt()
+        get() = if (totalAnswered == 0) 100 else earnedAccuracyPercent(correctCount, totalAnswered)
 
     val comboMultiplier: Int
         get() = when {
@@ -92,7 +93,8 @@ data class GameSessionUiState(
 
 class GameSessionViewModel(
     private val repository: NumSparkRepository,
-    private val leaderboardRepository: LeaderboardRepository? = null
+    private val leaderboardRepository: LeaderboardRepository? = null,
+    nowMs: () -> Long = { System.nanoTime() / 1_000_000L }
 ) : ViewModel() {
 
     private val generator = MathQuestionGenerator()
@@ -106,7 +108,7 @@ class GameSessionViewModel(
     private var tierBannerJob: Job? = null
     private var feedbackResetJob: Job? = null
     private var challengeFetchJob: Job? = null
-    private val clock = ActiveGameClock()
+    private val clock = ActiveGameClock(nowMs)
     private var sessionNumber = 0L
     val hasStarted: Boolean get() = sessionNumber != 0L
     private var questionShownAtMs = 0L
@@ -413,14 +415,30 @@ class GameSessionViewModel(
         handleAnswerEvaluation(ok)
     }
 
-    private fun handleAnswerEvaluation(isCorrect: Boolean, timedOut: Boolean = false) {
+    private fun finishIfExpired(): Boolean {
         val state = _uiState.value
-        if (state.isFinished) return
+        if (state.mode == GameMode.SURVIVAL || !clock.expired(state.totalDurationSeconds)) return false
+        _uiState.update { it.copy(remainingSeconds = 0, elapsedSeconds = it.totalDurationSeconds) }
+        finishSession()
+        return true
+    }
+
+    private fun survivalLimitMs(tier: Int) = when (tier) {
+        1 -> 9500L
+        2 -> 8000L
+        3 -> 6500L
+        else -> 5200L
+    }
+
+    private fun handleAnswerEvaluation(isCorrect: Boolean) {
+        val state = _uiState.value
+        if (state.isFinished || state.isPaused || finishIfExpired()) return
         val now = System.nanoTime() / 1_000_000L
         val responseMs = (clock.elapsedMs() - questionShownAtMs).coerceAtLeast(150L)
+        val timedOut = state.mode == GameMode.SURVIVAL && responseMs >= survivalLimitMs(state.currentTier)
         val allowReview = state.mode != GameMode.DAILY_CHALLENGE
 
-        if (isCorrect) {
+        if (isCorrect && !timedOut) {
             val wasReview = state.currentQuestion.isReview
             recordServerAnswerIfNeeded(
                 question = state.currentQuestion,
@@ -727,14 +745,9 @@ class GameSessionViewModel(
     private fun startSurvivalQuestionTimer() {
         survivalJob?.cancel()
         val tier = _uiState.value.currentTier
-        val limitMs = when (tier) {
-            1 -> 9500L
-            2 -> 8000L
-            3 -> 6500L
-            else -> 5200L
-        }
+        val limitMs = survivalLimitMs(tier)
+        val start = questionShownAtMs
         survivalJob = viewModelScope.launch {
-            val start = clock.elapsedMs()
             var elapsed = 0L
             while (elapsed < limitMs && !_uiState.value.isFinished) {
                 awaitActiveTime(start + minOf(limitMs, elapsed + 100L))
@@ -743,7 +756,7 @@ class GameSessionViewModel(
                 _uiState.update { it.copy(survivalQuestionProgress = frac) }
             }
             if (!_uiState.value.isFinished) {
-                handleAnswerEvaluation(isCorrect = false, timedOut = true)
+                handleAnswerEvaluation(isCorrect = false)
             }
         }
     }
@@ -819,7 +832,7 @@ class GameSessionViewModel(
                 val waitSec = ((bot.avgSecondsPerQuestion * speedFactor) + jitter).coerceAtLeast(0.75)
                 val waitMs = (waitSec * 1000).toLong()
                 awaitActiveTime(clock.elapsedMs() + waitMs)
-                if (_uiState.value.isFinished) break
+                if (_uiState.value.isFinished || finishIfExpired()) break
 
                 burstStep++
                 val effectiveAcc = (bot.accuracyRate + accAdjust).coerceIn(0.65, 0.99)
@@ -866,6 +879,13 @@ class GameSessionViewModel(
 
     private fun finishSession() {
         if (hasRecordedSession) return
+        // Freeze once. A retry must keep the original elapsed time.
+        if (!_uiState.value.isFinished) {
+            val elapsed = clock.seconds()
+            _uiState.update {
+                it.copy(elapsedSeconds = if (it.mode == GameMode.SURVIVAL) elapsed else elapsed.coerceAtMost(it.totalDurationSeconds))
+            }
+        }
         hasRecordedSession = true
         cancelJobs()
         challengeFetchJob?.cancel()
@@ -883,7 +903,7 @@ class GameSessionViewModel(
                 repository.recordCompletedSession(
                     mode = s.mode,
                     difficulty = s.difficulty,
-                    durationSeconds = s.elapsedSeconds.coerceAtLeast(1),
+                    durationSeconds = if (s.mode == GameMode.BOT_DUEL) s.totalDurationSeconds else s.elapsedSeconds.coerceAtLeast(1),
                     elapsedSeconds = s.elapsedSeconds.coerceAtLeast(1),
                     correctCount = s.correctCount,
                     wrongCount = s.wrongCount,

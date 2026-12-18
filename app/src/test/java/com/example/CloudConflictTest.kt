@@ -1,6 +1,8 @@
 package com.example
 
 import com.example.cloud.AccountRequests
+import com.example.cloud.walletReceipt
+import com.example.cloud.revokedPurchaseItems
 import com.example.cloud.ConfirmedBackup
 import com.example.cloud.mergeProfiles
 import com.example.cloud.DeviceAccess
@@ -20,17 +22,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CloudConflictTest {
-    @Test fun onlyTheSameAccountsUnchangedCloudCanSkipTheOfflineChoice() {
-        val local = UserProfileEntity(ownerUid = "alice", xp = 150, localRevision = 8)
-        val cloud = UserCloudBackup(userId = "alice", xp = 100, syncVersion = 5)
-        fun safe(user: String, version: Long, revision: Long) =
-            com.example.cloud.onlyLocalProgressChanged(local, cloud, user, version, revision)
-        assertTrue(safe("alice", 5, 7))
-        assertFalse(safe("bob", 5, 7))
-        assertFalse(safe("alice", 4, 7))
-        assertFalse(safe("alice", 5, 8))
-        assertFalse(safe("alice", 5, -1))
-        assertFalse(com.example.cloud.onlyLocalProgressChanged(local, cloud.copy(userId = "bob"), "alice", 5, 7))
+    @Test fun onlyTheSameVerifiedSaveCanSkipTheOfflineChoice() {
+        val changed = inspectProgress(phone, remote.copy(syncVersion = 5), false)
+        assertNotNull(changed.conflict)
+        assertNull(backup.reconcile(changed, "device1", 100).conflict)
+        assertNotNull(backup.reconcile(changed, "device2", 100).conflict)
+        assertNotNull(backup.copy(revision = -1).reconcile(changed, "device1", 100).conflict)
+        assertNotNull(backup.copy(uid = "bob").reconcile(changed, "device1", 100).conflict)
     }
 
     private val backup = ConfirmedBackup("alice", version = 5, revision = 7, time = 200, generation = "device1")
@@ -79,6 +77,34 @@ class CloudConflictTest {
         assertNotNull(backup.reconcile(guest, "device1", 100).conflict)
     }
 
+    @Test fun legacyLocalOnlyChangeStillNeedsEvidenceOfTheSameLogin() {
+        val old = backup.copy(generation = null)
+        val localOnly = inspectProgress(phone, remote.copy(syncVersion = 5), false)
+        assertNotNull(localOnly.conflict)
+        assertNull(old.reconcile(localOnly, "device1", 100).conflict)
+        assertNotNull(old.reconcile(localOnly, "other", 201).conflict)
+        assertNotNull(old.reconcile(localOnly, null, 100).conflict)
+    }
+
+    @Test fun overlappingRewardsRequireAnUnbrokenChainOfUnseenServerReceipts() {
+        val common = backup.copy(xp = 6970)
+        val awards = mapOf("rival_first" to 30L, "rival_second" to 10L)
+        val paid = remote.copy(rivalBaseXp = 6970, rivalRewardVersion = 7, syncVersion = 7)
+        fun extra(c: UserCloudBackup = paid, ids: Set<String> = emptySet(), generation: String = "device1") =
+            common.unmergedDuelXp(phone, c, generation, awards, ids)
+        assertEquals(40, extra())
+        assertEquals(7040, mergeProfiles(phone, paid, "alice", emptyList(), extra()).xp)
+        assertEquals(0, extra(ids = awards.keys))
+        assertEquals(0, extra(ids = setOf("rival_first")))
+        assertEquals(0, extra(generation = "other"))
+        assertEquals(0, extra(paid.copy(syncVersion = 8)))
+        assertEquals(0, extra(paid.copy(userId = "bob")))
+        assertEquals(0, extra(paid.copy(xp = 7011)))
+        assertEquals(0, extra(paid.copy(rivalBaseXp = 6980)))
+        assertEquals(0, backup.unmergedDuelXp(phone, paid, "device1", awards, emptySet()))
+        assertEquals(0, common.unmergedDuelXp(phone, paid, "device1", mapOf("rival_x" to 40L), emptySet()))
+    }
+
     @Test fun onlyMatchingServerRewardCanSkipDuelRestorePrompt() {
         val local=UserProfileEntity(ownerUid="a",xp=90)
         val cloud=UserCloudBackup(userId="a",syncVersion=6,xp=125,level=2,rivalBaseXp=90,rivalRewardVersion=6)
@@ -123,6 +149,40 @@ class CloudConflictTest {
         assertThrows(IllegalStateException::class.java) {
             requireWalletAcknowledgements(sent, sent, listOf("two"))
         }
+    }
+
+    @Test fun onlyConfirmedOrPendingPurchasesProtectAMascotAndHerGift() {
+        val freya = "mascot_frost_queen"
+        val gift = "fx_frost_blizzard"
+        val returned = CurrencyChangeEventEntity("old", "SPEND", "MASCOT_PURCHASE",
+            sourceId = freya, syncStatus = "REVERTED", createdAtMillis = 100L)
+        val history = listOf(returned,
+            returned.copy(eventId = "copy", syncStatus = "DUPLICATE_IGNORED", createdAtMillis = 200L),
+            returned.copy(eventId = "held", syncStatus = "HELD", createdAtMillis = 300L))
+        val fresh = returned.copy(eventId = "new", syncStatus = "PENDING", createdAtMillis = 10L)
+        val removed = revokedPurchaseItems(history, emptyList(), emptyList())
+        assertEquals(setOf(freya, gift), removed)
+        assertEquals(setOf(freya), revokedPurchaseItems(history, emptyList(), listOf(gift)))
+        assertTrue(revokedPurchaseItems(history, listOf(fresh), emptyList()).isEmpty())
+        assertTrue(revokedPurchaseItems(history + fresh.copy(syncStatus = "ACCEPTED"), emptyList(), emptyList()).isEmpty())
+        val p = UserProfileEntity(equippedMascotId = freya, equippedThemeId = gift)
+        val result = applyCloudRevocations(p, UserCloudBackup(), history, emptyList(), removed)
+        assertEquals("mascot_pip", result.equippedMascotId)
+        assertEquals("theme_default", result.equippedThemeId)
+    }
+
+    @Test fun historicalCorrectionsMustAgreeWithThisChunk() {
+        val sent = listOf("paid", "waiting")
+        val good = mapOf("acceptedEventIds" to listOf("paid"), "heldEventIds" to listOf("waiting"),
+            "resolvedRewardIds" to listOf("old"), "duplicateEventIds" to listOf("old", "paid"))
+        assertEquals(setOf("old", "paid"), walletReceipt(sent, good).duplicates)
+        for (bad in listOf(
+            good + ("duplicateEventIds" to listOf("foreign")),
+            good + ("resolvedRewardIds" to listOf("old", "waiting")),
+            good + ("duplicateEventIds" to listOf("paid", "paid")),
+            good + ("acceptedEventIds" to listOf("paid", 5)),
+            good + ("resolvedRewardIds" to "old")
+        )) assertThrows(IllegalStateException::class.java) { walletReceipt(sent, bad) }
     }
 
     @Test fun canceledWaitingSyncCannotRaceAnotherAccountOrLeaveQueueLocked() = runBlocking {

@@ -1,0 +1,34 @@
+# 02 · Currency and reward reconciliation
+
+**Ready with limitations for branch review.** Branch `codex/audit-02-wallet` starts at [Batch 1](https://github.com/Nrajesh0/potatomath/tree/b9a8afe). This review covers the Android ledger, Worker wallet, spend returns, refund debt and interactions with XP. All examples use synthetic data. No live accounts, balances, rules or releases changed.
+
+## Findings and changes
+
+| ID | Severity | What can happen | Branch behavior |
+| --- | --- | --- | --- |
+| W1 | P1 | A phone submits Silver, a second phone submits full Gold and a late Bronze arrives. The Worker paid the correct 85 coins but put 75 under review. First-win adjustments for bots shared the same calculation. | Count only the eligible amount above the daily transfer cap and any request above catalog value. Replays leave the wallet unchanged. A fourth Nova Core win worth 20 with 10 of capacity and a request for 103 against a catalog value of 100 credits 10 and holds 13. |
+| W2 | P1 | Returning Freya left Aurora Night in inventory. A later duplicate or held receipt could also hide a return during restore because Android used the newest device timestamp. | Reverse the same bundle that was granted. Reject standalone gift purchases. Restore checks accepted and still-pending purchases and protects explicit developer tester items. Remove stale equipment and preserve separately purchased Glacier Palace. |
+| W3 | P1 | One hundred recent coin spends could leave the return dialog empty for a gem shortage. Even when both currencies were short, 30 recent spends of one kind could crowd out the other. | If the initial 100 results lack an eligible currency, look up eligible purchase categories by equality. Bound permanent unlock reads by catalog size and consumables by reversals plus one. Keep at most 30 options with both currencies represented when available. |
+| W4 | P1 | A wallet request could start with the right local owner and return after a switch. A revision match alone cannot identify an account. | Recheck authentication after the request and compare the expected owner inside the same Room transaction before editing events, purchases, items or balances. Synthetic DAO tests cover both late reconciliation and return replies. No production occurrence established. |
+| W5 | P2 | Parsing could silently discard malformed correction IDs. An incomplete return reply could leave the first returned item on the phone when a retry still had a deficit. | Validate the exact accepted and held partition, reject malformed or contradictory corrections before side effects, and verify return IDs and counts. For empty or partial return acknowledgements, refresh cloud history instead of inferring local refunds. |
+
+W1–W3 have direct failing Worker reproductions. W4–W5 come from source review, with focused Android tests for ownership, restore decisions and receipt validation. The partial-return path still needs a two-device exercise.
+
+## Comparison with shipped systems
+
+- [Brawl Stars explains negative gems after a refund](https://support.supercell.com/brawl-stars/en/articles/why-is-my-gems-diamonds-balance-negative.html). Potato Math keeps spendable balances at zero or above and records refund debt separately. Preserve the distinction between covering a refund, verifying a reward and returning an item. A player should never be asked to return an item just to clear a refund debt.
+- [Microsoft PlayFab inventory operations](https://learn.microsoft.com/en-us/rest/api/playfab/economy/inventory/execute-inventory-operations?view=playfab-rest) support an idempotency ID, concurrency checks and transactional groups of operations. Potato Math uses event IDs for retries, claim keys for repeat awards, and backup versions for stale writes. Returning a bundle should change the claim, inventory, event and balance together. The emulator checks those effects after discarding the first reply.
+- [Firestore transactions](https://firebase.google.com/docs/firestore/manage-data/transactions) apply writes atomically and may rerun on contention. Keep reward mutations inside the transaction and derive the next return list from the original snapshot plus buffered changes. The fallback adds reads only on a full first page with a missing currency. Measure its cost on large histories in Batch 9.
+
+## Coverage and rollout limits
+
+- Existing checks exercise repeat rewards, delayed mistake mastery, transfer limits, partial and full refunds, stale return dialogs, concurrent local earnings, milestone gems and duel XP. Ordinary coin adjustments do not recalculate XP. The [Batch 1 XP checkpoint limitations](01-sync.md) still apply. Store fulfillment and live Play behavior belong to Batch 3.
+- Android shows a reward notice from nonzero held amounts. Existing adjustment totals combine multiple reasons and retain only the most recent explanation. No safe per-event breakdown exists for all earlier adjustments. This patch prevents new false holds in W1. It cannot attribute a particular player's notice or retroactively clear an aggregate. Retain evidence-based recovery for old duplicates and mastery. Consider recording a reason and exact outstanding amount per event in a future migration.
+- No new Room schema, Firestore rules or index definitions. Before rollout, verify the fallback query against deployed index configuration and large histories. Exercise signed upgrades, two phones with clock skew, lost responses during partial returns, tester inventory, account changes and offline play on real devices. Confirm the user experience when all eligible consumables have already been used and only future earnings can cover the deficit.
+- Release the Worker and Android changes together after review. A Worker-only rollout cannot fix local restore behavior. Rolling back code cannot undo committed wallet transactions. Keep event IDs and claims intact, compare synthetic balances against the prior build, and stop rollout if balances diverge or review holds increase.
+
+## GitHub evidence
+
+1. [Reproduction at 8b7c42f](https://github.com/Nrajesh0/potatomath/actions/runs/50048856037) failed the three new Worker tests. The other 92 passed.
+2. [First fixes at b5665d9](https://github.com/Nrajesh0/potatomath/actions/runs/50050607980) passed those three cases. The new bot fixture used “Nova” while Android and the Worker require “Nova Core”. Corrected the fixture without relaxing verification.
+3. [Expanded run at c97363f](https://github.com/Nrajesh0/potatomath/actions/runs/50050889968) passed 98 Worker tests, 12 Firestore rules tests and 16 Worker emulator tests, plus three deployment logic tests. Android debug assembly, unit and Robolectric tests, optimized developer assembly and the cloud model mapping check all passed using synthetic resources. The workflow did not report an Android test count.

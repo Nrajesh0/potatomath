@@ -243,11 +243,14 @@ fun TrueFalseBlitzScreen(
         ) { summary = it }
     }
 
-    fun submitChoice(choseTrue: Boolean?, timedOut: Boolean = false) {
-        if (isFinished || isPaused) return
+    val displayedCard = currentCard
+    val limitMs = (4600L - correctCount * 55L).coerceAtLeast(2200L)
+    fun submitChoice(choseTrue: Boolean?) {
+        if (isFinished || isPaused || displayedCard !== currentCard) return
+        val now = clock.elapsedMs()
+        val timedOut = now - cardShownAtMs >= limitMs
         if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         val ok = !timedOut && choseTrue == currentCard.isActuallyTrue
-        val now = clock.elapsedMs()
         val responseMs = (now - cardShownAtMs).coerceIn(200L, 10_000L)
         attempts.add(OperationAttemptRecord(currentCard.operation, ok, responseMs))
         reactionNonce++
@@ -284,12 +287,11 @@ fun TrueFalseBlitzScreen(
     // Per-card draining reflex bar (pauses cleanly when isPaused == true!)
     LaunchedEffect(currentCard.id, isFinished, isPaused, restartKey) {
         if (isFinished || isPaused) return@LaunchedEffect
-        val limitMs = (4600L - correctCount * 55L).coerceAtLeast(2200L)
         while (barFraction > 0f && !isFinished && !isPaused) {
             delay(40L)
             barFraction = (1f - (clock.elapsedMs() - cardShownAtMs).toFloat() / limitMs).coerceIn(0f, 1f)
         }
-        if (!isFinished && !isPaused && barFraction <= 0f) submitChoice(null, timedOut = true)
+        if (!isFinished && !isPaused && barFraction <= 0f) submitChoice(null)
     }
 
     LaunchedEffect(restartKey, isFinished, isPaused) {
@@ -865,7 +867,7 @@ fun TargetMatrixScreen(
                                         .testTag("matrix_tile_$idx")
                                         .clip(RoundedCornerShape(20.dp))
                                         .clickable(enabled = !wrongFlash && !isPaused && p === puzzle) {
-                                            if (p !== puzzle) return@clickable
+                                            if (p !== puzzle || wrongFlash || isPaused || isFinished || clock.expired(60)) return@clickable
                                             if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                             if (idx in selectedIndices) {
                                                 SoundEffectEngine.playTap()
@@ -1308,8 +1310,9 @@ fun OperatorRushScreen(
                     .padding(bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                val displayedPuzzle = puzzle
                 val pickOp: (OperationType) -> Unit = { chosen ->
-                    if (!isPaused && !isFinished) {
+                    if (!isPaused && !isFinished && displayedPuzzle === puzzle && !clock.expired(60)) {
                         if (hapticsEnabled) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         val ok = chosen == puzzle.answerOp
                         val now = clock.elapsedMs()

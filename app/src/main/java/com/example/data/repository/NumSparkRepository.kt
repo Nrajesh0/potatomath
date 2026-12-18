@@ -34,6 +34,7 @@ import kotlinx.coroutines.flow.map
 import java.util.TimeZone
 import java.util.UUID
 import kotlin.math.pow
+import com.example.data.model.earnedAccuracyPercent
 import kotlin.math.roundToInt
 
 data class OperationAttemptRecord(
@@ -72,7 +73,8 @@ class NumSparkRepository(
         serverSparkCoins: Int,
         serverSparkGems: Int,
         serverPurchasedCoins: Int,
-        serverPurchasedGems: Int
+        serverPurchasedGems: Int,
+        expectedOwnerUid: String? = null
     ): Boolean {
         if (tokenHash.isBlank()) return false
         val safeCoins = coinsForToken.coerceAtLeast(0)
@@ -89,20 +91,21 @@ class NumSparkRepository(
             serverSparkCoins = serverSparkCoins,
             serverSparkGems = serverSparkGems,
             serverPurchasedCoins = serverPurchasedCoins,
-            serverPurchasedGems = serverPurchasedGems
+            serverPurchasedGems = serverPurchasedGems,
+            expectedOwnerUid = expectedOwnerUid
         )
     }
 
-    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean = false) {
+    suspend fun recordPendingPlayPurchase(tokenHash: String, productId: String, checking: Boolean = false, expectedOwnerUid: String? = null) {
         if (tokenHash.isBlank()) return
         ensureInitialized()
-        dao.recordPendingPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId, checking = checking)
+        dao.recordPendingPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId, checking = checking, expectedOwnerUid = expectedOwnerUid)
     }
 
-    suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String): Boolean {
+    suspend fun applyRefundedPlayPurchase(tokenHash: String, productId: String, expectedOwnerUid: String? = null): Boolean {
         if (tokenHash.isBlank()) return false
         ensureInitialized()
-        return dao.applyRefundedPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId)
+        return dao.applyRefundedPlayPurchaseAtomically(tokenHash = tokenHash, productId = productId, expectedOwnerUid = expectedOwnerUid)
     }
 
     suspend fun pendingCurrencyEvents(): List<CurrencyChangeEventEntity> =
@@ -391,13 +394,18 @@ class NumSparkRepository(
     val operationStats: Flow<List<OperationStatEntity>> = dao.observeOperationStats()
     val memoryFacts: Flow<Map<String, MemoryFactEntity>> =
         dao.observeMemoryFacts().map { list -> list.associateBy { it.factKey } }
+    val activeMistakeCount = dao.observeActiveMistakeCount()
+    val instantFactCount = dao.observeInstantFactCount()
     val mistakes: Flow<List<MistakeRecordEntity>> = dao.observeMistakes().map { rows -> rows.filter { it.missCount > 0 } }
 
+    private fun observePeriod(period: Long, type: String) =
+        dao.observeMissions(period, type).map { rows -> rows.filter { it.isActiveObjective() } }
+
     fun observeDailyMissions(): Flow<List<DailyMissionEntity>> =
-        dao.observeMissions(currentEpochDay(), "DAILY")
+        observePeriod(currentEpochDay(), "DAILY")
 
     fun observeWeeklyMissions(): Flow<List<DailyMissionEntity>> =
-        dao.observeMissions(currentEpochWeek(), "WEEKLY")
+        observePeriod(currentEpochWeek(), "WEEKLY")
 
     fun observeHeatmapActivity(days: Int = 35): Flow<Map<Long, Int>> {
         val since = currentEpochDay() - (days - 1)
@@ -408,11 +416,13 @@ class NumSparkRepository(
 
     suspend fun ensureInitialized(): Unit = walletMutation {
         val today = currentEpochDay()
-        GameCatalog.aureliaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)
-        GameCatalog.cinderellaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)
-        GameCatalog.wukongUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)
+        val owned = dao.getAllUnlockedRewardsOnce().mapTo(mutableSetOf()) { it.rewardId }
+        val grants = starterRewards.toMutableSet()
+        GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in owned
+        GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in owned
+        GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in owned
         val saved = dao.getProfileOnce()
-        val existing = saved?.withAvailableEquipment()
+        val existing = saved?.withAvailableEquipment(owned + starterRewards)
         if (existing != null && existing != saved) dao.upsertLocalProfileMutation(existing)
         if (existing == null) {
             dao.upsertLocalProfileMutation(
@@ -528,17 +538,10 @@ class NumSparkRepository(
             }
             val firstSeenFrost = if (existing.frostEventFirstSeenEpochDay <= 0L) today else existing.frostEventFirstSeenEpochDay
 
-            val ownsFreya = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
-            val boughtSkinsBefore = dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID) ||
-                dao.isRewardUnlocked(GameCatalog.FROST_THEME_GLACIER_ID) ||
-                cleanTheme in GameCatalog.frostThemeIds
-
-            val shouldGiftFrostThemes = ownsFreya || boughtSkinsBefore
-            if (shouldGiftFrostThemes) {
-                GameCatalog.frostGiftThemeIds.forEach { giftId ->
-                    dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
-                }
-            }
+            val ownsFreya = GameCatalog.FROST_QUEEN_MASCOT_ID in owned
+            val shouldGiftFrostThemes = ownsFreya || GameCatalog.FROST_THEME_BOREALIS_ID in owned ||
+                GameCatalog.FROST_THEME_GLACIER_ID in owned || cleanTheme in GameCatalog.frostThemeIds
+            if (shouldGiftFrostThemes) grants.addAll(GameCatalog.frostGiftThemeIds)
 
             val nextUpgradeChecked = true
             val nextTourEligible = if (!existing.frostThemeUpgradeChecked) {
@@ -572,14 +575,8 @@ class NumSparkRepository(
                 )
             }
         }
-        dao.insertMissingRewards(listOf(
-            "mascot_pip",
-            "title_spark",
-            "hat_none",
-            "color_default",
-            "fx_none",
-            GameCatalog.DEFAULT_THEME_ID
-        ).map { UnlockedRewardEntity(it) })
+        grants.removeAll(owned)
+        if (grants.isNotEmpty()) dao.insertMissingRewards(grants.map { UnlockedRewardEntity(it) })
         ensureMissions()
     }
 
@@ -639,9 +636,20 @@ class NumSparkRepository(
         return@walletMutation true
     }
 
+    // Only the six current mission IDs can support Worker reward evidence.
+    // Keep legacy rows on disk for backup history, outside active progress.
+    private fun DailyMissionEntity.isActiveObjective(): Boolean = when (periodType) {
+        "DAILY" -> missionKey in setOf("D_${epochDay}_1_solve", "D_${epochDay}_2_accuracy", "D_${epochDay}_3_game")
+        "WEEKLY" -> missionKey in setOf("W_${epochDay}_1_solve", "W_${epochDay}_2_games", "W_${epochDay}_3_quests")
+        else -> false
+    }
+
+    private suspend fun objectives(period: Long, type: String) =
+        dao.getMissionsOnce(period, type).filter { it.isActiveObjective() }
+
     suspend fun ensureMissions() = walletMutation {
         val today = currentEpochDay()
-        val existingDaily = dao.getMissionsOnce(today, "DAILY")
+        val existingDaily = objectives(today, "DAILY")
         if (existingDaily.size < 3) {
             val daily = listOf(
                 DailyMissionEntity(
@@ -678,8 +686,8 @@ class NumSparkRepository(
             dao.upsertDailyMissions(daily.filterNot { item -> existingDaily.any { it.missionKey == item.missionKey } })
         }
 
-        val week = currentEpochWeek()
-        val existingWeekly = dao.getMissionsOnce(week, "WEEKLY")
+        val week = (today + 3L) / 7L
+        val existingWeekly = objectives(week, "WEEKLY")
         if (existingWeekly.size < 3) {
             val weekly = listOf(
                 DailyMissionEntity(
@@ -738,7 +746,7 @@ class NumSparkRepository(
         ensureInitialized()
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
-        val week = currentEpochWeek()
+        val week = (today + 3L) / 7L
         val totalAnswered = correctCount + wrongCount
         if (totalAnswered == 0) {
             val botNameIdle = if (mode == GameMode.BOT_DUEL && botId != null) GameCatalog.getBotById(botId).name else null
@@ -766,7 +774,7 @@ class NumSparkRepository(
                 missedQuestions = missedQuestions
             )
         }
-        val accuracy = ((correctCount.toDouble() / totalAnswered) * 100.0).roundToInt().coerceIn(0, 100)
+        val accuracy = earnedAccuracyPercent(correctCount, totalAnswered)
 
         val effectiveMinutes = (elapsedSeconds.coerceAtLeast(5)) / 60.0
         val qpm = if (correctCount > 0) (correctCount / effectiveMinutes) else 0.0
@@ -1045,18 +1053,10 @@ class NumSparkRepository(
         }
 
         // Streak update with Automatic Streak Freeze Protection!
-        var streakFreezeUsed = false
-        var nextStreakFreezes = profile.streakFreezes
-        val newStreak = when {
-            profile.lastPlayedEpochDay == today -> maxOf(1, profile.currentStreak)
-            profile.lastPlayedEpochDay == today - 1L -> profile.currentStreak + 1
-            profile.lastPlayedEpochDay == today - 2L && profile.currentStreak > 0 && profile.streakFreezes > 0 -> {
-                streakFreezeUsed = true
-                nextStreakFreezes = (profile.streakFreezes - 1).coerceAtLeast(0)
-                profile.currentStreak + 1
-            }
-            else -> 1
-        }
+        val streak = profile.streakAfterPractice(today)
+        val streakFreezeUsed = streak.usedFreeze
+        var nextStreakFreezes = streak.freezes
+        val newStreak = streak.days
         val newBestStreak = maxOf(profile.bestStreak, newStreak)
 
         // Gem faucets (never multiplied by +25% limited mascot perk)
@@ -1069,7 +1069,7 @@ class NumSparkRepository(
             .toMutableSet()
 
         val streakDayClaimKey = "streak_day:$today"
-        if (correctCount > 0 && profile.lastStreakRewardEpochDay != today && claimSingleKey(streakDayClaimKey)) {
+        if (correctCount > 0 && profile.canClaimStreak(today) && claimSingleKey(streakDayClaimKey)) {
             val dayReward = GameCatalog.streakRewardForStreak(newStreak)
             coinsEarned += dayReward.coins
             gemsEarned += dayReward.gems
@@ -1092,7 +1092,7 @@ class NumSparkRepository(
                 if (dayReward.coins > 0) add("+${dayReward.coins}c")
             }
             dailyStreakRewardLabel = "Day ${dayReward.dayInCycle} Streak · ${rewardParts.joinToString(" & ")}"
-        } else if (correctCount > 0 && profile.lastStreakRewardEpochDay != today) {
+        } else if (correctCount > 0 && profile.canClaimStreak(today)) {
             nextStreakRewardDay = today
         }
         if (correctCount > 0) {
@@ -1103,10 +1103,9 @@ class NumSparkRepository(
                     claimSingleKey(milestoneClaimKey)
                 ) {
                     gemsEarned += milestone.gems
-                    if (milestone.bonusFreezes > 0) {
-                        nextStreakFreezes = (nextStreakFreezes + milestone.bonusFreezes)
-                            .coerceAtMost(GameCatalog.STREAK_FREEZE_MAX)
-                    }
+                    val addedFreezes = minOf(milestone.bonusFreezes,
+                        (GameCatalog.STREAK_FREEZE_MAX - nextStreakFreezes).coerceAtLeast(0))
+                    nextStreakFreezes += addedFreezes
                     sessionEvents += CurrencyChangeEventEntity(
                         eventId = "ev_sm_${milestone.streakDays}_${UUID.randomUUID().toString().take(6)}",
                         direction = "EARN",
@@ -1121,7 +1120,7 @@ class NumSparkRepository(
                         syncStatus = "PENDING"
                     )
                     dailyStreakRewardLabel = "${milestone.streakDays}-Day Streak Milestone! +${milestone.gems} Gems" +
-                        if (milestone.bonusFreezes > 0) " & +${milestone.bonusFreezes} Freeze" else ""
+                        if (addedFreezes > 0) " & +$addedFreezes Freeze" else ""
                 }
             }
         }
@@ -1170,7 +1169,7 @@ class NumSparkRepository(
                 earnedGems = profile.earnedGems + gemsEarned.coerceAtLeast(0),
                 currentStreak = newStreak,
                 bestStreak = newBestStreak,
-                lastPlayedEpochDay = today,
+                lastPlayedEpochDay = streak.day,
                 botElo = newElo,
                 totalSolved = profile.totalSolved + totalAnswered,
                 totalCorrect = profile.totalCorrect + correctCount,
@@ -1259,7 +1258,7 @@ class NumSparkRepository(
             mode == GameMode.ARCADE_OPERATOR
 
         // Update Daily Missions
-        val dailyList = dao.getMissionsOnce(today, "DAILY")
+        val dailyList = objectives(today, "DAILY")
         val updatedDaily = dailyList.map { m ->
             when (m.missionType) {
                 "SOLVE_COUNT" -> m.copy(currentCount = (m.currentCount + correctCount).coerceAtMost(m.targetCount))
@@ -1271,7 +1270,7 @@ class NumSparkRepository(
         if (updatedDaily.isNotEmpty()) dao.upsertDailyMissions(updatedDaily)
 
         // Update Weekly Missions
-        val weeklyList = dao.getMissionsOnce(week, "WEEKLY")
+        val weeklyList = objectives(week, "WEEKLY")
         val updatedWeekly = weeklyList.map { m ->
             when (m.missionType) {
                 "WEEKLY_SOLVE" -> m.copy(currentCount = (m.currentCount + correctCount).coerceAtMost(m.targetCount))
@@ -1303,6 +1302,8 @@ class NumSparkRepository(
             gemsEarned = gemsEarned,
             dailyStreakRewardLabel = dailyStreakRewardLabel,
             leveledUp = leveledUp,
+            levelCoins = lvCoins,
+            levelGems = lvGems,
             newLevel = newLevel,
             isNewPersonalBest = isNewBest,
             questNodeId = questNodeId,
@@ -1328,23 +1329,16 @@ class NumSparkRepository(
     suspend fun claimDailyStreakReward(): String? = walletMutation {
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
-        if (profile.lastStreakRewardEpochDay == today) return@walletMutation null
+        if (!profile.canClaimStreak(today)) return@walletMutation null
         val streakClaimKey = "streak_day:$today"
         if (!claimSingleKey(streakClaimKey)) {
             dao.upsertLocalProfileMutation(profile.copy(lastStreakRewardEpochDay = today))
             return@walletMutation null
         }
 
-        var nextStreakFreezes = profile.streakFreezes
-        val newStreak = when {
-            profile.lastPlayedEpochDay == today -> maxOf(1, profile.currentStreak)
-            profile.lastPlayedEpochDay == today - 1L -> profile.currentStreak + 1
-            profile.lastPlayedEpochDay == today - 2L && profile.currentStreak > 0 && profile.streakFreezes > 0 -> {
-                nextStreakFreezes = (profile.streakFreezes - 1).coerceAtLeast(0)
-                profile.currentStreak + 1
-            }
-            else -> 1
-        }
+        val streak = profile.streakAfterPractice(today)
+        var nextStreakFreezes = streak.freezes
+        val newStreak = streak.days
         val newBestStreak = maxOf(profile.bestStreak, newStreak)
         val dayReward = GameCatalog.streakRewardForStreak(newStreak)
         val coinsEarned = dayReward.coins
@@ -1399,7 +1393,7 @@ class NumSparkRepository(
             profile.copy(
                 currentStreak = newStreak,
                 bestStreak = newBestStreak,
-                lastPlayedEpochDay = today,
+                lastPlayedEpochDay = streak.day,
                 lastStreakRewardEpochDay = today,
                 claimedStreakMilestones = claimedMilestonesSet.sorted().joinToString(","),
                 sparkCoins = profile.sparkCoins + coinsEarned,
@@ -1426,8 +1420,8 @@ class NumSparkRepository(
             "WEEKLY" -> currentEpochWeek()
             else -> return@walletMutation false to 0
         }
-        if (mission.epochDay != activePeriod) return@walletMutation false to 0
-        val latest = dao.getMissionsOnce(mission.epochDay, mission.periodType)
+        if (mission.epochDay != activePeriod || !mission.isActiveObjective()) return@walletMutation false to 0
+        val latest = objectives(mission.epochDay, mission.periodType)
             .firstOrNull { it.missionKey == mission.missionKey }
             ?: return@walletMutation false to 0
         if (latest.claimed || latest.currentCount < latest.targetCount) return@walletMutation false to 0
@@ -1458,7 +1452,7 @@ class NumSparkRepository(
         var nextWeeklyGemKey = profile.weeklyGemBonusWeekKey
         if (latest.periodType == "WEEKLY") {
             val weekKey = latest.epochDay.toString()
-            val allWeekly = dao.getMissionsOnce(latest.epochDay, "WEEKLY")
+            val allWeekly = objectives(latest.epochDay, "WEEKLY")
             val weeklyClaimKey = "weekly_all_missions:$weekKey"
             if (allWeekly.size >= 3 &&
                 allWeekly.all { it.claimed } &&
@@ -1941,7 +1935,7 @@ class NumSparkRepository(
         if (rewardCoins != chest.coins || rewardXp != chest.xp) return@walletMutation false
         val p = dao.getProfileOnce() ?: return@walletMutation false
         val steps = if (p.dailyWorkoutEpochDay == today) Integer.bitCount(p.dailyWorkoutStepsMask and 7) else 0
-        val completed = dao.getMissionsOnce(today, "DAILY").count { it.currentCount >= it.targetCount }
+        val completed = objectives(today, "DAILY").count { it.currentCount >= it.targetCount }
         if (maxOf(steps, completed) < chest.requiredSteps) return@walletMutation false
         val chestId = "daily_milestone_${today}_$tier"
         if (!claimSingleKey("daily_milestone:$today:$tier")) return@walletMutation false
@@ -2261,10 +2255,12 @@ class NumSparkRepository(
     suspend fun grantTrainingBonus(
         coins: Int,
         xp: Int,
-        solvedCount: Int = 0,
+        solvedCount: Int,
         workoutStepBit: Int = 1,
         masteredExpression: String? = null
     ): Boolean = walletMutation {
+        val grantedCoins = GameCatalog.trainingCoins(coins, solvedCount, warmup = workoutStepBit == 3)
+        if (grantedCoins == 0) return@walletMutation false
         ensureInitialized()
         val today = currentEpochDay()
         val warmupKey = if (workoutStepBit == 3) "training_warmup:$today" else null
@@ -2274,36 +2270,29 @@ class NumSparkRepository(
         val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
         val (lvCoins, lvGems) = grantLevelUpRewards(p.level, newLv, today)
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
-        var nextStreakFreezes = p.streakFreezes
-        val newStreak = when {
-            p.lastPlayedEpochDay == today -> maxOf(1, p.currentStreak)
-            p.lastPlayedEpochDay == today - 1L -> p.currentStreak + 1
-            p.lastPlayedEpochDay == today - 2L && p.currentStreak > 0 && p.streakFreezes > 0 -> {
-                nextStreakFreezes = (p.streakFreezes - 1).coerceAtLeast(0)
-                p.currentStreak + 1
-            }
-            else -> 1
-        }
+        val streak = p.streakAfterPractice(today)
+        val nextStreakFreezes = streak.freezes
+        val newStreak = streak.days
         recordCurrencyEvent(
             "EARN", if (masteredExpression == null) "TRAINING_BONUS" else "MISTAKE_MASTERY",
             sourceId = masteredExpression.orEmpty(),
             claimKey = masteredExpression?.let { "mastery:$it" } ?: warmupKey,
-            coinsDelta = coins, epochDay = today,
+            coinsDelta = grantedCoins, epochDay = today,
             metadataJson = buildMetadataJson("leagueTicket" to league?.ticket(), "solvedCount" to solvedCount, "workoutStepBit" to workoutStepBit)
         )
         dao.upsertLocalProfileMutation(
             p.copy(
                 xp = newXp,
                 level = newLv,
-                sparkCoins = p.sparkCoins + coins.coerceAtLeast(0) + lvCoins,
-                earnedCoins = p.earnedCoins + coins.coerceAtLeast(0) + lvCoins,
+                sparkCoins = p.sparkCoins + grantedCoins + lvCoins,
+                earnedCoins = p.earnedCoins + grantedCoins + lvCoins,
                 sparkGems = p.sparkGems + lvGems,
                 earnedGems = p.earnedGems + lvGems,
                 totalSolved = p.totalSolved + solvedCount.coerceAtLeast(0),
                 totalCorrect = p.totalCorrect + solvedCount.coerceAtLeast(0),
                 currentStreak = newStreak,
                 bestStreak = maxOf(p.bestStreak, newStreak),
-                lastPlayedEpochDay = today,
+                lastPlayedEpochDay = streak.day,
                 streakFreezes = nextStreakFreezes,
                 mascotBondXp = (p.mascotBondXp + (xp / 8).coerceIn(2, 25)).coerceAtMost(9999),
                 dailyWorkoutEpochDay = today,
@@ -2321,7 +2310,7 @@ class NumSparkRepository(
     ): Pair<Int, Int> {
         var coins = 0
         var gems = 0
-        for (lv in (oldLevel + 1)..newLevel) {
+        for (lv in (oldLevel + 1)..minOf(newLevel, GameCatalog.MAX_REWARDED_LEVEL)) {
             val lvlClaimKey = "level_up:$lv"
             if (claimSingleKey(lvlClaimKey)) {
                 val claimMilestoneGems = if (lv % 5 == 0) claimSingleKey("level_gem:$lv") else false

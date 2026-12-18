@@ -51,4 +51,12 @@ class DrillTimingAndRangesTest {
         assertTrue(answers.any { it > 10000 })
         assertTrue(answers.all { it in 97 * 97..150 * 150 })
     }
+
+    @Test fun divisionIncludesOneWhenSelected() {
+        val config = CustomDrillConfig(operations = setOf(OperationType.DIV),
+            minA = 1, maxA = 2, minB = 1, maxB = 2)
+        val rng = Random(91)
+        val expressions = List(80) { CustomDrillGenerator.generateQuestion(config, rng).expression }
+        assertEquals(setOf("1 ÷ 1", "2 ÷ 1", "2 ÷ 2", "4 ÷ 2"), expressions.toSet())
+    }
 }

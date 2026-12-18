@@ -18,6 +18,8 @@ import com.example.data.local.UnlockedRewardEntity
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.Difficulty
 import com.example.data.model.GameCatalog
+import com.example.data.model.MemoryCatalog
+import com.example.data.model.MemoryDeckType
 import com.example.data.model.GameMode
 import com.example.data.model.OperationType
 import com.example.data.model.QuestCampaignCatalog
@@ -74,6 +76,167 @@ class NumSparkRepositoryTest {
     // -------------------------------------------------------------------------
 
     @Test
+    fun repeatInitializationAvoidsRedundantRewardWrites() = runBlocking {
+        repo.ensureInitialized()
+        dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.FROST_QUEEN_MASCOT_ID))
+        repo.ensureInitialized()
+        val expected = dao.getAllUnlockedRewardsOnce()
+        assertTrue(expected.map { it.rewardId }.containsAll(GameCatalog.frostGiftThemeIds))
+        dao.rewardInsertAttempts = 0
+        repeat(5) { repo.ensureInitialized() }
+        assertEquals(expected, dao.getAllUnlockedRewardsOnce())
+        assertEquals(0, dao.rewardInsertAttempts)
+    }
+
+    @Test
+    fun initializationReadsOwnershipOnceWithoutIndividualRewardQueries() = runBlocking {
+        repo.ensureInitialized()
+        dao.rewardQueries = 0
+        repo.ensureInitialized()
+        assertEquals(1, dao.rewardQueries)
+    }
+
+    @Test
+    fun trainingRejectsMissingOrExcessiveEvidenceAndCapsWarmup() = runBlocking {
+        repo.ensureInitialized()
+        val before = dao.currentProfile()
+        assertFalse(repo.grantTrainingBonus(10, 50, 0))
+        assertFalse(repo.grantTrainingBonus(10, 50, 601))
+        assertEquals(before, dao.currentProfile())
+        assertEquals(220, GameCatalog.trainingCoins(1200, 600, false))
+        assertEquals(81, GameCatalog.trainingCoins(900, 1, true))
+        assertEquals(50, GameCatalog.trainingCoins(900, 1, false))
+    }
+
+    @Test
+    fun levelBannerUsesActualRewardsAcrossMultipleLevelsAndStopsAtWorkerLimit() = runBlocking {
+        repo.ensureInitialized()
+        suspend fun run() = repo.recordCompletedSession(
+            GameMode.SPEED_DRILL, Difficulty.EXPERT, 120, 120, 70, 0, 2000, 70, 4, emptyList()
+        )
+        val result = run()
+        assertTrue(result.newLevel >= 5)
+        assertEquals((result.newLevel - 1) * 50, result.levelCoins)
+        assertEquals(10, result.levelGems)
+        val xp = (1..1000).sumOf { GameCatalog.xpForLevel(it) } - 1
+        dao.upsertProfile(dao.currentProfile().copy(xp = xp, level = 1000))
+        val high = run()
+        assertEquals(1001, high.newLevel)
+        assertEquals(0, high.levelCoins)
+        assertTrue(repo.pendingCurrencyEvents().none { it.sourceType == "LEVEL_UP" && it.sourceId == "1001" })
+    }
+
+    @Test
+    fun fullFreezeInventoryDoesNotAdvertiseAnotherFreeze() = runBlocking {
+        repo.ensureInitialized()
+        dao.upsertProfile(dao.currentProfile().copy(currentStreak = 29, bestStreak = 29,
+            lastPlayedEpochDay = repo.currentEpochDay() - 1, claimedStreakMilestones = "14",
+            streakFreezes = GameCatalog.STREAK_FREEZE_MAX))
+        val result = repo.recordCompletedSession(GameMode.SPEED_DRILL, Difficulty.EASY, 60, 60, 1, 0, 10, 1, 1, emptyList())
+        assertFalse(result.dailyStreakRewardLabel.orEmpty().contains("Freeze"))
+        assertEquals(GameCatalog.STREAK_FREEZE_MAX, dao.currentProfile().streakFreezes)
+        assertEquals(45, result.gemsEarned)
+    }
+
+    @Test
+    fun allActiveChaptersCanReachTheirChestAndNextChapter() {
+        val stars = mutableMapOf<String, Int>()
+        for (chest in GameCatalog.activeChapterChests.sortedBy { it.chapter }) {
+            val stages = GameCatalog.activeQuestNodes.filter { it.chapter == chest.chapter }
+            assertTrue(stages.isNotEmpty())
+            for (node in stages) {
+                assertTrue(node.id, QuestCampaignCatalog.isNodeUnlocked(node, stars))
+                stars[node.id] = 3
+            }
+            assertTrue(QuestCampaignCatalog.starsEarnedInChapter(chest.chapter, stars) >= chest.requiredStars)
+        }
+        assertEquals(GameCatalog.activeQuestNodes.size, stars.size)
+    }
+
+    @Test
+    fun longTablePracticeKeepsXpAndMatchesWorkerCoinLimit() = runBlocking {
+        repo.ensureInitialized()
+        val count = MemoryCatalog.buildCustomTablesDrillQueue(
+            MemoryCatalog.allTableBases.toSet(), emptyMap(), count = 0, includeTrivialEnds = true
+        ).size
+        assertEquals(240, count)
+        val before = dao.currentProfile()
+        repo.grantTrainingBonus(count * 3, count * 4 + 12, count, 2)
+        val after = dao.currentProfile()
+        val events = repo.pendingCurrencyEvents()
+        assertEquals(220, events.single { it.sourceType == "TRAINING_BONUS" }.coinsDelta)
+        assertEquals(before.sparkCoins + 220 + events.filter { it.sourceType == "LEVEL_UP" }.sumOf { it.coinsDelta }, after.sparkCoins)
+        assertEquals(before.xp + 972, after.xp)
+        assertEquals(before.totalCorrect + count, after.totalCorrect)
+    }
+
+    @Test
+    fun allFractionCardsRoundToNearestHundredthAndHaveUniqueOptions() {
+        for (fact in MemoryCatalog.fractionsFacts) {
+            val (a, b) = fact.gridLabel.split("/").map { it.toInt() }
+            val hundredths = (10000 * a + b / 2) / b
+            assertEquals(fact.gridLabel, hundredths / 100.0, fact.answerDisplay.removeSuffix("%").toDouble(), 0.00001)
+            assertEquals(4, (fact.distractors + fact.answerDisplay).toSet().size)
+        }
+    }
+
+    @Test
+    fun dueFactsBeatFreshMissesAndRecentlyPracticedFacts() {
+        val now = 1000000L
+        val (a, b, c) = MemoryCatalog.squaresFacts
+        val missed = MemoryFactEntity(a.key, a.deck.id, attempts = 1, nextReviewAtMillis = now + 60000)
+        val overdue = missed.copy(factKey = b.key, correct = 1, streak = 1, nextReviewAtMillis = now - 10)
+        val oldest = overdue.copy(factKey = c.key, nextReviewAtMillis = now - 10000)
+        val records = listOf(missed, overdue, oldest).associateBy { it.factKey }
+        fun next(time: Long) = MemoryCatalog.buildDrillQueue(MemoryDeckType.SQUARES, records, 1, time).single().key
+        assertEquals(c.key, next(now))
+        assertEquals(a.key, next(now + 60000))
+    }
+
+    @Test
+    fun warmupIncludesOverdueTablesBeyondFirstThirty() {
+        val fact = MemoryCatalog.factsForTable(25, false).last()
+        val record = MemoryFactEntity(fact.key, fact.deck.id, attempts = 1, nextReviewAtMillis = 100)
+        val queue = MemoryCatalog.buildDrillQueue(null, mapOf(fact.key to record), 24, 101)
+        assertTrue(fact in queue)
+        assertTrue(queue.all { it.numericAnswer != null })
+    }
+
+    @Test
+    fun westboundCalendarChangeDoesNotResetOrDoublePayStreak() = runBlocking {
+        repo.ensureInitialized()
+        val tomorrow = repo.currentEpochDay() + 1
+        dao.upsertProfile(dao.currentProfile().copy(currentStreak = 9, bestStreak = 9,
+            lastPlayedEpochDay = tomorrow, lastStreakRewardEpochDay = tomorrow, streakFreezes = 1))
+        repo.grantTrainingBonus(10, 5, 1, 2)
+        assertEquals(9, dao.currentProfile().currentStreak)
+        assertEquals(tomorrow, dao.currentProfile().lastPlayedEpochDay)
+        assertEquals(null, repo.claimDailyStreakReward())
+        repo.recordCompletedSession(GameMode.SPEED_DRILL, Difficulty.EASY, 60, 60, 1, 0, 10, 1, 1, emptyList())
+        assertEquals(9, dao.currentProfile().currentStreak)
+        assertEquals(tomorrow, dao.currentProfile().lastPlayedEpochDay)
+        assertEquals(1, dao.currentProfile().streakFreezes)
+        assertTrue(repo.pendingCurrencyEvents().none { it.sourceType == "STREAK_DAY" })
+    }
+
+    @Test
+    fun legacyMissionCannotDisplaceRequiredWeeklyObjective() = runBlocking {
+        repo.ensureInitialized()
+        val weekly = repo.observeWeeklyMissions().first()
+        val legacy = weekly.last().copy(missionKey = "obsolete", currentCount = 0)
+        dao.clearAllDailyMissions()
+        dao.upsertDailyMissions(weekly.take(2) + legacy)
+        repo.ensureMissions()
+        val current = repo.observeWeeklyMissions().first()
+        assertEquals(weekly.map { it.missionKey }.toSet(), current.map { it.missionKey }.toSet())
+        for (row in current) {
+            dao.upsertDailyMission(row.copy(currentCount = row.targetCount))
+            assertTrue(repo.claimMission(row))
+        }
+        assertEquals(1, repo.pendingCurrencyEvents().count { it.sourceType == "WEEKLY_ALL_MISSIONS_GEM" })
+    }
+
+    @Test
     fun partialStudyAndDeletionTriggerBackupAndHideRemovedMistakes() = runBlocking {
         repo.ensureInitialized()
         val start = dao.getProfileOnce()!!.localRevision
@@ -101,6 +264,23 @@ class NumSparkRepositoryTest {
         assertEquals(3, repo.observeWeeklyMissions().first().size)
         assertTrue(daily in repo.observeDailyMissions().first())
         assertTrue(weekly in repo.observeWeeklyMissions().first())
+    }
+
+    @Test
+    fun accuracyBoundariesUseExactRatiosForMissionsAndTiedDuels() = runBlocking {
+        suspend fun duel(correct: Int, wrong: Int) = repo.recordCompletedSession(
+            GameMode.BOT_DUEL, Difficulty.EASY, 60, 60, correct, wrong, 200, 3, 1, emptyList(),
+            botId = GameCatalog.bots.first().id, botScore = 200
+        )
+        suspend fun progress() = repo.observeDailyMissions().first().single { it.missionType == "HIGH_ACCURACY" }.currentCount
+        assertEquals(87, duel(7, 1).accuracyPercent)
+        assertEquals(0, progress())
+        assertEquals(88, duel(22, 3).accuracyPercent)
+        assertEquals(1, progress())
+        val below = duel(26, 3)
+        assertEquals(89, below.accuracyPercent)
+        assertFalse(below.wonBotMatch)
+        assertTrue(duel(9, 1).wonBotMatch)
     }
 
     @Test
@@ -1200,7 +1380,7 @@ class NumSparkRepositoryTest {
         )
 
         // Earn training bonus and spend coins on Streak Freeze
-        repo.grantTrainingBonus(coins = 700, xp = 50)
+        repeat(4) { repo.grantTrainingBonus(coins = 175, xp = if (it < 2) 13 else 12, solvedCount = 70) }
         assertTrue(repo.buyStreakFreeze().first)
         val afterSpend = dao.currentProfile()
         assertEquals(GameCatalog.STREAK_FREEZE_COST, afterSpend.spentCoins)
@@ -1275,7 +1455,7 @@ class NumSparkRepositoryTest {
     @Test
     fun currencyEventLedger_recordsEventsAndPreventsDoubleClaims() = runBlocking {
         repo.ensureInitialized()
-        repo.grantTrainingBonus(coins = 700, xp = 50)
+        repeat(4) { repo.grantTrainingBonus(coins = 175, xp = if (it < 2) 13 else 12, solvedCount = 70) }
         assertTrue(repo.buyStreakFreeze().first)
 
         val chest = GameCatalog.activeChapterChests.first()
@@ -1287,7 +1467,7 @@ class NumSparkRepositoryTest {
         assertFalse("Duplicate chest claim must be rejected", repo.claimChapterChest(chest))
 
         val events = repo.pendingCurrencyEvents()
-        assertTrue(events.any { it.direction == "EARN" && it.coinsDelta == 700 })
+        assertEquals(700, events.filter { it.sourceType == "TRAINING_BONUS" }.sumOf { it.coinsDelta })
         assertTrue(events.any { it.direction == "SPEND" && it.sourceType == "STREAK_FREEZE_BUY" && it.coinsDelta == GameCatalog.STREAK_FREEZE_COST })
         assertEquals(1, events.count { it.sourceType == "CHAPTER_CHEST" && it.sourceId == chest.chestId })
         assertEquals(events.size, events.map { it.eventId }.toSet().size)
@@ -1375,12 +1555,12 @@ class NumSparkRepositoryTest {
     @Test
     fun reconcileServerWallet_preservesConcurrentLocalPendingEvents() = runBlocking {
         repo.ensureInitialized()
-        repo.grantTrainingBonus(coins = 100, xp = 10)
+        repo.grantTrainingBonus(coins = 100, xp = 10, solvedCount = 50)
         val initialEventIds = repo.pendingCurrencyEvents().map { it.eventId }.toSet()
         val oldRevision = dao.currentProfile().localRevision
 
         // Concurrent gameplay occurs while network sync request is in flight
-        repo.grantTrainingBonus(coins = 50, xp = 10)
+        repo.grantTrainingBonus(coins = 50, xp = 10, solvedCount = 25)
         val concurrentEvent = repo.pendingCurrencyEvents().first { it.eventId !in initialEventIds }
 
         val revisionMatched = repo.reconcileServerWallet(
@@ -1440,10 +1620,30 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun lateWalletRepliesCannotChangeTheNextAccount() = runBlocking {
+        repo.ensureInitialized()
+        val before = dao.currentProfile().copy(ownerUid = "bob", sparkCoins = 425)
+        dao.upsertProfile(before)
+        dao.insertUnlockedReward(UnlockedRewardEntity("hat_red"))
+        val undo = runCatching {
+            dao.rollbackSpentEventsAtomically(emptySet(), setOf("hat_red"), 0, 0,
+                100, 0, 0, 0, 0, 0, 0, 0, expectedOwnerUid = "alice")
+        }
+        assertTrue(undo.exceptionOrNull() is IllegalStateException)
+        val sync = runCatching {
+            dao.reconcileServerWalletAtomically(before.localRevision, emptySet(), emptySet(),
+                100, 0, 0, 0, 0, 0, 0, 0, 0, 0, "", false, expectedOwnerUid = "alice")
+        }
+        assertTrue(sync.exceptionOrNull() is IllegalStateException)
+        assertEquals(before, dao.currentProfile())
+        assertTrue(dao.isRewardUnlocked("hat_red"))
+    }
+
+    @Test
     fun resetLocalForAccountSwitch_clearsPreviousUsersRecords() = runBlocking {
         repo.ensureInitialized()
         dao.upsertProfile(dao.currentProfile().copy(ownerUid = "uid_alice"))
-        repo.grantTrainingBonus(coins = 500, xp = 120)
+        repo.grantTrainingBonus(coins = 200, xp = 120, solvedCount = 100)
         dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
         dao.upsertMistake(
             MistakeRecordEntity(
@@ -1723,7 +1923,7 @@ class NumSparkRepositoryTest {
             xpJustBelowNext++
         }
         dao.upsertProfile(afterChest.copy(xp = xpJustBelowNext, sparkCoins = 0))
-        repo.grantTrainingBonus(coins = 10, xp = 1)
+        repo.grantTrainingBonus(coins = 10, xp = 1, solvedCount = 1)
         assertEquals(nextLevel, dao.currentProfile().level)
         assertEquals(10 + 50, dao.currentProfile().sparkCoins)
 
@@ -1804,6 +2004,22 @@ private class FakeNumSparkDao : NumSparkDao {
 
     fun currentProfile(): UserProfileEntity = profileFlow.value ?: UserProfileEntity()
 
+    override suspend fun hasProgressRecords(privateGuest: String) =
+        sessionsFlow.value.isNotEmpty() || mistakesFlow.value.isNotEmpty() ||
+            getAllCreditedPurchasesOnce().isNotEmpty() || getAllCurrencyEventsOnce().isNotEmpty() ||
+            getAllClaimedRewardKeysOnce().any { it.claimKey != privateGuest } ||
+            missionsFlow.value.values.any { it.claimed || it.currentCount > 0 } ||
+            opStatsFlow.value.isNotEmpty() || memoryFactsFlow.value.isNotEmpty() ||
+            questFlow.value.isNotEmpty() || chestsFlow.value.isNotEmpty() ||
+            rewardsFlow.value.keys.any { it !in setOf("mascot_pip","title_spark","theme_default","hat_none","color_default","fx_none") }
+    override suspend fun hasPendingCurrencyEvents() = getPendingCurrencyEventsOnce().isNotEmpty()
+    override fun observeActiveMistakeCount() = mistakesFlow.map { records ->
+        records.values.count { it.missCount > 0 && !it.mastered }
+    }
+    override fun observeInstantFactCount() = memoryFactsFlow.map { records ->
+        records.values.count { MemoryCatalog.classifyMastery(it) == com.example.data.model.FactMasteryTier.INSTANT }
+    }
+
     override fun observeProfile(): Flow<UserProfileEntity?> = profileFlow
     override suspend fun getProfileOnce(): UserProfileEntity? = profileFlow.value
     override suspend fun upsertProfile(profile: UserProfileEntity) {
@@ -1874,17 +2090,25 @@ private class FakeNumSparkDao : NumSparkDao {
     override fun observeUnlockedRewards(): Flow<List<UnlockedRewardEntity>> =
         rewardsFlow.map { it.values.toList() }
 
-    override suspend fun getAllUnlockedRewardsOnce(): List<UnlockedRewardEntity> =
-        rewardsFlow.value.values.toList()
+    var rewardQueries = 0
+    var rewardInsertAttempts = 0
 
-    override suspend fun isRewardUnlocked(rewardId: String): Boolean =
-        rewardsFlow.value.containsKey(rewardId)
+    override suspend fun getAllUnlockedRewardsOnce(): List<UnlockedRewardEntity> {
+        rewardQueries++
+        return rewardsFlow.value.values.toList()
+    }
+
+    override suspend fun isRewardUnlocked(rewardId: String): Boolean {
+        rewardQueries++
+        return rewardsFlow.value.containsKey(rewardId)
+    }
 
     override suspend fun insertMissingRewards(rewards: List<UnlockedRewardEntity>) {
         rewards.forEach { insertUnlockedReward(it) }
     }
 
     override suspend fun insertUnlockedReward(reward: UnlockedRewardEntity): Long {
+        rewardInsertAttempts++
         if (rewardsFlow.value.containsKey(reward.rewardId)) return -1L
         rewardsFlow.value = rewardsFlow.value + (reward.rewardId to reward)
         return rewardsFlow.value.size.toLong()
@@ -2046,6 +2270,9 @@ private class FakeNumSparkDao : NumSparkDao {
 
     override fun observeCurrencyEvents(): Flow<List<CurrencyChangeEventEntity>> =
         currencyEventsFlow.map { map -> map.values.sortedBy { it.createdAtMillis } }
+
+    override suspend fun appliedRivalEventIds(): List<String> =
+        getAllCurrencyEventsOnce().filter { it.sourceType == "RIVALS_REWARD" }.map { it.eventId }
 
     override suspend fun getAllCurrencyEventsOnce(): List<CurrencyChangeEventEntity> =
         currencyEventsFlow.value.values.sortedBy { it.createdAtMillis }

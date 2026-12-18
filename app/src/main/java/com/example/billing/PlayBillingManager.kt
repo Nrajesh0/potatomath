@@ -205,7 +205,7 @@ class PlayBillingManager(
                     )
                     queryCatalog()
                 } else {
-                    Log.w(TAG, "Play Billing unavailable (${billingResult.responseCode}): ${billingResult.debugMessage}")
+                    Log.w(TAG, "Play Billing unavailable (${billingResult.responseCode})")
                     markBillingUnavailable()
                 }
             }
@@ -278,9 +278,9 @@ class PlayBillingManager(
             AccountRequests.serial {
                 for (purchase in owned) {
                     if (activeAccount() != uid) throw CancellationException("Account switched")
-                    if (purchase.purchaseState == Purchase.PurchaseState.PURCHASED) {
-                        onRecordPendingPurchase(sha256Hex(purchase.purchaseToken), purchase.products.first(), true)
-                    }
+                    val purchased = purchase.purchaseState == Purchase.PurchaseState.PURCHASED
+                    check(purchased || purchase.purchaseState == Purchase.PurchaseState.PENDING)
+                    onRecordPendingPurchase(sha256Hex(purchase.purchaseToken), purchase.products.first(), purchased)
                 }
             }
             val summary = reconcile(owned.map { it.products.first() to it.purchaseToken }) ?: return
@@ -359,7 +359,7 @@ class PlayBillingManager(
                     } else null
                 )
             } else {
-                Log.w(TAG, "queryProductDetailsAsync failed: ${result.responseCode} ${result.debugMessage}")
+                Log.w(TAG, "queryProductDetailsAsync failed: ${result.responseCode}")
                 _uiState.value = _uiState.value.copy(
                     isLoadingOffers = false,
                     offers = emptyMap(),
@@ -525,18 +525,21 @@ class PlayBillingManager(
                         AccountRequests.serial {
                             if (activeAccount() != uid) return@serial
                             onRecordPendingPurchase(localTokenHash, productId, false)
-                            runCatching {
-                                WorkerApiClient.callFunction(
-                                    baseUrl = workerBaseUrl,
-                                    functionName = "verifyPlayPurchase",
-                                    expectedUid = uid,
-                                    payload = hashMapOf(
-                                        "productId" to productId,
-                                        "purchaseToken" to purchase.purchaseToken
-                                    )
+                            WorkerApiClient.callFunction(
+                                baseUrl = workerBaseUrl,
+                                functionName = "verifyPlayPurchase",
+                                expectedUid = uid,
+                                payload = hashMapOf(
+                                    "productId" to productId,
+                                    "purchaseToken" to purchase.purchaseToken
                                 )
-                            }
+                            )
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        Log.w(TAG, "Pending order could not be recorded or confirmed")
+                        if (activeAccount() == uid) requestRecovery()
                     } finally {
                         processingTokens.remove("pending_${purchase.purchaseToken}")
                     }
@@ -567,7 +570,7 @@ class PlayBillingManager(
                         expectedUid = uid,
                         payload = verifyPayload
                     )
-                    if (Firebase.auth.currentUser?.uid != uid) return@serial null
+                    if (activeAccount() != uid) return@serial null
                     val isPending = data["pending"] as? Boolean ?: false
                     val isRefunded = data["refunded"] as? Boolean ?: false
                     val verified = data["verified"] as? Boolean ?: false
@@ -656,7 +659,7 @@ class PlayBillingManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WorkerApiException) {
-                Log.w(TAG, "Server verification error for $productId (${e.code})")
+                Log.w(TAG, "Server verification incomplete")
                 val message = when (e.code) {
                     "permission-denied" ->
                         "This purchase belongs to a different account."
@@ -666,7 +669,7 @@ class PlayBillingManager(
                 }
                 onBillingMessage(message)
             } catch (e: Exception) {
-                Log.w(TAG, "Server verification error for $productId")
+                Log.w(TAG, "Server verification incomplete")
                 onBillingMessage("Checking your purchase. Reopen the app online. Please don’t buy again.")
             } finally {
                 _uiState.value = _uiState.value.copy(verifyingProductIds = _uiState.value.verifyingProductIds - productId)

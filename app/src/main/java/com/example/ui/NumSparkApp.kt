@@ -12,16 +12,18 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
@@ -129,10 +131,8 @@ import com.example.cloud.signInWithEmailAccount
 import com.example.cloud.signOutGoogleAccount
 import com.example.data.model.Difficulty
 import com.example.data.model.ExamTricksCatalog
-import com.example.data.model.FactMasteryTier
 import com.example.data.model.GameCatalog
 import com.example.data.model.GameMode
-import com.example.data.model.MemoryCatalog
 import com.example.data.model.OperationType
 import com.example.data.model.RewardCategory
 import com.example.data.repository.NumSparkRepository
@@ -468,8 +468,9 @@ internal fun NumSparkApp(
     val requireSignInHandler = remember { mutableStateOf<() -> Unit>({}) }
 
     val billingManager = remember(context, currentUser?.uid) {
+        val billingUid = currentUser?.uid
         PlayBillingManager(
-            accountUid = currentUser?.uid,
+            accountUid = billingUid,
             context = context.applicationContext,
             onPersistVerifiedPurchase = { tokenHash, productId, coinsForToken, gemsForToken, serverSparkCoins, serverSparkGems, serverPurchasedCoins, serverPurchasedGems, label, alreadyCreditedOnServer ->
                 appViewModel.applyVerifiedPlayPurchase(
@@ -482,11 +483,16 @@ internal fun NumSparkApp(
                     serverPurchasedCoins = serverPurchasedCoins,
                     serverPurchasedGems = serverPurchasedGems,
                     label = label,
-                    alreadyCreditedOnServer = alreadyCreditedOnServer
+                    alreadyCreditedOnServer = alreadyCreditedOnServer,
+                    expectedOwnerUid = checkNotNull(billingUid)
                 )
             },
-            onRecordPendingPurchase = appViewModel::recordPendingPlayPurchase,
-            onApplyRefundedPurchase = appViewModel::applyRefundedPlayPurchase,
+            onRecordPendingPurchase = { hash, id, checking ->
+                appViewModel.recordPendingPlayPurchase(hash, id, checking, checkNotNull(billingUid))
+            },
+            onApplyRefundedPurchase = { hash, id ->
+                appViewModel.applyRefundedPlayPurchase(hash, id, checkNotNull(billingUid))
+            },
             onRequireSignIn = {
                 requireSignInHandler.value.invoke()
             },
@@ -807,6 +813,7 @@ internal fun NumSparkApp(
                                 shadowElevation = if (palette.isSpatialGlass) 6.dp else 10.dp
                             ) {
                                 NavigationRail(
+                                    modifier = Modifier.verticalScroll(rememberScrollState()),
                                     containerColor = Color.Transparent
                                 ) {
                                     primaryTabs.forEach { tab ->
@@ -817,7 +824,7 @@ internal fun NumSparkApp(
                                             icon = {
                                                 Icon(
                                                     imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = tab.label
+                                                    contentDescription = null
                                                 )
                                             },
                                             label = {
@@ -908,20 +915,14 @@ internal fun NumSparkApp(
                             }
                         }
                         composable(ROUTE_HOME) {
-                            val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
-                            val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
+                            val activeMistakeCount by appViewModel.activeMistakeCount.collectAsStateWithLifecycle()
+                            val masteredMemoryCount by appViewModel.instantFactCount.collectAsStateWithLifecycle()
                             val heatmapActivity by appViewModel.heatmapActivity.collectAsStateWithLifecycle()
                             val operationStats by appViewModel.operationStats.collectAsStateWithLifecycle()
                             val weeklyMissions by appViewModel.weeklyMissions.collectAsStateWithLifecycle()
                             val dailyMissions by appViewModel.dailyMissions.collectAsStateWithLifecycle()
                             val completedLessons = remember(profile.completedLessonIds) {
                                 ExamTricksCatalog.parseCompletedIds(profile.completedLessonIds).size
-                            }
-                            val masteredMemoryCount = remember(memoryFacts) {
-                                memoryFacts.values.count { MemoryCatalog.classifyMastery(it) == FactMasteryTier.INSTANT }
-                            }
-                            val activeMistakeCount = remember(mistakes) {
-                                mistakes.count { !it.mastered }
                             }
                             HomeScreen(
                                 backupStatus = if (pendingConflict != null && reviewDeferred) {
@@ -1760,7 +1761,6 @@ internal fun NumSparkApp(
                         contentAlignment = Alignment.Center
                     ) {
                         FloatingCapsuleDock(
-                            tabs = primaryTabs,
                             currentRoute = currentRoute,
                             onSelectTab = ::navigateTab
                         )
@@ -2239,8 +2239,7 @@ internal fun NumSparkApp(
 }
 
 @Composable
-private fun FloatingCapsuleDock(
-    tabs: List<BottomTab>,
+internal fun FloatingCapsuleDock(
     currentRoute: String?,
     onSelectTab: (String) -> Unit
 ) {
@@ -2315,72 +2314,74 @@ private fun FloatingCapsuleDock(
             .widthIn(max = 430.dp)
             .fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 7.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            tabs.forEach { tab ->
-                val selected = currentRoute == tab.route
-                val pillBg by animateColorAsState(
-                    targetValue = if (selected) activePillBg else Color.Transparent,
-                    animationSpec = tween(220),
-                    label = "dock_pill_bg"
-                )
-                val iconTint by animateColorAsState(
-                    targetValue = if (selected) activePillInk else inactiveIconInk,
-                    animationSpec = tween(220),
-                    label = "dock_icon_tint"
-                )
-                val interactionSource = remember { MutableInteractionSource() }
-
-                Row(
-                    modifier = Modifier
-                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .background(pillBg)
-                        .clickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            onClick = { onSelectTab(tab.route) }
-                        )
-                        .padding(
-                            horizontal = if (selected) 15.dp else 11.dp,
-                            vertical = 10.dp
-                        )
-                        .testTag("nav_${tab.route}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                        contentDescription = tab.label,
-                        tint = iconTint,
-                        modifier = Modifier.size(22.dp)
+        BoxWithConstraints {
+            val showLabel = maxWidth >= 332.dp && LocalDensity.current.fontScale <= 1.2f
+            Row(
+                modifier = Modifier
+                    .selectableGroup()
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                primaryTabs.forEach { tab ->
+                    val selected = currentRoute == tab.route
+                    val pillBg by animateColorAsState(
+                        targetValue = if (selected) activePillBg else Color.Transparent,
+                        animationSpec = tween(220),
+                        label = "dock_pill_bg"
                     )
-                    AnimatedVisibility(
-                        visible = selected,
-                        enter = expandHorizontally(
-                            animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow)
-                        ) + fadeIn(tween(150)),
-                        exit = shrinkHorizontally(
-                            animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium)
-                        ) + fadeOut(tween(100))
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = tab.label,
-                                color = activePillInk,
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp
-                                ),
-                                maxLines = 1,
-                                softWrap = false
+                    val iconTint by animateColorAsState(
+                        targetValue = if (selected) activePillInk else inactiveIconInk,
+                        animationSpec = tween(220),
+                        label = "dock_icon_tint"
+                    )
+                    val interactionSource = remember { MutableInteractionSource() }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(if (selected && showLabel) 2.3f else 1f)
+                            .defaultMinSize(minHeight = 48.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(pillBg)
+                            .selectable(
+                                selected = selected,
+                                role = Role.Tab,
+                                interactionSource = interactionSource,
+                                indication = null,
+                                onClick = { onSelectTab(tab.route) }
                             )
+                            .padding(
+                                horizontal = 4.dp,
+                                vertical = 10.dp
+                            )
+                            .testTag("nav_${tab.route}"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                            contentDescription = tab.label,
+                            tint = iconTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        if (selected && showLabel) {
+                            Row(
+                                modifier = Modifier.clearAndSetSemantics {},
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = tab.label,
+                                    color = activePillInk,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    ),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }

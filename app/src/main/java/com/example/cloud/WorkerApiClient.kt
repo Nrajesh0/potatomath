@@ -117,7 +117,7 @@ object WorkerApiClient {
         } catch (e: IOException) {
             throw WorkerApiException(
                 code = "unavailable",
-                message = e.localizedMessage ?: "Network error contacting cloud backend."
+                message = "Network error contacting cloud backend."
             )
         } finally {
             conn.disconnect()

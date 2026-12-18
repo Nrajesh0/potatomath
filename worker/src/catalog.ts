@@ -1136,6 +1136,9 @@ export function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent
           : { valid: true, serverCoins: cost, serverGems: 0 };
       }
       case "REWARD_PURCHASE": {
+        if (ev.sourceId === "fx_frost_blizzard") {
+          return { valid: false, heldReason: "Aurora Night is included with Freya.", serverCoins: 0, serverGems: 0 };
+        }
         const cost = Object.hasOwn(REWARD_COSTS, ev.sourceId) ? REWARD_COSTS[ev.sourceId] : undefined;
         return cost
           ? { valid: true, serverCoins: cost.coins, serverGems: cost.gems }

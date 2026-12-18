@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
 import com.example.ui.theme.NumSparkTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
@@ -60,20 +62,26 @@ class RivalsScreenshotTest {
         assumeTrue(System.getenv("RIVALS_PREVIEWS") == "true")
         val folder = File("build/rivals-previews").apply { mkdirs() }
         lateinit var host: View
+        val actions = mutableListOf<Pair<String, Any?>>()
         ui.mainClock.autoAdvance = false
         ui.setContent {
             host = LocalView.current
             val deadline = remember { SystemClock.elapsedRealtime() + scene.seconds * 1000L }
             NumSparkTheme {
                 RivalScreen(scene.data + ("phase" to scene.phase), deadline, false, "",
-                    scene.phase, scene.page, {}, {}, { _, _ -> }, {}, {})
+                    scene.phase, scene.page, {}, {}, { action, data -> actions.add(action to data["code"]) }, {}, {})
             }
         }
         ui.mainClock.advanceTimeBy(760)
         ui.waitForIdle()
-        if (scene.name == "03-request") ui.onNodeWithText("Accept request").assertIsDisplayed()
+        if (scene.name == "03-request") {
+            ui.onNodeWithText("Accept").performScrollTo()
+            ui.mainClock.advanceTimeBy(400)
+            ui.onNodeWithText("Accept").assertIsDisplayed().performClick()
+            ui.runOnIdle { check(actions.single() == ("accept" to friend)) }
+        }
         if (scene.name == "01-lobby") ui.onNodeWithText("Add friend").assertIsDisplayed()
-        if (scene.name == "01-lobby") ui.onNodeWithText("DAILY DUELS").assertIsDisplayed()
+        if (scene.name == "01-lobby") ui.onNodeWithText("DAILY DUELS  1/3").assertIsDisplayed()
         if (scene.name == "08-results") ui.onNodeWithText("+35 XP  ·  +20 coins").assertIsDisplayed()
         ui.runOnIdle {
             val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)

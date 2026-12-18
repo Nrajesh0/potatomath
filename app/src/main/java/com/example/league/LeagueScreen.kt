@@ -300,13 +300,13 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
     Label("How to climb",26)
     val notes=listOf(
         "Practice" to "Earn 4 XP per correct answer in eligible sessions, up to 300 per session. Lessons and mistake reviews also count. Practice is capped at 2,000 XP per UTC day.",
-        "Bonus sprint" to "60 seconds. Get 7 XP per correct answer, 2 per step of your best streak, and 25 for 90% accuracy on 8+ answers. Up to 1,000 XP per UTC day. Pausing ends ranking.",
+        "Bonus sprint" to "60 seconds. Get 7 XP per correct answer, 2 per step of your best streak, and 25 for 90% accuracy on 8+ answers. Up to 1,000 XP per UTC day, based on when the sprint starts. Your best pace still counts for ties after the cap. Pausing ends ranking.",
         "Weekly finish" to "Sync before Monday 00:00 UTC. Weekly XP resets, badges stay. Ties use best sprint pace, then whoever synced that score first.",
         "Promotion" to "Reach your XP target to move up. With 10 or more scoring players, the top quarter also climbs. Bronze is the floor. Royal Potato is the highest tier."
     )
     for((title,copy) in notes) { Label(title,17,lime);Label(copy,15,haze,lines=8) }
     if(b.num("simulated")>0) Label("Simulated players do not affect promotion, demotion or prizes.",15,haze,lines=3)
-    if(b.num("drop")>0) Label("The bottom ${b.num("drop")} scoring players move down unless they reach the target.",15,pink)
+    if(b.num("tier")>0 && b.num("drop")>0) Label("The bottom ${b.num("drop")} scoring players move down unless they reach the target.",15,pink)
     if(b["rewards"]==true) {
         Label("Podium rewards",18,metals[2])
         if(b.num("prizePlayers")>0) Label("At least ${b.num("prizePlayers")} players must each score ${b.num("prizeMinimum")} XP. Only qualifying players can win.",15,haze,lines=4)

@@ -14,6 +14,14 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -2112,7 +2120,8 @@ fun ChunkyButton(
     enabled: Boolean = true,
     height: Dp = 52.dp,
     horizontalPadding: Dp = if (height <= 42.dp) 14.dp else 20.dp,
-    testTag: String = ""
+    testTag: String = "",
+    wrapLabel: Boolean = false
 ) {
     val palette = LocalNumSparkPalette.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -2156,7 +2165,7 @@ fun ChunkyButton(
         },
         shadowElevation = if (enabled && !palette.isDark && !palette.isSpatialGlass) 2.dp else 0.dp,
         modifier = modifier
-            .height(height)
+            .then(if (wrapLabel) Modifier.heightIn(min = maxOf(48.dp, height)) else Modifier.height(height))
             .minimumInteractiveComponentSize()
             .graphicsLayer {
                 scaleX = scale
@@ -2166,7 +2175,7 @@ fun ChunkyButton(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxHeight()
+                .then(if (wrapLabel) Modifier.padding(vertical = 6.dp) else Modifier.fillMaxHeight())
                 .padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -2183,8 +2192,9 @@ fun ChunkyButton(
             Text(
                 text = text,
                 color = resolvedContentColor,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = if (wrapLabel) Int.MAX_VALUE else 1,
+                softWrap = wrapLabel,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = BricolageFontFamily,
@@ -2222,50 +2232,72 @@ fun <T> SegmentedControl(
         color = if (palette.isSpatialGlass) palette.glassSubtleSurface else palette.subtleSurface,
         border = glassBorder
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            options.forEach { option ->
-                val isSelected = option == selected
-                val selectedFill = if (palette.isSpatialGlass) palette.glassCardSurface else MaterialTheme.colorScheme.surface
-                val bg by animateColorAsState(
-                    targetValue = if (isSelected) selectedFill else Color.Transparent,
-                    animationSpec = tween(180),
-                    label = "seg_bg"
-                )
-                val textColor by animateColorAsState(
-                    targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
-                    animationSpec = tween(180),
-                    label = "seg_text"
-                )
-                val tag = tagFor(option)
-                Surface(
-                    onClick = { onSelect(option) },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier),
-                    shape = RoundedCornerShape(50),
-                    color = bg,
-                    border = if (isSelected) selectedGlassBorder else null,
-                    shadowElevation = if (isSelected && !palette.isDark && !palette.isSpatialGlass) 2.dp else 0.dp
-                ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
-                        Text(
-                            text = labelFor(option),
-                            color = textColor,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.labelLarge.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 13.5.sp
+        BoxWithConstraints {
+            val count = options.size.coerceAtLeast(1)
+            val density = LocalDensity.current
+            val measurer = rememberTextMeasurer()
+            val labelStyle = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+            val widest = options.maxOfOrNull {
+                measurer.measure(labelFor(it), style = labelStyle, softWrap = false).size.width
+            } ?: 0
+            val available = (maxWidth - 8.dp - 4.dp * (count - 1)) / count
+            val minWidth = maxOf(48.dp, available, with(density) { widest.toDp() } + 17.dp)
+            val scroll = rememberScrollState()
+            // Scroll only this row. Moving the containing page can hide the form above it.
+            val index = options.indexOf(selected)
+            LaunchedEffect(index, minWidth, maxWidth, density) {
+                if (index >= 0) {
+                    val center = (minWidth + 4.dp) * index + minWidth / 2 + 4.dp
+                    scroll.scrollTo(with(density) { (center - maxWidth / 2).roundToPx().coerceAtLeast(0) })
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .selectableGroup()
+                    .horizontalScroll(scroll)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                options.forEach { option ->
+                    val isSelected = option == selected
+                    val selectedFill = if (palette.isSpatialGlass) palette.glassCardSurface else MaterialTheme.colorScheme.surface
+                    val bg by animateColorAsState(
+                        targetValue = if (isSelected) selectedFill else Color.Transparent,
+                        animationSpec = tween(180),
+                        label = "seg_bg"
+                    )
+                    val textColor by animateColorAsState(
+                        targetValue = if (isSelected) MaterialTheme.colorScheme.onSurface
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                        animationSpec = tween(180),
+                        label = "seg_text"
+                    )
+                    val tag = tagFor(option)
+                    Surface(
+                        selected = isSelected,
+                        onClick = { onSelect(option) },
+                        modifier = Modifier
+                            .widthIn(min = minWidth)
+                            .heightIn(min = 48.dp)
+                            .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier),
+                        shape = RoundedCornerShape(50),
+                        color = bg,
+                        border = if (isSelected) selectedGlassBorder else null,
+                        shadowElevation = if (isSelected && !palette.isDark && !palette.isSpatialGlass) 2.dp else 0.dp
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 8.dp)) {
+                            Text(
+                                text = labelFor(option),
+                                color = textColor,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.5.sp
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }

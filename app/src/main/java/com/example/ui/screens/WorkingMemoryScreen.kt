@@ -50,6 +50,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.UserProfileEntity
+import com.example.data.model.GameCatalog
 import com.example.data.model.Difficulty
 import com.example.data.model.MathQuestion
 import com.example.data.model.OperationType
@@ -85,6 +90,23 @@ private enum class WorkingMemoryTab(val label: String) {
     FLASH_ANZAN("Flash Anzan"),
     AUDIO_DRILL("Audio Drill")
 }
+
+internal fun spokenArithmetic(expression: String): String = expression
+    .replace("³√", "cube root of ")
+    .replace("√", "square root of ")
+    .replace("³", " cubed")
+    .replace("²", " squared")
+    .replace("×", " times ")
+    .replace("÷", " divided by ")
+    .replace("−", " minus ")
+    .replace("-", " minus ")
+    .replace("+", " plus ")
+    .replace("%", " percent")
+    .replace("?", " what ")
+    .replace("=", " equals ")
+    .replace("(", " open bracket ")
+    .replace(")", " close bracket ")
+    .trim().replace(Regex(" +"), " ")
 
 private enum class FlashState { CONFIG, FLASHING, ANSWER, RESULT }
 
@@ -112,6 +134,9 @@ fun WorkingMemoryScreen(
     var flashLastCorrect by remember { mutableStateOf(false) }
 
     // Audio TTS state
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val lifecycleState by lifecycle.currentStateAsState()
+    val resumed = lifecycleState == Lifecycle.State.RESUMED
     var ttsReady by remember { mutableStateOf(false) }
     var ttsEngine by remember { mutableStateOf<TextToSpeech?>(null) }
     var audioActive by remember { mutableStateOf(false) }
@@ -127,16 +152,8 @@ fun WorkingMemoryScreen(
     var audioSolved by remember { mutableIntStateOf(0) }
 
     fun speakQuestion(q: MathQuestion) {
-        if (!ttsReady) return
-        val spoken = q.expression
-            .replace("×", " times ")
-            .replace("÷", " divided by ")
-            .replace("−", " minus ")
-            .replace("-", " minus ")
-            .replace("+", " plus ")
-            .replace("²", " squared")
-            .replace("³", " cubed")
-            .replace("√", "square root of ")
+        if (!ttsReady || lifecycle.currentState != Lifecycle.State.RESUMED) return
+        val spoken = spokenArithmetic(q.expression)
         ttsEngine?.speak(spoken, TextToSpeech.QUEUE_FLUSH, null, "numspark_q_${q.id}")
     }
 
@@ -151,7 +168,6 @@ fun WorkingMemoryScreen(
         audioInput = ""
         audioFeedback = null
         peekEquation = false
-        speakQuestion(q)
     }
 
     fun finishAudioSession() {
@@ -159,12 +175,13 @@ fun WorkingMemoryScreen(
         audioActive = false
         ttsEngine?.stop()
         if (audioSolved > 0) {
+            val coins = GameCatalog.trainingCoins(audioSolved * 2, audioSolved, warmup = false)
             onGrantBonus(
-                audioSolved * 2,
+                coins,
                 audioSolved * 4,
                 audioSolved,
                 1,
-                "Audio session saved! +${audioSolved * 2}c"
+                "Audio session saved! +${coins}c"
             )
         }
     }
@@ -176,16 +193,22 @@ fun WorkingMemoryScreen(
             ttsEngine = null
             onDispose { }
         } else {
-            var engine: TextToSpeech? = null
-            val appContext = context.applicationContext
-            engine = TextToSpeech(appContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    engine?.language = Locale.US
-                    ttsReady = true
+            val main = android.os.Handler(android.os.Looper.getMainLooper())
+            var disposed = false
+            val engine = runCatching {
+                TextToSpeech(context.applicationContext) { status ->
+                    main.post {
+                        if (!disposed && status == TextToSpeech.SUCCESS) {
+                            ttsReady = runCatching {
+                                (ttsEngine?.setLanguage(Locale.US) ?: -1) >= 0
+                            }.getOrDefault(false)
+                        }
+                    }
                 }
-            }
+            }.getOrNull()
             ttsEngine = engine
             onDispose {
+                disposed = true
                 engine?.stop()
                 engine?.shutdown()
                 ttsEngine = null
@@ -232,11 +255,13 @@ fun WorkingMemoryScreen(
     }
 
     // Audio drill auto-advance
-    LaunchedEffect(audioFeedback) {
-        val fb = audioFeedback ?: return@LaunchedEffect
-        delay(if (fb) 650L else 1300L)
-        if (audioActive) {
-            nextAudioQuestion()
+    LaunchedEffect(audioActive, audioQuestion, ttsReady, resumed) {
+        if (audioActive && resumed && ttsReady && audioFeedback == null) speakQuestion(audioQuestion)
+    }
+    AudioAdvance(audioFeedback, audioActive, lifecycle) {
+        if (audioActive && lifecycle.currentState == Lifecycle.State.RESUMED) {
+            if (audioSolved >= GameCatalog.MAX_TRAINING_SOLVES) finishAudioSession()
+            else nextAudioQuestion()
         }
     }
 
@@ -528,7 +553,8 @@ fun WorkingMemoryScreen(
                             onBackspace = { if (flashInput.isNotEmpty()) flashInput = flashInput.dropLast(1) },
                             onClear = { flashInput = "" },
                             onSubmit = {
-                                if (flashInput.isEmpty()) return@CleanSpeedNumpad
+                                if (flashState != FlashState.ANSWER || flashInput.isEmpty()) return@CleanSpeedNumpad
+                                flashState = FlashState.RESULT
                                 val ok = flashInput.toIntOrNull() == expectedSum
                                 flashLastCorrect = ok
                                 if (ok) {
@@ -540,7 +566,6 @@ fun WorkingMemoryScreen(
                                     flashStreak = 0
                                     SoundEffectEngine.playWrong()
                                 }
-                                flashState = FlashState.RESULT
                             },
                             autoSubmitEnabled = false,
                             hapticsEnabled = profile.hapticsEnabled
@@ -736,7 +761,7 @@ fun WorkingMemoryScreen(
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                val showText = !eyesFreeHidden || peekEquation || audioFeedback != null
+                                val showText = !ttsReady || !eyesFreeHidden || peekEquation || audioFeedback != null
                                 if (showText) {
                                     Text(
                                         text = audioQuestion.expression,
@@ -875,6 +900,24 @@ fun WorkingMemoryScreen(
                         autoSubmitEnabled = profile.autoSubmitEnabled,
                         hapticsEnabled = profile.hapticsEnabled
                     )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AudioAdvance(feedback: Boolean?, active: Boolean, lifecycle: Lifecycle, advance: () -> Unit) {
+    val currentAdvance by androidx.compose.runtime.rememberUpdatedState(advance)
+    LaunchedEffect(feedback, active, lifecycle) {
+        if (!active || feedback == null) return@LaunchedEffect
+        var advanced = false
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            if (!advanced) {
+                delay(if (feedback) 650L else 1300L)
+                if (lifecycle.currentState == Lifecycle.State.RESUMED) {
+                    advanced = true
+                    currentAdvance()
                 }
             }
         }

@@ -37,6 +37,32 @@ internal fun StateMap.incomingRefs(): List<String> = buildList {
 
 internal fun StateMap.incomingRef() = incomingRefs().firstOrNull().orEmpty()
 
+@Suppress("UNCHECKED_CAST")
+internal fun StateMap.previousDuel(): StateMap? {
+    if (text("phase") !in setOf("invited", "waiting", "ready")) return null
+    val previous = this["previousResult"] as? StateMap ?: return null
+    return previous.takeIf { it.text("id").isNotBlank() && it.text("id") != text("id") }
+}
+
+internal fun StateMap.earnedRoundId(): String {
+    val round = if (text("phase") == "result") this else previousDuel()
+    return round?.takeIf { it.text("reason") == "earned" }?.text("id").orEmpty()
+}
+
+// Only advance the local queue by indices confirmed for this particular duel.
+// A delayed previous round can never consume answers from the next one.
+internal fun StateMap.remainingAnswers(prior: StateMap, pending: List<Int>): List<Int> {
+    if (text("phase") != "playing" || text("id") != prior.text("id")) return emptyList()
+    val advanced = number("index") - prior.number("index")
+    check(advanced >= 0) { "Outdated round response" }
+    return pending.drop(advanced)
+}
+
+internal fun rivalReadBack(action: String, code: String) =
+    action in setOf("join", "ready", "cancel", "leave", "invite", "add", "accept", "withdraw", "decline",
+        "unfriend", "block", "unblock", "mute", "alias") &&
+        code in setOf("unavailable", "deadline-exceeded", "internal", "already-exists", "failed-precondition")
+
 // Only live frames omit lobby metadata. A full reply always replaces the
 // previous state, including on account removal, cancellation and settlement.
 internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
@@ -119,7 +145,7 @@ internal fun rivalProblem(action: String, code: String, message: String, failure
     "permission-denied" -> "This device can’t access Rivals. Check your active device and sign in again."
     "not-found" -> "Rivals is unavailable. Check for an app update."
     "resource-exhausted" -> "Too many requests. Wait a minute and try again."
-    "failed-precondition" -> message
+    "failed-precondition" -> message.ifBlank { "This duel changed. Check the latest status." }
     "already-exists", "unavailable", "deadline-exceeded", "internal" -> when {
         action == "invite" -> "Couldn’t confirm the invitation. Checking for an open duel…"
         action !in listOf("state","answer") -> "Couldn’t confirm that action. Check the latest status and try again."

@@ -67,6 +67,22 @@ export async function pullPlayOrders(db: FirestoreRestClient, subscription: stri
         const uid = (await db.getDoc(`${PLAY_ACCOUNTS}/${id}`)).data()?.userId;
         if (typeof uid !== "string" || await playAccountId(uid) !== id) throw Error("Unknown Play account");
         await verify(uid, order.sku, order.purchaseToken);
+      } else if (event.packageName === packageName && event.voidedPurchaseNotification?.productType === 2) {
+        // Voids carry a token but no SKU. Only refresh an existing grant, and
+        // never infer the amount from a notification or a delivery count.
+        const notice = event.voidedPurchaseNotification;
+        const hash = await sha256Hex(notice.purchaseToken);
+        const path = "play_purchase_tokens/" + hash;
+        const saved = (await db.getDoc(path)).data();
+        if (saved && saved.refunded !== true && saved.userId !== "__deleted__") {
+          if (typeof saved.userId !== "string" || typeof saved.productId !== "string") throw Error("Missing receipt");
+          await verify(saved.userId, saved.productId, notice.purchaseToken);
+          const latest = (await db.getDoc(path)).data();
+          if (latest?.refunded !== true &&
+              (notice.refundType !== 2 || !Number(latest?.refundedQuantity))) {
+            throw Error("Refund is not confirmed yet");
+          }
+        }
       }
       ackIds.push(ackId);
     } catch {

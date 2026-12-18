@@ -147,6 +147,7 @@ fun Target24GameScreen(
     }
 
     fun resetCurrentPuzzle() {
+        if (isSolved) return
         SoundEffectEngine.playTap()
         tiles = puzzle.numbers.mapIndexed { idx, num -> Target24Tile(id = idx, value = Rational.of(num)) }
         nextTileId = 10
@@ -193,7 +194,7 @@ fun Target24GameScreen(
     }
 
     fun handleTileTap(tapped: Target24Tile) {
-        if (isSolved) return
+        if (isSolved || tiles.none { it === tapped }) return
         val firstId = selectedTileId
         val op = selectedOp
 

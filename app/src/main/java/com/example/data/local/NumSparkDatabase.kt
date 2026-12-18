@@ -372,7 +372,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
                 dao.getAllCurrencyEventsOnce().any { it.sourceType == "TESTER_COINS" }
             val restricted = dao.getAllCreditedPurchasesOnce().isNotEmpty() ||
                 profile.purchasedCoinsSynced != 0 || profile.purchasedGemsSynced != 0
-            return GuestReview(uid, slot, profile, ids, tester, restricted)
+            return GuestReview(uid, slot, profile, ids, tester, restricted, fingerprint(slot))
         }
 
         // A failed device check must never create an account slot or attach Guest data.
@@ -438,15 +438,50 @@ abstract class NumSparkDatabase : RoomDatabase() {
             account
         }
 
-        private suspend fun fingerprint(dao: NumSparkDao): String {
-            val profile = dao.getProfileOnce()
-            val rewards = dao.getAllUnlockedRewardsOnce().map { it.rewardId }.sorted()
-            return accountKey("$profile|$rewards")
+        // Called inside the same Room transaction as the review or replacement.
+        // Stream the stored columns so new fields and ledger-only changes count too.
+        private fun fingerprint(slot: NumSparkDatabase): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val buffer = java.nio.ByteBuffer.allocate(8)
+            fun number(value: Long) {
+                buffer.putLong(0, value)
+                digest.update(buffer.array())
+            }
+            fun bytes(value: ByteArray) {
+                number(value.size.toLong())
+                digest.update(value)
+            }
+            val db = slot.openHelper.writableDatabase
+            for (table in listOf(
+                "user_profile", "session_history", "quest_progress", "unlocked_rewards",
+                "claimed_chests", "daily_missions", "operation_stats", "memory_fact_mastery",
+                "mistake_records", "credited_purchases", "currency_events", "claimed_reward_keys"
+            )) {
+                bytes(table.toByteArray())
+                db.query("SELECT * FROM $table ORDER BY rowid").use { rows ->
+                    number(rows.columnCount.toLong())
+                    while (rows.moveToNext()) {
+                        for (column in 0 until rows.columnCount) {
+                            val type = rows.getType(column)
+                            digest.update(type.toByte())
+                            when (type) {
+                                android.database.Cursor.FIELD_TYPE_NULL -> Unit
+                                android.database.Cursor.FIELD_TYPE_INTEGER -> number(rows.getLong(column))
+                                android.database.Cursor.FIELD_TYPE_FLOAT -> number(rows.getDouble(column).toBits())
+                                android.database.Cursor.FIELD_TYPE_BLOB -> bytes(rows.getBlob(column))
+                                else -> bytes(rows.getString(column).toByteArray())
+                            }
+                        }
+                    }
+                    digest.update(0xff.toByte())
+                }
+            }
+            return "v2:" + digest.digest().joinToString("") { "%02x".format(it) }
         }
 
         internal suspend fun guestFingerprint(context: Context): String = slotLock.withLock {
             val db = guestSlot(context)
-            db.withTransaction { fingerprint(db.numSparkDao()) }
+            db.withTransaction { fingerprint(db) }
         }
 
         suspend fun hasSavedGuestProgress(context: Context): Boolean {
@@ -457,14 +492,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
         private suspend fun hasProgress(dao: NumSparkDao): Boolean {
             val p = dao.getProfileOnce()
             return (p != null && (p.onboardingCompleted || p.xp > 0 || p.totalSolved > 0 || p.bestStreak > 0 || p.sparkCoins != 100 || p.sparkGems != 0)) ||
-                    dao.getAllSessionsOnce().isNotEmpty() ||
-                    dao.getAllMistakesOnce().any { it.missCount > 0 } ||
-                    dao.getAllMemoryFactsOnce().isNotEmpty() ||
-                    dao.getAllQuestProgressOnce().isNotEmpty() ||
-                    dao.getAllClaimedChestsOnce().isNotEmpty() ||
-                    dao.getAllUnlockedRewardsOnce().count {
-                        it.rewardId !in listOf("mascot_pip", "title_spark", "theme_default", "hat_none", "color_default", "fx_none")
-                    } > 0
+                    dao.hasProgressRecords(PRIVATE_GUEST)
         }
 
         /**
@@ -495,11 +523,21 @@ abstract class NumSparkDatabase : RoomDatabase() {
                 return@withLock
             }
 
-            if (expectedGuest != null && guest.withTransaction { fingerprint(guest.numSparkDao()) } != expectedGuest) {
-                throw GuestChangedException()
+            fun checkConsent() {
+                if (expectedGuest == null) return
+                val current = fingerprint(guest)
+                if (current != expectedGuest) throw GuestChangedException(current)
             }
-            val guestAlreadyHasSave = guest.withTransaction { hasProgress(guest.numSparkDao()) }
+            val guestAlreadyHasSave = guest.withTransaction {
+                checkConsent()
+                hasProgress(guest.numSparkDao())
+            }
             if (guestAlreadyHasSave && !overwriteExistingGuest) {
+                // A journal that requested an empty slot cannot authorize erasing
+                // the account copy if Guest became occupied before it was recorded.
+                if (expectedGuest != null) {
+                    throw GuestChangedException(guest.withTransaction { fingerprint(guest) })
+                }
                 // Keep unrelated offline guest progress untouched in its own slot.
                 account.numSparkDao().resetForAccountSwitchAtomically(clearedOwner)
                 return@withLock
@@ -548,7 +586,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
 
             guest.withTransaction {
                 val guestDao = guest.numSparkDao()
-                if (expectedGuest != null && fingerprint(guestDao) != expectedGuest) throw GuestChangedException()
+                checkConsent()
                 val reviewedGuest = guestDao.getProfileOnce() ?: UserProfileEntity()
                 check(reviewedGuest.ownerUid.isBlank())
                 check(overwriteExistingGuest || !hasProgress(guestDao))
@@ -601,7 +639,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
     }
 }
 
-internal class GuestChangedException : IllegalStateException("Guest progress changed. Review your local saves.")
+internal class GuestChangedException(val fingerprint: String) : IllegalStateException("Guest progress changed. Review your local saves.")
 
 internal data class GuestReview(
     val targetUid: String,
@@ -610,6 +648,7 @@ internal data class GuestReview(
     val rewards: Set<String>,
     val hasTestRewards: Boolean,
     val hasPurchases: Boolean,
+    val saveFingerprint: String,
     val existingLocal: UserProfileEntity? = null
 ) {
     val canMove: Boolean get() = existingLocal == null && !hasPurchases && (!hasTestRewards || com.example.BuildConfig.DEVELOPER_FEATURES)
