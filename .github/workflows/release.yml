@@ -76,6 +76,7 @@ jobs:
           cat "$RUNNER_TEMP/android-version"
 
   worker:
+    needs: version
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -97,7 +98,17 @@ jobs:
           npm ci
           npm run build
           npm test
-          npm run deploy -- --config wrangler.toml --dry-run
+          npm run deploy -- --config wrangler.toml --dry-run --outdir dist
+          test -s dist/index.js
+          node --check --input-type=module < dist/index.js
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.repository == 'Nrajesh0/potatomath' && github.ref == 'refs/heads/main' && needs.version.outputs.worker_changed == 'true'
+        with:
+          name: worker-${{ github.sha }}
+          path: worker/dist/index.js
+          if-no-files-found: error
+          retention-days: 3
 
   rules-tests:
     uses: ./.github/workflows/rules-tests.yml
@@ -157,6 +168,7 @@ jobs:
           java-version: "21"
 
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: ./.github/actions/robolectric
 
       - name: Set up Android command-line tools
         shell: bash
@@ -278,14 +290,34 @@ jobs:
   deploy-worker:
     needs: [version, worker, rules-tests, firebase]
     if: >-
-      always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      always() && !cancelled() && github.repository == 'Nrajesh0/potatomath' &&
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       needs.version.result == 'success' && needs.version.outputs.worker_changed == 'true' &&
       needs.worker.result == 'success' && needs.rules-tests.result == 'success' &&
       (needs.firebase.result == 'success' ||
        (needs.version.outputs.rules == 'false' && needs.firebase.result == 'skipped'))
-    uses: ./.github/workflows/worker.yml
-    with:
-      deploy: true
+    # Bind the protected environment directly, exactly as in manual deployments.
+    environment: cloudflare-production
+    concurrency: production-potatomath-api
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: worker-${{ github.sha }}
+          path: bundle
+      - name: Check main before publishing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Publish and verify production Worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 .github/cloudflare/publish.py bundle/index.js
 
   publish:
     needs: [version, build, firebase, deploy-worker]

@@ -8,6 +8,41 @@ import publish
 import revision
 
 
+class DeploymentGateTest(unittest.TestCase):
+    def test_release_and_manual_jobs_share_the_same_protected_steps(self):
+        release = Path(".github/workflows/release.yml").read_text()
+        manual = Path(".github/workflows/worker.yml").read_text()
+        job = release.split("\n  deploy-worker:\n", 1)[1].split("\n  publish:\n", 1)[0]
+        gate = "    environment: cloudflare-production\n"
+        self.assertIn(gate, job)
+        self.assertEqual(job.split(gate)[1].strip(), manual.split(gate)[1].strip())
+        for requirement in ("github.event_name == 'push'", "github.ref == 'refs/heads/main'",
+                            "needs.version.outputs.worker_changed == 'true'",
+                            "needs.worker.result == 'success'", "needs.rules-tests.result == 'success'",
+                            "needs.firebase.result == 'success'", "concurrency: production-potatomath-api",
+                            "Check main before publishing"):
+            self.assertIn(requirement, job)
+        self.assertNotIn("secrets: inherit", release)
+        self.assertEqual(release.count("name: worker-${{ github.sha }}"), 2)
+        self.assertIn("python3 worker/revision.py verify", release)
+        for key in ("CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_API_TOKEN"):
+            self.assertEqual(release.count("secrets." + key), 1)
+            self.assertIn("secrets." + key, job.split("Publish and verify production Worker")[1])
+
+    def test_missing_credentials_fail_before_network_without_values(self):
+        for token, account, missing in [
+            ("", "", ["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]),
+            (" ", "a"*32, ["CLOUDFLARE_API_TOKEN"]),
+            ("private-token", "invalid-account", ["CLOUDFLARE_ACCOUNT_ID"]),
+        ]:
+            env = {"CLOUDFLARE_API_TOKEN": token, "CLOUDFLARE_ACCOUNT_ID": account}
+            with patch.dict("os.environ", env, clear=True), patch.object(publish, "urlopen") as request:
+                with self.assertRaises(RuntimeError) as error:
+                    publish.api("deployments")
+                request.assert_not_called()
+                self.assertEqual(str(error.exception), "Missing or invalid cloudflare-production input(s): " + ", ".join(missing))
+
+
 class PublishTest(unittest.TestCase):
     def setUp(self):
         config = publish.tomllib.loads(publish.Path("worker/wrangler.toml").read_text())

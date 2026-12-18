@@ -14,10 +14,15 @@ from revision import NAME, healthy, revision
 
 
 def api(path, data=None, content_type="application/json"):
-    account = os.environ["CLOUDFLARE_ACCOUNT_ID"]
-    token = os.environ["CLOUDFLARE_API_TOKEN"]
-    if not token or not re.fullmatch("[a-f0-9]{32}", account):
-        raise RuntimeError("Missing Cloudflare environment credentials")
+    account = os.getenv("CLOUDFLARE_ACCOUNT_ID", "").strip()
+    token = os.getenv("CLOUDFLARE_API_TOKEN", "").strip()
+    invalid = []
+    if not token:
+        invalid.append("CLOUDFLARE_API_TOKEN")
+    if not re.fullmatch("[a-f0-9]{32}", account):
+        invalid.append("CLOUDFLARE_ACCOUNT_ID")
+    if invalid:
+        raise RuntimeError("Missing or invalid cloudflare-production input(s): " + ", ".join(invalid))
     url = f"https://api.cloudflare.com/client/v4/accounts/{account}/workers/scripts/{NAME}/{path}"
     request = Request(url, data, {"Authorization": f"Bearer {token}", "Content-Type": content_type})
     with urlopen(request, timeout=30) as response:
