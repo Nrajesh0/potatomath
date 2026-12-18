@@ -21,25 +21,23 @@ download() {
   return 1
 }
 
-for sdk in 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do
+prepare_image() {
+  local sdk="$1" digest="$2" dir jar
   dir="$HOME/.m2/repository/$root/$sdk"
   jar="android-all-instrumented-$sdk.jar"
   mkdir -p "$dir"
   (
     cd "$dir"
-    if [[ -s "$jar" && -s "$jar.sha512" ]] &&
-       grep -Eq '^[A-Fa-f0-9]{128}$' "$jar.sha512" &&
-       printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --status --check -; then
+    if [[ -s "$jar" ]] && printf '%s  %s\n' "$digest" "$jar" | sha512sum --status --check -; then
       echo "Verified cached $sdk"
       exit 0
     fi
-    download "$root/$sdk/$jar.sha512" "$jar.digest"
-    read -r digest _ < "$jar.digest" || [[ -n "$digest" ]]
-    [[ "$digest" =~ ^[A-Fa-f0-9]{128}$ ]]
     download "$root/$sdk/$jar" "$jar.part"
     printf '%s  %s\n' "$digest" "$jar.part" | sha512sum --check -
     mv "$jar.part" "$jar"
-    printf '%s' "$digest" > "$jar.sha512"
-    sha512sum "$jar"
   )
-done
+}
+
+# Maven Central SHA-512 values verified by the cold GitHub Actions run 50275826874.
+prepare_image 14-robolectric-10818077-i7 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
+prepare_image 16-robolectric-13921718-i7 0576318b89abb0a1c9a760a61bb68ccd2d509b33164b8265d6b1fb587a4b7629e1e805b6c7f8fbefab94fc03c8db8100b1d4856a32728803c242d2677aa7ec76
