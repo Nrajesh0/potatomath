@@ -57,7 +57,7 @@ jobs:
       - name: Test uptime, alert thresholds and recovery with synthetic responses
         run: python3 -m unittest discover -v -s .github/monitoring
       - name: Validate release and audit workflow syntax and job dependencies
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml .github/workflows/worker.yml .github/workflows/rules-tests.yml .github/workflows/uptime.yml .github/workflows/monitoring.yml
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml .github/workflows/worker.yml .github/workflows/rules-tests.yml .github/workflows/uptime.yml .github/workflows/monitoring.yml
 
   android:
     runs-on: ubuntu-latest

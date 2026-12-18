@@ -10,12 +10,33 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "worker"))
 import revision
 
 
-def history(workflow, event, limit):
-    url = ("https://api.github.com/repos/Nrajesh0/potatomath/actions/workflows/"
-           f"{workflow}.yml/runs?branch=main&event={event}&per_page={limit}")
+def actions(path):
+    url = "https://api.github.com/repos/Nrajesh0/potatomath/actions/" + path
     req = Request(url, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"]})
     with urlopen(req, timeout=12) as response:
-        return json.load(response)["workflow_runs"]
+        return json.load(response)
+
+
+def history(workflow, event, limit):
+    return actions(f"workflows/{workflow}.yml/runs?branch=main&event={event}&per_page={limit}")["workflow_runs"]
+
+
+def release_history():
+    pushes = history("release", "push", 1)
+    if not pushes:
+        return []
+    push = pushes[0]
+    if push["status"] != "completed" or push["conclusion"] == "success":
+        return pushes
+    # A verification-only workflow can also be green. Only count a real
+    # publication for this exact commit after the failed push finished.
+    for run in history("release", "workflow_dispatch", 10):
+        if (run["head_sha"] == push["head_sha"] and run["conclusion"] == "success"
+                and run["updated_at"] > push["updated_at"]):
+            jobs = actions(f"runs/{int(run['id'])}/jobs")["jobs"]
+            if any(job["name"] == "publish" and job["conclusion"] == "success" for job in jobs):
+                return [dict(run, recovered=True)]
+    return pushes
 
 
 def evaluate(now, probes, releases, matches, preview):
@@ -51,7 +72,8 @@ def evaluate(now, probes, releases, matches, preview):
         add("Main pipeline", "In progress or awaiting approval" if rolling else "Check pending over 90 min", not rolling)
     else:
         passed = current["conclusion"] == "success"
-        add("Main pipeline", "Last push passed" if passed else "Last push did not pass", not passed)
+        detail = "Last push passed" if passed else "Last push did not pass"
+        add("Main pipeline", "Published on retry" if current.get("recovered") else detail, not passed)
 
     if matches is None:
         add("Worker revision", "Unable to verify public endpoint", True)
@@ -59,7 +81,7 @@ def evaluate(now, probes, releases, matches, preview):
         add("Worker revision", "Live source matches main")
     else:
         add("Worker revision", "Deployment in progress" if rolling else "Live source differs from main", not rolling)
-    add("Worker and commerce signals", "See separate protected job" if os.getenv("CF_ENABLED") == "true" else "Unverified · optional integration off")
+    add("Worker and commerce signals", "See private-check summary · unverified if skipped")
     add("Android crashes and recovery", "Verify privately in Firebase and Play")
     return rows
 
@@ -77,7 +99,7 @@ def main():
     preview = os.environ.get("GITHUB_REF") != "refs/heads/main"
     try:
         probes = [] if preview else history("uptime", "schedule", 36)
-        releases = history("release", "push", 1)
+        releases = release_history()
     except Exception:
         print("::error::Unable to read GitHub workflow history")
         return 1

@@ -1,6 +1,6 @@
 # M3 · Public API uptime
 
-The [GitHub uptime workflow](https://github.com/Nrajesh0/potatomath/actions/workflows/uptime.yml) runs from main every ten minutes at minutes 03, 13, 23, 33, 43 and 53 UTC. The release owner handles alerts. The schedule starts only after merge. No deployment, account, Firebase key or Cloudflare token is required.
+The [GitHub uptime workflow](https://github.com/Nrajesh0/potatomath/actions/workflows/uptime.yml) runs from main every ten minutes at minutes 06, 16, 26, 36, 46 and 56 UTC. The release owner handles alerts. The schedule starts only after merge. No deployment, account, Firebase key or Cloudflare token is required.
 
 A GitHub runner requests the fixed HTTPS /health endpoint with caching discouraged and no redirects. It expects HTTP 200, the service name, a boolean true and a well-formed deployment marker. This checks reachability and response shape, not whether the latest revision is deployed, Firebase is healthy or purchases work. The release pipeline independently checks the expected revision.
 
