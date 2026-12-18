@@ -1,0 +1,1 @@
+You can now choose whether to share crash reports in Settings. Optional diagnostics help us investigate freezes, cloud save and account recovery problems, and connection issues during Potato Rivals matches. Sharing is off by default.
