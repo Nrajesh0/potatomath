@@ -1,3 +1,4 @@
+import { commerce, aged } from "./commerceMonitoring";
 import { PLAY_ACCOUNTS, PENDING_JOBS, playAccountId, pollPending, pullPlayOrders } from "./playNotifications";
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
 import { settleDueDuels, pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
@@ -606,13 +607,23 @@ async function processPlayOrder(
     };
   });
 
+  if (!txResult.refunded && txResult.verifiedQuantity > 0) {
+    const coins = txResult.totalCoinsForToken;
+    const gems = txResult.totalGemsForToken;
+    if (!Number.isSafeInteger(coins) || !Number.isSafeInteger(gems) ||
+        coins < 0 || gems < 0 || coins + gems === 0) {
+      commerce("credit", "grant_missing", "error");
+    } else if (!txResult.alreadyCredited) {
+      commerce("credit", "granted", "info");
+    }
+  }
   let consumed = verification.consumptionState === 1;
   // Only the transaction that created the grant owns immediate delivery.
   // Existing orders already have a durable retry job or completed delivery.
   if (!txResult.alreadyCredited && !txResult.refunded && !consumed) {
     await deliverPlayPurchase(db, accessToken, env.PLAY_PACKAGE_NAME,
       `${PLAY_DELIVERY_JOBS}/${tokenHash}`, productId, purchaseToken).then(() => { consumed = true; }).catch(() => {
-      console.warn("Google Play purchase delivery queued for retry");
+      commerce("delivery", "retry", "warn");
     });
   }
 
@@ -698,7 +709,7 @@ export async function handleReconcilePlayPurchases(
       failedCount++;
     }
   }
-  if (failedCount) console.warn("Incomplete Play purchase checks", failedCount);
+  if (failedCount) commerce("reconciliation", "failed", "warn");
 
   // A consumed order disappears from Play even when its HTTP reply was lost.
   // Read terminal records before the wallet so a returned grant is reflected in the balance.
@@ -716,10 +727,12 @@ export async function handleReconcilePlayPurchases(
   const health = notificationStatus.data();
   const age = Date.now() - Number(health?.checkedMillis ?? 0);
   const uData = finalUserSnap.data();
+  const checkoutReady = !!env.PLAY_RTDN_SUBSCRIPTION && health?.subscription === env.PLAY_RTDN_SUBSCRIPTION &&
+    age >= 0 && age < 15 * 60_000;
+  if (env.PLAY_RTDN_SUBSCRIPTION && !checkoutReady) commerce("checkout", "stale", "error");
   return {
     recoveredOrders,
-    checkoutReady: !!env.PLAY_RTDN_SUBSCRIPTION && health?.subscription === env.PLAY_RTDN_SUBSCRIPTION &&
-      age >= 0 && age < 15 * 60_000,
+    checkoutReady,
     processedPendingCount: batchCandidates.length,
     checkedHashes: batchCandidates.map(([hash]) => hash),
     failedCount,
@@ -832,7 +845,9 @@ export async function handleSyncCloudWallet(
   const evidencePathsForEvents = [...new Set(orderedEvents.flatMap(evidencePaths))];
   const transferDay = Math.floor(Date.now() / 86_400_000);
 
-  return await db.runTransaction(async (tx) => {
+  const { diagnostics, ...wallet } = await db.runTransaction(async (tx) => {
+    const diagnostics = new Set<"held" | "training" | "transfer_limit" | "adjusted" |
+      "recovered" | "duplicate_cleared" | "unresolved" | "stale">();
     const profileSnapshot = await tx.get(userPath);
     const profile = profileSnapshot.data();
     if (profile?.deletingAccount === true) {
@@ -1047,6 +1062,9 @@ export async function handleSyncCloudWallet(
         (heldCoins > Number(uData.refundDebtCoins ?? 0) || heldGems > Number(uData.refundDebtGems ?? 0))) {
       const recovery = await reconcileRewardHolds(tx, uid, backupPath, uData, transferredCoins,
         claimedInTx);
+      if (recovery.credited > 0) diagnostics.add("recovered");
+      if (recovery.duplicates.size) diagnostics.add("duplicate_cleared");
+      if (recovery.stale) diagnostics.add("stale");
       resolvedRewardIds = recovery.resolved;
       recoveryCursor = recovery.cursor;
       recovery.duplicates.forEach(id => duplicateEventIds.add(id));
@@ -1136,6 +1154,7 @@ export async function handleSyncCloudWallet(
         !unlockedSet.has(mascot) && !(tester && testIds.has(mascot));
       if (!evalRes.valid || missingMascot) {
         if (ev.direction === "EARN") {
+          diagnostics.add("held");
           heldCoins += Math.max(0, ev.coinsDelta);
           heldGems += Math.max(0, ev.gemsDelta);
         }
@@ -1237,6 +1256,7 @@ export async function handleSyncCloudWallet(
           const totalSolvedCap = Math.max(0, Math.floor(Number(uData?.totalSolved ?? 0)));
           if (trainingSolvedClaimed + solvedCount > totalSolvedCap) {
             heldCoins += Math.max(0, ev.coinsDelta);
+            diagnostics.add("training");
             heldReason = "Training bonus exceeded backed-up solved count.";
             tx.create(evPath, {
               userId: uid,
@@ -1283,6 +1303,7 @@ export async function handleSyncCloudWallet(
         if (excessCoins > 0 || excessGems > 0) {
           heldCoins += excessCoins;
           heldGems += excessGems;
+          diagnostics.add(hitTransferLimit ? "transfer_limit" : "adjusted");
           heldReason = hitTransferLimit
             ? "Some offline rewards exceeded the daily cloud transfer limit. Contact support if you need help."
             : `Adjusted offline reward (${ev.sourceType}) to match official values.`;
@@ -1517,7 +1538,13 @@ export async function handleSyncCloudWallet(
       }
     }
 
+    if ((heldCoins > holds.refundDebtCoins || heldGems > holds.refundDebtGems) &&
+        !diagnostics.has("stale") && !diagnostics.has("held") && !diagnostics.has("training") &&
+        !diagnostics.has("transfer_limit") && !diagnostics.has("adjusted")) {
+      diagnostics.add("unresolved");
+    }
     return {
+      diagnostics,
       leagueGain,
       sparkCoins: nextSparkCoins,
       sparkGems: nextSparkGems,
@@ -1546,6 +1573,12 @@ export async function handleSyncCloudWallet(
       conflictingEvents,
     };
   });
+  // The transaction callback may run more than once. Publish only committed signals.
+  for (const outcome of diagnostics) {
+    commerce("reward", outcome, outcome === "recovered" || outcome === "duplicate_cleared" ? "info" : "warn");
+  }
+  if (wallet.overspendConflict) commerce("wallet", "spend_conflict", "warn");
+  return wallet;
 }
 
 const KNOWN_USER_SUBCOLLECTIONS = [
@@ -1837,15 +1870,18 @@ async function runRefundRetryJobs(env: Env, db: FirestoreRestClient, getToken: (
       await reconcileVoidedPurchase(env, db, accessToken, tokenHash, String(data.purchaseToken),
         Number(data.voidedMillis), data.partial === true, token.data());
       await db.deleteDocs([job.path]);
+      commerce("refund", "cleared", "info");
     } catch (error) {
       const attempts = Number(data.attempts ?? 0) + 1;
       const needsReview = reviewOrder(error, attempts);
       const nextAttemptMillis = needsReview ? Number.MAX_SAFE_INTEGER : Date.now() + Math.min(24 * 60, 10 * 2 ** Math.min(attempts, 8)) * 60_000;
-      console.error("Google Play refund reconciliation incomplete", { attempts, needsReview });
-      await db.runTransaction(async (tx) => {
+      const changed = await db.runTransaction(async (tx) => {
         const existing = await tx.get(job.path);
         if (existing.exists) tx.update(job.path, { attempts, nextAttemptMillis, needsReview });
+        return existing.exists;
       });
+      if (changed) commerce("refund", needsReview ? "review" : aged(job.createTime, 1) ? "delayed" : "retry",
+        "error", attempts);
     }
   }
 }
@@ -1933,7 +1969,7 @@ export async function runReconcileVoidedPlayPurchases(
         await reconcileVoidedPurchase(env, db, accessToken, item.tokenHash, item.purchaseToken, item.voidedMillis, partial, saved);
       } catch {
         // Persist the retry before advancing the Play cursor.
-        await db.runTransaction(async (tx) => {
+        const queued = await db.runTransaction(async (tx) => {
           const uid = String(saved.userId);
           const [user, retry] = await tx.getAll(`users/${uid}`, item.retryPath);
           if (user.exists && user.data()?.deletingAccount !== true && !retry.exists) {
@@ -1946,9 +1982,11 @@ export async function runReconcileVoidedPlayPurchases(
               attempts: 0,
               nextAttemptMillis: Date.now(),
             });
+            return true;
           }
+          return false;
         });
-        console.error("Google Play refund queued for reconciliation");
+        if (queued) commerce("refund", "retry", "error");
       }
     }
 
