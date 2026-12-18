@@ -1,0 +1,90 @@
+"""Optional aggregate-only check for a protected, main-only GitHub environment."""
+import http.client
+import json
+import math
+import os
+import re
+import time
+
+
+def field(key, value, operation="eq"):
+    return {"key": key, "type": "number" if isinstance(value, int) else "string",
+            "operation": operation, "value": value}
+
+
+WORKER = field("event", "potato_worker_v1")
+COMMERCE = field("event", "potato_commerce_v1")
+JOB = field("kind", "job")
+POLICIES = (
+    ("request errors", 3, [WORKER, field("kind", "request"), field("status", 500, "gte")]),
+    ("slow requests", 10, [WORKER, field("kind", "request"), field("durationMs", 2000, "gte")]),
+    ("job failure", 1, [WORKER, JOB, field("outcome", "failed")]),
+    ("urgent commerce", 1, [COMMERCE, field("outcome", "review,grant_missing", "in")]),
+    ("refund failures", 1, [COMMERCE, field("operation", "refund"), field("outcome", "retry,delayed", "in")]),
+    ("checkout unavailable", 1, [COMMERCE, field("operation", "checkout"), field("outcome", "stale")]),
+    ("delayed payments", 1, [COMMERCE, field("outcome", "delayed")]),
+    ("recurring reward holds", 5, [COMMERCE, field("operation", "reward"), field("outcome", "stale,unresolved", "in")]),
+)
+
+
+def payload(end, filters):
+    return {"queryId": "potato-aggregate", "view": "calculations",
+            "timeframe": {"from": end - 30 * 60_000, "to": end},
+            "parameters": {"calculations": [{"operator": "count"}], "filterCombination": "and",
+                           "filters": [field("$metadata.service", "potatomath-api"), *filters]}}
+
+
+def count(data):
+    if data.get("success") is not True or data.get("errors"):
+        raise ValueError()
+    result = data["result"]
+    if result["run"]["status"] != "COMPLETED":
+        raise ValueError()
+    calculation, = result["calculations"]
+    aggregates = calculation["aggregates"]
+    if aggregates == []:
+        return 0
+    bucket, = aggregates
+    value = bucket["value"]
+    if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+        raise ValueError()
+    return value
+
+
+def query(end, filters):
+    account = os.environ["MONITOR_ACCOUNT"]
+    token = os.environ["MONITOR_TOKEN"]
+    if not re.fullmatch("[a-f0-9]{32}", account) or not token:
+        raise ValueError()
+    conn = http.client.HTTPSConnection("api.cloudflare.com", timeout=10)
+    try:
+        conn.request("POST", f"/client/v4/accounts/{account}/workers/observability/telemetry/query",
+                     json.dumps(payload(end, filters)), {"Content-Type": "application/json",
+                     "Authorization": "Bearer " + token})
+        response = conn.getresponse()
+        if response.status != 200:
+            raise ValueError()
+        return count(json.loads(response.read(1_000_000)))
+    finally:
+        conn.close()
+
+
+def check(fetch=query):
+    end = int(time.time() * 1000) - 120_000
+    try:
+        # M2 emits a job completion or failure even when the minute poll finds no work.
+        if fetch(end, [WORKER, JOB, field("outcome", "completed,failed", "in")]) < 1:
+            return "Telemetry heartbeat missing"
+        if any(fetch(end, filters) >= threshold for _, threshold, filters in POLICIES):
+            return "Review private Worker and commerce signals"
+    except Exception:
+        return "Aggregate telemetry unavailable"
+    return "No configured threshold crossed"
+
+
+if __name__ == "__main__":
+    status = check()
+    with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+        out.write("### Protected aggregate checks\n\n" + status + "\n")
+    print(status)
+    raise SystemExit(int(status != "No configured threshold crossed"))

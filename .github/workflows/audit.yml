@@ -13,6 +13,7 @@ on:
     paths:
       - '.github/monitoring/**'
       - '.github/workflows/uptime.yml'
+      - '.github/workflows/monitoring.yml'
       - '.github/cloudflare/**'
       - '.github/workflows/worker.yml'
       - '.github/android/**'
@@ -32,6 +33,13 @@ permissions:
   contents: read
 
 jobs:
+  dashboard-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.check_uptime
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/monitoring.yml
+
   uptime-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.check_uptime
     permissions:
@@ -45,10 +53,10 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - name: Test uptime failure and recovery with synthetic responses
-        run: python3 .github/monitoring/test_uptime.py
+      - name: Test uptime, alert thresholds and recovery with synthetic responses
+        run: python3 -m unittest discover -v -s .github/monitoring
       - name: Validate release and audit workflow syntax and job dependencies
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml .github/workflows/worker.yml .github/workflows/rules-tests.yml .github/workflows/uptime.yml
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml .github/workflows/worker.yml .github/workflows/rules-tests.yml .github/workflows/uptime.yml .github/workflows/monitoring.yml
 
   android:
     runs-on: ubuntu-latest

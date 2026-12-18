@@ -1,0 +1,57 @@
+name: Production monitoring
+
+on:
+  schedule:
+    - cron: '7,27,47 * * * *'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  dashboard:
+    if: github.repository == 'Nrajesh0/potatomath'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/monitoring
+            worker/revision.py
+          sparse-checkout-cone-mode: false
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: main
+          path: production
+          persist-credentials: false
+          sparse-checkout: worker
+      - name: Compare live revision with main and review workflow history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CF_ENABLED: ${{ vars.ENABLE_WORKER_MONITORING }}
+        run: python3 .github/monitoring/dashboard.py
+
+  private-check:
+    if: >-
+      github.repository == 'Nrajesh0/potatomath' && github.ref == 'refs/heads/main' &&
+      github.workflow == 'Production monitoring' && vars.ENABLE_WORKER_MONITORING == 'true'
+    environment: cloudflare-monitoring
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/monitoring
+          sparse-checkout-cone-mode: false
+      - name: Evaluate thresholds without publishing log data or counts
+        env:
+          MONITOR_ACCOUNT: ${{ vars.MONITOR_ACCOUNT }}
+          MONITOR_TOKEN: ${{ secrets.MONITOR_TOKEN }}
+        run: python3 .github/monitoring/aggregates.py
