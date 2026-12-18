@@ -1,5 +1,10 @@
 name: Build or deploy production Worker
 on:
+  workflow_call:
+    inputs:
+      deploy:
+        type: boolean
+        required: true
   workflow_dispatch:
     inputs:
       deploy:
