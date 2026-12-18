@@ -76,6 +76,27 @@ class NumSparkRepositoryTest {
     // -------------------------------------------------------------------------
 
     @Test
+    fun repeatInitializationAvoidsRedundantRewardWrites() = runBlocking {
+        repo.ensureInitialized()
+        dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.FROST_QUEEN_MASCOT_ID))
+        repo.ensureInitialized()
+        val expected = dao.getAllUnlockedRewardsOnce()
+        assertTrue(expected.map { it.rewardId }.containsAll(GameCatalog.frostGiftThemeIds))
+        dao.rewardInsertAttempts = 0
+        repeat(5) { repo.ensureInitialized() }
+        assertEquals(expected, dao.getAllUnlockedRewardsOnce())
+        assertEquals(0, dao.rewardInsertAttempts)
+    }
+
+    @Test
+    fun initializationReadsOwnershipOnceWithoutIndividualRewardQueries() = runBlocking {
+        repo.ensureInitialized()
+        dao.rewardQueries = 0
+        repo.ensureInitialized()
+        assertEquals(1, dao.rewardQueries)
+    }
+
+    @Test
     fun trainingRejectsMissingOrExcessiveEvidenceAndCapsWarmup() = runBlocking {
         repo.ensureInitialized()
         val before = dao.currentProfile()
@@ -2053,17 +2074,25 @@ private class FakeNumSparkDao : NumSparkDao {
     override fun observeUnlockedRewards(): Flow<List<UnlockedRewardEntity>> =
         rewardsFlow.map { it.values.toList() }
 
-    override suspend fun getAllUnlockedRewardsOnce(): List<UnlockedRewardEntity> =
-        rewardsFlow.value.values.toList()
+    var rewardQueries = 0
+    var rewardInsertAttempts = 0
 
-    override suspend fun isRewardUnlocked(rewardId: String): Boolean =
-        rewardsFlow.value.containsKey(rewardId)
+    override suspend fun getAllUnlockedRewardsOnce(): List<UnlockedRewardEntity> {
+        rewardQueries++
+        return rewardsFlow.value.values.toList()
+    }
+
+    override suspend fun isRewardUnlocked(rewardId: String): Boolean {
+        rewardQueries++
+        return rewardsFlow.value.containsKey(rewardId)
+    }
 
     override suspend fun insertMissingRewards(rewards: List<UnlockedRewardEntity>) {
         rewards.forEach { insertUnlockedReward(it) }
     }
 
     override suspend fun insertUnlockedReward(reward: UnlockedRewardEntity): Long {
+        rewardInsertAttempts++
         if (rewardsFlow.value.containsKey(reward.rewardId)) return -1L
         rewardsFlow.value = rewardsFlow.value + (reward.rewardId to reward)
         return rewardsFlow.value.size.toLong()
