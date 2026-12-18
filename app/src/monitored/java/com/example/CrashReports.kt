@@ -4,6 +4,10 @@ import com.google.firebase.crashlytics.FirebaseCrashlytics
 import java.util.concurrent.atomic.AtomicBoolean
 
 internal object CrashReports {
+    fun record(issue: ReliabilityIssue) {
+        FirebaseCrashlytics.getInstance().recordException(IllegalStateException(issue.name))
+    }
+
     private val reported = AtomicBoolean()
 
     fun start(enabled: Boolean) {

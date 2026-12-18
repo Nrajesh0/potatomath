@@ -6,6 +6,7 @@ import android.content.Context
 class PotatoApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        Reliability.start(this)
         // Decide once per process, including launches for background work.
         runCatching { CrashReports.start(CrashPreference.enabled(this)) }
     }

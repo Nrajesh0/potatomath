@@ -118,6 +118,7 @@ fun sendEmailPasswordReset(
         } catch (_: FirebaseAuthInvalidUserException) {
             onSuccess("If an account uses this email, check your inbox or spam folder for the reset link.")
         } catch (e: Exception) {
+            com.example.Reliability.report(com.example.ReliabilityIssue.PASSWORD_RESET_FAILED)
             Log.w(EMAIL_AUTH_TAG, "Password reset failed")
             onError(mapEmailAuthError(e, isSignUp = false))
         }

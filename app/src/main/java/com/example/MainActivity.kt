@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
                         conflict = changed
                         failed = true
                     } catch (_: Exception) {
+                        Reliability.report(ReliabilityIssue.DELETION_RECOVERY_FAILED)
                         failed = true
                     }
                 }

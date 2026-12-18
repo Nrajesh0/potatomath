@@ -637,7 +637,7 @@ fun SettingsScreen(
                             testTag = "setting_crash_reports"
                         )
                         Text(
-                            "Help fix bugs by sending saved crash and freeze reports, device details and installation IDs to Google Firebase. Applies to everyone on this device starting next launch.",
+                            "Send saved crash and freeze reports, save and account recovery errors, Rivals connection problems, device details and installation IDs to Google Firebase. Applies to everyone on this device starting next launch.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(bottom = 12.dp)

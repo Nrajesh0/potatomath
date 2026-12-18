@@ -69,6 +69,16 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     val enabled = state["enabled"] == true
     val phase = state.text("phase")
     val id = state.text("id")
+    val signals = remember(id) { com.example.DuelSignals() }
+    LaunchedEffect(online, owner, id, phase) {
+        if (online || phase != "playing") return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(5_000L)
+            if (!connected && SystemClock.elapsedRealtime() < deadline) {
+                com.example.Reliability.report(com.example.ReliabilityIssue.RIVALS_OFFLINE_DURING_ROUND)
+            }
+        }
+    }
     val refreshBalance by rememberUpdatedState(refreshRewards)
     val earnedRound = state.earnedRoundId()
     LaunchedEffect(earnedRound) {
@@ -103,6 +113,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val reply = if ((action == "state" || action == "alerts") && opened && hiddenResult != state.text("id"))
                 state.keepOpenRecap(fresh) else fresh
             val remainingAnswers = reply.remainingAnswers(state, pending)
+            if (action == "state" || action == "answer") signals.succeeded()
             pollFailures = 0
             syncFailures = 0
             syncProblem = ""
@@ -141,6 +152,10 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val code = (e as? WorkerApiException)?.code.orEmpty()
             val automatic = action == "state" || action == "answer"
             if (action == "state") pollFailures = (pollFailures + 1).coerceAtMost(6)
+            if (automatic) {
+                signals.failed(state.text("phase") in listOf("playing", "countdown"), code,
+                    e is java.io.IOException && code.isEmpty())
+            }
             if (automatic) syncFailures = (syncFailures + 1).coerceAtMost(6)
             val message = rivalProblem(action, code, e.message.orEmpty(), syncFailures)
             if (action == "answer" && code == "failed-precondition" &&
@@ -195,6 +210,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 if (state.text("id") != id || state.text("phase") != "playing") break
                 if (busy || pending.isEmpty()) continue
                 if (SystemClock.elapsedRealtime() >= deadline) {
+                    com.example.Reliability.report(com.example.ReliabilityIssue.RIVALS_ANSWERS_UNCONFIRMED)
                     // Reconcile with the authoritative score. Never replay a late batch.
                     pending = emptyList()
                     request("state")
