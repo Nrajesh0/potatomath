@@ -13,24 +13,7 @@ for sdk in 14-robolectric-10818077-i7 16-robolectric-13921718-i7; do
   (
     cd "$dir"
     if [[ -s "$jar" && -s "$jar.sha512" ]] &&
-       grep -Eq '^[A-Fa-f0-9]{128}
-      echo "Verified cached $sdk"
-    else
-      download() {
-        curl --fail --silent --show-error --connect-timeout 15 --max-time 150 \
-          --retry 4 --retry-delay 10 --retry-max-time 240 --output "$2" "$1"
-      }
-      download "$url.sha512" "$jar.digest"
-      read -r digest _ < "$jar.digest" || [[ -n "$digest" ]]
-      [[ "$digest" =~ ^[A-Fa-f0-9]{128}$ ]]
-      download "$url" "$jar.part"
-      printf '%s  %s\n' "$digest" "$jar.part" | sha512sum --check -
-      mv "$jar.part" "$jar"
-      printf '%s' "$digest" > "$jar.sha512"
-    fi
-  )
-done
- "$jar.sha512" &&
+       grep -Eq '^[A-Fa-f0-9]{128}$' "$jar.sha512" &&
        printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --status --check -; then
       echo "Verified cached $sdk"
     else
@@ -44,7 +27,7 @@ done
       download "$url" "$jar.part"
       printf '%s  %s\n' "$digest" "$jar.part" | sha512sum --check -
       mv "$jar.part" "$jar"
-      printf '%s  %s\n' "$digest" "$jar" > "$jar.sha512"
+      printf '%s' "$digest" > "$jar.sha512"
     fi
   )
 done

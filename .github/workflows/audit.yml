@@ -80,6 +80,7 @@ jobs:
         run: |
           python3 .github/android/test_version.py
           python3 .github/android/test_publish.py
+          bash -n .github/actions/robolectric/prepare.sh
           bash -n .github/android/verify.sh
           bash -n .github/android/publish.sh
       - name: Configure synthetic debug resources
