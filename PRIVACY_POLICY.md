@@ -1,6 +1,6 @@
 # Potato Math Privacy Policy
 
-**Last updated December 13, 2026**
+**Last updated December 18, 2026**
 
 Offline by default. Transparent when you sync.
 
@@ -36,6 +36,8 @@ Potato Math has **no third-party advertising networks, no ad SDKs, no data-broke
 - **Cloudflare Workers (`potatomath-api.byrj-dev.workers.dev`):** Used as an encrypted HTTPS API gateway when signed in to verify Firebase ID tokens, validate wallet updates, grade leaderboard challenges, verify Google Play purchases, and execute account deletion under [Cloudflare’s Privacy Policy](https://www.cloudflare.com/privacypolicy/).
 - **Google Play Services & Google Play Billing:** Used for app distribution, updates, and optional in-app purchases under [Google’s Privacy Policy](https://policies.google.com/privacy).
 - **Android Text-to-Speech (TTS):** Used locally on your device when you play Audio Drill.
+
+Optional diagnostics are off by default. Firebase Crashlytics stores reports locally. If you enable Share crash reports in Settings, on subsequent app starts we ask Google Firebase to process saved crash, app freeze and local save failure reports to improve reliability. Reports can include stack traces, exception messages, app and device details and installation identifiers. We do not add your account ID, nickname or answers. This choice applies to everyone using this installation. Turning it off requests deletion of pending local reports on the next app start and does not recall reports already sent.
 
 Each network service processes technical identifiers (such as IP address or Firebase installation/auth tokens) strictly as needed to deliver and protect the requested service.
 

@@ -3,6 +3,7 @@ plugins {
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.google.devtools.ksp)
   alias(libs.plugins.google.services)
+  id("com.google.firebase.crashlytics")
 }
 
 android {
@@ -65,6 +66,9 @@ android {
     }
   }
   sourceSets.getByName("developer").res.srcDir("src/debug/res")
+  listOf("release", "developer").forEach {
+    sourceSets.getByName(it).java.srcDir("src/monitored/java")
+  }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11
@@ -111,6 +115,8 @@ dependencies {
   implementation(libs.firebase.firestore)
   implementation(libs.firebase.auth)
   implementation(libs.firebase.config)
+  add("developerImplementation", "com.google.firebase:firebase-crashlytics")
+  add("releaseImplementation", "com.google.firebase:firebase-crashlytics")
   implementation("com.google.firebase:firebase-messaging")
   // implementation(libs.firebase.functions)
   implementation(libs.androidx.credentials)
@@ -141,6 +147,13 @@ dependencies {
   debugImplementation(libs.androidx.compose.ui.tooling)
   "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
+}
+
+// Generate matching build IDs in all optimized builds. Only the signed workflow
+// explicitly opts into sending the corresponding R8 mappings to Firebase.
+val uploadCrashMappings = providers.gradleProperty("uploadCrashMappings").orNull == "true"
+tasks.matching { it.name.startsWith("uploadCrashlyticsMappingFile") }.configureEach {
+  onlyIf { uploadCrashMappings }
 }
 
 // Use the canonical Maven Central host for Robolectric's runtime Android images.

@@ -102,8 +102,13 @@ jobs:
           KEY_PASSWORD: android
           KEY_ALIAS: androiddebugkey
         run: |
+          set -eo pipefail
           export KEYSTORE_PATH="$PWD/debug.keystore"
-          bash ./gradlew :app:assembleDeveloper :app:bundleRelease --no-daemon --stacktrace
+          bash ./gradlew :app:assembleDeveloper :app:bundleRelease :app:uploadCrashlyticsMappingFileDeveloper :app:uploadCrashlyticsMappingFileRelease --no-daemon --stacktrace | tee "$RUNNER_TEMP/m1-build.log"
+          for variant in Developer Release; do
+            grep -Fq ":app:uploadCrashlyticsMappingFile${variant} SKIPPED" "$RUNNER_TEMP/m1-build.log"
+            test -s "app/build/outputs/mapping/${variant,,}/mapping.txt"
+          done
           export CODE VERSION
           CODE=$(sed -nE 's/^ +versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
           VERSION=$(sed -nE 's/^ +versionName = "([0-9.]+)"$/\1/p' app/build.gradle.kts)
