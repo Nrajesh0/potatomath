@@ -3,7 +3,6 @@ package com.example.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.async
 import com.example.BuildConfig
 import com.example.audio.SoundEffectEngine
 import com.example.data.local.DailyMissionEntity
@@ -145,6 +144,9 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = emptyMap()
     )
 
+    val activeMistakeCount = repository.activeMistakeCount.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+    val instantFactCount = repository.instantFactCount.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0)
+
     val memoryFacts: StateFlow<Map<String, MemoryFactEntity>> = repository.memoryFacts.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
@@ -200,7 +202,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         checkedFrostPromoThisLaunch = true
         if (GameCatalog.isAureliaBannerOpenNow()) return
         viewModelScope.launch {
-            accountInitialization.await()
             val shouldShow = repository.consumeFrostPromoPopupIfEligible()
             if (shouldShow) {
                 _showFrostPromoPopup.value = true
@@ -212,7 +213,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         if (checkedAureliaPromoThisLaunch) return
         checkedAureliaPromoThisLaunch = true
         viewModelScope.launch {
-            accountInitialization.await()
             val shouldShow = repository.consumeAureliaPromoPopupIfEligible()
             if (shouldShow) {
                 _showAureliaPromoPopup.value = true
@@ -272,10 +272,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     }
 
     val todayEpochDay: Long get() = repository.currentEpochDay()
-
-    private val accountInitialization = viewModelScope.async {
-        repository.ensureInitialized()
-    }
 
     fun selectDifficulty(difficulty: Difficulty) {
         _quickConfig.value = _quickConfig.value.copy(difficulty = difficulty)

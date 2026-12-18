@@ -2004,6 +2004,22 @@ private class FakeNumSparkDao : NumSparkDao {
 
     fun currentProfile(): UserProfileEntity = profileFlow.value ?: UserProfileEntity()
 
+    override suspend fun hasProgressRecords(privateGuest: String) =
+        sessionsFlow.value.isNotEmpty() || mistakesFlow.value.isNotEmpty() ||
+            getAllCreditedPurchasesOnce().isNotEmpty() || getAllCurrencyEventsOnce().isNotEmpty() ||
+            getAllClaimedRewardKeysOnce().any { it.claimKey != privateGuest } ||
+            missionsFlow.value.values.any { it.claimed || it.currentCount > 0 } ||
+            opStatsFlow.value.isNotEmpty() || memoryFactsFlow.value.isNotEmpty() ||
+            questFlow.value.isNotEmpty() || chestsFlow.value.isNotEmpty() ||
+            rewardsFlow.value.keys.any { it !in setOf("mascot_pip","title_spark","theme_default","hat_none","color_default","fx_none") }
+    override suspend fun hasPendingCurrencyEvents() = getPendingCurrencyEventsOnce().isNotEmpty()
+    override fun observeActiveMistakeCount() = mistakesFlow.map { records ->
+        records.values.count { it.missCount > 0 && !it.mastered }
+    }
+    override fun observeInstantFactCount() = memoryFactsFlow.map { records ->
+        records.values.count { MemoryCatalog.classifyMastery(it) == com.example.data.model.FactMasteryTier.INSTANT }
+    }
+
     override fun observeProfile(): Flow<UserProfileEntity?> = profileFlow
     override suspend fun getProfileOnce(): UserProfileEntity? = profileFlow.value
     override suspend fun upsertProfile(profile: UserProfileEntity) {

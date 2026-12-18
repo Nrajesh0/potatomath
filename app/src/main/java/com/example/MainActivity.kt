@@ -12,7 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -152,14 +152,14 @@ class MainActivity : ComponentActivity() {
             }
             key(uid) {
                 DeviceAccessGate(currentUser, restoredUid == uid, onMoved = { showTransferNotice = true }) { access, retry ->
-                    val repository by produceState<NumSparkRepository?>(null) {
-                        value = withContext(Dispatchers.IO) {
-                            val database = NumSparkDatabase.forAccount(applicationContext, uid)
-                            NumSparkRepository(database.numSparkDao(), database, uid?.let { com.example.league.LeagueClient(applicationContext,it,database.numSparkDao().observePendingLeagueEvents()) })
+                    LocalSaveGate(open = {
+                        val database = NumSparkDatabase.forAccount(applicationContext, uid)
+                        val dao = database.numSparkDao()
+                        val league = uid?.let {
+                            com.example.league.LeagueClient(applicationContext, it, dao.observePendingLeagueEvents())
                         }
-                    }
-                    val active = repository
-                    if (active != null) {
+                        NumSparkRepository(dao, database, league).also { it.ensureInitialized() }
+                    }) { active ->
                         val owner = remember {
                             object : ViewModelStoreOwner {
                                 override val viewModelStore = ViewModelStore()
@@ -194,5 +194,40 @@ class MainActivity : ComponentActivity() {
         updateLaunchPending = false
         super.onPause()
         com.example.audio.SoundEffectEngine.onPause()
+    }
+}
+
+// Keep a failed open inside the account key. Never fall back to a new Guest
+// database or expose a partial profile while migrations and initialization run.
+@Composable
+internal fun <T : Any> LocalSaveGate(open: suspend () -> T, content: @Composable (T) -> Unit) {
+    var loaded by remember { mutableStateOf<T?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    LaunchedEffect(failed) {
+        if (!failed && loaded == null) {
+            try {
+                loaded = withContext(Dispatchers.IO) { open() }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                failed = true
+            }
+        }
+    }
+    if (failed) {
+        com.example.ui.theme.NumSparkTheme {
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = {},
+                title = { androidx.compose.material3.Text("Couldn’t open your save") },
+                text = { androidx.compose.material3.Text("Check available storage and try again. Keep the app installed to protect your local progress.") },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { failed = false }) {
+                        androidx.compose.material3.Text("Retry")
+                    }
+                }
+            )
+        }
+    } else {
+        loaded?.let { content(it) }
     }
 }

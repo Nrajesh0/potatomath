@@ -10,6 +10,32 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface NumSparkDao {
 
+    // Save selection needs existence only. Keep the full fingerprint for a reviewed replacement.
+    @Query("""SELECT EXISTS(SELECT 1 FROM session_history)
+        OR EXISTS(SELECT 1 FROM mistake_records)
+        OR EXISTS(SELECT 1 FROM credited_purchases)
+        OR EXISTS(SELECT 1 FROM currency_events)
+        OR EXISTS(SELECT 1 FROM claimed_reward_keys WHERE claimKey != :privateGuest)
+        OR EXISTS(SELECT 1 FROM daily_missions WHERE claimed = 1 OR currentCount > 0)
+        OR EXISTS(SELECT 1 FROM operation_stats)
+        OR EXISTS(SELECT 1 FROM memory_fact_mastery)
+        OR EXISTS(SELECT 1 FROM quest_progress)
+        OR EXISTS(SELECT 1 FROM claimed_chests)
+        OR EXISTS(SELECT 1 FROM unlocked_rewards WHERE rewardId NOT IN
+            ('mascot_pip','title_spark','theme_default','hat_none','color_default','fx_none'))""")
+    suspend fun hasProgressRecords(privateGuest: String): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM currency_events WHERE syncStatus = 'PENDING')")
+    suspend fun hasPendingCurrencyEvents(): Boolean
+
+    @Query("SELECT COUNT(*) FROM mistake_records WHERE mastered = 0 AND missCount > 0")
+    fun observeActiveMistakeCount(): Flow<Int>
+
+    // Keep in sync with MemoryCatalog.classifyMastery. Compare ratios without rounding.
+    @Query("""SELECT COUNT(*) FROM memory_fact_mastery WHERE attempts > 0
+        AND correct * 100 >= attempts * 65 AND streak >= 2 AND avgResponseMs BETWEEN 1 AND 1750""")
+    fun observeInstantFactCount(): Flow<Int>
+
     @Query("SELECT * FROM user_profile WHERE id = 1")
     fun observeProfile(): Flow<UserProfileEntity?>
 

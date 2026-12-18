@@ -492,19 +492,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
         private suspend fun hasProgress(dao: NumSparkDao): Boolean {
             val p = dao.getProfileOnce()
             return (p != null && (p.onboardingCompleted || p.xp > 0 || p.totalSolved > 0 || p.bestStreak > 0 || p.sparkCoins != 100 || p.sparkGems != 0)) ||
-                    dao.getAllSessionsOnce().isNotEmpty() ||
-                    dao.getAllMistakesOnce().isNotEmpty() ||
-                    dao.getAllCreditedPurchasesOnce().isNotEmpty() ||
-                    dao.getAllCurrencyEventsOnce().isNotEmpty() ||
-                    dao.getAllClaimedRewardKeysOnce().any { it.claimKey != PRIVATE_GUEST } ||
-                    dao.getAllMissionsOnce().any { it.claimed || it.currentCount > 0 } ||
-                    dao.getAllOperationStatsOnce().isNotEmpty() ||
-                    dao.getAllMemoryFactsOnce().isNotEmpty() ||
-                    dao.getAllQuestProgressOnce().isNotEmpty() ||
-                    dao.getAllClaimedChestsOnce().isNotEmpty() ||
-                    dao.getAllUnlockedRewardsOnce().count {
-                        it.rewardId !in listOf("mascot_pip", "title_spark", "theme_default", "hat_none", "color_default", "fx_none")
-                    } > 0
+                    dao.hasProgressRecords(PRIVATE_GUEST)
         }
 
         /**

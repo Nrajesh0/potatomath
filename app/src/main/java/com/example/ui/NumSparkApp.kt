@@ -129,10 +129,8 @@ import com.example.cloud.signInWithEmailAccount
 import com.example.cloud.signOutGoogleAccount
 import com.example.data.model.Difficulty
 import com.example.data.model.ExamTricksCatalog
-import com.example.data.model.FactMasteryTier
 import com.example.data.model.GameCatalog
 import com.example.data.model.GameMode
-import com.example.data.model.MemoryCatalog
 import com.example.data.model.OperationType
 import com.example.data.model.RewardCategory
 import com.example.data.repository.NumSparkRepository
@@ -914,20 +912,14 @@ internal fun NumSparkApp(
                             }
                         }
                         composable(ROUTE_HOME) {
-                            val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
-                            val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
+                            val activeMistakeCount by appViewModel.activeMistakeCount.collectAsStateWithLifecycle()
+                            val masteredMemoryCount by appViewModel.instantFactCount.collectAsStateWithLifecycle()
                             val heatmapActivity by appViewModel.heatmapActivity.collectAsStateWithLifecycle()
                             val operationStats by appViewModel.operationStats.collectAsStateWithLifecycle()
                             val weeklyMissions by appViewModel.weeklyMissions.collectAsStateWithLifecycle()
                             val dailyMissions by appViewModel.dailyMissions.collectAsStateWithLifecycle()
                             val completedLessons = remember(profile.completedLessonIds) {
                                 ExamTricksCatalog.parseCompletedIds(profile.completedLessonIds).size
-                            }
-                            val masteredMemoryCount = remember(memoryFacts) {
-                                memoryFacts.values.count { MemoryCatalog.classifyMastery(it) == FactMasteryTier.INSTANT }
-                            }
-                            val activeMistakeCount = remember(mistakes) {
-                                mistakes.count { !it.mastered }
                             }
                             HomeScreen(
                                 backupStatus = if (pendingConflict != null && reviewDeferred) {

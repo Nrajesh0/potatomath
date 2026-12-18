@@ -28,6 +28,8 @@ import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.QuerySnapshot
 import com.google.firebase.firestore.Source
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.tasks.await
@@ -492,7 +494,7 @@ class CloudSyncRepository(
         val snapshot = cachedSyncSnapshot ?: return false
         val profile = localDao.getProfileOnce() ?: return false
         return snapshot.uid == requireUserId() && profile.ownerUid == snapshot.uid &&
-            snapshot.localRevision == profile.localRevision && localDao.getPendingCurrencyEventsOnce().isEmpty()
+            snapshot.localRevision == profile.localRevision && !localDao.hasPendingCurrencyEvents()
     }
 
     internal suspend fun inspectSignIn(): Result<SignInInspection> = checkCloudBackup().mapCatching { cloud ->
@@ -515,12 +517,11 @@ class CloudSyncRepository(
             // Let the ViewModel recheck ownership and durable history before merging.
             ?: return Result.failure(CloudSyncVersionConflictException())
         val profile = localDao.getProfileOnce()
-        val pendingEvents = localDao.getPendingCurrencyEventsOnce()
         if (profile != null &&
             profile.ownerUid == uid &&
             baseline.localRevision >= 0L &&
             profile.localRevision == baseline.localRevision &&
-            pendingEvents.isEmpty()
+            !localDao.hasPendingCurrencyEvents()
         ) {
             // A quiet device can still be behind another phone or a server payout.
             val remote = checkCloudBackup().getOrElse { return Result.failure(it) }
@@ -572,6 +573,15 @@ class CloudSyncRepository(
         preloadedBaseline: SubcollectionSyncSnapshot? = null,
         replaceRecords: Boolean = false,
         verifiedRoot: DocumentSnapshot? = null
+    ): Result<CloudSyncSummary> = withContext(Dispatchers.Default) {
+        pushBackupToCloudInternalInBackground(expectedCloudVersion, preloadedBaseline, replaceRecords, verifiedRoot)
+    }
+
+    private suspend fun pushBackupToCloudInternalInBackground(
+        expectedCloudVersion: Long?,
+        preloadedBaseline: SubcollectionSyncSnapshot?,
+        replaceRecords: Boolean,
+        verifiedRoot: DocumentSnapshot?
     ): Result<CloudSyncSummary> {
         var path = "users/unauthenticated"
         return try {
@@ -912,6 +922,14 @@ class CloudSyncRepository(
         strategy: CloudRestoreStrategy,
         expectedVersion: Long? = null,
         selectedDevice: UserProfileEntity? = null
+    ): Result<CloudSyncSummary> = withContext(Dispatchers.Default) {
+        syncWithStrategyInBackground(strategy, expectedVersion, selectedDevice)
+    }
+
+    private suspend fun syncWithStrategyInBackground(
+        strategy: CloudRestoreStrategy,
+        expectedVersion: Long?,
+        selectedDevice: UserProfileEntity?
     ): Result<CloudSyncSummary> {
         var path = "users/unauthenticated"
         return try {
@@ -1416,7 +1434,11 @@ class CloudSyncRepository(
         }
     }
 
-    suspend fun reconcilePlayPurchases(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> {
+    suspend fun reconcilePlayPurchases(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> = withContext(Dispatchers.Default) {
+        reconcilePlayPurchasesInBackground(activePlayPurchases)
+    }
+
+    private suspend fun reconcilePlayPurchasesInBackground(activePlayPurchases: List<Pair<String, String>>): Result<PlayReconcileSummary> {
         return try {
             val uid = requireUserId()
             val profileSnapshot = requireNotNull(localDao.getProfileOnce())

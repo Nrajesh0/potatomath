@@ -394,6 +394,8 @@ class NumSparkRepository(
     val operationStats: Flow<List<OperationStatEntity>> = dao.observeOperationStats()
     val memoryFacts: Flow<Map<String, MemoryFactEntity>> =
         dao.observeMemoryFacts().map { list -> list.associateBy { it.factKey } }
+    val activeMistakeCount = dao.observeActiveMistakeCount()
+    val instantFactCount = dao.observeInstantFactCount()
     val mistakes: Flow<List<MistakeRecordEntity>> = dao.observeMistakes().map { rows -> rows.filter { it.missCount > 0 } }
 
     private fun observePeriod(period: Long, type: String) =
@@ -414,11 +416,13 @@ class NumSparkRepository(
 
     suspend fun ensureInitialized(): Unit = walletMutation {
         val today = currentEpochDay()
-        GameCatalog.aureliaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)
-        GameCatalog.cinderellaUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)
-        GameCatalog.wukongUnhiddenByCode = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)
+        val owned = dao.getAllUnlockedRewardsOnce().mapTo(mutableSetOf()) { it.rewardId }
+        val grants = starterRewards.toMutableSet()
+        GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in owned
+        GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in owned
+        GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in owned
         val saved = dao.getProfileOnce()
-        val existing = saved?.withAvailableEquipment()
+        val existing = saved?.withAvailableEquipment(owned + starterRewards)
         if (existing != null && existing != saved) dao.upsertLocalProfileMutation(existing)
         if (existing == null) {
             dao.upsertLocalProfileMutation(
@@ -534,17 +538,10 @@ class NumSparkRepository(
             }
             val firstSeenFrost = if (existing.frostEventFirstSeenEpochDay <= 0L) today else existing.frostEventFirstSeenEpochDay
 
-            val ownsFreya = dao.isRewardUnlocked(GameCatalog.FROST_QUEEN_MASCOT_ID)
-            val boughtSkinsBefore = dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID) ||
-                dao.isRewardUnlocked(GameCatalog.FROST_THEME_GLACIER_ID) ||
-                cleanTheme in GameCatalog.frostThemeIds
-
-            val shouldGiftFrostThemes = ownsFreya || boughtSkinsBefore
-            if (shouldGiftFrostThemes) {
-                GameCatalog.frostGiftThemeIds.forEach { giftId ->
-                    dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
-                }
-            }
+            val ownsFreya = GameCatalog.FROST_QUEEN_MASCOT_ID in owned
+            val shouldGiftFrostThemes = ownsFreya || GameCatalog.FROST_THEME_BOREALIS_ID in owned ||
+                GameCatalog.FROST_THEME_GLACIER_ID in owned || cleanTheme in GameCatalog.frostThemeIds
+            if (shouldGiftFrostThemes) grants.addAll(GameCatalog.frostGiftThemeIds)
 
             val nextUpgradeChecked = true
             val nextTourEligible = if (!existing.frostThemeUpgradeChecked) {
@@ -578,14 +575,8 @@ class NumSparkRepository(
                 )
             }
         }
-        dao.insertMissingRewards(listOf(
-            "mascot_pip",
-            "title_spark",
-            "hat_none",
-            "color_default",
-            "fx_none",
-            GameCatalog.DEFAULT_THEME_ID
-        ).map { UnlockedRewardEntity(it) })
+        grants.removeAll(owned)
+        if (grants.isNotEmpty()) dao.insertMissingRewards(grants.map { UnlockedRewardEntity(it) })
         ensureMissions()
     }
 
