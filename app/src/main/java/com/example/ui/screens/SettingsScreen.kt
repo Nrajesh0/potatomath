@@ -10,6 +10,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -740,7 +746,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
+                                .settingsSheetScroll()
                                 .padding(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -757,7 +763,7 @@ fun SettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .selectable(selected = isSelected, role = Role.RadioButton) {
                                             SoundEffectEngine.playTap()
                                             onSelectSurfaceTheme(preset.id)
                                             activeSheet = null
@@ -796,7 +802,7 @@ fun SettingsScreen(
                                     if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
-                                            contentDescription = "Selected",
+                                            contentDescription = null,
                                             tint = palette.emerald,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -814,7 +820,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
+                                .settingsSheetScroll()
                                 .padding(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -832,7 +838,7 @@ fun SettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .selectable(selected = isSelected, role = Role.RadioButton) {
                                             SoundEffectEngine.playTap()
                                             onSelectAccentColor(preset.id)
                                             activeSheet = null
@@ -864,7 +870,7 @@ fun SettingsScreen(
                                     if (isSelected) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
-                                            contentDescription = "Selected",
+                                            contentDescription = null,
                                             tint = swatchColor,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -882,7 +888,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
+                                .settingsSheetScroll()
                                 .padding(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -898,19 +904,22 @@ fun SettingsScreen(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .testTag("setting_sound")
+                                    .toggleable(profile.soundEnabled, role = Role.Switch, onValueChange = onToggleSound)
+                                    .heightIn(min = 48.dp)
                                     .padding(vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = "Sound Effects",
+                                    modifier = Modifier.weight(1f),
                                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Switch(
                                     checked = profile.soundEnabled,
-                                    onCheckedChange = onToggleSound,
-                                    modifier = Modifier.testTag("setting_sound")
+                                    onCheckedChange = null
                                 )
                             }
 
@@ -976,7 +985,7 @@ fun SettingsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable { onSelectSoundPack(preset.id) }
+                                            .selectable(selected = selected, role = Role.RadioButton) { onSelectSoundPack(preset.id) }
                                             .padding(vertical = 11.dp)
                                             .testTag("sound_pack_${preset.id}"),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -999,7 +1008,7 @@ fun SettingsScreen(
                                         if (selected) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Check,
-                                                contentDescription = "Selected",
+                                                contentDescription = null,
                                                 tint = palette.emerald,
                                                 modifier = Modifier.size(20.dp)
                                             )
@@ -1014,6 +1023,9 @@ fun SettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .testTag("setting_mascot_voices")
+                                        .toggleable(profile.mascotVoicesEnabled, role = Role.Switch, onValueChange = onToggleMascotVoices)
+                                        .heightIn(min = 48.dp)
                                         .padding(vertical = 8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
@@ -1032,8 +1044,7 @@ fun SettingsScreen(
                                     }
                                     Switch(
                                         checked = profile.mascotVoicesEnabled,
-                                        onCheckedChange = onToggleMascotVoices,
-                                        modifier = Modifier.testTag("setting_mascot_voices")
+                                        onCheckedChange = null
                                     )
                                 }
 
@@ -1089,7 +1100,7 @@ fun SettingsScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
+                                .settingsSheetScroll()
                                 .padding(horizontal = 24.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -1106,7 +1117,7 @@ fun SettingsScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clickable {
+                                        .selectable(selected = isSel, role = Role.RadioButton) {
                                             SoundEffectEngine.playTap()
                                             onUpdateDailyGoalMinutes(mins)
                                             activeSheet = null
@@ -1133,7 +1144,7 @@ fun SettingsScreen(
                                     if (isSel) {
                                         Icon(
                                             imageVector = Icons.Rounded.Check,
-                                            contentDescription = "Selected",
+                                            contentDescription = null,
                                             tint = palette.emerald,
                                             modifier = Modifier.size(22.dp)
                                         )
@@ -1162,7 +1173,7 @@ fun SettingsScreen(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .navigationBarsPadding()
+                                    .settingsSheetScroll()
                                     .padding(horizontal = 24.dp, vertical = 10.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -1222,6 +1233,10 @@ fun SettingsScreen(
         }
     }
 }
+
+@Composable
+internal fun Modifier.settingsSheetScroll(): Modifier =
+    navigationBarsPadding().verticalScroll(rememberScrollState())
 
 @Composable
 private fun SettingsSectionHeading(title: String) {
@@ -1307,7 +1322,7 @@ private fun SettingsValueRow(
 }
 
 @Composable
-private fun SettingsToggleRow(
+internal fun SettingsToggleRow(
     icon: ImageVector,
     title: String,
     checked: Boolean,
@@ -1320,58 +1335,29 @@ private fun SettingsToggleRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .testTag(testTag)
+            .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .heightIn(min = 48.dp)
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.weight(1f)
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp))
+        Text(
+            text = title,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Switch(checked = checked, onCheckedChange = null)
+    }
+    if (actionText != null && onActionClick != null) {
+        TextButton(
+            onClick = onActionClick,
+            modifier = Modifier.testTag("setting_time_custom")
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            if (actionText != null && onActionClick != null) {
-                Text(
-                    text = actionText,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontFamily = JetBrainsMonoFontFamily,
-                        fontWeight = FontWeight.Bold
-                    ),
-                    color = palette.emeraldDeep,
-                    modifier = Modifier
-                        .clickable(onClick = onActionClick)
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
-                        .testTag("setting_time_custom")
-                )
-            }
-            Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
-                modifier = Modifier.testTag(testTag)
-            )
+            Text("Change time · $actionText", color = palette.emeraldDeep)
         }
     }
 }
-
-
-
-
-
