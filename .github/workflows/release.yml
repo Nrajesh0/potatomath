@@ -24,9 +24,10 @@ jobs:
       verify_only: ${{ steps.check.outputs.verify_only }}
       code: ${{ steps.check.outputs.code }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Check versionCode
         id: check
@@ -87,11 +88,11 @@ jobs:
   worker:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"
           cache: npm
@@ -120,7 +121,7 @@ jobs:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Reject superseded releases
@@ -149,16 +150,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       - name: Set up Android command-line tools
         shell: bash
@@ -246,7 +247,7 @@ jobs:
           [[ "$badging" != *"application-debuggable"* ]]
           [[ "$badging" == "package: name='com.byrj.potato.dev' "* ]]
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: potato-math-developer-${{ needs.version.outputs.code }}
           path: app/build/outputs/apk/developer/app-developer.apk
@@ -263,7 +264,7 @@ jobs:
           cp app/build/outputs/apk/developer/app-developer.apk "release-assets/Potato-Math-$version-developer.apk"
 
       - name: Attach developer APK to GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ steps.release.outputs.version }}
           target_commitish: ${{ github.sha }}
@@ -302,7 +303,7 @@ jobs:
           verification=$(jarsigner -verify app/build/outputs/bundle/release/app-release.aab)
           grep -Fx 'jar verified.' <<< "$verification"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: potato-math-play-${{ needs.version.outputs.code }}
           path: app/build/outputs/bundle/release/app-release.aab
@@ -314,7 +315,7 @@ jobs:
         run: cp app/build/outputs/bundle/release/app-release.aab "release-assets/Potato-Math-$VERSION-play.aab"
 
       - name: Attach Play bundle and publish completed release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: v${{ steps.release.outputs.version }}
           target_commitish: ${{ github.sha }}
