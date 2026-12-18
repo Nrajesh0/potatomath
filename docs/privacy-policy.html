@@ -119,70 +119,62 @@
     <p class="meta">Last updated December 18, 2026</p>
 
     <section>
-      <h2><span>01</span> About this policy &amp; offline-first promise</h2>
-      <p>This privacy policy applies to Potato Math (Android packages <strong>com.byrj.potato</strong> and <strong>com.byrj.potato.dev</strong>), developed and published by By Rj. Potato Math is a mental maths practice app for students and competitive exam aspirants. You can use all core drills, quest chapters, arcade games, and companion unlocks 100% offline on your device without creating an account. Online features such as Cloud Backup, Weekly Global League leaderboards, and In-App Purchases are completely optional.</p>
+      <h2><span>01</span> What you can use offline</h2>
+      <p>By Rj provides Potato Math for Android (com.byrj.potato and com.byrj.potato.dev). You can practise maths, play offline games and track progress without an account. Cloud backup, ranked play, private duels, purchases and crash reporting are optional.</p>
+      <p>When connected, even without signing in, the app can check feature availability and update settings through Firebase Remote Config. Firebase Installations uses an installation ID. Google and Cloudflare may process IP addresses, device and app information to deliver and secure their services. These checks do not need your practice answers.</p>
     </section>
 
     <section>
-      <h2><span>02</span> Information stored on your device</h2>
-      <p>When you use Potato Math offline, your chosen nickname, practice history, scores, accuracy, speed, mistakes saved for review, memory vault fact mastery, daily and weekly missions, claimed chests, quest stars, streaks, coins, gems, unlocked companions/themes, and app preferences stay in Android’s app-private storage on your device. This data runs your training sessions and tracks your progress locally.</p>
+      <h2><span>02</span> Progress on this device</h2>
+      <p>Potato Math stores your nickname, preferences, scores, accuracy, speed, saved mistakes, fact mastery, training sessions, missions, quests, streaks, balances and unlocks in app storage. Clear app storage in Android Settings or uninstall to remove local progress. This does not delete your cloud account. Other people using the same installation may see local progress and settings.</p>
     </section>
 
     <section>
-      <h2><span>03</span> Optional account, Firebase cloud backup &amp; non-personal remote flags</h2>
-      <p>If your device is online at launch or settings refresh, the app checks Firebase Remote Config (and Firebase Installations) for non-personal feature availability flags, while keeping all local training progress on your device. If you choose to create an account or sign in (via email/password or Google Sign-In) to back up your progress or join online leaderboards, we use Google Firebase (Firebase Authentication and Cloud Firestore) and Cloudflare Workers. When signed in, we collect and store:</p>
-      <ul>
-        <li><strong>Account identifiers:</strong> Your email address, display nickname, authentication provider info, and unique Firebase authentication ID (UID).</li>
-        <li><strong>Active installation:</strong> To keep one installation active per account, we receive an app installation key and store its hash with your account ID, sign-in time, and session number.</li>
-        <li><strong>Private duels (invitation-only testing):</strong> Approved players use friend codes to send requests. We store account links, requests, private nicknames, mute and block preferences, recent activity, game settings, answers, timing and scores. Accepted friends see each other’s first name from the Potato Math profile, friend code, equipped companion, approximate online status, scores and answer counts. Your individual answer choices stay private. You can review your answers and the last 12 duels within 30 days. Removing or blocking a friend clears the shared history. Optional alerts use a Firebase Cloud Messaging token tied to your active installation. Turning alerts off in Rivals removes that registration. We periodically clear expired games and registrations inactive for 30 days. Account deletion removes your Rivals data.</li>
-        <li><strong>Weekly league:</strong> Ranked sprints use question IDs, answers and timings to calculate results. The original sprint leaderboard shares a generated alias, division, XP and best pace. Where Potato League is available, joining is optional. Group members can see your chosen league nickname, companion, weekly score, sprint pace and champion status. New qualifying practice after joining contributes to weekly XP when verified during sync. Guest progress is excluded. Test groups can include simulated competitors. We use account IDs privately to manage membership, standings, prizes and progression. Leaving removes your current entry. The league keeps your highest tier, streak and up to 12 recent results until account deletion. Cached standings may take a minute to refresh.</li>
-        <li><strong>Cloud backup snapshot:</strong> Your streaks, XP/level, quest progress, training sessions, daily/weekly missions, operation stats, memory fact mastery, saved mistakes, claimed chests, wallet ledger, receipts, and unlocked companions/themes so you can sync and restore your progress across devices.</li>
-      </ul>
-      <p style="margin-top: 10px;">If you play offline or without an account, none of your training data or identity leaves your device.</p>
+      <h2><span>03</span> Accounts and cloud backup</h2>
+      <p>If you sign in with Google or email and password, Firebase Authentication handles sign-in. We use your email address, profile name, provider and Firebase user ID to manage your account. We keep a hash of an installation key with your account ID, session number and sign-in time to manage the active device.</p>
+      <p>Cloud Firestore and our Cloudflare Workers API store or process synced progress, including training history, answers saved for review, XP, wallet transactions, receipts, rewards and unlocks. We use these records to restore progress, verify results and prevent duplicate credits. We keep your cloud profile and backups while your account is active.</p>
     </section>
 
     <section>
-      <h2><span>04</span> In-app purchases &amp; billing</h2>
-      <p>Optional coin and gem packs require sign-in. Google Play handles payment. We do not receive your card or bank details. We send Play a hashed account identifier for new orders. Earlier orders may use your Firebase ID. Our server checks the purchase token, product, quantity, order ID, account and payment status with Google Play to credit packs once and apply refunds. We store raw tokens for pending orders and delivery or refund retries. We keep receipts and token hashes to prevent duplicate credits. After account deletion, retained transaction records have the account and order IDs removed.</p>
+      <h2><span>04</span> League and private Rivals</h2>
+      <p>Ranked sprints use question IDs, answers and response times. The weekly leaderboard shows an alias, division, XP and pace. If you join Potato League, group members can see your league nickname, companion, score, pace and champion status. Verified practice can count toward weekly XP. Test groups may include simulated competitors. Leaving removes your current entry. We keep tier, streak and up to 12 recent results until account deletion. Weekly leaderboard archives are pruned after 30 days.</p>
+      <p>In invitation-only Rivals, we use account links, friend codes, requests, nicknames, block and mute settings, activity, game settings, answers, timing and scores to run matches. Accepted friends can see your profile first name, friend code, companion, approximate online status, scores and answer counts. Individual answers are private. You can review up to 12 recent duels within 30 days. Removing or blocking a friend clears shared match history. Expired records are removed periodically.</p>
     </section>
 
     <section>
-      <h2><span>05</span> Third-party services &amp; zero ads</h2>
-      <p>Optional diagnostics are off by default. Firebase Crashlytics stores reports locally. If you enable Share crash reports in Settings, on subsequent app starts we ask Google Firebase to process saved reports about crashes, app freezes, local saves, cloud sync, account recovery and Rivals connection or answer confirmation problems to improve reliability. Reports can include stack traces, exception messages, app and device details and installation identifiers. We do not add your account ID, nickname or answers. This choice applies to everyone using this installation. Turning it off requests deletion of pending local reports on the next app start and does not recall reports already sent.</p>
-      <p>Potato Math has <strong>no third-party advertising networks, no data-broker tracking, and never sells your personal information</strong>. We rely only on essential platform services when you use the corresponding feature:</p>
-      <ul>
-        <li><strong>Google Firebase (Authentication &amp; Cloud Firestore):</strong> Used only if you choose to sign in or back up your progress to the cloud.</li>
-        <li><strong>Firebase Remote Config and Installations:</strong> Used for feature availability checks. Firebase Cloud Messaging delivers optional private game alerts.</li>
-        <li><strong>Cloudflare Workers (API &amp; Verification):</strong> Processes authenticated server requests such as wallet synchronization, private duels, ranked leaderboard grading, Play purchase/refund verification, and account deletion on your behalf.</li>
-        <li><strong>Google Play Services &amp; Google Play Billing:</strong> Used for app updates and optional in-app purchases.</li>
-        <li><strong>Android Text-to-Speech (TTS):</strong> Used on your device when you play Audio Drill.</li>
-      </ul>
-      <p style="margin-top: 10px;">Each provider processes technical identifiers (such as IP address or installation ID) required to deliver its service under <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">Google’s Privacy Policy</a> and <a href="https://www.cloudflare.com/privacypolicy/" target="_blank" rel="noopener">Cloudflare’s Privacy Policy</a>.</p>
+      <h2><span>05</span> Purchases and refunds</h2>
+      <p>Coin and gem packs require sign-in. Google Play processes payments. We do not receive card or bank details. We send Play a hashed account identifier for new orders. Older orders may use a Firebase ID. Our server verifies product, quantity, purchase token, order ID, account and payment status with Play to deliver purchases, prevent fraud and apply refunds.</p>
+      <p>We keep raw tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We retain those limited records and settlement markers for duplicate prevention and refund checks without a fixed expiry.</p>
     </section>
 
     <section>
-      <h2><span>06</span> Optional permissions &amp; audio</h2>
-      <p>Notifications are optional for daily practice reminders and private friend or duel invitations. You can turn them off in Settings, Rivals or Android notification settings. Vibration provides optional haptic feedback. Audio Drill sends generated math problems to your device’s Android text-to-speech engine to read them aloud and never records your microphone. Potato Math does not request access to your camera, microphone, contacts, location, or photos/files.</p>
+      <h2><span>06</span> Reminders, invitations and audio</h2>
+      <p>You can enable daily reminders and, where available, private game invitations. For invitations we associate a Firebase Cloud Messaging token with the active installation. Turning alerts off in Rivals removes the server registration. We periodically clear registrations inactive for 30 days. Android notification settings control delivery on this device.</p>
+      <p>Audio Drill sends generated questions to your Android text-to-speech engine. The app does not record your microphone. Vibration provides optional feedback. If you choose to share results, the receiving app handles the content you select.</p>
     </section>
 
     <section>
-      <h2><span>07</span> Data security &amp; sharing results</h2>
-      <p>Local progress is stored inside Android’s sandboxed app-private storage. When you use optional Cloud Backup, sign-in, leaderboards, or purchase verification, all data sent between your device, Cloudflare Workers, and Google Firebase is encrypted in transit using HTTPS/TLS and encrypted at rest on Google Cloud servers. If you tap Share on a score card, Android passes that text only to the app you select.</p>
+      <h2><span>07</span> Crash reports and service logs</h2>
+      <p>Share crash reports is off by default. Firebase Crashlytics saves reports locally. If enabled in Settings, saved reports can be sent to Google on a later app start, including reports saved before you opted in. This setting applies to everyone using this installation. Turning it off requests deletion of pending local reports on the next start. It cannot recall uploads already queued or sent.</p>
+      <p>Reports help diagnose crashes, freezes, local saves, sync, account recovery and Rivals problems. They may contain stack traces, exception messages, device and app details and installation identifiers. We do not add your account ID, nickname or answers to reports. Firebase starts removing crash traces and associated identifiers after 90 days.</p>
+      <p>Separately, Cloudflare processes operational logs to detect outages, slow requests, failed jobs, reward issues and purchase errors. Our monitoring events use categories, outcomes, status codes, timings and retry ranges. We omit player IDs, purchase tokens and answers from these events. Workers Logs retention is limited by Cloudflare to at most seven days. GitHub Actions checks service health and aggregate alert thresholds without publishing individual event data.</p>
     </section>
 
     <section id="deletion">
-      <h2><span>08</span> Data retention &amp; account deletion</h2>
-      <p>Offline data remains on your device until you clear Potato Math’s storage in Android Settings or uninstall the app. If you create an optional cloud account, your cloud backup is retained while your account is active so you can restore your progress. You can delete your cloud account and all personal cloud data at any time using <strong>Delete Cloud Account &amp; Data</strong> inside the app (which locks further sync immediately, deletes your Firebase Auth user, profile/subcollections, and leaderboard entries in background batch sweeps every 10 minutes until complete while respecting up to a 65-minute authentication token window, and scrubs user identifiers from anonymized purchase token hashes retained for anti-replay/refund compliance alongside non-personal weekly settlement markers), or by emailing <a href="mailto:support@potatomath.net">support@potatomath.net</a> from your registered email address. Completed weekly leaderboard archives are pruned after 30 days. See full instructions on our <a href="/delete-account.html">Account Deletion page</a>. Email deletion requests are completed within 7 days.</p>
+      <h2><span>08</span> Security and account deletion</h2>
+      <p>We use encrypted network connections and access controls. We do not sell personal information or use third-party advertising networks. Google Firebase, Google Play and Cloudflare process data for the services described above.</p>
+      <p>Use Delete cloud account in the app, or email <a href="mailto:support@potatomath.net">support@potatomath.net</a> from your registered address. See <a href="https://potatomath.net/delete-account">https://potatomath.net/delete-account</a> for instructions. We verify ownership and complete email deletion requests within seven days. Once accepted, in-app deletion locks the account. Background cleanup removes the login, cloud profile, backups, device lock, leaderboard entries, league membership, Rivals data, invitation registration and linked wallet records. Cleanup can take multiple attempts and includes a safety period of up to 65 minutes for existing sign-in tokens.</p>
+      <p>Account deletion does not erase copies you shared, Google Play order history, the limited records in section 5 or previously submitted diagnostics and operational logs in section 7. Provider backups and installation identifiers have separate lifecycles. Firebase may take up to 180 days to remove deleted authentication records from live and backup systems.</p>
     </section>
 
     <section>
-      <h2><span>09</span> Children &amp; families</h2>
-      <p>Potato Math can be used completely offline with a nickname and requires no personal information for core math practice. Parents and guardians can supervise optional cloud sign-in and manage or restrict in-app purchases through Google Play Family Link and Play Store password controls. If a parent or guardian believes a child has created a cloud account without permission, email <a href="mailto:support@potatomath.net">support@potatomath.net</a> and we will promptly delete the account and its data.</p>
+      <h2><span>09</span> Children and families</h2>
+      <p>Families can use core practice offline without creating an account. Parents and guardians should supervise online features, friend requests and purchases. Use a nickname that does not reveal personal details. Google Play purchase authentication and Family Link can help restrict spending. If a child has shared information without permission, contact <a href="mailto:support@potatomath.net">support@potatomath.net</a> so we can review the request and arrange deletion.</p>
     </section>
 
     <section>
-      <h2><span>10</span> Contact &amp; policy updates</h2>
-      <p>By Rj is the data controller for Potato Math. For privacy questions, account/data deletion requests, or purchase support, email <a href="mailto:support@potatomath.net">support@potatomath.net</a>. When we update this policy to reflect new features, we revise the &ldquo;Last updated&rdquo; date above and publish the updated text in the app and on our official privacy policy page.</p>
+      <h2><span>10</span> Contact and updates</h2>
+      <p>By Rj is responsible for Potato Math and its handling of personal data. Email <a href="mailto:support@potatomath.net">support@potatomath.net</a> for privacy, deletion or purchase questions. We publish revisions at <a href="https://potatomath.net/privacy-policy">https://potatomath.net/privacy-policy</a> and update the date above. Provider information is available at <a href="https://firebase.google.com/support/privacy">https://firebase.google.com/support/privacy</a>, <a href="https://policies.google.com/privacy">https://policies.google.com/privacy</a> and <a href="https://www.cloudflare.com/privacypolicy/">https://www.cloudflare.com/privacypolicy/</a>.</p>
     </section>
 
     <footer>

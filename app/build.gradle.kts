@@ -15,8 +15,8 @@ android {
     buildConfigField("boolean", "DEVELOPER_FEATURES", "false")
     minSdk = 24
     targetSdk = 36
-    versionCode = 39
-    versionName = "1.1.28"
+    versionCode = 40
+    versionName = "1.1.29"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
