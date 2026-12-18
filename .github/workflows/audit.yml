@@ -4,8 +4,15 @@ on:
   push:
     branches: [codex/firebase-deploy, codex/closed-test-fixes, codex/rivals-previews, codex/potato-league]
   workflow_dispatch:
+    inputs:
+      check_uptime:
+        description: Also probe the live public Worker from GitHub
+        type: boolean
+        default: false
   pull_request:
     paths:
+      - '.github/monitoring/**'
+      - '.github/workflows/uptime.yml'
       - '.github/cloudflare/**'
       - '.github/workflows/worker.yml'
       - '.github/android/**'
@@ -25,14 +32,23 @@ permissions:
   contents: read
 
 jobs:
+  uptime-smoke:
+    if: github.event_name == 'workflow_dispatch' && inputs.check_uptime
+    permissions:
+      contents: read
+      actions: read
+    uses: ./.github/workflows/uptime.yml
+
   release-workflow:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Test uptime failure and recovery with synthetic responses
+        run: python3 .github/monitoring/test_uptime.py
       - name: Validate release and audit workflow syntax and job dependencies
-        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml .github/workflows/worker.yml .github/workflows/rules-tests.yml
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml .github/workflows/worker.yml .github/workflows/rules-tests.yml .github/workflows/uptime.yml
 
   android:
     runs-on: ubuntu-latest
