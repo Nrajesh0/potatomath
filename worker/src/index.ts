@@ -2039,11 +2039,53 @@ export function finishingClosedWeek(env:Partial<Env>,now:number) {
     serverUtcWeekNumber(now)===final+1;
 }
 
-export default {
-  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
-    const url = new URL(request.url);
-    const route = url.pathname.replace(/^\/+|\/+$/g, "");
+// Only emit known operation names. Never serialize requests, responses or exceptions.
+type Job = "voided_purchases" | "refund_retries" | "pending_purchases" |
+  "play_notifications" | "maintenance" | "play_delivery" | "league_settlement" |
+  "archive" | "payment_fallback" | "league_groups" | "dispatch" |
+  "rival_notification" | "account_cleanup";
 
+function emit(level: "info" | "warn" | "error", fields: Record<string, string | number | boolean>) {
+  try {
+    console[level]({ event: "potato_worker_v1", ...fields });
+  } catch {
+    // Telemetry must never change a response or cause a retry.
+  }
+}
+
+export async function observeJob(job: Job, work: Promise<unknown>, start = Date.now()): Promise<void> {
+  try {
+    await work;
+  } catch (error) {
+    emit("error", { kind: "job", job, outcome: "failed", durationMs: Math.max(0, Date.now() - start) });
+    throw error;
+  }
+  const durationMs = Math.max(0, Date.now() - start);
+  emit(durationMs >= 30000 ? "warn" : "info", { kind: "job", job, outcome: "completed", durationMs });
+}
+
+export async function observeRequest(path: string, run: () => Promise<Response>): Promise<Response> {
+  const route = !path || path === "health" ? "health" :
+    routes.has(path) || path === "deletionStatus" ? path : "unknown";
+  const start = Date.now();
+  let status = 500;
+  try {
+    const response = await run();
+    status = response.status;
+    return response;
+  } finally {
+    const durationMs = Math.max(0, Date.now() - start);
+    const slow = durationMs >= 2000;
+    const rate = status >= 500 || slow || status === 429 ? 1 : 0.01;
+    if (rate === 1 || Math.random() < rate) {
+      emit(status >= 500 ? "error" : slow || status === 429 ? "warn" : "info",
+        { kind: "request", route, status, durationMs, slow, sampleRate: rate });
+    }
+  }
+}
+
+const handlers = {
+  async fetch(request: Request, env: Env, route: string, ctx?: ExecutionContext): Promise<Response> {
     if (request.method === "GET" && (route === "" || route === "health")) {
       const response = jsonResponse({ ok: true, service: "potatomath-api" });
       if (typeof POTATO_WORKER_SOURCE === "string") {
@@ -2105,7 +2147,7 @@ export default {
           else if (data.action !== "state" && data.action !== "answer")
             await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
           const response = await rivals(db, roster(env), user.uid, data, env.RIVALS_REWARDS==="true");
-          if (response.push) ctx?.waitUntil(notifyRival(env, serviceDb, response.push));
+          if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
           break;
         }
@@ -2137,7 +2179,7 @@ export default {
         case "deleteUserAccountData":
           await enforceRateLimit(db, user.uid, route, 5, 60_000, true);
           result = await handleDeleteUserAccountData(db, user.uid, user.authTime, data.receipt);
-          ctx?.waitUntil(advanceAccountDeletion(env, serviceDb, getToken, user.uid));
+          ctx?.waitUntil(observeJob("account_cleanup", advanceAccountDeletion(env, serviceDb, getToken, user.uid)));
           break;
         default:
           throw new ApiError("not-found", `Unknown endpoint: ${route}`);
@@ -2156,12 +2198,12 @@ export default {
       if (err instanceof ApiError && err.status < 500) {
         return jsonResponse({ error: { code: err.code, message: err.message } }, err.status);
       }
-      console.error("Cloud request failed", route, err instanceof ApiError ? err.code : "internal");
       return jsonResponse({ error: { code: "internal", message: "Cloud request failed. Please try again." } }, 500);
     }
   },
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const track = (job: Job, work: Promise<unknown>) => ctx.waitUntil(observeJob(job, work));
     const { db, getToken } = createClients(env);
     // Isolate payment workloads on different minutes to leave headroom for
     // transactional retries within the per-invocation subrequest budget.
@@ -2169,40 +2211,57 @@ export default {
       const minute = new Date(controller.scheduledTime).getUTCMinutes();
       const verify = (uid: string, productId: string, purchaseToken: string) =>
         handleVerifyPlayPurchase(env, db, getToken, uid, { productId, purchaseToken });
-      if (minute % 15 === 1) ctx.waitUntil(runReconcileVoidedPlayPurchases(env, db, getToken));
-      else if (minute % 5 === 0) ctx.waitUntil(runRefundRetryJobs(env, db, getToken));
-      else if (minute % 5 === 2) ctx.waitUntil(pollPending(db, verify));
+      if (minute % 15 === 1) track("voided_purchases", runReconcileVoidedPlayPurchases(env, db, getToken));
+      else if (minute % 5 === 0) track("refund_retries", runRefundRetryJobs(env, db, getToken));
+      else if (minute % 5 === 2) track("pending_purchases", pollPending(db, verify));
       else if (minute % 5 === 3 && env.PLAY_RTDN_SUBSCRIPTION) {
         const sub = env.PLAY_RTDN_SUBSCRIPTION;
-        ctx.waitUntil((async () => {
+        track("play_notifications", (async () => {
           const token = await getGoogleAccessToken(parseServiceAccount(env.GOOGLE_SERVICE_ACCOUNT_JSON),
             ["https://www.googleapis.com/auth/pubsub"]);
           await pullPlayOrders(db, sub, env.PLAY_PACKAGE_NAME, token, await getToken(), verify);
         })());
       } else if (minute % 5 === 4) {
-        ctx.waitUntil(runMaintenanceSlot(env,db,getToken,new Date(controller.scheduledTime)));
-      } else ctx.waitUntil(runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME));
+        track("maintenance", runMaintenanceSlot(env,db,getToken,new Date(controller.scheduledTime)));
+      } else track("play_delivery", runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME));
       return;
     }
     // Retain the six-hour fallback for missed Monday settlements.
     const finishing = finishingClosedWeek(env,controller.scheduledTime);
     const leagueRunning = finishing || env.WEEKLY_LEAGUE_ENABLED === "true" || env.WEEKLY_LEAGUE_ENABLED === "draining";
     if (controller.cron === "10 * * * MON" && leagueRunning) {
-      ctx.waitUntil(settlePreviousWeek(db));
+      track("league_settlement", settlePreviousWeek(db));
     }
     if (controller.cron === "55 23 * * SUN") {
-      ctx.waitUntil(runArchiveWeeklyLeaderboard(db));
+      track("archive", runArchiveWeeklyLeaderboard(db));
     } else if (controller.cron === "0 */6 * * *") {
-      if (leagueRunning) ctx.waitUntil(settlePreviousWeek(db));
+      if (leagueRunning) track("league_settlement", settlePreviousWeek(db));
     } else if (controller.cron === "*/10 * * * *") {
-      ctx.waitUntil(Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
+      track("payment_fallback", Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
     } else if (controller.cron === "5-55/10 * * * *") {
       const groups=finishing ? controls(env) : trialOptions(env,"settle");
       // A closed board still drains previously enrolled groups. Keep idle
       // scans hourly and preserve the independent reward/demotion switches.
-      if (leagueRunning && groups) ctx.waitUntil(sweepGroups(db,groups));
+      if (leagueRunning && groups) track("league_groups", sweepGroups(db,groups));
       else if(new Date(controller.scheduledTime).getUTCMinutes()===15)
-        ctx.waitUntil(sweepGroups(db,controls(env)));
+        track("league_groups", sweepGroups(db,controls(env)));
+    }
+  },
+};
+
+export default {
+  async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+    const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
+    return observeRequest(route, () => handlers.fetch(request, env, route, ctx));
+  },
+
+  async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const start = Date.now();
+    try {
+      await handlers.scheduled(controller, env, ctx);
+    } catch (error) {
+      emit("error", { kind: "job", job: "dispatch", outcome: "failed", durationMs: Math.max(0, Date.now() - start) });
+      throw error;
     }
   },
 };

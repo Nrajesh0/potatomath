@@ -2671,3 +2671,63 @@ test("Deletion status applies its byte limit even without a declared length",asy
   const response=await workerMod.default.fetch(req,{});
   assert.equal(response.status,413);
 });
+
+
+test("monitoring keeps 503, throttled and slow requests without exposing user data", async t => {
+  const events = [];
+  for (const level of ["info", "warn", "error"]) t.mock.method(console, level, event => events.push({level,event}));
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(Math, "random", () => 0.9);
+  const unavailable = new Response("SECRET", { status: 503, headers: { "x-data": "SECRET" } });
+  assert.equal(await workerMod.observeRequest("SECRET", async () => unavailable), unavailable);
+  assert.equal(await unavailable.text(), "SECRET");
+  await workerMod.observeRequest("rivals", async () => new Response(null, {status:429}));
+  await workerMod.observeRequest("syncCloudWallet", async () => { now += 2000; return new Response(); });
+  await workerMod.observeRequest("health", async () => new Response());
+  assert.deepEqual(events.map(({level,event:e}) => [level,e.route,e.status,e.durationMs,e.sampleRate]), [
+    ["error","unknown",503,0,1], ["warn","rivals",429,0,1], ["warn","syncCloudWallet",200,2000,1]
+  ]);
+  assert.ok(!JSON.stringify(events).includes("SECRET"));
+});
+
+test("fetch path sampling preserves client errors and hides arbitrary request fields", async t => {
+  const events = [];
+  t.mock.method(console, "info", e => events.push(e));
+  t.mock.method(Math, "random", () => 0);
+  const res = await workerMod.default.fetch(new Request("https://example.com/SECRET?uid=SECRET", {
+    method:"POST", headers:{ Authorization:"Bearer SECRET" }, body:"SECRET"
+  }), {});
+  assert.equal(res.status,404);
+  assert.equal(events.length,1);
+  assert.equal(events[0].route,"unknown");
+  assert.equal(events[0].sampleRate,0.01);
+  assert.ok(!JSON.stringify(events).includes("SECRET"));
+});
+
+test("background monitoring follows completion and preserves rejected work", async t => {
+  const events = [];
+  for (const level of ["info","warn","error"]) t.mock.method(console,level,e => events.push(e));
+  let finish;
+  const work = workerMod.observeJob("refund_retries",new Promise(resolve => { finish = resolve; }));
+  assert.equal(events.length,0);
+  finish("SECRET");
+  await work;
+  const error = new Error("SECRET");
+  await assert.rejects(workerMod.observeJob("play_delivery",Promise.reject(error)), e => e === error);
+  await assert.rejects(workerMod.default.scheduled({cron:"* * * * *",scheduledTime:0},
+    {GOOGLE_SERVICE_ACCOUNT_JSON:"SECRET"},{}));
+  assert.deepEqual(events.map(e=>[e.job,e.outcome]), [
+    ["refund_retries","completed"],["play_delivery","failed"],["dispatch","failed"]
+  ]);
+  assert.ok(!JSON.stringify(events).includes("SECRET"));
+});
+
+test("a broken logger cannot change request or job results", async t => {
+  t.mock.method(console,"error",()=>{ throw Error("logger unavailable"); });
+  const error = new Error("original");
+  await assert.rejects(workerMod.observeRequest("rivals",async()=>{throw error;}), e=>e===error);
+  await assert.rejects(workerMod.observeJob("archive",Promise.reject(error)), e=>e===error);
+  const response = new Response(null,{status:500});
+  assert.equal(await workerMod.observeRequest("rivals",async()=>response),response);
+});
