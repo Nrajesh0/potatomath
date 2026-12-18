@@ -1,0 +1,1 @@
+Improved cloud saves and account recovery, reward tracking and purchase restoration. Potato Rivals handles reconnects and rematches more reliably. We also fixed scoring and practice issues and made settings and results easier to use on smaller screens and with larger text.
