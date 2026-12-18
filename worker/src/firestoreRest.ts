@@ -7,6 +7,7 @@ export interface FirestoreDocSnapshot {
   path: string;
   id: string;
   parentId: string;
+  readonly createTime?: string;
   exists: boolean;
   data(): DocData | undefined;
 }
@@ -28,6 +29,7 @@ type FirestoreValue =
   | { mapValue: { fields?: Record<string, FirestoreValue> } };
 
 interface FirestoreRestDocument {
+  createTime?: string;
   name: string;
   fields?: Record<string, FirestoreValue>;
 }
@@ -151,6 +153,7 @@ function makeSnapshot(relPath: string, doc?: FirestoreRestDocument): FirestoreDo
     id,
     parentId,
     exists: Boolean(doc),
+    createTime: doc?.createTime,
     data: () => decoded,
   };
 }

@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
                         conflict = changed
                         failed = true
                     } catch (_: Exception) {
+                        Reliability.report(ReliabilityIssue.DELETION_RECOVERY_FAILED)
                         failed = true
                     }
                 }
@@ -201,6 +202,7 @@ class MainActivity : ComponentActivity() {
 // database or expose a partial profile while migrations and initialization run.
 @Composable
 internal fun <T : Any> LocalSaveGate(open: suspend () -> T, content: @Composable (T) -> Unit) {
+    val appContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     var loaded by remember { mutableStateOf<T?>(null) }
     var failed by remember { mutableStateOf(false) }
     LaunchedEffect(failed) {
@@ -210,6 +212,7 @@ internal fun <T : Any> LocalSaveGate(open: suspend () -> T, content: @Composable
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
+                CrashReports.localOpenFailed(appContext)
                 failed = true
             }
         }

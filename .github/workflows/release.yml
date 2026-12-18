@@ -230,7 +230,7 @@ jobs:
           PYTHON
 
       - name: Build and test developer APK
-        run: bash ./gradlew :app:assembleDeveloper :app:testDebugUnitTest --no-daemon
+        run: bash ./gradlew :app:assembleDeveloper :app:testDebugUnitTest :app:uploadCrashlyticsMappingFileDeveloper -PuploadCrashMappings=true --no-daemon
 
       - name: Build signed Play bundle
         env:
@@ -251,7 +251,7 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
           keytool -list -keystore "$KEYSTORE_PATH" -storepass:env STORE_PASSWORD \
             -alias "${KEY_ALIAS:-upload}" >/dev/null
-          bash ./gradlew :app:bundleRelease --no-daemon
+          bash ./gradlew :app:bundleRelease :app:uploadCrashlyticsMappingFileRelease -PuploadCrashMappings=true --no-daemon
 
       - name: Check both signed builds before staging
         env:

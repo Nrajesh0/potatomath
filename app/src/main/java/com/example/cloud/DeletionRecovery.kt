@@ -104,7 +104,10 @@ internal object DeletionRecovery {
             WorkerApiClient.deletionAccepted(context.getString(com.example.R.string.cloud_worker_base_url), uid, ticket)
         } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
-        } catch (_: Exception) { false }
+        } catch (_: Exception) {
+            com.example.Reliability.report(com.example.ReliabilityIssue.DELETION_CHECK_FAILED)
+            false
+        }
         if (!accepted) return false
         return AccountRequests.serial {
             if (receipt(context, uid) != ticket) return@serial false

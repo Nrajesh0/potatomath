@@ -623,6 +623,29 @@ fun SettingsScreen(
                     SettingsSectionHeading("APP")
                 }
 
+                if (!BuildConfig.DEBUG) {
+                    item(key = "device_diagnostics") {
+                        var sharing by remember { mutableStateOf(com.example.CrashPreference.enabled(context)) }
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.Backup,
+                            title = "Share crash reports",
+                            checked = sharing,
+                            onCheckedChange = {
+                                com.example.CrashPreference.set(context, it)
+                                sharing = it
+                            },
+                            testTag = "setting_crash_reports"
+                        )
+                        Text(
+                            "Send saved crash and freeze reports, save and account recovery errors, Rivals connection problems, device details and installation IDs to Google Firebase. Applies to everyone on this device starting next launch.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                    }
+                }
+
                 item {
                     val cloudValue = when {
                         currentUser == null -> "Sign in to sync"

@@ -1,3 +1,4 @@
+import { aged } from "./commerceMonitoring";
 import { evaluateIncomingEvent, evidencePaths, IncomingCurrencyEvent, limitOfflineTransfer,
   safeFirestoreDocId, sha256Hex, validateActivity } from "./catalog";
 import { DocData, FirestoreTx, SERVER_TIMESTAMP } from "./firestoreRest";
@@ -9,7 +10,7 @@ export async function reconcileRewardHolds(
   tx: FirestoreTx, uid: string, backupPath: string, profile: DocData, transferred: number,
   claimed: Set<string>
 ) {
-  const result = { credited: 0, coins: 0, gems: 0, reasons: new Set<string>(),
+  const result = { stale: false, credited: 0, coins: 0, gems: 0, reasons: new Set<string>(),
     cursor: "", resolved: new Set<string>(), duplicates: new Set<string>() };
   const coins = Number(profile.heldCoins ?? 0) - Number(profile.refundDebtCoins ?? 0);
   const gems = Number(profile.heldGems ?? 0) - Number(profile.refundDebtGems ?? 0);
@@ -82,5 +83,10 @@ export async function reconcileRewardHolds(
     result.gems += ev.gemsDelta;
     result.reasons.add(reason);
   }
+  result.stale = held.some(row => {
+    const data = row.data();
+    return data?.direction === "EARN" && data.syncStatus === "HELD" &&
+      !result.resolved.has(String(data.eventId)) && aged(row.createTime, 24);
+  });
   return result;
 }

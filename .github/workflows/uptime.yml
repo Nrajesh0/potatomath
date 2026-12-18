@@ -1,0 +1,37 @@
+name: Potato Math API uptime
+
+on:
+  schedule:
+    - cron: '3-59/10 * * * *'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  probe:
+    if: github.repository == 'Nrajesh0/potatomath'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/monitoring
+          sparse-checkout-cone-mode: false
+      - name: Read previous scheduled result for recovery context
+        if: github.event_name == 'schedule'
+        id: prior
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh api 'repos/Nrajesh0/potatomath/actions/workflows/uptime.yml/runs?event=schedule&status=completed&branch=main&per_page=1' --jq '.workflow_runs[0].conclusion')
+          if [ "$result" = failure ]; then echo 'result=failure' >> "$GITHUB_OUTPUT"; fi
+      - name: Check public Worker health
+        env:
+          PREVIOUS_RESULT: ${{ steps.prior.outputs.result }}
+        run: python3 .github/monitoring/uptime.py

@@ -1,3 +1,4 @@
+import { commerce, aged } from "./commerceMonitoring";
 import { PACK_REWARDS, sha256Hex } from "./catalog";
 import { FirestoreRestClient } from "./firestoreRest";
 import { getPlayProductPurchase, reviewOrder } from "./playApi";
@@ -24,17 +25,23 @@ export async function pollPending(db: FirestoreRestClient, verify: Verify) {
     }
     try {
       // Verification removes the job atomically on terminal states and reschedules pending ones.
-      await verify(uid, String(pending.productId), String(pending.purchaseToken));
+      const result = await verify(uid, String(pending.productId), String(pending.purchaseToken));
+      if (aged(job.createTime, 24) && result && typeof result === "object" &&
+          "pending" in result && result.pending === true) {
+        commerce("pending", "delayed", "warn");
+      }
     } catch (error) {
-      await db.runTransaction(async tx => {
+      const changed = await db.runTransaction(async tx => {
         const current = (await tx.get(job.path)).data();
         if (!current || current.nextAttemptMillis !== job.data()!.nextAttemptMillis) return;
         const attempts = Number(current.attempts ?? 0) + 1;
         const needsReview = reviewOrder(error, attempts);
-        console.error("Pending Play check failed", { attempts, needsReview });
         tx.update(job.path, { attempts, needsReview,
           nextAttemptMillis: needsReview ? Number.MAX_SAFE_INTEGER : Date.now() + 600_000 });
+        return { attempts, needsReview };
       });
+      if (changed) commerce("pending", changed.needsReview ? "review" : "retry",
+        changed.needsReview ? "error" : "warn", changed.attempts);
     }
   }
 }
@@ -87,7 +94,7 @@ export async function pullPlayOrders(db: FirestoreRestClient, subscription: stri
       ackIds.push(ackId);
     } catch {
       deferred = true;
-      console.error("Play notification deferred for redelivery");
+      commerce("notification", "retry", "error");
     }
   }
   if (ackIds.length) await post("acknowledge", {ackIds});

@@ -90,7 +90,10 @@ class CloudAccountViewModel(
     private fun now() = android.os.SystemClock.elapsedRealtime()
     internal fun retryDelayMillis() = maxOf(recovery.waitMillis(now()), rateLimitedUntil - now())
 
+    private val signals = com.example.SaveSignals()
+
     private fun backupFailed(error: Throwable?, manual: Boolean) {
+        signals.failed(error)
         if (generateSequence(error) { it.cause }.any {
                 (it is com.example.cloud.WorkerApiException && it.code == "resource-exhausted") ||
                     (it is FirebaseFirestoreException && it.code == FirebaseFirestoreException.Code.RESOURCE_EXHAUSTED)
@@ -199,6 +202,7 @@ class CloudAccountViewModel(
         if (inspection.version == 0L) _firstSaveChecked.value = true
         val conflict = inspection.conflict
         if (conflict != null) {
+            signals.reviewNeeded()
             _pendingConflict.value = conflict
             return
         }
@@ -256,6 +260,9 @@ class CloudAccountViewModel(
                 initialCheckDone = true
                 _firstSaveChecked.value = true
             } else {
+                if (res.exceptionOrNull() !is CancellationException) {
+                    com.example.Reliability.report(com.example.ReliabilityIssue.RESTORE_FAILED)
+                }
                 _conflictResolveError.value = backupError(res.exceptionOrNull())
             }
             _resolvingConflictStrategy.value = null
@@ -349,6 +356,7 @@ class CloudAccountViewModel(
     ) {
         _syncedRevision.value = if (res.isSuccess) syncRepository.syncedRevision else null
         res.onSuccess { summary ->
+            signals.succeeded()
             recovery.succeeded(now())
             _retryNeeded.value = false
             _lastSyncSummary.value = summary

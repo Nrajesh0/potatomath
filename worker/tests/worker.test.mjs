@@ -296,6 +296,7 @@ test("purchase delivery keeps a failed job and clears it once Play confirms cons
 });
 
 test("a failed partial refund is queued without blocking the next full refund", async (t) => {
+  const log = captureCommerce(t);
   const first = await catalog.sha256Hex("test-partial");
   const second = await catalog.sha256Hex("test-full");
   const db = memoryFirestore({
@@ -311,6 +312,7 @@ test("a failed partial refund is queued without blocking the next full refund", 
       ] })
     : Response.json({ purchaseState: 0 }));
   await workerMod.runReconcileVoidedPlayPurchases({ PLAY_PACKAGE_NAME: "com.byrj.potato" }, db, async () => "test");
+  assert.ok(log.some(e=>e.operation==="refund" && e.outcome==="retry"));
   assert.ok(db.docs.has(`play_refund_retry_jobs/${first}_${when}`));
   assert.equal(db.docs.get(`play_purchase_tokens/${second}`).refunded, true);
   assert.ok(db.docs.get("billing_jobs/voided_play_purchases").throughMillis > when);
@@ -1221,11 +1223,13 @@ test("expired Play page restarts the same window without advancing the watermark
 });
 
 test("missing delivery is retained for review after bounded retries", async t => {
+  const log = captureCommerce(t);
   const path = "play_delivery_jobs/missing";
   const db = memoryFirestore({[path]: {attempts:2, productId:"pack_gems_starter",purchaseToken:"missing",nextAttemptMillis:0}});
   t.mock.method(globalThis,"fetch",async()=>new Response(null,{status:404}));
   await delivery.runPlayDeliveryJobs(db,async()=>"test","com.byrj.potato");
   assert.equal(db.docs.get(path).needsReview,true);
+  assert.ok(log.some(e=>e.operation==="delivery" && e.outcome==="review" && e.retries==="2-4"));
   assert.equal(db.docs.get(path).nextAttemptMillis,Number.MAX_SAFE_INTEGER);
 });
 
@@ -2163,7 +2167,8 @@ test("prior mastery survives a new miss, while missing or mismatched evidence st
   assert.equal((await fresh.sync(event)).sparkCoins,110);
 });
 
-test("recovery requires proof, respects transfer limits and commits once after an interruption", async () => {
+test("recovery requires proof, respects transfer limits and commits once after an interruption", async t => {
+  const log = captureCommerce(t);
   const {db,sync,gift,day} = rewardFixture();
   const expression = "2 + 8";
   const id = (await catalog.sha256Hex(expression)).slice(0,24);
@@ -2181,11 +2186,13 @@ test("recovery requires proof, respects transfer limits and commits once after a
     return reply;
   });
   await assert.rejects(sync(),/interrupted/);
+  assert.equal(log.some(e=>e.outcome==="recovered"),false);
   db.runTransaction = transact;
   assert.equal(db.docs.get("users/alice").heldCoins,10);
   assert.equal((await sync()).sparkCoins,110);
   assert.equal((await sync()).sparkCoins,110);
   assert.equal(db.docs.get("users/alice").offlineTransferCoins,10);
+  assert.equal(log.filter(e=>e.outcome==="recovered").length,1);
 });
 
 test("old duplicates clear only with a paid claim and leave unrelated holds and refund debt intact", async () => {
@@ -2670,4 +2677,144 @@ test("Deletion status applies its byte limit even without a declared length",asy
   const req=new Request("https://example.com/deletionStatus",{method:"POST",body:JSON.stringify({receipt:"x".repeat(1024)})});
   const response=await workerMod.default.fetch(req,{});
   assert.equal(response.status,413);
+});
+
+
+test("monitoring keeps 503, throttled and slow requests without exposing user data", async t => {
+  const events = [];
+  for (const level of ["info", "warn", "error"]) t.mock.method(console, level, event => events.push({level,event}));
+  let now = 1000;
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(Math, "random", () => 0.9);
+  const unavailable = new Response("SECRET", { status: 503, headers: { "x-data": "SECRET" } });
+  assert.equal(await workerMod.observeRequest("SECRET", async () => unavailable), unavailable);
+  assert.equal(await unavailable.text(), "SECRET");
+  await workerMod.observeRequest("rivals", async () => new Response(null, {status:429}));
+  await workerMod.observeRequest("syncCloudWallet", async () => { now += 2000; return new Response(); });
+  await workerMod.observeRequest("health", async () => new Response());
+  assert.deepEqual(events.map(({level,event:e}) => [level,e.route,e.status,e.durationMs,e.sampleRate]), [
+    ["error","unknown",503,0,1], ["warn","rivals",429,0,1], ["warn","syncCloudWallet",200,2000,1]
+  ]);
+  assert.ok(!JSON.stringify(events).includes("SECRET"));
+});
+
+test("fetch path sampling preserves client errors and hides arbitrary request fields", async t => {
+  const events = [];
+  t.mock.method(console, "info", e => events.push(e));
+  t.mock.method(Math, "random", () => 0);
+  const res = await workerMod.default.fetch(new Request("https://example.com/SECRET?uid=SECRET", {
+    method:"POST", headers:{ Authorization:"Bearer SECRET" }, body:"SECRET"
+  }), {});
+  assert.equal(res.status,404);
+  assert.equal(events.length,1);
+  assert.equal(events[0].route,"unknown");
+  assert.equal(events[0].sampleRate,0.01);
+  assert.ok(!JSON.stringify(events).includes("SECRET"));
+});
+
+test("background monitoring follows completion and preserves rejected work", async t => {
+  const events = [];
+  for (const level of ["info","warn","error"]) t.mock.method(console,level,e => events.push(e));
+  let finish;
+  const work = workerMod.observeJob("refund_retries",new Promise(resolve => { finish = resolve; }));
+  assert.equal(events.length,0);
+  finish("SECRET");
+  await work;
+  const error = new Error("SECRET");
+  await assert.rejects(workerMod.observeJob("play_delivery",Promise.reject(error)), e => e === error);
+  await assert.rejects(workerMod.default.scheduled({cron:"* * * * *",scheduledTime:0},
+    {GOOGLE_SERVICE_ACCOUNT_JSON:"SECRET"},{}));
+  assert.deepEqual(events.map(e=>[e.job,e.outcome]), [
+    ["refund_retries","completed"],["play_delivery","failed"],["dispatch","failed"]
+  ]);
+  assert.ok(!JSON.stringify(events).includes("SECRET"));
+});
+
+test("a broken logger cannot change request or job results", async t => {
+  t.mock.method(console,"error",()=>{ throw Error("logger unavailable"); });
+  const error = new Error("original");
+  await assert.rejects(workerMod.observeRequest("rivals",async()=>{throw error;}), e=>e===error);
+  await assert.rejects(workerMod.observeJob("archive",Promise.reject(error)), e=>e===error);
+  const response = new Response(null,{status:500});
+  assert.equal(await workerMod.observeRequest("rivals",async()=>response),response);
+});
+
+function captureCommerce(t) {
+  const events = [];
+  for (const level of ["warn","error","info"]) t.mock.method(console,level,e=>{
+    if (e?.event === "potato_commerce_v1") events.push(e);
+  });
+  return events;
+}
+
+function ageJobs(db, hours) {
+  const query = db.queryCollection.bind(db);
+  db.queryCollection = async (...args) => (await query(...args)).map(row => ({
+    ...row, createTime: new Date(Date.now() - hours * 3600000).toISOString()
+  }));
+}
+
+test("commerce detects missing credit without counting a replay as a new grant", async t => {
+  const log = captureCommerce(t);
+  const db = memoryFirestore({"users/alice":{}});
+  t.mock.method(globalThis,"fetch",async()=>playResponse(0));
+  const order = await verifySample(db,"SECRET");
+  await verifySample(db,"SECRET");
+  assert.deepEqual(log.map(e=>e.outcome),["granted"]);
+  db.docs.get("play_purchase_tokens/"+order.tokenHash).gemsAdded = 0;
+  await verifySample(db,"SECRET");
+  assert.deepEqual(log.map(e=>e.outcome),["granted","grant_missing"]);
+  assert.equal(db.docs.get("users/alice").purchasedGems,80);
+  assert.ok(!JSON.stringify(log).includes(order.tokenHash));
+  assert.doesNotMatch(JSON.stringify(log),/alice|SECRET|pack_gems|80/);
+});
+
+test("commerce flags old pending payments only while still pending", async t => {
+  const log = captureCommerce(t);
+  const db = memoryFirestore({"play_pending_jobs/key":{userId:"alice",nextAttemptMillis:0},
+    "users/alice/pending_purchases/key": {purchaseToken:"SECRET",productId:"sku"}});
+  await notices.pollPending(db,async()=>({pending:true}));
+  ageJobs(db,25);
+  await notices.pollPending(db,async()=>({pending:false}));
+  assert.equal(log.length,0);
+  await notices.pollPending(db,async()=>({pending:true}));
+  assert.deepEqual(log.map(e=>[e.operation,e.outcome]),[["pending","delayed"]]);
+});
+
+test("commerce distinguishes an old reward hold from pure refund debt", async t => {
+  const log = captureCommerce(t);
+  const debt = rewardFixture({heldGems:10,refundDebtGems:10,spentGems:10});
+  await debt.sync();
+  assert.equal(log.some(e=>e.operation==="reward"),false);
+  const {db,sync,gift} = rewardFixture({heldCoins:10,heldReason:"SECRET"});
+  db.docs.set("users/alice/currency_events/highfive_1",{
+    ...gift, userId:"alice",syncStatus:"HELD",heldReason:"SECRET",serverCoinsDelta:0,serverGemsDelta:0
+  });
+  ageJobs(db,25);
+  const result = await sync();
+  assert.equal(result.heldCoins,10);
+  assert.ok(!("diagnostics" in result));
+  assert.ok(log.some(e=>e.operation==="reward" && e.outcome==="stale"));
+  assert.doesNotMatch(JSON.stringify(log),/alice|SECRET|highfive/);
+});
+
+test("commerce detects stale checkout notification heartbeat without exposing subscription",async t=>{
+  const log = captureCommerce(t);
+  const env = {...playEnv, PLAY_RTDN_SUBSCRIPTION:"SECRET"};
+  const db = memoryFirestore({"users/alice":{}});
+  const run = ()=>workerMod.handleReconcilePlayPurchases(env,db,async()=>"test","alice",{purchases:[]});
+  assert.equal((await run()).checkoutReady,false);
+  db.docs.set("billing_jobs/play_notifications",{subscription:"SECRET",checkedMillis:Date.now()});
+  assert.equal((await run()).checkoutReady,true);
+  assert.deepEqual(log.map(e=>[e.operation,e.outcome]),[["checkout","stale"]]);
+  assert.doesNotMatch(JSON.stringify(log),/SECRET/);
+});
+
+test("commerce logger failure cannot interrupt a credit",async t=>{
+  t.mock.method(console,"info",()=>{throw Error("logger unavailable")});
+  t.mock.method(globalThis,"fetch",async()=>playResponse(0));
+  const db = memoryFirestore({"users/alice":{}});
+  await verifySample(db);
+  await verifySample(db);
+  assert.equal(db.docs.get("users/alice").purchasedGems,80);
 });
