@@ -37,6 +37,14 @@ jobs:
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+      - name: Read public release signing certificate fingerprints
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/audit-13-release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v1.1.26 -D "$RUNNER_TEMP/previous" -p '*.apk' -p '*.aab'
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$RUNNER_TEMP"/previous/*.apk | grep 'certificate SHA-256 digest:'
+          keytool -printcert -jarfile "$RUNNER_TEMP"/previous/*.aab | grep 'SHA256:'
       - name: Configure synthetic debug resources
         run: |
           mkdir -p app/src/debug
