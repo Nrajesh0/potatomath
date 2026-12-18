@@ -54,6 +54,16 @@ class DashboardTests(unittest.TestCase):
 
 
 class AggregateTests(unittest.TestCase):
+    def test_denial_redacts_provider_and_token_data(self):
+        response = Mock(status=403)
+        response.read.return_value = b'{"errors":[{"code":10000,"message":"private"}]}'
+        with patch.object(signals.http.client, "HTTPSConnection") as client:
+            verify = client.return_value.getresponse.return_value
+            verify.status = 200
+            verify.read.return_value = b'{"result":{"status":"active","id":"private"}}'
+            self.assertEqual(signals.diagnose(response, "private"),
+                             "Aggregate telemetry unavailable (HTTP 403, provider code 10000, token active)")
+
     def test_query_errors_expose_only_status(self):
         for value, expected in [(403, "HTTP 403"), ("private detail", "unexpected query response")]:
             fetch = Mock(side_effect=signals.QueryFailure(value))
@@ -64,6 +74,7 @@ class AggregateTests(unittest.TestCase):
             request = signals.payload(2000000, filters)
             self.assertEqual(request["view"], "calculations")
             params = request["parameters"]
+            self.assertEqual(params["datasets"], ["cloudflare-workers"])
             self.assertEqual(params["calculations"], [{"operator": "count"}])
             self.assertEqual(params["filters"][0]["value"], "potatomath-api")
             self.assertEqual(request["timeframe"]["from"], 200000)
