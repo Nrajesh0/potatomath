@@ -49,6 +49,7 @@ class AccountDatabaseLifecycleTest {
 
     @Test
     fun acceptedDeletionClearsOnlyThatPlayersLeagueMembership() = runBlocking {
+        val owner = com.example.league.LeagueMembership.register("alice")
         val league = context.getSharedPreferences("league_membership", Context.MODE_PRIVATE)
         for (uid in listOf("alice", "bob")) {
             league.edit().putString("ticket:$uid", "demo-$uid")
@@ -57,6 +58,9 @@ class AccountDatabaseLifecycleTest {
         DeletionRecovery.begin(context, "alice", erase = true, replace = false)
         assertEquals("demo-alice", league.getString("ticket:alice", null))
         DeletionRecovery.accept(context, "alice")
+        com.example.league.LeagueMembership.update("alice", owner) {
+            league.edit().putString("ticket:alice", "late").apply()
+        }
         for (key in listOf("ticket", "week", "login")) {
             assertFalse(league.contains("$key:alice"))
             assertTrue(league.contains("$key:bob"))

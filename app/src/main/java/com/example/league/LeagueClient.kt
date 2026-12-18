@@ -27,15 +27,33 @@ internal data class Snapshot(
 )
 internal data class Gain(val points: Int, val before: Int, val after: Int, val at: Long)
 
+// Reject writes from an old screen after confirmed account cleanup.
+internal object LeagueMembership {
+    private val owners = mutableMapOf<String, Any>()
+
+    @Synchronized fun register(uid: String): Any = owners.getOrPut(uid) { Any() }
+
+    @Synchronized fun update(uid: String, owner: Any, write: () -> Unit) {
+        if (owners[uid] === owner) write()
+    }
+
+    @Synchronized fun erase(context: Context, uid: String) {
+        owners.remove(uid)
+        check(context.getSharedPreferences("league_membership", Context.MODE_PRIVATE).edit()
+            .remove("login:$uid").remove("ticket:$uid").remove("week:$uid").commit())
+    }
+}
+
 // A separate instance for each account database. Never add tickets during upload.
 class LeagueClient(context: Context, private val uid: String, internal val pendingEvents: kotlinx.coroutines.flow.Flow<Int>) {
+    private val owner = LeagueMembership.register(uid)
     private val prefs = context.getSharedPreferences("league_membership",Context.MODE_PRIVATE)
     private val url = context.getString(R.string.cloud_worker_base_url)
     private val mutex = Mutex()
     private val login = Firebase.auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
     private val key = "ticket:$uid"
     internal fun sawWeek(week:Int) = prefs.getInt("week:$uid",-1) >= week
-    internal fun markWeek(week:Int) { prefs.edit().putInt("week:$uid",week).apply() }
+    internal fun markWeek(week:Int) = LeagueMembership.update(uid,owner) { prefs.edit().putInt("week:$uid",week).apply() }
     @Volatile private var ticket = if (login > 0 && prefs.getLong("login:$uid",0) == login)
         prefs.getString(key,null) else null
     internal val snapshot = MutableStateFlow(Snapshot())
@@ -71,7 +89,9 @@ class LeagueClient(context: Context, private val uid: String, internal val pendi
             ),expectedUid = uid)
             check(Firebase.auth.currentUser?.uid == uid)
             ticket = result.str("ticket").ifEmpty { null }
-            prefs.edit().putString(key,ticket).putLong("login:$uid",login).apply()
+            LeagueMembership.update(uid,owner) {
+                prefs.edit().putString(key,ticket).putLong("login:$uid",login).apply()
+            }
             if (ticket == null) gain.value = null
             if (result["week"] != old.board["week"]) gain.value = null
             val previous = if (old.board["week"] == result["week"] && old.board["simulated"] == result["simulated"])

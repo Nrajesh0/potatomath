@@ -156,8 +156,7 @@ export async function getGoogleAccessToken(
     }),
   });
   if (!res.ok) {
-    const bodyText = await res.text();
-    throw new ApiError("internal", `Google OAuth token exchange failed (${res.status}): ${bodyText.slice(0, 200)}`);
+    throw new ApiError("internal", `Google OAuth token exchange failed (${res.status}).`);
   }
   const tokenJson = (await res.json()) as { access_token?: string; expires_in?: number };
   if (!tokenJson.access_token) {
@@ -176,21 +175,21 @@ async function fetchFirebaseJwks(forceRefresh = false): Promise<Map<string, Json
     return jwkCache.keysByKid;
   }
   // Bound forced refreshes on unknown key IDs, while honoring normal key expiry.
+  const unavailable = () => new ApiError("unavailable", "Signing keys temporarily unavailable.", 503);
   const res = await fetch(
     "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
-  );
-  if (!res.ok) {
-    throw new ApiError("unauthenticated", "Could not fetch Firebase signing keys.");
-  }
+  ).catch(() => { throw unavailable(); });
+  if (!res.ok) throw unavailable();
   const cacheControl = res.headers.get("cache-control") ?? "";
   const maxAgeMatch = /max-age=(\d+)/i.exec(cacheControl);
   const maxAgeMs = maxAgeMatch ? Math.max(60, Number(maxAgeMatch[1])) * 1000 : 3600_000;
-  const body = (await res.json()) as { keys?: Array<JsonWebKey & { kid?: string }> };
+  const body = await res.json<{ keys?: Array<JsonWebKey & { kid?: string }> }>().catch(() => null);
+  if (!Array.isArray(body?.keys)) throw unavailable();
   const keysByKid = new Map<string, JsonWebKey>();
   for (const k of body.keys ?? []) {
-    if (k.kid) keysByKid.set(k.kid, k);
+    if (k?.kid) keysByKid.set(k.kid, k);
   }
-  if (!keysByKid.size) throw new ApiError("internal", "Signing keys temporarily unavailable.");
+  if (!keysByKid.size) throw unavailable();
   nextKeyRefreshMs = Date.now() + 60_000;
   jwkCache = { keysByKid, expiresAtMs: Date.now() + maxAgeMs };
   return keysByKid;

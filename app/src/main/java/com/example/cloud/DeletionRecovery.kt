@@ -64,10 +64,11 @@ internal object DeletionRecovery {
             expectedGuest = prefs.getString("guest:$uid", null) ?: "unreviewed"
         )
         DeviceSession.erase(context, uid)
-        context.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE).edit()
+        com.example.league.LeagueMembership.erase(context, uid)
+        check(context.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE).edit()
             .remove("cloud:$uid").remove("local:$uid").remove("time:$uid")
-            .remove("generation:$uid").remove("xp:$uid").remove("rewardNotice:$uid").apply()
-        context.getSharedPreferences("deferred_saves", Context.MODE_PRIVATE).edit().remove(uid).apply()
+            .remove("generation:$uid").remove("xp:$uid").remove("rewardNotice:$uid").commit())
+        check(context.getSharedPreferences("deferred_saves", Context.MODE_PRIVATE).edit().remove(uid).commit())
         clear(prefs, uid)
     }
 

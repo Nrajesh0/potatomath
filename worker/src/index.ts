@@ -1999,7 +1999,7 @@ function isRecord(value: unknown): value is DocData {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-export async function readRequestData(request: Request): Promise<DocData> {
+export async function readRequestData(request: Request, byteLimit = MAX_REQUEST_BYTES): Promise<DocData> {
   const reader = request.body?.getReader();
   if (!reader) throw new ApiError("invalid-argument", "JSON body required.");
   const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: false });
@@ -2010,7 +2010,7 @@ export async function readRequestData(request: Request): Promise<DocData> {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_REQUEST_BYTES) {
+      if (size > byteLimit) {
         await reader.cancel().catch(() => {});
         throw tooLarge();
       }
@@ -2053,7 +2053,7 @@ export default {
     try {
       if (route === "deletionStatus") {
         if (Number(request.headers.get("Content-Length")) > 1024) throw tooLarge();
-        const data = await readRequestData(request);
+        const data = await readRequestData(request, 1024);
         const accepted = await deletionAccepted(createClients(env).db, env.GOOGLE_SERVICE_ACCOUNT_JSON, data.uid, data.receipt);
         return jsonResponse({ result: { accepted } });
       }

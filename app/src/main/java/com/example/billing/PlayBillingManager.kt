@@ -205,7 +205,7 @@ class PlayBillingManager(
                     )
                     queryCatalog()
                 } else {
-                    Log.w(TAG, "Play Billing unavailable (${billingResult.responseCode}): ${billingResult.debugMessage}")
+                    Log.w(TAG, "Play Billing unavailable (${billingResult.responseCode})")
                     markBillingUnavailable()
                 }
             }
@@ -359,7 +359,7 @@ class PlayBillingManager(
                     } else null
                 )
             } else {
-                Log.w(TAG, "queryProductDetailsAsync failed: ${result.responseCode} ${result.debugMessage}")
+                Log.w(TAG, "queryProductDetailsAsync failed: ${result.responseCode}")
                 _uiState.value = _uiState.value.copy(
                     isLoadingOffers = false,
                     offers = emptyMap(),
@@ -659,7 +659,7 @@ class PlayBillingManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WorkerApiException) {
-                Log.w(TAG, "Server verification error for $productId (${e.code})")
+                Log.w(TAG, "Server verification incomplete")
                 val message = when (e.code) {
                     "permission-denied" ->
                         "This purchase belongs to a different account."
@@ -669,7 +669,7 @@ class PlayBillingManager(
                 }
                 onBillingMessage(message)
             } catch (e: Exception) {
-                Log.w(TAG, "Server verification error for $productId")
+                Log.w(TAG, "Server verification incomplete")
                 onBillingMessage("Checking your purchase. Reopen the app online. Please don’t buy again.")
             } finally {
                 _uiState.value = _uiState.value.copy(verifyingProductIds = _uiState.value.verifyingProductIds - productId)

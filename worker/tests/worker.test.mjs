@@ -472,7 +472,10 @@ test("authentication verifies a signed token locally and keeps provider details 
     publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256",
   }, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
-  const mock = t.mock.method(globalThis, "fetch", async () => Response.json({ keys: [{ ...jwk, kid: "test" }] }));
+  let outage = true;
+  const mock = t.mock.method(globalThis, "fetch", async () => outage
+    ? Response.json({error:"synthetic-private-marker"},{status:503})
+    : Response.json({ keys: [{ ...jwk, kid: "test" }] }));
   const now = Math.floor(Date.now() / 1000);
   const claims = { sub: "sample", aud: "test-project", iss: "https://securetoken.google.com/test-project",
     iat: now, auth_time: now, exp: now + 3600 };
@@ -489,6 +492,11 @@ test("authentication verifies a signed token locally and keeps provider details 
     assert.equal((await request(payload)).status, 401);
   }
   assert.equal(mock.mock.callCount(), 0);
+  const unavailable = await request(claims);
+  assert.equal(unavailable.status,503);
+  assert.equal((await unavailable.json()).error.code,"unavailable");
+  outage = false;
+  mock.mock.resetCalls();
   for(const mode of ["false","draining"]) {
     env.WEEKLY_LEAGUE_ENABLED=mode;
     env.POTATO_LEAGUE_ENABLED="trial";

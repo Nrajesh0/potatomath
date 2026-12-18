@@ -50,7 +50,7 @@ jobs:
                 "android_client_info": {"package_name": "com.byrj.potato.dev"}
               },
               "oauth_client": [{"client_type": 3, "client_id": "123456789012-test.apps.googleusercontent.com"}],
-              "api_key": [{"current_key": "AIzaSy000000000000000000000000000000000"}]
+              "api_key": [{"current_key": "A00000000000000000000000000000000000000"}]
             }],
             "configuration_version": "1"
           }

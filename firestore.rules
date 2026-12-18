@@ -320,13 +320,13 @@ service cloud.firestore {
       allow delete: if false;
 
       match /backup_snapshots/{snapshotId} {
-        allow read: if isOwner(userId);
+        allow read: if isOwner(userId) && isAccountNotDeleting(userId);
         allow create: if isOwner(userId) && isValidId(snapshotId) && isAccountNotDeleting(userId) &&
           incoming().keys().hasOnly(['createdAt']) && incoming().createdAt == request.time;
         allow delete: if isOwner(userId) && isAccountNotDeleting(userId) && !snapshotIsActive(userId, snapshotId);
 
         match /{category}/{id} {
-          allow read: if isOwner(userId);
+          allow read: if isOwner(userId) && isAccountNotDeleting(userId);
           allow create: if isOwner(userId) && isValidId(id) && isValidId(snapshotId) && isAccountNotDeleting(userId) &&
             exists(/databases/$(database)/documents/users/$(userId)/backup_snapshots/$(snapshotId)) &&
             (!snapshotIsActive(userId, snapshotId) || snapshotWriteInVersionUpdate(userId, snapshotId)) &&
@@ -494,15 +494,15 @@ service cloud.firestore {
 
       // Server-only verified IAP receipts; owner can read for sync reconciliation
       match /receipts/{tokenHash} {
-        allow get: if isOwner(userId) && isValidId(tokenHash);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isAccountNotDeleting(userId) && isValidId(tokenHash);
+        allow list: if isOwner(userId) && isAccountNotDeleting(userId);
         allow create, update, delete: if false;
       }
 
       // Server-only verified currency change event ledger; owner read-only
       match /currency_events/{eventId} {
-        allow get: if isOwner(userId) && isValidId(eventId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isAccountNotDeleting(userId) && isValidId(eventId);
+        allow list: if isOwner(userId) && isAccountNotDeleting(userId);
         allow create, update, delete: if false;
       }
 
@@ -521,8 +521,8 @@ service cloud.firestore {
 
       // Server-only verified leaderboard session deduplication records
       match /leaderboard_sessions/{sessionId} {
-        allow get: if isOwner(userId) && isValidId(sessionId);
-        allow list: if isOwner(userId);
+        allow get: if isOwner(userId) && isAccountNotDeleting(userId) && isValidId(sessionId);
+        allow list: if isOwner(userId) && isAccountNotDeleting(userId);
         allow create, update, delete: if false;
       }
 
