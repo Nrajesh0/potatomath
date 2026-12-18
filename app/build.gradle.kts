@@ -67,7 +67,7 @@ android {
   }
   sourceSets.getByName("developer").res.srcDir("src/debug/res")
   listOf("release", "developer").forEach {
-    sourceSets.getByName(it).java.srcDir("src/monitored/java")
+    sourceSets.getByName(it).kotlin.directories += "src/monitored/java"
   }
   compileOptions {
     sourceCompatibility = JavaVersion.VERSION_11
@@ -153,7 +153,7 @@ dependencies {
 // explicitly opts into sending the corresponding R8 mappings to Firebase.
 val uploadCrashMappings = providers.gradleProperty("uploadCrashMappings").orNull == "true"
 tasks.matching { it.name.startsWith("uploadCrashlyticsMappingFile") }.configureEach {
-  onlyIf { uploadCrashMappings }
+  enabled = uploadCrashMappings
 }
 
 // Use the canonical Maven Central host for Robolectric's runtime Android images.
