@@ -76,13 +76,16 @@ jobs:
           cache: npm
           cache-dependency-path: worker/package-lock.json
 
+      - name: Check deployment and Android targets
+        run: python3 .github/cloudflare/test_publish.py
+
       - name: Install, build, test & dry-run Worker
         working-directory: worker
         run: |
           npm ci
           npm run build
           npm test
-          ./node_modules/.bin/wrangler deploy --config wrangler.toml --dry-run
+          npm run deploy -- --config wrangler.toml --dry-run
 
   rules-tests:
     uses: ./.github/workflows/rules-tests.yml
@@ -279,6 +282,8 @@ jobs:
         with:
           name: potato-math-play-${{ needs.version.outputs.code }}
           path: staged
+      - name: Require matching live Worker before distribution
+        run: python3 worker/revision.py verify
       - name: Publish both assets for current main only
         env:
           GH_TOKEN: ${{ github.token }}

@@ -43,6 +43,8 @@ import {
 } from "./playApi";
 import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeliveryJobs } from "./playDelivery";
 
+declare const POTATO_WORKER_SOURCE: string | undefined;
+
 export interface Env {
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
@@ -2043,7 +2045,11 @@ export default {
     const route = url.pathname.replace(/^\/+|\/+$/g, "");
 
     if (request.method === "GET" && (route === "" || route === "health")) {
-      return jsonResponse({ ok: true, service: "potatomath-api" });
+      const response = jsonResponse({ ok: true, service: "potatomath-api" });
+      if (typeof POTATO_WORKER_SOURCE === "string") {
+        response.headers.set("X-Potato-Worker", POTATO_WORKER_SOURCE);
+      }
+      return response;
     }
 
     if (request.method !== "POST") {

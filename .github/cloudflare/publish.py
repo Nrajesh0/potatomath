@@ -9,8 +9,8 @@ import tomllib
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-NAME = "potatomath-api"
-HEALTH = "https://potatomath-api.byrj-dev.workers.dev/health"
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "worker"))
+from revision import NAME, healthy, revision
 
 
 def api(path, data=None, content_type="application/json"):
@@ -50,22 +50,22 @@ def upload(module, metadata):
     return api("versions", body, f"multipart/form-data; boundary={boundary}")["id"]
 
 
-def healthy():
-    request = Request(HEALTH, headers={"User-Agent": "PotatoMath-Release/1.0"})
-    with urlopen(request, timeout=10) as response:
-        return json.load(response) == {"ok": True, "service": NAME}
-
-
 def publish(module):
     config = tomllib.loads(Path("worker/wrangler.toml").read_text())
     sha = os.environ["GITHUB_SHA"]
     version = re.search(r'versionName = "([0-9.]+)"', Path("app/build.gradle.kts").read_text())[1]
     if config["name"] != NAME or not module or not re.fullmatch("[0-9a-f]{40}", sha):
         raise RuntimeError("Unexpected target or artifact")
+    expected = revision()
+    if expected.encode() not in module:
+        raise RuntimeError("Worker artifact does not match this checkout")
     previous = active()
     current = bindings(previous)
     if not healthy() or not set(config["vars"]).union({"GOOGLE_SERVICE_ACCOUNT_JSON"}) <= current.keys():
         raise RuntimeError("Unexpected production configuration")
+    for key in ("FIREBASE_PROJECT_ID", "FIRESTORE_DATABASE_ID", "PLAY_PACKAGE_NAME"):
+        if current[key].get("type") != "plain_text" or current[key].get("text") != config["vars"][key]:
+            raise RuntimeError(f"Production target mismatch for {key}")
     message = f"Potato Math {version} {sha[:12]}"
     # Create an inactive version first. Do not send repository defaults or secrets.
     candidate = upload(module, {
@@ -83,7 +83,7 @@ def publish(module):
     }).encode())
     for _ in range(6):
         time.sleep(5)
-        if active() == candidate and healthy():
+        if active() == candidate and healthy(expected):
             print("Verified 100% deployment and health", candidate)
             return
     raise RuntimeError("Check Cloudflare deployment and health")
