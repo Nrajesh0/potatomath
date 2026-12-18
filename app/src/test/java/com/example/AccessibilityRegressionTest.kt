@@ -6,6 +6,8 @@ import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import com.example.ui.components.UnifiedResultSummaryScaffold
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -92,5 +94,23 @@ class AccessibilityRegressionTest {
             .assertIsOn().performClick().assertIsOff()
         ui.onNodeWithTag("setting_time_custom").assertDoesNotExist()
         ui.runOnIdle { assertEquals(1, changes) }
+    }
+
+    @Test fun compactSummaryScrollsToAllActions() {
+        compact {
+            UnifiedResultSummaryScaffold(
+                kicker = "Training", headline = "Complete", heroGlow = Color.Blue,
+                metrics = emptyList(), primaryActionLabel = "Practice Again",
+                primaryActionColor = Color.Black, primaryActionContentColor = Color.White,
+                onPrimaryAction = {}, secondaryActionLabel = "Notebook", onSecondaryAction = {},
+                onShare = {}, modifier = Modifier.height(300.dp),
+                supportingContent = { Spacer(Modifier.height(360.dp)) }
+            )
+        }
+        ui.mainClock.advanceTimeBy(1600)
+        for (tag in listOf("summary_primary_action", "summary_secondary_action", "summary_share_button")) {
+            ui.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+                .assertHasClickAction().assertHeightIsAtLeast(48.dp)
+        }
     }
 }

@@ -2120,7 +2120,8 @@ fun ChunkyButton(
     enabled: Boolean = true,
     height: Dp = 52.dp,
     horizontalPadding: Dp = if (height <= 42.dp) 14.dp else 20.dp,
-    testTag: String = ""
+    testTag: String = "",
+    wrapLabel: Boolean = false
 ) {
     val palette = LocalNumSparkPalette.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -2164,7 +2165,7 @@ fun ChunkyButton(
         },
         shadowElevation = if (enabled && !palette.isDark && !palette.isSpatialGlass) 2.dp else 0.dp,
         modifier = modifier
-            .height(height)
+            .then(if (wrapLabel) Modifier.heightIn(min = maxOf(48.dp, height)) else Modifier.height(height))
             .minimumInteractiveComponentSize()
             .graphicsLayer {
                 scaleX = scale
@@ -2174,7 +2175,7 @@ fun ChunkyButton(
     ) {
         Row(
             modifier = Modifier
-                .fillMaxHeight()
+                .then(if (wrapLabel) Modifier.padding(vertical = 6.dp) else Modifier.fillMaxHeight())
                 .padding(horizontal = horizontalPadding),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -2191,8 +2192,9 @@ fun ChunkyButton(
             Text(
                 text = text,
                 color = resolvedContentColor,
-                maxLines = 1,
-                softWrap = false,
+                maxLines = if (wrapLabel) Int.MAX_VALUE else 1,
+                softWrap = wrapLabel,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
                 style = MaterialTheme.typography.titleMedium.copy(
                     fontFamily = BricolageFontFamily,

@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.selection.toggleable
@@ -129,7 +130,7 @@ private enum class SettingsSheet {
     REDEEM_CODE
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     profile: UserProfileEntity,
@@ -376,10 +377,11 @@ fun SettingsScreen(
                                 }
                             }
 
-                            Row(
+                            FlowRow(
+                                maxItemsInEachRow = if (androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.2f) 1 else 2,
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ChunkyButton(
                                     text = when {
@@ -392,7 +394,8 @@ fun SettingsScreen(
                                     enabled = !isSyncing,
                                     containerColor = palette.heroAccent,
                                     contentColor = palette.onHeroAccent,
-                                    height = 42.dp,
+                                    height = 48.dp,
+                                    wrapLabel = true,
                                     horizontalPadding = 12.dp,
                                     onClick = {
                                         SoundEffectEngine.playTap()
@@ -408,7 +411,7 @@ fun SettingsScreen(
                                     border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(42.dp)
+                                        .heightIn(min = 48.dp)
                                         .minimumInteractiveComponentSize()
                                         .clip(RoundedCornerShape(50))
                                         .clickable(
@@ -422,7 +425,7 @@ fun SettingsScreen(
                                         .testTag("settings_sign_up_btn")
                                 ) {
                                     Box(
-                                        modifier = Modifier.fillMaxSize(),
+                                        modifier = Modifier.fillMaxWidth().padding(6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
@@ -433,8 +436,7 @@ fun SettingsScreen(
                                                 fontSize = 14.sp
                                             ),
                                             color = palette.heroInk,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                         )
                                     }
                                 }
@@ -1049,7 +1051,7 @@ fun SettingsScreen(
                                 }
 
                                 HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
-                                Row(
+                                FlowRow(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(top = 6.dp),
@@ -1270,54 +1272,30 @@ private fun SettingsValueRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(20.dp)
-            )
+        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                color = MaterialTheme.colorScheme.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = MaterialTheme.colorScheme.onBackground
             )
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            if (leadingValueDotColor != null) {
-                Box(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .clip(CircleShape)
-                        .background(leadingValueDotColor)
-                )
-            }
             if (value.isNotEmpty()) {
-                Text(
-                    text = value,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (leadingValueDotColor != null) {
+                        Box(Modifier.size(10.dp).clip(CircleShape).background(leadingValueDotColor))
+                    }
+                    Text(value, style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
-                modifier = Modifier.size(20.dp)
-            )
         }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+            modifier = Modifier.size(20.dp)
+        )
     }
 }
 
