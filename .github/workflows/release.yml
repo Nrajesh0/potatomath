@@ -19,6 +19,7 @@ jobs:
   version:
     runs-on: ubuntu-latest
     outputs:
+      worker_changed: ${{ steps.check.outputs.worker_changed }}
       build: ${{ steps.check.outputs.build }}
       rules: ${{ steps.check.outputs.rules }}
       verify_only: ${{ steps.check.outputs.verify_only }}
@@ -46,6 +47,16 @@ jobs:
           python3 .github/android/version.py > "$RUNNER_TEMP/android-version"
           cat "$RUNNER_TEMP/android-version" >> "$GITHUB_OUTPUT"
           build=$(sed -n 's/^build=//p' "$RUNNER_TEMP/android-version")
+          # Match the deployable inputs in worker/revision.py, excluding docs and tests.
+          worker_changed=false
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            changed=$(git diff --name-only --no-renames "$BEFORE_SHA" HEAD -- \
+              worker/src/ worker/package.json worker/package-lock.json worker/tsconfig.json \
+              worker/wrangler.toml worker/revision.py)
+            if [[ -n "$changed" ]]; then worker_changed=true; fi
+          fi
+          echo "worker_changed=$worker_changed" >> "$GITHUB_OUTPUT"
+          echo "Worker inputs changed: $worker_changed"
           rules=false
           verify_only=false
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch || "$build" == true ]]; then
@@ -264,9 +275,26 @@ jobs:
         if: always()
         run: rm -f debug.keystore app/src/developer/google-services.json app/src/debug/google-services.json app/src/release/google-services.json
 
+  deploy-worker:
+    needs: [version, worker, rules-tests, firebase]
+    if: >-
+      always() && !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      needs.version.result == 'success' && needs.version.outputs.worker_changed == 'true' &&
+      needs.worker.result == 'success' && needs.rules-tests.result == 'success' &&
+      (needs.firebase.result == 'success' ||
+       (needs.version.outputs.rules == 'false' && needs.firebase.result == 'skipped'))
+    uses: ./.github/workflows/worker.yml
+    with:
+      deploy: true
+
   publish:
-    needs: [version, build, firebase]
-    if: github.ref == 'refs/heads/main' && needs.version.outputs.build == 'true'
+    needs: [version, build, firebase, deploy-worker]
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.version.result == 'success' && needs.version.outputs.build == 'true' &&
+      needs.build.result == 'success' && needs.firebase.result == 'success' &&
+      (needs.deploy-worker.result == 'success' ||
+       (needs.version.outputs.worker_changed == 'false' && needs.deploy-worker.result == 'skipped'))
     runs-on: ubuntu-latest
     concurrency: potato-math-android-publication
     permissions:
