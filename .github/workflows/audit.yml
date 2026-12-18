@@ -6,6 +6,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
+      - '.github/android/**'
+      - '.github/workflows/release.yml'
       - 'app/**'
       - 'worker/**'
       - '.github/firebase/**'
@@ -21,6 +23,15 @@ permissions:
   contents: read
 
 jobs:
+  release-workflow:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release and audit workflow syntax and job dependencies
+        run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.7 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml
+
   android:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -37,14 +48,12 @@ jobs:
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
-      - name: Read public release signing certificate fingerprints
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/audit-13-release'
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Check release guards without publishing
         run: |
-          gh release download v1.1.26 -D "$RUNNER_TEMP/previous" -p '*.apk' -p '*.aab'
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$RUNNER_TEMP"/previous/*.apk | grep 'certificate SHA-256 digest:'
-          keytool -printcert -jarfile "$RUNNER_TEMP"/previous/*.aab | grep 'SHA256:'
+          python3 .github/android/test_version.py
+          python3 .github/android/test_publish.py
+          bash -n .github/android/verify.sh
+          bash -n .github/android/publish.sh
       - name: Configure synthetic debug resources
         run: |
           mkdir -p app/src/debug
@@ -65,14 +74,27 @@ jobs:
           JSON
           mkdir -p app/src/developer
           cp app/src/debug/google-services.json app/src/developer/google-services.json
+          mkdir -p app/src/release
+          sed 's/com.byrj.potato.dev/com.byrj.potato/g' app/src/debug/google-services.json > app/src/release/google-services.json
       - name: Run debug unit and Robolectric tests
         run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
 
-      - name: Check optimized developer build with synthetic resources
+      - name: Check optimized developer and Play builds with synthetic resources
+        env:
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+          KEY_ALIAS: androiddebugkey
         run: |
-          bash ./gradlew :app:assembleDeveloper --no-daemon --stacktrace
-          test -s app/build/outputs/mapping/developer/mapping.txt
-          grep -Fq "com.example.cloud.UserCloudBackup -> com.example.cloud.UserCloudBackup:" app/build/outputs/mapping/developer/mapping.txt
+          export KEYSTORE_PATH="$PWD/debug.keystore"
+          bash ./gradlew :app:assembleDeveloper :app:bundleRelease --no-daemon --stacktrace
+          export CODE VERSION
+          CODE=$(sed -nE 's/^ +versionCode = ([0-9]+)$/\1/p' app/build.gradle.kts)
+          VERSION=$(sed -nE 's/^ +versionName = "([0-9.]+)"$/\1/p' app/build.gradle.kts)
+          bash .github/android/verify.sh synthetic
+          if bash .github/android/verify.sh; then
+            echo "::error::Production validation accepted synthetic signing keys"
+            exit 1
+          fi
 
   rules:
     uses: ./.github/workflows/rules-tests.yml

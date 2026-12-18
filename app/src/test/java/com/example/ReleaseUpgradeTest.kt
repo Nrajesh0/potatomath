@@ -25,6 +25,10 @@ class ReleaseUpgradeTest {
         val name = "upgrade-fixture.db"
         fun open() = Room.databaseBuilder(context, NumSparkDatabase::class.java, name)
             .addMigrations(*NumSparkDatabase.ALL_MIGRATIONS).allowMainThreadQueries().build()
+        suspend fun withDatabase(block: suspend (NumSparkDatabase) -> Unit) {
+            val db = open()
+            try { block(db) } finally { db.close() }
+        }
         val profile = UserProfileEntity(ownerUid = "synthetic", level = 13, localRevision = 18,
             sparkCoins = 175, sparkGems = 7, purchasedCoinsSynced = 30, purchasedGemsSynced = 10)
         val receipt = CreditedPurchaseEntity("hash", "pack", 30, 10)
@@ -32,7 +36,7 @@ class ReleaseUpgradeTest {
         val item = UnlockedRewardEntity("synthetic_coat")
         context.deleteDatabase(name)
         try {
-            open().use { db ->
+            withDatabase { db ->
                 val dao = db.numSparkDao()
                 dao.upsertProfile(profile)
                 dao.insertCreditedPurchase(receipt)
@@ -47,7 +51,7 @@ class ReleaseUpgradeTest {
                 sql.version = 20
             }
             repeat(2) {
-                open().use { db ->
+                withDatabase { db ->
                     val dao = db.numSparkDao()
                     assertEquals(profile, dao.getProfileOnce())
                     assertEquals(listOf(receipt), dao.getAllCreditedPurchasesOnce())
