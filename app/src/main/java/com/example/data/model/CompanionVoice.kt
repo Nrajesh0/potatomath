@@ -5,7 +5,7 @@ import java.util.Calendar
 /**
  * Offline personality-driven companion voice engine.
  * Each mascot speaks with an unmistakable temperament and style:
- * - Pip (Spark Fox): Hyper, kinetic speedster
+ * - Rook (Spark Raccoon): Hyper, kinetic speedster
  * - Mochi (Cloud Bunny): Warm, dreamy cheerleader
  * - Kibo (Scholar Owl): Dry, analytical tactician
  * - Byte (8-Bit Bot): Chaotic retro arcade gamer

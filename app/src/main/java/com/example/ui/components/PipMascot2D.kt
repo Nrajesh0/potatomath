@@ -32,10 +32,12 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.example.data.model.GameCatalog
 import kotlinx.coroutines.delay
 import kotlin.math.PI
 import kotlin.math.abs
@@ -61,7 +63,7 @@ data class MascotCoatColors(
 
 fun mascotCoatFor(mascotId: String, colorId: String): MascotCoatColors {
     return when (colorId) {
-        // Pip exclusive coats
+        // Rook exclusive coats
         "color_pip_sky" -> MascotCoatColors(Color(0xFF38BDF8), Color(0xFF0284C7), Color(0xFFE0F2FE), Color(0xFFFDA4AF))
         "color_pip_peach" -> MascotCoatColors(Color(0xFFFB923C), Color(0xFFEA580C), Color(0xFFFFEDD5), Color(0xFFFCA5A5))
         "color_pip_lilac" -> MascotCoatColors(Color(0xFFA78BFA), Color(0xFF7C3AED), Color(0xFFF3E8FF), Color(0xFFF9A8D4))
@@ -119,7 +121,7 @@ fun mascotCoatFor(mascotId: String, colorId: String): MascotCoatColors {
             "mascot_cinderella" -> MascotCoatColors(Color(0xFF818CF8), Color(0xFF3730A3), Color(0xFFEEF2FF), Color(0xFFFDE68A))
             // Wukong: Brushed Forged-Gold Plates + Champagne Specular + Deep Imperial Crimson Silk
             "mascot_wukong" -> MascotCoatColors(Color(0xFFEAB308), Color(0xFF9A5B0A), Color(0xFFFFF4C4), Color(0xFFB91C1C))
-            else -> MascotCoatColors(Color(0xFF2ED48F), Color(0xFF15A96C), Color(0xFFECFDF5), Color(0xFFFDA4AF))
+            else -> MascotCoatColors(Color(0xFF8B879E), Color(0xFF393347), Color(0xFFDCD9E3), Color(0xFFFFBF08))
         }
     }
 }
@@ -392,14 +394,14 @@ fun MascotAvatar2D(
             "mascot_wukong" -> "hat_phoenix_crown"
             else -> "hat_crown"
         }
-        activeMood == PipMood.FOCUSED && hatId == "hat_none" -> if (isPrincessMascot) "hat_none" else "hat_visor"
+        activeMood == PipMood.FOCUSED && hatId == "hat_none" -> if (isPrincessMascot || mascotId == "mascot_pip") "hat_none" else "hat_visor"
         else -> hatId
     }
 
     Canvas(
         modifier = modifier
             .size(size)
-            .semantics { contentDescription = "Companion " + mascotId.removePrefix("mascot_").replace('_', ' ') }
+            .semantics { contentDescription = "Companion " + GameCatalog.getMascotById(mascotId).name }
     ) {
         val w = this.size.width
         val h = this.size.height
@@ -603,7 +605,7 @@ fun MascotAvatar2D(
 }
 
 /**
- * 1. VECTOR TRIO: Pip (kinetic fox), Mochi (dreamy bunny)
+ * Shared Classic rig for Rook and Mochi.
  */
 private fun DrawScope.drawVectorMascotTrio(
     mascotId: String,
@@ -647,6 +649,12 @@ private fun DrawScope.drawVectorMascotTrio(
     )
 
     rotate(degrees = tiltDeg + idleTilt, pivot = Offset(cx, h * 0.58f)) {
+        if (mascotId == "mascot_pip") {
+            translate(cx, h * 0.55f + dy) {
+                drawRook(coat, mood, effectiveHat, isBlinking, fxPhase, extraPose, w * squashX, h * squashY)
+            }
+            return@rotate
+        }
         val bodyW = w * 0.60f * squashX
         val bodyH = h * 0.52f * squashY
         val bodyLeft = cx - bodyW * 0.5f
@@ -654,47 +662,6 @@ private fun DrawScope.drawVectorMascotTrio(
 
         // Tail / Ears behind body (species-specific secondary motion!)
         when (mascotId) {
-            "mascot_pip" -> {
-                // Turbo fox tail-whirl & electric twin ear-flare during Pip's tricks
-                val tailFreq = 2.4f + extraPose * 4.8f
-                val tailAmp = 14f + extraPose * 20f
-                val tailWag = sin(fxPhase * tailFreq) * tailAmp
-                rotate(degrees = 18f + tailWag, pivot = Offset(bodyLeft + bodyW * 0.82f, bodyTop + bodyH * 0.74f)) {
-                    val tail = mascotScratchPathA.apply {
-                        rewind()
-                        moveTo(bodyLeft + bodyW * 0.78f, bodyTop + bodyH * 0.75f)
-                        quadraticTo(
-                            bodyLeft + bodyW * 1.24f, bodyTop + bodyH * 0.38f,
-                            bodyLeft + bodyW * 1.16f, bodyTop + bodyH * 0.14f
-                        )
-                        quadraticTo(
-                            bodyLeft + bodyW * 0.92f, bodyTop + bodyH * 0.32f,
-                            bodyLeft + bodyW * 0.78f, bodyTop + bodyH * 0.58f
-                        )
-                        close()
-                    }
-                    drawPath(tail, coat.shade)
-                    drawCircle(coat.belly, w * 0.055f, Offset(bodyLeft + bodyW * 1.13f, bodyTop + bodyH * 0.20f))
-                }
-                val earTwitch = (sin(fxPhase * 2.5f).coerceAtLeast(0.75f) - 0.75f) * 32f
-                val earFlare = extraPose * 14f
-                rotate(degrees = -earFlare, pivot = Offset(cx - bodyW * 0.28f, bodyTop + bodyH * 0.12f)) {
-                    drawPointedEar(
-                        Offset(cx - bodyW * 0.34f, bodyTop - h * 0.13f),
-                        Offset(cx - bodyW * 0.46f, bodyTop + bodyH * 0.22f),
-                        Offset(cx - bodyW * 0.11f, bodyTop + bodyH * 0.08f),
-                        coat.body, coat.accent
-                    )
-                }
-                rotate(degrees = earTwitch + earFlare, pivot = Offset(cx + bodyW * 0.28f, bodyTop + bodyH * 0.12f)) {
-                    drawPointedEar(
-                        Offset(cx + bodyW * 0.34f, bodyTop - h * 0.13f),
-                        Offset(cx + bodyW * 0.11f, bodyTop + bodyH * 0.08f),
-                        Offset(cx + bodyW * 0.46f, bodyTop + bodyH * 0.22f),
-                        coat.body, coat.accent
-                    )
-                }
-            }
             "mascot_mochi" -> {
                 // Floppy bunny ears with rose rim so edges stay distinct on pastel backgrounds
                 val earCopter = sin(fxPhase * 8.0f) * 34f * extraPose
@@ -955,7 +922,7 @@ private fun DrawScope.drawVectorMascotTrio(
     }
 }
 
-/** Backwards-compatible wrapper for Pip */
+/** Backwards-compatible wrapper for the starter companion */
 @Composable
 fun PipMascot2D(
     mood: PipMood = PipMood.IDLE,

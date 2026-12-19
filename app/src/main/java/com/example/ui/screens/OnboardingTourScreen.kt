@@ -153,7 +153,7 @@ fun OnboardingTourScreen(
     val focusManager = LocalFocusManager.current
 
     val companionName = remember(profile.equippedMascotId) {
-        GameCatalog.mascots.firstOrNull { it.id == profile.equippedMascotId }?.name ?: "Pip"
+        GameCatalog.mascots.firstOrNull { it.id == profile.equippedMascotId }?.name ?: "Rook"
     }
 
     var step by remember { mutableIntStateOf(0) } // 0: Welcome, 1: Daily Goal, 2: Reminder, 3: Live Calibration

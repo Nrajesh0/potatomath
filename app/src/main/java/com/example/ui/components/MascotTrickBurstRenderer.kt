@@ -35,7 +35,7 @@ internal fun DrawScope.drawMascotTrickBurst(
                 center = Offset(cx, h * 0.52f),
                 style = Stroke(width = (w * 0.026f * alpha).coerceAtLeast(1f))
             )
-            val cols = listOf(Color(0xFFFBBF24), Color(0xFF2ED48F), Color(0xFF38BDF8))
+            val cols = listOf(Color(0xFFFBBF24), Color(0xFF8B879E), Color(0xFF38BDF8))
             for (i in 0 until 6) {
                 val angle = (i / 6.0) * 2.0 * PI + bp * 0.55 + trickIndex * 0.4
                 val dist = w * (0.20f + bp * 0.29f)

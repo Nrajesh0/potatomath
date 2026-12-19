@@ -693,7 +693,7 @@ object SoundEffectEngine {
         val v = Math.floorMod(variant, 3)
         return when (mascotId) {
             "mascot_pip" -> {
-                // PIP (Spark Fox): Playful formant-filtered "Nyaa~pip-pip!" vowel chirp + crackling electric spark bells
+                // ROOK (Spark Raccoon): Playful formant-filtered "Nyaa~pip-pip!" vowel chirp + crackling electric spark bells
                 val buf = DoubleArray((SAMPLE_RATE * 540) / 1000)
                 val syllables = when (v) {
                     0 -> listOf(
@@ -709,7 +709,7 @@ object SoundEffectEngine {
                         FormantSyllable(680.0, 1460.0, 196, 175, 700.0, 1250.0, 1650.0, 2620.0, gain = 0.92, flutterHz = 26.0, flutterDepth = 0.07, curveExp = 0.8)
                     )
                     else -> listOf(
-                        // Purr-trill + joyful fox leap!
+                        // Purr-trill + joyful raccoon leap!
                         FormantSyllable(460.0, 780.0, 0, 135, 620.0, 980.0, 1480.0, 2150.0, gain = 0.84, flutterHz = 32.0, flutterDepth = 0.14),
                         FormantSyllable(820.0, 1380.0, 155, 115, 780.0, 1180.0, 1800.0, 2520.0, gain = 0.90),
                         FormantSyllable(1120.0, 1580.0, 285, 130, 860.0, 1240.0, 1960.0, 2680.0, gain = 0.92)
