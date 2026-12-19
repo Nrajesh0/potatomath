@@ -1,0 +1,1 @@
+Math Drop has a new look with glowing tiles, a streak meter and a clearer keypad. Start with three hearts and solve heart blocks to earn up to five. Golden blocks now freeze the action for 3.2 seconds.
