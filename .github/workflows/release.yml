@@ -17,8 +17,12 @@ permissions:
 
 jobs:
   version:
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     outputs:
+      reuse: ${{ steps.history.outputs.reuse }}
       worker_changed: ${{ steps.check.outputs.worker_changed }}
       build: ${{ steps.check.outputs.build }}
       rules: ${{ steps.check.outputs.rules }}
@@ -75,8 +79,17 @@ jobs:
           echo "rules=$rules" >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/android-version"
 
+      - name: Check for matching successful backend suites
+        id: history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE_SHA: ${{ github.event.before }}
+          WORKER_CHANGED: ${{ steps.check.outputs.worker_changed }}
+        run: python3 .github/android/reuse.py
+
   worker:
     needs: version
+    if: needs.version.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -111,6 +124,8 @@ jobs:
           retention-days: 3
 
   rules-tests:
+    needs: version
+    if: needs.version.outputs.reuse != 'true'
     uses: ./.github/workflows/rules-tests.yml
 
   firebase:
@@ -118,7 +133,9 @@ jobs:
     if: >-
       always() && !cancelled() && github.ref == 'refs/heads/main' &&
       needs.version.result == 'success' && needs.version.outputs.rules == 'true' &&
-      needs.worker.result == 'success' && needs.rules-tests.result == 'success' &&
+      ((needs.worker.result == 'success' && needs.rules-tests.result == 'success') ||
+       (needs.version.outputs.reuse == 'true' && needs.version.outputs.worker_changed == 'false' &&
+        needs.worker.result == 'skipped' && needs.rules-tests.result == 'skipped')) &&
       (needs.version.outputs.build != 'true' || needs.build.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -148,12 +165,17 @@ jobs:
       - name: Verify or deploy named database rules
         env:
           RULES_TOKEN: ${{ steps.auth.outputs.access_token }}
-          DEPLOY_MODE: ${{ needs.version.outputs.verify_only == 'false' && 'rules' || 'verify' }}
+          DEPLOY_MODE: ${{ needs.version.outputs.reuse == 'true' && 'match' || needs.version.outputs.verify_only == 'true' && 'verify' || 'rules' }}
         run: python3 .github/firebase/publish.py
 
   build:
     needs: [version, worker, rules-tests]
-    if: needs.version.outputs.build == 'true' && github.ref == 'refs/heads/main'
+    if: >-
+      always() && !cancelled() && github.ref == 'refs/heads/main' &&
+      needs.version.result == 'success' && needs.version.outputs.build == 'true' &&
+      ((needs.worker.result == 'success' && needs.rules-tests.result == 'success') ||
+       (needs.version.outputs.reuse == 'true' && needs.version.outputs.worker_changed == 'false' &&
+        needs.worker.result == 'skipped' && needs.rules-tests.result == 'skipped'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -170,7 +192,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
       - uses: ./.github/actions/robolectric
 
+      - name: Look for the requested SDK on the runner
+        id: sdk
+        run: |
+          if [[ -f "$ANDROID_HOME/platforms/android-36.1/android.jar" &&
+                -x "$ANDROID_HOME/build-tools/36.0.0/aapt2" &&
+                -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Set up Android command-line tools
+        if: steps.sdk.outputs.ready != 'true'
         shell: bash
         run: |
           export ANDROID_HOME="$RUNNER_TEMP/android-sdk"
@@ -189,6 +220,7 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
 
       - name: Install Android SDK packages
+        if: steps.sdk.outputs.ready != 'true'
         run: sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
 
       - name: Prepare developer signing key

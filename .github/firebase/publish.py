@@ -25,7 +25,7 @@ def request(method, path, body=None):
         return json.load(response)
 
 
-def deploy(api, content, check_only=False):
+def deploy(api, content, check_only=False, *, require_match=False):
     current = api("GET", RELEASE)
     if current["name"] != RELEASE:
         raise RuntimeError("Unexpected Firebase release")
@@ -35,6 +35,8 @@ def deploy(api, content, check_only=False):
     if len(existing) == 1 and existing[0]["content"] == content:
         print("Live rules already match this commit.")
         return
+    if require_match:
+        raise RuntimeError("Live rules differ from the tested revision. Review drift and run rules mode.")
     if check_only:
         print("Identity verified. Live rules differ. No changes made.")
         return
@@ -52,4 +54,7 @@ if __name__ == "__main__":
     expected = [{"database": DATABASE, "rules": "firestore.rules", "indexes": "firestore.indexes.json"}]
     if json.loads(Path("firebase.json").read_text())["firestore"] != expected:
         raise RuntimeError("Review the Firebase target before deploying")
-    deploy(request, Path("firestore.rules").read_text(), os.environ["DEPLOY_MODE"] == "verify")
+    mode = os.environ["DEPLOY_MODE"]
+    if mode not in ("rules", "verify", "match"):
+        raise ValueError("Unknown rules mode")
+    deploy(request, Path("firestore.rules").read_text(), mode == "verify", require_match=mode == "match")

@@ -27,6 +27,7 @@ on:
       - 'worker/**'
       - '.github/firebase/**'
       - '.github/workflows/rules-tests.yml'
+      - 'firebase.json'
       - 'firestore.rules'
       - 'firestore.test.js'
       - 'firestore.indexes.json'
@@ -58,6 +59,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Exercise release routing without production access
+        run: python3 .github/android/test_reuse.py
       - name: Compare privacy disclosures
         run: python3 audits/privacy/check.py
       - name: Test uptime, alert thresholds and recovery with synthetic responses
