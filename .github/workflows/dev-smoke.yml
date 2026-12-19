@@ -18,6 +18,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a
+        with:
+          cache-read-only: true
       - name: Prepare isolated emulator
         run: |
           set -eu
@@ -53,8 +56,8 @@ jobs:
                   }
           """))
           PY
-          bash gradlew :app:assembleDeveloper :app:uploadCrashlyticsMappingFileDeveloper -PuploadCrashMappings=true --no-daemon > "$RUNNER_TEMP/build" 2>&1 || { grep -E '^(> Task .* FAILED|FAILURE:|e: file:)' "$RUNNER_TEMP/build" | head; exit 1; }
-          grep -E '^> Task :app:uploadCrashlyticsMappingFileDeveloper$' "$RUNNER_TEMP/build"
+          bash gradlew --no-configuration-cache :app:assembleDeveloper :app:uploadCrashlyticsMappingFileDeveloper -PuploadCrashMappings=true --no-daemon > "$RUNNER_TEMP/build" 2>&1 || { grep -A12 '^\* What went wrong:' "$RUNNER_TEMP/build" | sed -E 's/[a-zA-Z0-9_-]{24,}/[redacted]/g; s#https?://[^ ]*#[url]#g' | head -13; grep '^e: file:' "$RUNNER_TEMP/build" | head; exit 1; }
+          grep -E '^> Task :app:uploadCrashlyticsMappingFileDeveloper' "$RUNNER_TEMP/build"
       - name: Verify exception and relaunch through normal opt-in path
         run: |
           set -eu
