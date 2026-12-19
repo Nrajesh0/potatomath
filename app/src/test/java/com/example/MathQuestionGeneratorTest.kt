@@ -856,10 +856,18 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `aurelia is scheduled for Dec 15 8 AM to Jan 15 with paid gear, 3 coats, 2 Gem UI themes, and 3-open cap`() {
+    fun `aurelia stays hidden during the scheduled window unless explicitly previewed in debug`() {
         GameCatalog.resetHiddenEventOverridesForTesting()
         try {
-            assertTrue(GameCatalog.SHOW_AURELIA_EVENT)
+            assertFalse(GameCatalog.SHOW_AURELIA_EVENT)
+            GameCatalog.overrideCalendarForTesting = Triple(12, 19, 12)
+            assertFalse(GameCatalog.isAureliaEventActive)
+            assertFalse(GameCatalog.isAureliaBannerOpenNow())
+            assertFalse(GameCatalog.shouldShowAureliaPromoPopup(false, 0, 12, 19, 12))
+            val hidden = GameCatalog.mascots.first { it.id == GameCatalog.AURELIA_MASCOT_ID }
+            assertFalse(GameCatalog.isMascotVisibleInShop(hidden, false, 0L, 1L))
+            assertFalse(GameCatalog.isMascotVisibleInShop(hidden, true, 0L, 1L))
+            GameCatalog.aureliaUnhiddenByCode = true
             assertTrue(GameCatalog.isAureliaEventActive)
             assertTrue(GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
             assertEquals(8, GameCatalog.AURELIA_EVENT_START_HOUR)

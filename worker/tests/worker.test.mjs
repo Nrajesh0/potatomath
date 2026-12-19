@@ -96,6 +96,14 @@ test("catalog blocks offline IAP events and prices server items authoritatively"
   assert.equal(mascotBuy.valid, true);
   assert.equal(mascotBuy.serverCoins, 5500);
   assert.equal(mascotBuy.serverGems, 0);
+  for (const sourceId of ["mascot_aurelia", "hat_sun_diadem", "fx_sky_lanterns", "color_sundrop_silk"]) {
+    const result = catalog.evaluateIncomingEvent({
+      direction: "SPEND", sourceType: sourceId === "mascot_aurelia" ? "MASCOT_PURCHASE" : "REWARD_PURCHASE",
+      sourceId, metadata: {},
+    });
+    assert.equal(result.valid, false);
+    assert.equal(result.serverCoins + result.serverGems, 0);
+  }
 });
 
 test("verifiedPackCredit handles quantity and rejects invalid quantities", () => {
