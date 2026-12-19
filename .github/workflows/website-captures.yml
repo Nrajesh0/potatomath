@@ -1,0 +1,80 @@
+name: Website screenshots
+
+on:
+  push:
+    branches: [codex/rook-website-captures]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: ./.github/actions/robolectric
+      - name: Install Android SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+      - name: Configure synthetic debug resources
+        run: |
+          mkdir -p app/src/debug
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Potato Math CI"
+          cat > app/src/debug/google-services.json <<'JSON'
+          {
+            "project_info": {"project_number": "123456789012", "project_id": "demo-potatomath-tests"},
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:123456789012:android:0000000000000000",
+                "android_client_info": {"package_name": "com.byrj.potato.dev"}
+              },
+              "oauth_client": [{"client_type": 3, "client_id": "123456789012-test.apps.googleusercontent.com"}],
+              "api_key": [{"current_key": "A00000000000000000000000000000000000000"}]
+            }],
+            "configuration_version": "1"
+          }
+          JSON
+          mkdir -p app/src/developer
+          cp app/src/debug/google-services.json app/src/developer/google-services.json
+      - name: Capture Android screens
+        run: bash ./gradlew :app:testDebugUnitTest --tests com.example.WebsiteScreens --no-daemon
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: website-screens
+          path: app/build/website/*.png
+          if-no-files-found: error
+          retention-days: 7
+      - if: failure()
+        run: head -c 3500 app/build/test-results/testDebugUnitTest/TEST-com.example.WebsiteScreens.xml || true
+  images:
+    needs: render
+    if: github.ref == 'refs/heads/codex/rook-website-captures'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: website-screens
+      - name: Export only the eight PNGs to a new screenshot branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git init
+          git config user.name github-actions
+          git config user.email github-actions[bot]@users.noreply.github.com
+          git add train.png studio.png stats.png games.png mathdrop.png sprint.png quests.png freya.png
+          git commit -m 'Capture eight Potato Math 1.1.31 screens for the website'
+          gh auth setup-git
+          git push "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/codex/website-images-$GITHUB_RUN_ID"
