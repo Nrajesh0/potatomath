@@ -1,6 +1,10 @@
 package com.example
 
 import com.example.data.model.MathQuestion
+import com.example.ui.screens.DROP_START_LIVES
+import com.example.ui.screens.DROP_MAX_LIVES
+import com.example.ui.screens.dropLivesAfter
+import com.example.ui.screens.dropMultiplier
 import com.example.ui.screens.nextDropQuestion
 import com.example.ui.screens.spokenArithmetic
 import com.example.domain.MathExpressionEvaluator
@@ -45,6 +49,27 @@ class ArithmeticRegressionTest {
                 assertEquals(q.expression, q.correctAnswer, MathExpressionEvaluator.evaluate(q.expression))
             }
         }
+    }
+
+    @Test fun mathDropCanBankTwoExtraLivesAndRecoverAfterAMiss() {
+        var lives = DROP_START_LIVES
+        assertEquals(3, lives)
+        for (expected in listOf(4, 5, 5)) {
+            lives = dropLivesAfter(lives, heart = true, solved = true)
+            assertEquals(expected, lives)
+        }
+        assertEquals(DROP_MAX_LIVES, lives)
+        assertEquals(5, dropLivesAfter(lives, heart = true, solved = false))
+        assertEquals(5, dropLivesAfter(lives, heart = false, solved = true))
+        lives = dropLivesAfter(lives, heart = false, solved = false)
+        assertEquals(4, lives)
+        assertEquals(5, dropLivesAfter(lives, heart = true, solved = true))
+        repeat(5) { lives = dropLivesAfter(lives, heart = false, solved = false) }
+        assertEquals(0, lives)
+    }
+
+    @Test fun mathDropStreakThresholdsMatchTheDisplayedMultiplier() {
+        assertEquals(listOf(1, 1, 2, 2, 3, 3), listOf(0, 4, 5, 11, 12, 20).map(::dropMultiplier))
     }
 
     @Test fun mathDropSkipsConflictingAnswersInBothDirections() {
