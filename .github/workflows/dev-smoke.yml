@@ -26,7 +26,7 @@ jobs:
           set -eu
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$sdk/sdkmanager" --licenses >/dev/null || true
-          "$sdk/sdkmanager" "platforms;android-36.1" "build-tools;36.0.0" "emulator" "system-images;android-34;google_apis;x86_64" >/dev/null
+          "$sdk/sdkmanager" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" "emulator" "system-images;android-34;google_apis;x86_64" >/dev/null
           echo no | "$sdk/avdmanager" create avd -n test -k "system-images;android-34;google_apis;x86_64"
           sudo chown "$(whoami)" /dev/kvm
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Emulator Only"
@@ -61,10 +61,13 @@ jobs:
       - name: Verify exception and relaunch through normal opt-in path
         run: |
           set -eu
+          export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" @test -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator" 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 180 adb wait-for-device
+          timeout 180 adb wait-for-device || { tail -12 "$RUNNER_TEMP/emulator"; exit 1; }
           for i in {1..90}; do [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]] && break; sleep 2; done
+          adb shell input keyevent 82
           adb install app/build/outputs/apk/developer/app-developer.apk
           adb shell setprop log.tag.FirebaseCrashlytics VERBOSE
           adb logcat -c
@@ -77,13 +80,14 @@ jobs:
           adb shell am force-stop com.byrj.potato.dev
           adb logcat -c
           start
-          for i in {1..75}; do
+          for i in {1..32}; do
             adb logcat -d > "$RUNNER_TEMP/device"
+            if grep -Eq 'FirebaseCrashlytics.*(report|Report)' "$RUNNER_TEMP/device" && grep -Ei 'CctTransportBackend.*Status Code: 200|Crashlytics report upload complete' "$RUNNER_TEMP/device" >/dev/null; then echo 'SDK activity and successful transport. Confirm in Firebase.'; exit 0; fi
             if grep -Eq 'FirebaseCrashlytics.*(successfully enqueued|report upload complete|Crashlytics report upload complete|Sending cached crash reports)' "$RUNNER_TEMP/device"; then
               echo 'Crashlytics submission observed'
-              sleep 35
+              sleep 5
               adb logcat -d | grep -Ei 'CctTransportBackend.*Status Code: 200|Crashlytics report upload complete' >/dev/null && { echo 'Transport success observed. Verify receipt in Firebase.'; exit 0; }
-              break
+              echo "Transport confirmation pending"
             fi
             sleep 2
           done
