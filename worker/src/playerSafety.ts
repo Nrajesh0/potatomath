@@ -24,7 +24,7 @@ export async function rivalProfile(tx:FirestoreTx, uid:string, profile?:Record<s
   return state?.hideNames === true ? {...profile, displayName:"Player"} : profile;
 }
 
-export async function leagueSafety(tx:FirestoreTx, rows:{uid:string;key:string;name:string}[],
+export async function leagueSafety<T extends {uid:string;key:string;name:string}>(tx:FirestoreTx, rows:T[],
   uid:string, action:string, key:unknown) {
   const docs = await tx.getAll(...rows.map(r=>safetyPath(r.uid)));
   const states = docs.map(d=>structuredClone(d.data() ?? {}) as Safety);
