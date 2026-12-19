@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Potato Math · Studio prototype</title>
+<style>
+body{background:#dbe4f2;margin:0;display:grid;justify-items:center;font:14px system-ui;color:#35425a}
+svg{width:min(100%,400px);margin:12px auto}
+[data-action]{cursor:pointer}
+[data-action]:focus-visible{outline:3px solid #886aff}
+p{max-width:360px;text-align:center;margin:0 15px 14px}
+</style>
+<svg viewBox="-2 -2 364 686" aria-label="Studio"></svg>
+<p>Design preview · Sample inventory and artwork. Changes last until you refresh.</p>
+<script>
+const names=['Pip','Mochi','Kibo','Lumi','Byte','Freya'], colors=['#36db9a','#ff9cc2','#61c8ff','#ff86b4','#45d8ed','#bba0ff'], ink='#142440',mint='#75f5bd',white='#fff',muted='#536584'
+const g=(x,y,s,k=1)=>'<g transform="translate('+x+' '+y+') scale('+k+')">'+s+'</g>'
+const rect=(x,y,w,h,c,r=15,b='none',sw=2)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+c+'" stroke="'+b+'" stroke-width="'+sw+'"/>'
+const t=(x,y,str,size=14,c=ink,anchor='start',weight=700)=>'<text x="'+x+'" y="'+y+'" font-family="Arial, sans-serif" font-size="'+size+'" font-weight="'+weight+'" fill="'+c+'" text-anchor="'+anchor+'">'+str+'</text>'
+const center=(x,y,str,size,c)=>t(x,y,str,size,c,'middle')
+const path=(d,c,b='none',w=2)=>'<path d="'+d+'" fill="'+c+'" stroke="'+b+'" stroke-width="'+w+'" stroke-linejoin="round" stroke-linecap="round"/>'
+const dot=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'
+const star=(x,y,k,c)=>g(x,y,path('M0 -10 Q1 0 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10',c),k)
+const hats=[
+path('M0 0 Q-24 -19 -24 -5 Q-18 6 0 0 Q22 3 20 -14 Q4 -15 0 0',mint,ink,3),
+path('M-38 20 V11 A38 32 0 0 1 38 11 V20','none',ink,11)+path('M-38 20 V11 A38 32 0 0 1 38 11 V20','none','#9682ff',6)+[-44,30].map(x=>rect(x,11,14,27,'#8972ef',6,ink,3)).join(''),
+dot(0,-27,9,'#ffad96')+path('M-32 2 A32 24 0 0 1 32 2','#ff667b',ink,3)+rect(-36,-5,72,14,'#ff947f',6,ink,3),
+path('M-36 0 Q-15 -14 32 -6 L43 6 Q28 14 -36 7Z','#46bff8',ink,3)+path('M-24 2 H16','none',white,3),
+'<ellipse cy="-10" rx="36" ry="9" fill="none" stroke="#ffbe2e" stroke-width="6"/>'+star(25,-16,1,white),
+path('M-27 5 L-32 -22 L-14 -11 L0 -32 L14 -11 L32 -22 L27 5Z','#ffce45',ink,3)+rect(-28,0,56,9,'#ff9941',4,ink,2)+dot(0,-8,5,'#ff526b')]
+function pet(i,k,hat=0,coat=0,fx=0){
+const c=[colors[i],'#5acaff','#ffa374','#b99cff','#ffd150'][coat]
+let ears=[path('M-34 4 L-40 -37 Q-38 -44 -12 -21 H12 Q38 -44 40 -37 L34 4',c,ink,3),[-30,8].map(x=>rect(x,-48,22,48,c,11,ink,3)+rect(x+6,-40,10,30,'#ffdbeb',5)).join(''),path('M-36 0 L-40 -33 L0 -13 L40 -33 L36 0',c,ink,3),[-1,1].map(a=>g(a*37,0,dot(0,-14,10,c)+dot(a*7,0,10,c)+dot(0,14,10,c))).join(''),rect(-47,-5,94,22,c,6,ink,3),path('M-36 0 L-48 -33 L-18 -18 L0 -46 L18 -18 L48 -33 L36 0','#97ebff',ink,3)][i]
+return g(0,0,(fx?Array.from({length:8},(_,j)=>g(58*Math.cos(j*.785),48*Math.sin(j*.785),fx===2?dot(0,0,5,'#85dfff'):star(0,0,1,['',mint,'','#ffc747'][fx]))).join(''):'')+rect(-24,22,48,30,c,14,ink,3)+ears+rect(-39,-23,78,62,c,i===4?13:29,ink,3)+rect(-31,-7,62,39,i===4?ink:'#fff9ea',19)+[-1,1].map(a=>dot(a*15,8,6,i===4?mint:ink)+dot(a*15-1,6,2,white)+dot(a*23,18,3,'#ff9e9a')+rect(a*19-9,41,18,13,c,6,ink,3)).join('')+(i===2?path('M-6 14 H6 L0 22Z','#f29238'):path('M-5 16 Q0 23 5 16','none',i===4?mint:ink,3))+g(0,-22,hat?hats[hat]:i===0?hats[0]:''),k)}
+const slots=['Hats','Coats','Effects','Titles'],items=[['Classic Crest','Focus Pods','Cozy Beanie','Sky Visor','Solar Halo','Royal Crown'],['Original','Cloud Sky','Sunny Apricot','Soft Lilac','Gold'],['None','Sparkles','Bubbles','Starlight'],['Spark Rookie','Flash Solver','Square Savant','Arena Champ']]
+const themes=['Standard','Aurora Night','Prism Glass','Butterfly Dusk','Solstice Meadow','Starlight Cosmos']
+const palettes=[['#162844',mint],['#302562','#65ede2'],['#34588c','#afeaff'],['#502654','#ffb985'],['#145448','#ffdf69'],['#252558','#d7b0ff']]
+const click=(id,label,s)=>'<g data-action="'+id+'" role="button" tabindex="0" aria-label="'+label+'">'+s+'</g>'
+function screen(page,m=0,slot=0,look=[1,0,1,0],theme=0,owned=false,saved=false){
+const [dark,accent]=palettes[theme]
+let s=rect(0,0,360,682,'#f1f5fc',29,'#d5deec')+t(19,41,'Studio',27)+rect(244,17,98,32,white,16)+dot(263,33,10,'#ffb627')+star(263,33,.67,'#fff3a1')+t(280,38,'4,280',15)
+s+=rect(16,63,328,45,'#e0e7f3',15)+['Mascots','Wardrobe','Themes'].map((v,i)=>click('p'+i,v,rect(20+i*107,67,106,37,i===page?dark:'transparent',12)+center(73+i*107,91,v,14,i===page?white:muted))).join('')
+const stars=star(42,154,.8,accent)+star(306,203,1,accent)+star(276,147,.55,white)+star(74,234,.55,white)
+s+=rect(16,122,328,160,dark,23)+stars
+if(page===0){
+s+=g(96,200,pet(m,1.1,...look))+t(176,167,'BOND  •  LV 6',11,accent)+t(176,199,names[m],26,white)+t(176,221,['+10% Sprint XP','+15% Combo Coins','+20% Squares XP','+15% Quest Coins','+20% Arcade Coins','+25% All Rewards'][m],13,white)
+s+=click('p1','Open wardrobe',rect(174,235,138,32,accent,11)+center(243,256,'Customize  →',14))
+s+=t(18,320,'Collection',20)+[false,true].map((v,i)=>click('o'+i,v?'Owned':'All',rect(183+64*i,295,60+i*32,34,owned===v?dark:white,15)+center(213+80*i,317,v?'Owned 4':'All 6',13,owned===v?white:muted))).join('')
+}else if(page===1){
+s+=g(180,199,pet(m,1.21,...look))+center(180,269,names[m]+'  ·  '+items[3][look[3]],13,white)
+s+=slots.map((v,i)=>click('s'+i,v,rect(16+i*83,295,79,36,i===slot?dark:white,13)+center(55+i*83,318,v,13,i===slot?white:muted))).join('')
+}else{
+s+=t(37,158,'HOME PREVIEW',11,accent)+t(37,189,'Daily Challenge',18,white)+t(37,215,'7 day streak',14,white)+rect(37,231,109,33,accent,12)+center(91,253,'Play now',14)+g(267,198,pet(m,.96,...look))
+s+=t(18,320,'App themes',20)+t(342,319,themes[theme],13,muted,'end')
+}
+const list=page===0?names.slice(0,owned?4:6):page===1?slot===1&&m!==0?["Original","Sky","Apricot","Lilac","Gold"]:items[slot]:themes
+const chosen=[m,look[slot],theme][page]
+s+=list.map((label,i)=>{
+const active=i===chosen,locked=page===0&&i>=4
+let a=rect(0,0,104,119,active?'#e0fff2':white,17,active?'#0b996c':'#dce4f1',active?2.5:1)
+if(page===0)a+=g(52,49,pet(i,.71))
+if(page===1)a+=g(52,49,[g(0,0,hats[i]||'',.81),pet(m,.65,0,i),pet(m,.64,0,0,i),star(0,0,2.5,['#ffbb31','#62d4d2','#7d8af8','#ef8fac'][i])][slot])
+if(page===2){
+const [bg,hi]=palettes[i]
+a+=rect(9,10,86,70,bg,10)+rect(17,19,32,5,white,2)+rect(17,29,21,3,hi,1)+rect(17,57,34,12,hi,5)+g(72,44,pet(m,.28))+star(50,37,.55,hi)
+}
+a+=center(52,99,label,label.length>12?11:13,ink)
+if(locked)a+=center(52,113,i===4?'3,500 coins':'Limited',10,muted)
+if(active)a+=dot(90,14,10,'#087d5b')+path('M86 14 l3 3 5 -6','none',white,2)
+return click('i'+i,label,g(16+i%3*112,345+Math.floor(i/3)*128,a))
+}).join('')
+let action=page!==2&&m>=4?(m===4?'Preview only  ·  3,500 coins':'Preview only  ·  Limited'):saved?'✓  Saved':['Use '+names[m],'Save look','Apply '+themes[theme]][page]
+return s+click('a0',action,rect(16,609,328,50,dark,16)+center(180,640,action,16,accent))+rect(130,670,100,4,'#c4cddd',2)
+}
+
+let page=0,m=0,slot=0,look=[1,0,1,0],theme=0,owned=false,saved=false
+const app=document.querySelector('svg')
+const outfits=names.map(()=>[1,0,1,0])
+let current=0,applied=0
+function render(){app.innerHTML=screen(page,m,slot,look,theme,owned,saved)}
+function choose(id){
+ const n=Number(id.slice(1))
+ saved=false
+ switch(id[0]){
+ case 'p':
+   if(page===2)theme=applied
+   if(n===2){m=current;look=outfits[m].slice()}
+   page=n;break
+ case 'o':owned=!!n;break
+ case 's':slot=n;break
+ case 'i':
+   if(page===0){m=n;look=outfits[n].slice()}
+   if(page===1)look[slot]=n
+   if(page===2)theme=n
+   break
+ case 'a':
+   if(page===2)applied=theme
+   else if(m<4){current=m;outfits[m]=look.slice()}
+   else return
+   saved=true
+ }
+ render()
+}
+function activate(e){
+ const el=e.target.closest('[data-action]')
+ if(!el)return
+ const id=el.dataset.action
+ choose(id)
+ if(e.type==='keydown')app.querySelector('[data-action="'+id+'"]')?.focus()
+}
+app.onclick=activate
+app.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(e)}}
+render()
+
+</script>
+</html>
