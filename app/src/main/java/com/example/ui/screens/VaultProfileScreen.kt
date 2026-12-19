@@ -31,7 +31,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material3.FilterChip
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -126,10 +133,19 @@ fun VaultProfileScreen(
 ) {
     val palette = LocalNumSparkPalette.current
     val haptic = LocalHapticFeedback.current
-    var selectedCategory by remember { mutableStateOf(RewardCategory.MASCOT) }
+    var selectedCategory by rememberSaveable { mutableStateOf(RewardCategory.MASCOT) }
+    var gearSlot by rememberSaveable { mutableStateOf(RewardCategory.HAT) }
+    var ownedOnly by rememberSaveable { mutableStateOf(false) }
+    var preview by remember(selectedCategory, ownedOnly, profile.equippedMascotId) {
+        mutableStateOf<RewardItem?>(null)
+    }
+    val scope = rememberCoroutineScope()
 
     LaunchedEffect(requestedCategory) {
         if (requestedCategory != null) {
+            ownedOnly = false
+            preview = null
+            if (requestedCategory in gearSlots) gearSlot = requestedCategory
             selectedCategory = requestedCategory
             onConsumeRequestedCategory()
         }
@@ -167,9 +183,11 @@ fun VaultProfileScreen(
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
     val rawMascotAccent = Color(activeMascot.accentHex)
     val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
-    val equippedTitle = GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
-    val visibleMascots = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+    val equippedTitle = preview?.takeIf { it.category == RewardCategory.TITLE }?.name
+        ?: GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
+    val visibleMascots = remember(ownedOnly, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
         GameCatalog.mascots.filter { mascot ->
+            if (ownedOnly && mascot.id !in unlockedRewardIds) return@filter false
             GameCatalog.isMascotVisibleInShop(
                 mascot = mascot,
                 isOwned = unlockedRewardIds.contains(mascot.id),
@@ -219,17 +237,19 @@ fun VaultProfileScreen(
             .toSet()
         visibleMascots.filterNot { it.id in showcaseMascotIds }.chunked(2)
     }
-    val filteredRewardPairs = remember(
+    val filteredRewards = remember(
+        ownedOnly,
         selectedCategory,
         profile.equippedMascotId,
         unlockedRewardIds,
         profile.frostEventFirstSeenEpochDay,
         todayEpochDay
     ) {
+        val needsMatchingMascot = selectedCategory in gearSlots && selectedCategory != RewardCategory.TITLE
         GameCatalog.rewards.filter { reward ->
             reward.category == selectedCategory &&
-                (selectedCategory != RewardCategory.COLOR ||
-                    reward.id == "color_default" ||
+                (!ownedOnly || reward.id in unlockedRewardIds) &&
+                (!needsMatchingMascot || reward.exclusiveMascotId == null ||
                     reward.exclusiveMascotId == profile.equippedMascotId) &&
                 GameCatalog.isRewardVisibleInShop(
                     item = reward,
@@ -237,7 +257,7 @@ fun VaultProfileScreen(
                     firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
                     todayEpochDay = todayEpochDay
                 )
-        }.chunked(2)
+        }
     }
 
     var ambientSeed by remember { mutableIntStateOf(profile.totalSolved % 5) }
@@ -454,9 +474,9 @@ fun VaultProfileScreen(
                                 MascotAvatar2D(
                                     mascotId = profile.equippedMascotId,
                                     mood = PipMood.IDLE,
-                                    hatId = profile.equippedHatId,
-                                    colorId = profile.equippedColorId,
-                                    fxId = profile.equippedFxId,
+                                    hatId = preview?.takeIf { it.category == RewardCategory.HAT }?.id ?: profile.equippedHatId,
+                                    colorId = preview?.takeIf { it.category == RewardCategory.COLOR }?.id ?: profile.equippedColorId,
+                                    fxId = preview?.takeIf { it.category == RewardCategory.FX }?.id ?: profile.equippedFxId,
                                     size = 132.dp,
                                     reactionNonce = 0,
                                     trickNonce = trickNonce
@@ -516,7 +536,15 @@ fun VaultProfileScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        AnimatedContent(
+                        val trial = preview
+                        if (trial != null) {
+                            TextButton(
+                                onClick = { preview = null },
+                                modifier = Modifier.testTag("vault_undo_preview")
+                            ) {
+                                Text("Trying ${trial.name} · Undo", color = palette.heroAccent)
+                            }
+                        } else AnimatedContent(
                             targetState = studioSpeech,
                             transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
                             label = "studio_speech_anim"
@@ -534,60 +562,36 @@ fun VaultProfileScreen(
                 }
             }
 
-            // Sleek Capsule Category Strip
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SectionHeader(title = "Gallery")
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
+            item(key = "studio_gallery") {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        items(RewardCategory.entries) { cat ->
-                            val selected = selectedCategory == cat
-                            val catSelectedFill = if (palette.isSpatialGlass && palette.dockActiveBg != Color.Unspecified) {
-                                palette.dockActiveBg
-                            } else {
-                                palette.heroSurface
-                            }
-                            val catSelectedInk = if (palette.isSpatialGlass && palette.dockActiveInk != Color.Unspecified) {
-                                palette.dockActiveInk
-                            } else {
-                                palette.heroInk
-                            }
-                            val catUnselectedFill = if (palette.isSpatialGlass) {
-                                palette.glassCardSurface
-                            } else {
-                                MaterialTheme.colorScheme.surface
-                            }
-                            val catBorder = when {
-                                selected -> null
-                                palette.isSpatialGlass -> BorderStroke(
-                                    0.95.dp,
-                                    Brush.linearGradient(listOf(palette.glassRimTop, palette.glassRimBottom))
-                                )
-                                palette.isDark -> BorderStroke(0.8.dp, palette.border.copy(alpha = 0.45f))
-                                else -> BorderStroke(0.8.dp, palette.border.copy(alpha = 0.35f))
-                            }
-                            Surface(
-                                onClick = {
-                                    SoundEffectEngine.playTap()
-                                    selectedCategory = cat
-                                },
-                                shape = RoundedCornerShape(50),
-                                color = if (selected) catSelectedFill else catUnselectedFill,
-                                border = catBorder,
-                                shadowElevation = if (selected || palette.isDark || palette.isSpatialGlass) 0.dp else 1.dp,
-                                modifier = Modifier.testTag("vault_cat_${cat.name.lowercase()}")
-                            ) {
-                                Text(
-                                    text = cat.label,
-                                    color = if (selected) catSelectedInk else MaterialTheme.colorScheme.onSurface,
-                                    style = MaterialTheme.typography.labelMedium.copy(
-                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                                    ),
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
-                                )
-                            }
+                        Box(Modifier.weight(1f)) { SectionHeader(title = "Gallery") }
+                        if (selectedCategory != RewardCategory.BOOST) {
+                            FilterChip(
+                                selected = ownedOnly,
+                                onClick = { ownedOnly = !ownedOnly },
+                                label = { Text(if (ownedOnly) "✓ Owned only" else "Owned only") },
+                                modifier = Modifier.testTag("vault_owned_only")
+                            )
+                        }
+                    }
+                    val sections = listOf(RewardCategory.MASCOT, gearSlot, RewardCategory.THEME, RewardCategory.BOOST)
+                    GalleryChips(
+                        labels = listOf("Mascots", "Gear", "Themes", "Boosts"),
+                        tags = listOf("mascot", "gear", "theme", "boost"),
+                        selectedIndex = sections.indexOf(selectedCategory)
+                    ) { selectedCategory = sections[it] }
+                    if (selectedCategory in gearSlots) {
+                        GalleryChips(
+                            labels = gearSlots.map { it.label },
+                            tags = gearSlots.map { it.name.lowercase() },
+                            selectedIndex = gearSlots.indexOf(selectedCategory)
+                        ) {
+                            gearSlot = gearSlots[it]
+                            selectedCategory = gearSlot
                         }
                     }
                 }
@@ -1006,381 +1010,383 @@ fun VaultProfileScreen(
                     }
                 }
 
-                // 2-COLUMN VISUAL COLLECTIBLE GRID: HATS, EFFECTS, THEMES, COATS, TITLES
-                items(
-                    items = filteredRewardPairs,
-                    key = { pair -> "reward_row_${selectedCategory.name}_${pair.joinToString("_") { it.id }}" }
-                ) { pair ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                if (filteredRewards.isEmpty()) {
+                    item {
+                        Text(
+                            text = if (ownedOnly) "No owned items here yet. Turn off Owned only to browse." else "No items available yet.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(filteredRewards, key = { "studio_reward_${it.id}" }) { item ->
+                    val unlocked = unlockedRewardIds.contains(item.id)
+                    val equipped = profile.equippedHatId == item.id ||
+                        profile.equippedColorId == item.id ||
+                        profile.equippedFxId == item.id ||
+                        profile.equippedThemeId == item.id ||
+                        profile.equippedTitleId == item.id
+                    val swatch = Color(item.accentHex)
+                    val exclusiveMascot = item.exclusiveMascotId?.let { GameCatalog.getMascotById(it) }
+                    val lockedByMascot = exclusiveMascot != null &&
+                        !unlockedRewardIds.contains(exclusiveMascot.id) &&
+                        !unlockedRewardIds.contains(item.id)
+
+                    CleanCard(
+                        borderColor = if (equipped) palette.emerald else Color.Unspecified,
+                        contentPadding = PaddingValues(12.dp),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        pair.forEach { item ->
-                            val unlocked = unlockedRewardIds.contains(item.id)
-                            val equipped = profile.equippedHatId == item.id ||
-                                profile.equippedColorId == item.id ||
-                                profile.equippedFxId == item.id ||
-                                profile.equippedThemeId == item.id ||
-                                profile.equippedTitleId == item.id
-                            val swatch = Color(item.accentHex)
-                            val exclusiveMascot = item.exclusiveMascotId?.let { GameCatalog.getMascotById(it) }
-                            val lockedByMascot = exclusiveMascot != null &&
-                                !unlockedRewardIds.contains(exclusiveMascot.id) &&
-                                !unlockedRewardIds.contains(item.id)
-
-                            CleanCard(
-                                borderColor = if (equipped) palette.emerald else Color.Unspecified,
-                                contentPadding = PaddingValues(15.dp),
-                                modifier = Modifier.weight(1f)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
+                            val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
+                            val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+                            val isWukongExclusive = item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
+                            val isThemeCategory = item.category == RewardCategory.THEME
+                            val isFullAppTheme = isThemeCategory && item.id != GameCatalog.DEFAULT_THEME_ID
+                            val previewShape = RoundedCornerShape(18.dp)
+                            val previewModifier = when {
+                                item.id == GameCatalog.FROST_THEME_GLACIER_ID -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF0B2748), Color(0xFF0284C7), Color(0xFFBAE6FD))
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.1.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(Color.White, Color(0xFF38BDF8).copy(alpha = 0.72f))
+                                        ),
+                                        shape = previewShape
+                                    )
+                                item.id == GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFFFFFFFF), Color(0xFFDBEAFE))
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(Color.White, Color(0xFF93C5FD).copy(alpha = 0.65f))
+                                        ),
+                                        shape = previewShape
+                                    )
+                                item.id == GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFF1A080C), Color(0xFF54141D), Color(0xFF9A3412))
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.1.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(Color(0xFFFBBF24), Color(0xFFFB7185).copy(alpha = 0.75f))
+                                        ),
+                                        shape = previewShape
+                                    )
+                                item.id == GameCatalog.WUKONG_THEME_HUAGUOSHAN_ID -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(
+                                        Brush.linearGradient(
+                                            listOf(Color(0xFFECFDF5), Color(0xFFD1FAE5), Color(0xFFFEF3C7))
+                                        )
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        brush = Brush.linearGradient(
+                                            listOf(Color(0xFF10B981).copy(alpha = 0.55f), Color(0xFFF59E0B).copy(alpha = 0.55f))
+                                        ),
+                                        shape = previewShape
+                                    )
+                                isFrostExclusive -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(Color(0xFF0A203A))
+                                isCinderellaExclusive -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(Color(0xFF0A1636))
+                                    .border(
+                                        width = 1.dp,
+                                        color = Color(0xFFFDE68A).copy(alpha = 0.36f),
+                                        shape = previewShape
+                                    )
+                                isWukongExclusive -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(Color(0xFF230B10))
+                                    .border(
+                                        width = 1.dp,
+                                        color = Color(0xFFFBBF24).copy(alpha = 0.42f),
+                                        shape = previewShape
+                                    )
+                                isAureliaExclusive -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(Color(0xFF1F1135))
+                                else -> Modifier
+                                    .size(80.dp)
+                                    .clip(previewShape)
+                                    .background(palette.subtleSurface)
+                                    .border(
+                                        width = 1.dp,
+                                        color = palette.border.copy(alpha = 0.48f),
+                                        shape = previewShape
+                                    )
+                            }
+                            Box(
+                                modifier = previewModifier,
+                                contentAlignment = Alignment.Center
                             ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                if (item.category == RewardCategory.HAT ||
+                                    item.category == RewardCategory.FX ||
+                                    item.category == RewardCategory.COLOR ||
+                                    isThemeCategory
                                 ) {
-                                    val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
-                                    val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
-                                    val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
-                                    val isWukongExclusive = item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
-                                    val isThemeCategory = item.category == RewardCategory.THEME
-                                    val isFullAppTheme = isThemeCategory && item.id != GameCatalog.DEFAULT_THEME_ID
-                                    val previewShape = RoundedCornerShape(18.dp)
-                                    val previewModifier = when {
-                                        item.id == GameCatalog.FROST_THEME_GLACIER_ID -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(Color(0xFF0B2748), Color(0xFF0284C7), Color(0xFFBAE6FD))
-                                                )
-                                            )
-                                            .border(
-                                                width = 1.1.dp,
-                                                brush = Brush.linearGradient(
-                                                    listOf(Color.White, Color(0xFF38BDF8).copy(alpha = 0.72f))
-                                                ),
-                                                shape = previewShape
-                                            )
-                                        item.id == GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(Color(0xFFFFFFFF), Color(0xFFDBEAFE))
-                                                )
-                                            )
-                                            .border(
-                                                width = 1.dp,
-                                                brush = Brush.linearGradient(
-                                                    listOf(Color.White, Color(0xFF93C5FD).copy(alpha = 0.65f))
-                                                ),
-                                                shape = previewShape
-                                            )
-                                        item.id == GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(Color(0xFF1A080C), Color(0xFF54141D), Color(0xFF9A3412))
-                                                )
-                                            )
-                                            .border(
-                                                width = 1.1.dp,
-                                                brush = Brush.linearGradient(
-                                                    listOf(Color(0xFFFBBF24), Color(0xFFFB7185).copy(alpha = 0.75f))
-                                                ),
-                                                shape = previewShape
-                                            )
-                                        item.id == GameCatalog.WUKONG_THEME_HUAGUOSHAN_ID -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(Color(0xFFECFDF5), Color(0xFFD1FAE5), Color(0xFFFEF3C7))
-                                                )
-                                            )
-                                            .border(
-                                                width = 1.dp,
-                                                brush = Brush.linearGradient(
-                                                    listOf(Color(0xFF10B981).copy(alpha = 0.55f), Color(0xFFF59E0B).copy(alpha = 0.55f))
-                                                ),
-                                                shape = previewShape
-                                            )
-                                        isFrostExclusive -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(Color(0xFF0A203A))
-                                        isCinderellaExclusive -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(Color(0xFF0A1636))
-                                            .border(
-                                                width = 1.dp,
-                                                color = Color(0xFFFDE68A).copy(alpha = 0.36f),
-                                                shape = previewShape
-                                            )
-                                        isWukongExclusive -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(Color(0xFF230B10))
-                                            .border(
-                                                width = 1.dp,
-                                                color = Color(0xFFFBBF24).copy(alpha = 0.42f),
-                                                shape = previewShape
-                                            )
-                                        isAureliaExclusive -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(Color(0xFF1F1135))
-                                        else -> Modifier
-                                            .fillMaxWidth()
-                                            .height(80.dp)
-                                            .clip(previewShape)
-                                            .background(palette.subtleSurface)
-                                            .border(
-                                                width = 1.dp,
-                                                color = palette.border.copy(alpha = 0.48f),
-                                                shape = previewShape
-                                            )
-                                    }
+                                    MascotAvatar2D(
+                                        mascotId = exclusiveMascot?.id ?: profile.equippedMascotId,
+                                        mood = PipMood.IDLE,
+                                        hatId = if (item.category == RewardCategory.HAT) item.id else "hat_none",
+                                        colorId = if (item.category == RewardCategory.COLOR) item.id else "color_default",
+                                        fxId = when {
+                                            item.category == RewardCategory.FX -> item.id
+                                            isFullAppTheme -> item.id
+                                            else -> "fx_none"
+                                        },
+                                        size = 64.dp,
+                                        animated = equipped || (!listState.isScrollInProgress &&
+                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive))
+                                    )
+                                } else {
                                     Box(
-                                        modifier = previewModifier,
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (item.category == RewardCategory.HAT ||
-                                            item.category == RewardCategory.FX ||
-                                            item.category == RewardCategory.COLOR ||
-                                            isThemeCategory
-                                        ) {
-                                            MascotAvatar2D(
-                                                mascotId = exclusiveMascot?.id ?: profile.equippedMascotId,
-                                                mood = PipMood.IDLE,
-                                                hatId = if (item.category == RewardCategory.HAT) item.id else "hat_none",
-                                                colorId = if (item.category == RewardCategory.COLOR) item.id else "color_default",
-                                                fxId = when {
-                                                    item.category == RewardCategory.FX -> item.id
-                                                    isFullAppTheme -> item.id
-                                                    else -> "fx_none"
-                                                },
-                                                size = 64.dp,
-                                                animated = equipped || (!listState.isScrollInProgress &&
-                                                (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive))
-                                            )
-                                        } else {
-                                            Box(
-                                                modifier = Modifier
-                                                    .size(34.dp)
-                                                    .clip(CircleShape)
-                                                    .background(swatch)
-                                            )
-                                        }
-                                        if (item.isGift) {
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = Color(0xFF5EEAD4),
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = "FREE GIFT",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 9.sp
-                                                    ),
-                                                    color = Color(0xFF042320),
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        } else if (isFullAppTheme) {
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = if (item.costGems > 0) {
-                                                    Color(0xFF38BDF8)
-                                                } else when {
-                                                    isFrostExclusive -> Color(0xFF67E8F9)
-                                                    isCinderellaExclusive -> Color(0xFFFDE68A)
-                                                    isWukongExclusive -> Color(0xFFFBBF24)
-                                                    else -> Color(0xFFFBBF24)
-                                                },
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (item.costGems > 0) "UI · GEM" else "APP UI",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 9.sp
-                                                    ),
-                                                    color = if (item.costGems > 0) {
-                                                        Color(0xFF041629)
-                                                    } else when {
-                                                        isFrostExclusive -> Color(0xFF041629)
-                                                        isCinderellaExclusive -> Color(0xFF221703)
-                                                        isWukongExclusive -> Color(0xFF230A06)
-                                                        else -> Color(0xFF251202)
-                                                    },
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        } else if (item.costGems > 0) {
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = Color(0xFF38BDF8),
-                                                modifier = Modifier
-                                                    .align(Alignment.TopEnd)
-                                                    .padding(6.dp)
-                                            ) {
-                                                Text(
-                                                    text = "GEM",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        fontSize = 9.sp
-                                                    ),
-                                                    color = Color(0xFF041629),
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(CircleShape)
+                                            .background(swatch)
+                                    )
+                                }
+                                if (item.isGift) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0xFF5EEAD4),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
                                     ) {
                                         Text(
-                                            text = item.name,
-                                            style = MaterialTheme.typography.titleSmall.copy(
-                                                fontFamily = BricolageFontFamily,
-                                                fontWeight = FontWeight.Bold
+                                            text = "FREE GIFT",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 9.sp
                                             ),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        Text(
-                                            text = if (lockedByMascot) {
-                                                "Needs ${exclusiveMascot.name}"
-                                            } else item.description,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 2,
-                                            minLines = 2,
-                                            overflow = TextOverflow.Ellipsis
+                                            color = Color(0xFF042320),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
-
-                                    when {
-                                        lockedByMascot -> {
-                                            Surface(
-                                                shape = RoundedCornerShape(50),
-                                                color = palette.subtleSurface,
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                Row(
-                                                    modifier = Modifier.padding(vertical = 8.dp),
-                                                    horizontalArrangement = Arrangement.Center,
-                                                    verticalAlignment = Alignment.CenterVertically
-                                                ) {
-                                                    Icon(
-                                                        Icons.Rounded.Lock,
-                                                        contentDescription = "Mascot locked",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        modifier = Modifier.size(15.dp)
-                                                    )
-                                                    Spacer(Modifier.width(4.dp))
-                                                    Text(
-                                                        text = if (item.isGift) "Gift w/ ${exclusiveMascot.name}" else "Locked",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        equipped -> ActiveTag(modifier = Modifier.fillMaxWidth())
-                                        unlocked -> ChunkyButton(
-                                            text = if (isThemeCategory) "Apply" else "Equip",
-                                            height = 38.dp,
-                                            onClick = {
-                                                lastEquippedLabel = item.name
-                                                equipNonce++
-                                                studioSpeech = CompanionVoice.outfitReaction(
-                                                    mascotId = activeMascot.id,
-                                                    itemName = item.name,
-                                                    nonce = equipNonce
-                                                )
-                                                onBuyOrEquipReward(item)
+                                } else if (isFullAppTheme) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = if (item.costGems > 0) {
+                                            Color(0xFF38BDF8)
+                                        } else when {
+                                            isFrostExclusive -> Color(0xFF67E8F9)
+                                            isCinderellaExclusive -> Color(0xFFFDE68A)
+                                            isWukongExclusive -> Color(0xFFFBBF24)
+                                            else -> Color(0xFFFBBF24)
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (item.costGems > 0) "UI · GEM" else "APP UI",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 9.sp
+                                            ),
+                                            color = if (item.costGems > 0) {
+                                                Color(0xFF041629)
+                                            } else when {
+                                                isFrostExclusive -> Color(0xFF041629)
+                                                isCinderellaExclusive -> Color(0xFF221703)
+                                                isWukongExclusive -> Color(0xFF230A06)
+                                                else -> Color(0xFF251202)
                                             },
-                                            testTag = "equip_${item.id}",
-                                            modifier = Modifier.fillMaxWidth()
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
-                                        else -> {
-                                            val isGemPriced = item.costGems > 0
-                                            val isFreeItem = item.costCoins == 0 && item.costGems == 0
-                                            val canAfford = if (isGemPriced) {
-                                                profile.sparkGems >= item.costGems
-                                            } else {
-                                                profile.sparkCoins >= item.costCoins
-                                            }
-                                            val btnLabel = when {
-                                                item.isGift && isFreeItem -> "Claim Free"
-                                                isFreeItem -> "Try"
-                                                isGemPriced -> formatCompactCurrency(item.costGems)
-                                                else -> "${formatCompactCurrency(item.costCoins)}c"
-                                            }
-                                            val itemBg = when {
-                                                isFreeItem -> palette.emerald
-                                                isGemPriced && canAfford -> Color(0xFF0284C7)
-                                                canAfford -> palette.amber
-                                                else -> palette.subtleSurface
-                                            }
-                                            val itemContent = when {
-                                                isGemPriced && canAfford -> Color.White
-                                                canAfford || isFreeItem -> palette.contentColorFor(itemBg)
-                                                else -> MaterialTheme.colorScheme.onSurfaceVariant
-                                            }
-                                            ChunkyButton(
-                                                text = btnLabel,
-                                                containerColor = itemBg,
-                                                contentColor = itemContent,
-                                                leadingIcon = if (isGemPriced) Icons.Rounded.Diamond else null,
-                                                height = 38.dp,
-                                                onClick = {
-                                                    if (canAfford || isFreeItem) {
-                                                        lastEquippedLabel = item.name
-                                                        equipNonce++
-                                                        studioSpeech = CompanionVoice.outfitReaction(
-                                                            mascotId = activeMascot.id,
-                                                            itemName = item.name,
-                                                            nonce = equipNonce
-                                                        )
-                                                    }
-                                                    onBuyOrEquipReward(item)
-                                                },
-                                                testTag = "buy_${item.id}",
-                                                modifier = Modifier.fillMaxWidth()
-                                            )
-                                        }
+                                    }
+                                } else if (item.costGems > 0) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = Color(0xFF38BDF8),
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "GEM",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                fontSize = 9.sp
+                                            ),
+                                            color = Color(0xFF041629),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
                                     }
                                 }
                             }
-                        }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = item.name,
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = BricolageFontFamily,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (lockedByMascot) {
+                                        "Needs ${exclusiveMascot.name}"
+                                    } else item.description,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Start,
+                                    maxLines = 2,
+                                    minLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Column(
+                                modifier = Modifier.widthIn(max = 104.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                if (!isThemeCategory && !equipped && !lockedByMascot) {
+                                    val trying = preview?.id == item.id
+                                    TextButton(
+                                        onClick = {
+                                            preview = if (trying) null else item
+                                            if (!trying) scope.launch { listState.animateScrollToItem(1) }
+                                        },
+                                        modifier = Modifier.testTag("try_${item.id}")
+                                    ) {
+                                        Text(if (trying) "Undo" else "Try on")
+                                    }
+                                }
+                                when {
+                                    lockedByMascot -> {
+                                        Surface(
+                                            shape = RoundedCornerShape(50),
+                                            color = palette.subtleSurface,
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Icon(
+                                                    Icons.Rounded.Lock,
+                                                    contentDescription = "Mascot locked",
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(15.dp)
+                                                )
+                                                Spacer(Modifier.width(4.dp))
+                                                Text(
+                                                    text = if (item.isGift) "Gift w/ ${exclusiveMascot.name}" else "Locked",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                    }
+                                    equipped -> ActiveTag(modifier = Modifier.fillMaxWidth())
+                                    unlocked -> ChunkyButton(
+                                        text = if (isThemeCategory) "Apply" else "Equip",
+                                        height = 38.dp,
+                                        onClick = {
+                                            lastEquippedLabel = item.name
+                                            equipNonce++
+                                            studioSpeech = CompanionVoice.outfitReaction(
+                                                mascotId = activeMascot.id,
+                                                itemName = item.name,
+                                                nonce = equipNonce
+                                            )
+                                            preview = null
+                                            onBuyOrEquipReward(item)
+                                        },
+                                        testTag = "equip_${item.id}",
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    else -> {
+                                        val isGemPriced = item.costGems > 0
+                                        val isFreeItem = item.costCoins == 0 && item.costGems == 0
+                                        val canAfford = if (isGemPriced) {
+                                            profile.sparkGems >= item.costGems
+                                        } else {
+                                            profile.sparkCoins >= item.costCoins
+                                        }
+                                        val btnLabel = when {
+                                            item.isGift && isFreeItem -> "Claim Free"
+                                            isFreeItem -> "Try"
+                                            isGemPriced -> formatCompactCurrency(item.costGems)
+                                            else -> "${formatCompactCurrency(item.costCoins)}c"
+                                        }
+                                        val itemBg = when {
+                                            isFreeItem -> palette.emerald
+                                            isGemPriced && canAfford -> Color(0xFF0284C7)
+                                            canAfford -> palette.amber
+                                            else -> palette.subtleSurface
+                                        }
+                                        val itemContent = when {
+                                            isGemPriced && canAfford -> Color.White
+                                            canAfford || isFreeItem -> palette.contentColorFor(itemBg)
+                                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        }
+                                        ChunkyButton(
+                                            text = btnLabel,
+                                            containerColor = itemBg,
+                                            contentColor = itemContent,
+                                            leadingIcon = if (isGemPriced) Icons.Rounded.Diamond else null,
+                                            height = 38.dp,
+                                            onClick = {
+                                                if (canAfford || isFreeItem) {
+                                                    lastEquippedLabel = item.name
+                                                    equipNonce++
+                                                    studioSpeech = CompanionVoice.outfitReaction(
+                                                        mascotId = activeMascot.id,
+                                                        itemName = item.name,
+                                                        nonce = equipNonce
+                                                    )
+                                                }
+                                                preview = null
+                                                onBuyOrEquipReward(item)
+                                            },
+                                            testTag = "buy_${item.id}",
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1389,4 +1395,63 @@ fun VaultProfileScreen(
     }
 }
 
+private val gearSlots = listOf(
+    RewardCategory.HAT, RewardCategory.COLOR, RewardCategory.FX, RewardCategory.TITLE
+)
 
+@Composable
+private fun GalleryChips(
+    labels: List<String>,
+    tags: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit
+) {
+    val palette = LocalNumSparkPalette.current
+    val fill = if (palette.isSpatialGlass && palette.dockActiveBg != Color.Unspecified) {
+        palette.dockActiveBg
+    } else palette.heroSurface
+    val ink = if (palette.isSpatialGlass && palette.dockActiveInk != Color.Unspecified) {
+        palette.dockActiveInk
+    } else palette.heroInk
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val columns = if (maxWidth < (312 * fontScale).dp) 2 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            labels.indices.chunked(columns).forEach { indices ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    indices.forEach { index ->
+                        val active = selectedIndex == index
+                        Surface(
+                            onClick = {
+                                SoundEffectEngine.playTap()
+                                onSelect(index)
+                            },
+                            shape = RoundedCornerShape(50),
+                            color = when {
+                                active -> fill
+                                palette.isSpatialGlass -> palette.glassCardSurface
+                                else -> MaterialTheme.colorScheme.surface
+                            },
+                            border = if (active) null else BorderStroke(0.8.dp, palette.border.copy(alpha = 0.45f)),
+                            modifier = Modifier.weight(1f)
+                                .testTag("vault_cat_${tags[index]}")
+                                .semantics { selected = active }
+                        ) {
+                            Text(
+                                text = labels[index],
+                                color = if (active) ink else MaterialTheme.colorScheme.onSurface,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 11.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -63,6 +63,53 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun studioGearPreviewIsReversibleAndNeverPurchases() {
+        var writes = 0
+        val request = mutableStateOf<com.example.data.model.RewardCategory?>(null)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.VaultProfileScreen(
+                            profile = UserProfileEntity(displayName = "Alex"),
+                            unlockedRewardIds = setOf("mascot_pip", "hat_none", "color_default", "fx_none", "title_spark"),
+                            requestedCategory = request.value,
+                            onConsumeRequestedCategory = { request.value = null },
+                            onBuyOrEquipMascot = { writes++ },
+                            onBuyOrEquipReward = { writes++ },
+                            onBuyStreakFreeze = { writes++ },
+                            onBuyPrestigeStar = { writes++ },
+                            onUpdateDisplayName = {},
+                            onOpenSettings = {}
+                        )
+                    }
+                }
+            }
+            fun tap(tag: String) {
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+            }
+            tap("vault_cat_gear")
+            tap("try_hat_headphones")
+            compose.onNodeWithTag("vault_undo_preview").assertExists()
+            tap("vault_undo_preview")
+            compose.onNodeWithTag("vault_undo_preview").assertDoesNotExist()
+            tap("vault_owned_only")
+            compose.onNodeWithTag("try_hat_headphones").assertDoesNotExist()
+            tap("vault_cat_boost")
+            compose.onNodeWithTag("vault_owned_only").assertDoesNotExist()
+            compose.runOnIdle { request.value = com.example.data.model.RewardCategory.COLOR }
+            compose.onNodeWithTag("vault_cat_gear").assertIsSelected()
+            compose.onNodeWithTag("vault_cat_color").assertIsSelected()
+            tap("try_color_pip_sky")
+            compose.onNodeWithTag("vault_undo_preview").assertExists()
+            tap("vault_cat_theme")
+            compose.onNodeWithTag("vault_undo_preview").assertDoesNotExist()
+            compose.runOnIdle { assertEquals(0, writes) }
+        }
+    }
+
+    @Test
     fun conflictCanBeDeferredWithoutReplacingEitherSave() {
         val deferred = mutableStateOf(false)
         var writes = 0
