@@ -86,6 +86,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
         }
     }
     FriendCode(s.text("code"),add)
+    Text("Only add people you know. Friends see your profile first name and online status. Keep contact details private. Use the friend menu to report abuse.",color = Mist,fontSize = 13.sp)
     if (s["rewards"]==true) {
         val count=s.number("rewardCount").coerceIn(0,3)
         val days=s.number("rewardDays").coerceIn(0,3)
@@ -188,6 +189,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
                                 DropdownMenuItem(text = { Text(if (muted) "Unmute invites" else "Mute invites") },
                                     enabled = !busy,onClick = { choose { send("mute",data + ("muted" to !muted)) } })
                                 DropdownMenuItem(text = { Text("Remove friend") },onClick = { choose { confirmation = "unfriend" } })
+                                DropdownMenuItem(text = { Text("Report and block") },onClick = { choose { confirmation = "report" } })
                                 DropdownMenuItem(text = { Text("Block player") },onClick = { choose { confirmation = "block" } })
                             }
                         }
@@ -199,6 +201,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
                             TextButton(enabled = !busy,onClick = { send("accept",data) }) { Text("Accept",color = Mint) }
                             TextButton(enabled = !busy,onClick = { send("decline",data) }) { Text("Decline",color = Mist) }
                             TextButton(onClick = { confirmation = "block" }) { Text("Block",color = Peach) }
+                            TextButton(enabled = !busy,onClick = { confirmation = "report" }) { Text("Report",color = Peach) }
                         }
                         "blocked" -> TextButton(enabled = !busy,onClick = { send("unblock",data) }) { Text("Unblock",color = Mint) }
                         else -> TextButton(enabled = !busy,onClick = { send("withdraw",data) }) { Text("Cancel request",color = Mint) }
@@ -216,10 +219,12 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
                 send("alias",data + ("alias" to alias.trim()))
             }) { Text("Save") } })
         if (confirmation.isNotEmpty()) {
-            val block = confirmation == "block"
-            ConfirmRival(if (block) "Block $name?" else "Remove $name?",
+            val report = confirmation == "report"
+            val block = confirmation == "block" || report
+            ConfirmRival(if (report) "Report and block $name?" else if (block) "Block $name?" else "Remove $name?",
+                (if (report) "Send this player’s profile name or request for review. " else "") +
                 "This clears your shared duel history and friendship." + if (block) " They can’t send requests until you unblock them." else " You’ll need to add each other again.",
-                if (block) "Block" else "Remove friend", { confirmation = "" }) {
+                if (report) "Report and block" else if (block) "Block" else "Remove friend", { confirmation = "" }) {
                 send(confirmation,data)
                 confirmation = ""
             }

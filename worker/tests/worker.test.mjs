@@ -1778,10 +1778,12 @@ test("Rivals live frames keep access checks, skip lobby reads and settle on the 
   now+=5100;
   paths.clear();
   const full=await call(alice);
-  assert.equal(paths.size,11);
+  assert.ok(paths.has("users/"+bob+"/player_safety/state"));
+  assert.equal(paths.size,12);
   paths.clear();
   const frame=await call(alice,"state",hint);
   assert.equal(paths.size,6);
+  assert.ok(!paths.has("users/"+bob+"/player_safety/state"));
   for (const uid of [alice,bob]) for(const collection of ["users","device_sessions"])
     assert.ok(paths.has(collection+"/"+uid));
   assert.equal(frame.liveOnly,true);
@@ -2817,4 +2819,55 @@ test("commerce logger failure cannot interrupt a credit",async t=>{
   await verifySample(db);
   await verifySample(db);
   assert.equal(db.docs.get("users/alice").purchasedGems,80);
+});
+
+test("League reports are group scoped, private and compatible with moderator decisions",async t=>{
+  const {add,read,db}=cupFixture(t);
+  await add("caller","Pilot");
+  await add("subject","Custom");
+  const me=await read("caller");
+  const key=me.entries.find(e=>e.name==="Custom").key;
+  const send=(action,name=key,ticket=me.ticket)=>cups.leagueBoard(db,"caller",{action,name,ticket},options);
+  await assert.rejects(send("report","subject"));
+  await assert.rejects(send("block",key,"expired"));
+  await assert.rejects(send("report",me.entries.find(e=>e.mine).key));
+  const result=await send("report");
+  const path="users/subject/player_safety/state";
+  const state=db.docs.get(path);
+  assert.equal(state.league.label,"Custom");
+  assert.equal(state.pending,true);
+  assert.equal(JSON.stringify(state).includes("caller"),false);
+  assert.equal(result.entries.find(e=>e.key===key).blocked,true);
+  assert.equal(JSON.stringify(result).includes("Custom"),false);
+  assert.equal(JSON.stringify(result).includes(state.ref),false);
+  assert.equal(JSON.stringify(await read("subject")).includes("Pilot"),false);
+  assert.equal((await send("unblock")).entries.find(e=>e.key===key).name,"Custom");
+  db.docs.set(path,{...state,hideNames:true,pending:false});
+  assert.equal((await read("caller")).entries.find(e=>e.key===key).name,"Player");
+});
+test("Rivals reports require a current link, save only the public name, and block",async()=>{
+  const {db,call}=privateRoom();
+  db.docs.set("users/"+alice,{displayName:"Mira Shah"});
+  const request=await call(alice,"add",{code:"654321"});
+  const ok=await call(bob,"accept",{code:"123456",linkId:request.friends[0].linkId});
+  const linkId=ok.friends[0].linkId;
+  await assert.rejects(call(bob,"report",{code:"123456",linkId:"stale"}));
+  const path="users/"+alice+"/player_safety/state";
+  db.docs.set(path,{hideNames:true});
+  assert.equal((await call(bob)).friends[0].name,"Player");
+  db.docs.delete(path);
+  const result=await call(bob,"report",{code:"123456",linkId});
+  assert.equal(result.friends[0].status,"blocked");
+  assert.equal(db.docs.get(path).rivals.label,"Mira");
+  assert.equal(db.docs.get(path).pending,true);
+  assert.equal(JSON.stringify(result).includes("Mira"),false);
+});
+
+test("Incoming reports block requests without recording a private profile",async()=>{
+  const {db,call}=privateRoom();
+  db.docs.set("users/"+alice,{displayName:"Private Person"});
+  const req=await call(alice,"add",{code:"654321"});
+  const reply=await call(bob,"report",{code:"123456",linkId:req.friends[0].linkId});
+  assert.equal(reply.friends[0].status,"blocked");
+  assert.equal(db.docs.get("users/"+alice+"/player_safety/state").rivals.label,"Friend request");
 });

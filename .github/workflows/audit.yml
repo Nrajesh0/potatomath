@@ -11,6 +11,10 @@ on:
         default: false
   pull_request:
     paths:
+      - 'PRIVACY_POLICY.md'
+      - 'docs/privacy-policy.html'
+      - 'docs/delete-account.html'
+      - 'audits/privacy/**'
       - '.github/monitoring/**'
       - '.github/workflows/uptime.yml'
       - '.github/workflows/monitoring.yml'
@@ -54,6 +58,8 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Compare privacy disclosures
+        run: python3 audits/privacy/check.py
       - name: Test uptime, alert thresholds and recovery with synthetic responses
         run: python3 -m unittest discover -v -s .github/monitoring
       - name: Validate release and audit workflow syntax and job dependencies

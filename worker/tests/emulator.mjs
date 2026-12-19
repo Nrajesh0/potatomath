@@ -81,6 +81,7 @@ test("account cleanup removes a session even when its snapshot parent is missing
   const orphan = user + "/backup_snapshots/missing/sessions/s1";
   await db.createDoc(user, { deletingAccount: true });
   await db.createDoc(job, { nextAttemptMillis: 0 });
+  await db.createDoc(user+"/player_safety/state",{pending:true,blocks:["synthetic"]});
   await db.createDoc(orphan, { userId: uid, score: 10 });
   assert.equal((await db.getDoc(orphan)).exists, true);
   for (let pass = 0; pass < 4; pass++) {
@@ -94,6 +95,7 @@ test("account cleanup removes a session even when its snapshot parent is missing
   await worker.advanceAccountDeletion({ FIREBASE_PROJECT_ID: project }, db, async () => "demo", uid);
   assert.equal((await db.getDoc(user)).exists, false);
   assert.equal((await db.getDoc(job)).exists, false);
+  assert.equal((await db.getDoc(user+"/player_safety/state")).exists,false);
   assert.equal((await db.getDoc(orphan)).exists, false, "Session retained after account deletion");
 });
 
@@ -298,7 +300,8 @@ test("Two Rivals clients collecting the same result credit each profile once",as
   now+=6500;
   const beforeFull=db.usage.lookups;
   const answers=(await call(a)).questions.map(q=>q.question.split(" + ").map(Number).reduce((x,y)=>x+y));
-  assert.equal(db.usage.lookups-beforeFull,11);
+  // Full lobby also checks moderator name restrictions in the same batch.
+  assert.equal(db.usage.lookups-beforeFull,12);
   const beforeLive={...db.usage};
   for(const uid of [a,b]) {
     const frame=await call(uid,"answer",{liveId:id,id,index:0,answers});
@@ -563,4 +566,26 @@ test("Monday sweep handles six full 30-member groups in at most 39 Firestore req
     assert.ok(g.rows.length<=30);
     assert.equal(g.rows.find(r=>r.uid===entrants[i]).xp,20);
   }
+});
+
+test("A report persists only the displayed first name, blocks and honors moderation",async t=>{
+  const a=crypto.randomUUID(), b=crypto.randomUUID(), roster=new Map([[a,"123456"],[b,"654321"]]);
+  const {db}=fixture(t,a);
+  for(const uid of [a,b]) {
+    await db.createDoc("users/"+uid,{userId:uid,displayName:"Ravi Kumar"});
+    await db.createDoc("device_sessions/"+uid,{generation:"ok"});
+  }
+  const call=async(uid,action="state",extra={})=>(await worker.rivals(db,roster,uid,{action,...extra})).result;
+  const request=await call(a,"add",{code:"654321"});
+  const linked=await call(b,"accept",{code:"123456",linkId:request.friends[0].linkId});
+  const path="users/"+a+"/player_safety/state";
+  await db.createDoc(path,{hideNames:true});
+  assert.equal((await call(b)).friends[0].name,"Player");
+  await db.updateDoc(path,{hideNames:false});
+  const response=await call(b,"report",{linkId:linked.friends[0].linkId,code:"123456"});
+  assert.equal(response.friends[0].status,"blocked");
+  const report=(await db.getDoc(path)).data();
+  assert.equal(report.rivals.label,"Ravi");
+  assert.equal(report.pending,true);
+  assert.equal(JSON.stringify(report).includes(b),false);
 });

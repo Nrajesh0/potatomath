@@ -1582,6 +1582,7 @@ export async function handleSyncCloudWallet(
 }
 
 const KNOWN_USER_SUBCOLLECTIONS = [
+  "player_safety",
   "backup_snapshots",
   "quests",
   "sessions",

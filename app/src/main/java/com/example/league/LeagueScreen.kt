@@ -94,6 +94,7 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
         it.num("eligibleRank")>b.num("humanCount")-b.num("drop") && it.num("xp")<b.num("target")
     }
     val mine=entries.indexOfFirst { it["mine"]==true }
+    var safetyKey by remember(b.str("ticket")) { mutableStateOf("") }
     var modal by remember { mutableStateOf("") }
     var pendingName by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(snapshot.checked,snapshot.loading,snapshot.error,pendingName) {
@@ -165,6 +166,7 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                 Row(Modifier.fillMaxWidth().padding(vertical=3.dp),verticalAlignment=Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Label("Standings",20,q.onSurface)
+                                        Label("Tap a player to report or block",12,q.onSurfaceVariant)
                                         if(b.num("simulated")>0) {
                                             Label("Includes simulated players",12,q.onSurfaceVariant)
                                             if(b.num("rank")>0) Label("Overall #${mine+1} · ${b.num("humanCount")} scoring player${if(b.num("humanCount")==1) "" else "s"}",12,action)
@@ -184,7 +186,11 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                                     if(b.num("tier")>0 && b.num("drop")>0 && i==dropStart)
                                         Boundary("Drop zone",q.error)
                                     PlayerRow(row,i+1,snapshot.previous[row.str("key")],
-                                        if(i==mine) Modifier.clickable(onClickLabel="Change nickname") { modal="name" } else Modifier)
+                                        when {
+                                            i==mine -> Modifier.clickable(onClickLabel="Change nickname") { modal="name" }
+                                            row["simulated"]==true -> Modifier
+                                            else -> Modifier.clickable(onClickLabel="Player safety") { safetyKey=row.str("key") }
+                                        })
                                     if(b.num("tier")<6 && rank>0 && rank==b.num("promote"))
                                         Boundary("Top quarter",p.successDeep)
                                     else if(i!=mine && i+1!=mine && i!=entries.lastIndex)
@@ -211,6 +217,29 @@ internal fun LeagueContent(snapshot:Snapshot,notice:String,back:()->Unit,sprint:
                     }
                 }
             }
+        }
+    }
+    if(safetyKey.isNotEmpty()) {
+        val peer=entries.firstOrNull { it.str("key")==safetyKey && it["mine"]!=true && it["simulated"]!=true }
+        if(peer!=null) {
+            val blocked=peer["blocked"]==true
+            fun submitSafety(action:String) {
+                send(action,safetyKey)
+                safetyKey=""
+            }
+            AlertDialog(onDismissRequest={safetyKey=""},
+                title={Text("Player safety")},
+                text={Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(if(blocked) "Unblock to show each other’s league nicknames again."
+                        else "Blocking hides your league nicknames from each other. Scores stay visible. Report an abusive player or nickname to send their current league name for review and block them.")
+                    if(!blocked) TextButton(enabled=!snapshot.loading,onClick={submitSafety("report")}) {
+                        Text("Report and block")
+                    }
+                }},
+                confirmButton={TextButton(enabled=!snapshot.loading,onClick={submitSafety(if(blocked) "unblock" else "block")}) {
+                    Text(if(blocked) "Unblock" else "Block")
+                }},
+                dismissButton={TextButton(onClick={safetyKey=""}) { Text("Cancel") }})
         }
     }
     if(modal.isNotEmpty()) {
@@ -278,7 +307,7 @@ private val nicknamePattern=Regex("[A-Za-z0-9][A-Za-z0-9 _-]*")
             Label("You left this week’s league. Come back Monday at 00:00 UTC.",16,haze,lines=4)
             return@Column
         }
-        Label("Your group sees your nickname, mascot and weekly XP. Keep personal details private.",15,haze,lines=4)
+        Label("Your group sees your nickname, mascot and weekly XP. By saving, you agree to avoid abuse, impersonation and personal details.",15,haze,lines=4)
         OutlinedTextField(input,{input=it.take(80)},singleLine=true,enabled=!busy,
             modifier=Modifier.fillMaxWidth(),isError=problem!=null,
             label={Text("Nickname")},placeholder={Text("e.g. Orbit_42",color=haze)},
