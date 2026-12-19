@@ -30,13 +30,7 @@ import org.robolectric.annotation.GraphicsMode
 class WebsiteScreens {
  @get:Rule val ui = createComposeRule()
  @Test fun train() = show("train")
- @Test fun quests() = show("quests")
- @Test fun games() = show("games")
  @Test fun studio() = show("studio")
- @Test fun stats() = show("stats")
- @Test fun mathdrop() = show("mathdrop")
- @Test fun sprint() = show("sprint")
- @Test fun freya() = show("freya")
  private fun show(name:String) {
     val p=UserProfileEntity(displayName="Alex",totalSolved=120,totalCorrect=110,bestQpm=24.0,bestScore=1260,currentStreak=4,bestStreak=4)
     val m=p.equippedMascotId

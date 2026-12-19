@@ -132,7 +132,7 @@ object GameCatalog {
             perkLabel = "+10% Sprint XP",
             costCoins = 0,
             defaultColorHex = 0xFF8B879E,
-            accentHex = 0xFFFFBF08
+            accentHex = 0xFF7895FF
         ),
         MascotDefinition(
             id = "mascot_mochi",

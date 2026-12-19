@@ -57,24 +57,3 @@ jobs:
           retention-days: 7
       - if: failure()
         run: head -c 3500 app/build/test-results/testDebugUnitTest/TEST-com.example.WebsiteScreens.xml || true
-  images:
-    needs: render
-    if: github.ref == 'refs/heads/codex/rook-website-captures'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: website-screens
-      - name: Export only the eight PNGs to a new screenshot branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git init
-          git config user.name github-actions
-          git config user.email github-actions[bot]@users.noreply.github.com
-          git add train.png studio.png stats.png games.png mathdrop.png sprint.png quests.png freya.png
-          git commit -m 'Capture eight Potato Math 1.1.31 screens for the website'
-          gh auth setup-git
-          git push "https://github.com/$GITHUB_REPOSITORY.git" "HEAD:refs/heads/codex/website-images-$GITHUB_RUN_ID"
