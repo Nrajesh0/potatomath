@@ -235,7 +235,7 @@ fun VaultProfileScreen(
         val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
             .map { it.id }
             .toSet()
-        visibleMascots.filterNot { it.id in showcaseMascotIds }.chunked(2)
+        visibleMascots.filterNot { it.id in showcaseMascotIds || it.id == GameCatalog.AKARI_MASCOT_ID }.chunked(2)
     }
     val filteredRewards = remember(
         ownedOnly,
@@ -673,6 +673,19 @@ fun VaultProfileScreen(
                     }
                 }
 
+                visibleMascots.firstOrNull { it.id == GameCatalog.AKARI_MASCOT_ID }?.let { akari ->
+                    item(key = "akari_festival") {
+                        val equipped = profile.equippedMascotId == akari.id
+                        AkariBanner(dawn = false, action = if (equipped) "Equipped" else "Equip Akari") {
+                            if (!equipped) {
+                                lastEquippedLabel = akari.name
+                                equipNonce++
+                                onBuyOrEquipMascot(akari)
+                            } else trickNonce++
+                        }
+                    }
+                }
+
                 if (GameCatalog.isWukongEventActive) {
                     items(wukongShowcaseMascots, key = { "showcase_${it.id}" }) { mascot ->
                         val unlocked = unlockedRewardIds.contains(mascot.id)
@@ -1044,6 +1057,7 @@ fun VaultProfileScreen(
                             val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
                             val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
                             val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+                            val isAkariExclusive = item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID
                             val isWukongExclusive = item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
                             val isThemeCategory = item.category == RewardCategory.THEME
                             val isFullAppTheme = isThemeCategory && item.id != GameCatalog.DEFAULT_THEME_ID
@@ -1079,6 +1093,12 @@ fun VaultProfileScreen(
                                         ),
                                         shape = previewShape
                                     )
+                                item.id == GameCatalog.AKARI_DAWN -> Modifier.size(80.dp).clip(previewShape).background(
+                                    Brush.linearGradient(listOf(Color(0xFFFFF5DF), Color(0xFFFFB5C6)))
+                                )
+                                isAkariExclusive -> Modifier.size(80.dp).clip(previewShape).background(
+                                    Brush.linearGradient(listOf(Color(0xFF251333), Color(0xFF893650)))
+                                )
                                 item.id == GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID -> Modifier
                                     .size(80.dp)
                                     .clip(previewShape)
@@ -1166,7 +1186,7 @@ fun VaultProfileScreen(
                                         },
                                         size = 64.dp,
                                         animated = equipped || (!listState.isScrollInProgress &&
-                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive))
+                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive))
                                     )
                                 } else {
                                     Box(

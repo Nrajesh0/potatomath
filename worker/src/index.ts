@@ -900,7 +900,20 @@ export async function handleSyncCloudWallet(
     const tester = testerCoinUids.split(",").some(id => id.trim() === uid && uid !== "");
     const testIds = new Set<string>(Array.isArray(profile?.testerRewardIds) ? profile.testerRewardIds as string[] : []);
     const testMarkers = new Set(["dev_grant_freya", "dev_grant_freya_extras",
-      "secret_unhide_limited_2", "secret_unhide_limited_3", "secret_unhide_limited_4"]);
+      "secret_unhide_limited_2", "secret_unhide_limited_3", "secret_unhide_limited_4",
+      // Akari is a tester grant only. No purchase prices exist in the Play catalog.
+      "mascot_akari",
+      "secret_unhide_limited_5",
+      "hat_akari_moon",
+      "hat_akari_sakura",
+      "fx_akari_fireflies",
+      "fx_akari_lanterns",
+      "color_akari_indigo",
+      "color_akari_jade",
+      "color_akari_plum",
+      "theme_akari_night",
+      "theme_akari_dawn",
+      "title_akari_keeper"]);
     if (tester && Array.isArray(data.testerRewardIds) && profile?.syncVersion != null && data.backupVersion === profile.syncVersion) {
       for (const id of data.testerRewardIds.slice(0,300)) {
         if (typeof id === "string" && (testMarkers.has(id) || Object.hasOwn(MASCOT_COSTS,id) ||

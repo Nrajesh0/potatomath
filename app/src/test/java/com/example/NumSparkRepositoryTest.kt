@@ -858,6 +858,61 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun akariGrantIsDeveloperOnlyAndPersistsTheWholeKit() = runBlocking {
+        repo.ensureInitialized()
+        val id = GameCatalog.AKARI_MASCOT_ID
+        val marker = GameCatalog.UNHIDE_LIMITED_5_MARKER
+        val kit = GameCatalog.rewards.filter { it.exclusiveMascotId == id }
+        val today = repo.currentEpochDay()
+        assertFalse(GameCatalog.isAkariEventActive)
+        assertFalse(kit.any { GameCatalog.isRewardVisibleInShop(it, emptySet(), today, today) })
+        val result = repo.redeemCode(" getlimited5 ")
+        if (!developerPackage) {
+            assertTrue(result is RedeemCodeResult.Failed)
+            assertTrue(kit.isEmpty())
+            assertFalse(GameCatalog.mascots.any { it.id == id })
+            assertFalse(GameCatalog.AKARI_NIGHT in GameCatalog.fullAppThemeRewardIds)
+            dao.insertUnlockedRewards(listOf(id, marker, GameCatalog.AKARI_NIGHT, "hat_akari_moon",
+                "color_akari_jade", "fx_akari_fireflies", "title_akari_keeper").map { UnlockedRewardEntity(it) })
+            dao.upsertProfile(dao.currentProfile().copy(equippedMascotId = id, equippedThemeId = GameCatalog.AKARI_NIGHT,
+                equippedHatId = "hat_akari_moon", equippedColorId = "color_akari_jade",
+                equippedFxId = "fx_akari_fireflies", equippedTitleId = "title_akari_keeper"))
+            repo.ensureInitialized()
+            assertFalse(repo.unlockedRewardIds.first().any { "akari" in it || it == marker })
+            assertFalse(GameCatalog.isAkariEventActive)
+            val clean = dao.currentProfile()
+            assertEquals("mascot_pip", clean.equippedMascotId)
+            assertEquals(GameCatalog.DEFAULT_THEME_ID, clean.equippedThemeId)
+            assertEquals("hat_none", clean.equippedHatId)
+            assertEquals("fx_none", clean.equippedFxId)
+            assertEquals("color_default", clean.equippedColorId)
+            assertEquals("title_spark", clean.equippedTitleId)
+        } else {
+            assertTrue(result is RedeemCodeResult.MascotUnlocked)
+            assertEquals(id, dao.currentProfile().equippedMascotId)
+            assertEquals(10, kit.map { it.id }.distinct().size)
+            val owned = repo.unlockedRewardIds.first()
+            assertTrue(owned.containsAll(listOf(marker, id) + kit.map { it.id }))
+            GameCatalog.resetHiddenEventOverridesForTesting()
+            repo.ensureInitialized()
+            assertTrue(GameCatalog.isAkariEventActive)
+            for (item in kit) {
+                assertTrue(GameCatalog.isRewardVisibleInShop(item, owned, today, today))
+                assertTrue(repo.purchaseOrEquipReward(item, true))
+                val p = dao.currentProfile()
+                assertTrue(item.id in listOf(p.equippedHatId, p.equippedFxId, p.equippedTitleId,
+                    p.equippedColorId, p.equippedThemeId))
+            }
+            val before = dao.currentProfile()
+            assertTrue((repo.redeemCode("GETLIMITED5") as RedeemCodeResult.MascotUnlocked).alreadyOwned)
+            assertEquals(before, dao.currentProfile())
+            val otherSave = NumSparkRepository(FakeNumSparkDao())
+            assertFalse(otherSave.buyOrEquipMascot(GameCatalog.getMascotById(id), false))
+            assertFalse(otherSave.purchaseOrEquipReward(kit.first(), false))
+        }
+    }
+
+    @Test
     fun unreleasedCompanionAccessMatchesBuildVariant() = runBlocking {
         repo.ensureInitialized()
         val cases = listOf(

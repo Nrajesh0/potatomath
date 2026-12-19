@@ -142,6 +142,10 @@ fun MascotAvatar2D(
     animated: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    if (mascotId == GameCatalog.AKARI_MASCOT_ID && GameCatalog.isAkariEventActive) {
+        AkariAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
+        return
+    }
     val coat = remember(mascotId, colorId) { mascotCoatFor(mascotId, colorId) }
     val needsFrostCache = mascotId == "mascot_frost_queen" ||
         hatId == "hat_frost_tiara" ||

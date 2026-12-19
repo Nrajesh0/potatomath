@@ -124,7 +124,8 @@ fun StoreScreen(
             GameCatalog.FROST_QUEEN_MASCOT_ID,
             GameCatalog.AURELIA_MASCOT_ID,
             GameCatalog.CINDERELLA_MASCOT_ID,
-            GameCatalog.WUKONG_MASCOT_ID
+            GameCatalog.WUKONG_MASCOT_ID,
+            GameCatalog.AKARI_MASCOT_ID
         )
     }
 
@@ -291,6 +292,11 @@ fun StoreScreen(
 
             when (selectedTab) {
                 StoreTab.FEATURED -> {
+                    if (GameCatalog.isAkariEventActive && GameCatalog.AKARI_MASCOT_ID in unlockedRewardIds) {
+                        item(key = "akari_themes") {
+                            AkariBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
+                        }
+                    }
                     item {
                         SectionHeader(
                             title = "Full-App UI Themes",
@@ -1085,13 +1091,15 @@ private fun StoreRewardGridCard(
         ) {
             val previewShape = RoundedCornerShape(16.dp)
             val previewBrush = when {
+                item.id == GameCatalog.AKARI_DAWN -> Brush.linearGradient(listOf(Color(0xFFFFF5DF), Color(0xFFFFB5C6)))
+                item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID -> Brush.linearGradient(listOf(Color(0xFF251333), Color(0xFF893650)))
                 isFrostExclusive -> Brush.linearGradient(listOf(Color(0xFF071930), Color(0xFF0F3458)))
                 isAureliaExclusive -> Brush.linearGradient(listOf(Color(0xFF1A0E2E), Color(0xFF3B1B54)))
                 isCinderellaExclusive -> Brush.linearGradient(listOf(Color(0xFF091330), Color(0xFF1D336B)))
                 isWukongExclusive -> Brush.linearGradient(listOf(Color(0xFF21090E), Color(0xFF4A141E)))
                 else -> Brush.linearGradient(listOf(palette.subtleSurface, palette.subtleSurface))
             }
-            val isDarkPreview = isFrostExclusive || isAureliaExclusive || isCinderellaExclusive || isWukongExclusive
+            val isDarkPreview = (item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID && item.id != GameCatalog.AKARI_DAWN) || isFrostExclusive || isAureliaExclusive || isCinderellaExclusive || isWukongExclusive
 
             Box(
                 modifier = Modifier

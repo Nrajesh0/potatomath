@@ -124,7 +124,8 @@ object SoundEffectEngine {
         "mascot_frost_queen",
         "mascot_cinderella",
         "mascot_aurelia",
-        "mascot_wukong"
+        "mascot_wukong",
+        GameCatalog.AKARI_MASCOT_ID
     )
 
     private fun isFourVariantPrincess(id: String): Boolean =
@@ -232,6 +233,7 @@ object SoundEffectEngine {
         val effectiveInput = when {
             !GameCatalog.isAureliaEventActive && mascotId == GameCatalog.AURELIA_MASCOT_ID -> "mascot_pip"
             !GameCatalog.isCinderellaEventActive && mascotId == GameCatalog.CINDERELLA_MASCOT_ID -> "mascot_pip"
+            !GameCatalog.isAkariEventActive && mascotId == GameCatalog.AKARI_MASCOT_ID -> "mascot_pip"
             !GameCatalog.isWukongEventActive && mascotId == GameCatalog.WUKONG_MASCOT_ID -> "mascot_pip"
             else -> mascotId
         }
@@ -1100,6 +1102,19 @@ object SoundEffectEngine {
                 finalizePcm(buf)
             }
 
+            GameCatalog.AKARI_MASCOT_ID -> {
+                val notes = when (variant) {
+                    0 -> listOf(659.25, 783.99, 987.77)
+                    1 -> listOf(987.77, 783.99, 587.33, 659.25)
+                    else -> listOf(587.33, 880.0, 1174.66)
+                }
+                val buf = DoubleArray(SAMPLE_RATE * 7 / 10)
+                mixEventsInto(buf, notes.mapIndexed { i, hz ->
+                    NoteEvent(hz, i * 78, 330, SynthInstrument.KALIMBA_TINE, gain = 0.48, malletClick = 0.28)
+                })
+                applyStudioReverb(buf, wet = 0.30)
+                finalizePcm(buf)
+            }
             "mascot_wukong" -> {
                 // SUN WUKONG (Great Sage Monkey King): 4 energetic pentatonic motifs —
                 // 1) Guzheng pentatonic flourish + playful whoop, 2) Ruyi Staff wind-whoosh + bronze gong shimmer,
@@ -1370,6 +1385,15 @@ object SoundEffectEngine {
                 )
                 mixEventsInto(buf, events)
                 applyStudioReverb(buf, wet = 0.48)
+                finalizePcm(buf)
+            }
+            GameCatalog.AKARI_MASCOT_ID -> {
+                val buf = DoubleArray(SAMPLE_RATE * 12 / 10)
+                val notes = listOf(329.63, 392.0, 493.88, 659.25, 783.99, 987.77, 1318.51)
+                mixEventsInto(buf, notes.mapIndexed { i, hz ->
+                    NoteEvent(hz, i * 105, 490, SynthInstrument.CELESTA_BELL, gain = 0.46, malletClick = 0.26)
+                })
+                applyStudioReverb(buf, wet = 0.38)
                 finalizePcm(buf)
             }
             "mascot_wukong" -> {
