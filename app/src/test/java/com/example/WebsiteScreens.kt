@@ -31,6 +31,7 @@ class WebsiteScreens {
  @get:Rule val ui = createComposeRule()
  @Test fun train() = show("train")
  @Test fun studio() = show("studio")
+ @Test fun freya() = show("freya")
  private fun show(name:String) {
     val p=UserProfileEntity(displayName="Alex",totalSolved=120,totalCorrect=110,bestQpm=24.0,bestScore=1260,currentStreak=4,bestStreak=4)
     val m=p.equippedMascotId

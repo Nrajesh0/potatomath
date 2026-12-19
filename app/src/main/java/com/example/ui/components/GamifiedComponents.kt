@@ -1754,6 +1754,7 @@ fun ObsidianHeroCard(
     contentPadding: PaddingValues = PaddingValues(20.dp),
     animateStoryArt: Boolean = true,
     onClick: (() -> Unit)? = null,
+    secondaryGlowColor: Color? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val palette = LocalNumSparkPalette.current
@@ -1840,7 +1841,7 @@ fun ObsidianHeroCard(
                     )
                     val secondaryCenter = Offset(size.width * 0.92f, size.height * 0.85f)
                     val secondaryRadius = (size.width * 0.45f).coerceAtLeast(1f)
-                    val secondaryColor = if (palette.isSpatialGlass) palette.sky else palette.amber
+                    val secondaryColor = secondaryGlowColor ?: if (palette.isSpatialGlass) palette.sky else palette.amber
                     val secondaryBrush = Brush.radialGradient(
                         colors = listOf(
                             secondaryColor.copy(alpha = if (palette.isSpatialGlass) 0.14f else 0.10f),
