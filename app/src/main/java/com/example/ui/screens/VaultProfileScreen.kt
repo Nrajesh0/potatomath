@@ -334,6 +334,7 @@ fun VaultProfileScreen(
             item {
                 ObsidianHeroCard(
                     glowColor = rawMascotAccent,
+                    secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
                     contentPadding = PaddingValues(20.dp)
                 ) {
                     Column(

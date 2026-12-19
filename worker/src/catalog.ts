@@ -25,6 +25,13 @@ export const PACK_REWARDS: Record<string, { coins: number; gems: number }> = {
   pack_coins_treasury: { coins: 5000, gems: 0 },
 };
 
+// Keep catalogue entries for existing saves. Reject new spends from older developer builds.
+const unreleasedAureliaGear = new Set([
+  "hat_sun_diadem", "hat_floral_braid_crown", "hat_pascal_pal",
+  "fx_lantern_flotilla", "fx_sundrop_petals", "fx_sky_lanterns", "fx_sundrop_bloom",
+  "color_sundrop_silk", "color_twilight_lagoon", "color_aurelia_celestial_gold", "title_sundrop_luminary",
+]);
+
 export const MASCOT_COSTS: Record<string, number> = {
   mascot_pip: 0,
   mascot_mochi: 500,
@@ -930,6 +937,12 @@ export function validateActivity(
 }
 
 export function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
+  if (ev.direction === "SPEND" && (
+    (ev.sourceType === "MASCOT_PURCHASE" && ev.sourceId === "mascot_aurelia") ||
+    (ev.sourceType === "REWARD_PURCHASE" && unreleasedAureliaGear.has(ev.sourceId))
+  )) {
+    return { valid: false, heldReason: "This event is not available.", serverCoins: 0, serverGems: 0 };
+  }
   const m = ev.metadata;
   if (ev.direction === "EARN") {
     switch (ev.sourceType) {
@@ -996,7 +1009,6 @@ export function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent
           mascotId === "mascot_frost_queen" ||
           mascotId === "mascot_freya" ||
           mascotId === "mascot_cinderella" ||
-          mascotId === "mascot_aurelia" ||
           mascotId === "mascot_wukong"
         ) {
           coins = Math.round(coins * 1.25);
