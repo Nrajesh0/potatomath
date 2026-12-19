@@ -1252,11 +1252,18 @@ test("versioned backups require a matching version for non-empty wallet batches"
 
 test("tester rewards require approval and never become Play ownership", async () => {
   const db = memoryFirestore({"users/alice": {syncVersion:4, unlockedRewardIds:["mascot_pip"]}});
-  const request = {events:[],backupVersion:4,testerRewardIds:["mascot_frost_queen","dev_grant_freya","unexpected"]};
+  const preview = ["mascot_akari", "secret_unhide_limited_5", "theme_akari_night", "theme_akari_dawn",
+    "color_akari_jade", "color_akari_plum", "color_akari_indigo", "fx_akari_fireflies", "fx_akari_lanterns",
+    "hat_akari_sakura", "hat_akari_moon", "title_akari_keeper"];
+  for (const sourceId of preview) {
+    const sourceType = sourceId === "mascot_akari" ? "MASCOT_PURCHASE" : "REWARD_PURCHASE";
+    assert.equal(catalog.evaluateIncomingEvent({direction:"SPEND", sourceType, sourceId, metadata:{}}).valid, false);
+  }
+  const request = {events:[],backupVersion:4,testerRewardIds:["mascot_frost_queen","dev_grant_freya",...preview,"unexpected"]};
   await workerMod.handleSyncCloudWallet(db,"alice",request,"bob");
   assert.equal(db.docs.get("users/alice").testerRewardIds,undefined);
   await workerMod.handleSyncCloudWallet(db,"alice",request,"alice");
-  assert.deepEqual(db.docs.get("users/alice").testerRewardIds,["mascot_frost_queen","dev_grant_freya"]);
+  assert.deepEqual(db.docs.get("users/alice").testerRewardIds,["mascot_frost_queen","dev_grant_freya",...preview]);
   assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,["mascot_pip"]);
 });
 

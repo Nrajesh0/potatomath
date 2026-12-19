@@ -63,6 +63,69 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun festivalBannersAndBothThemesFollowTheDeveloperGrant() {
+        val catalog = com.example.data.model.GameCatalog
+        val night = catalog.AKARI_NIGHT
+        val dawn = catalog.AKARI_DAWN
+        val theme = mutableStateOf(night)
+        val owned = mutableStateOf(emptySet<String>())
+        catalog.resetHiddenEventOverridesForTesting()
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    activity.setContent {
+                        // Freeze the looping backdrop so the Compose test clock can reach idle.
+                        androidx.compose.runtime.CompositionLocalProvider(
+                            com.example.ui.components.LocalBatterySaver provides true
+                        ) {
+                            NumSparkTheme(equippedThemeId = theme.value) {
+                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                                androidx.compose.foundation.layout.Column {
+                                    androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                                    val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                                    if (theme.value == night && owned.value.isNotEmpty()) {
+                                        com.example.ui.screens.VaultProfileScreen(
+                                            profile = profile, unlockedRewardIds = owned.value,
+                                            onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                            onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                            onUpdateDisplayName = {}, onOpenSettings = {}
+                                        )
+                                    } else {
+                                        StoreScreen(
+                                            profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                            onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                            onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                            onOpenStudio = { theme.value = night }, onBack = {}
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                compose.onNodeWithText("Active theme = Standard").assertExists()
+                compose.onNodeWithText("LANTERN FESTIVAL").assertDoesNotExist()
+                compose.runOnIdle {
+                    val dao = NumSparkDatabase.getInstance(context).numSparkDao()
+                    owned.value = runBlocking {
+                        NumSparkRepository(dao).redeemCode("GETLIMITED5")
+                        dao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
+                    }
+                    theme.value = dawn
+                }
+                compose.onNodeWithText("Active theme = Sakura Dawn UI").assertExists()
+                compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Sakura Dawn"))
+                compose.onNodeWithText("Sakura Dawn").performClick()
+                compose.onNodeWithText("Active theme = Lantern Festival UI").assertExists()
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Akari"))
+                compose.onNodeWithText("Equip Akari").assertExists()
+            }
+        } finally {
+            catalog.resetHiddenEventOverridesForTesting()
+        }
+    }
+
+    @Test
     fun studioGearPreviewIsReversibleAndNeverPurchases() {
         var writes = 0
         val request = mutableStateOf<com.example.data.model.RewardCategory?>(null)

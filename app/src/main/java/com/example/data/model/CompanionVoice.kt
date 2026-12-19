@@ -21,6 +21,7 @@ object CompanionVoice {
         mascotId == "mascot_pebble" -> "mascot_pip"
         mascotId == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.isAureliaEventActive -> "mascot_pip"
         mascotId == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.isCinderellaEventActive -> "mascot_pip"
+        mascotId == GameCatalog.AKARI_MASCOT_ID && !GameCatalog.isAkariEventActive -> "mascot_pip"
         mascotId == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.isWukongEventActive -> "mascot_pip"
         else -> mascotId
     }
@@ -51,6 +52,7 @@ object CompanionVoice {
                 "mascot_frost_queen" -> "$streak days of prismatic brilliance, $firstName. Unstoppable clarity!"
                 "mascot_cinderella" -> "$streak days shining across the cosmos, $firstName! Every constellation marks a new record!"
                 "mascot_aurelia" -> "$streak sunlit days together, $firstName! Our golden butterflies shine brighter every morning!"
+                GameCatalog.AKARI_MASCOT_ID -> "$streak days, $firstName! One more lantern for the river."
                 "mascot_wukong" -> "$streak days riding the Somersault Cloud, $firstName! Not even the Jade Palace could stop this streak!"
                 else -> "$streak-day streak, $firstName! Feet barely touching the ground!"
             }
@@ -94,6 +96,7 @@ object CompanionVoice {
                 in 17..20 -> "Golden butterflies are rising at dusk, $firstName — let's make every answer glow!"
                 else -> "Warm solstice blooms tonight, $firstName. One serene run?"
             }
+            GameCatalog.AKARI_MASCOT_ID -> "I saved you a lantern, $firstName. What shall we wish for?"
             "mascot_wukong" -> when (hour) {
                 in 5..11 -> "Morning mist over Flower-Fruit Peak, $firstName! Grab your staff — let's shatter the clock!"
                 in 12..16 -> "Heh, right on time, $firstName! One leap on the Somersault Cloud and these numbers are ours!"
@@ -135,6 +138,7 @@ object CompanionVoice {
                 in 20..23, in 0..4 -> "Golden butterfly glow in the dressing room, $firstName! Pick something bright!"
                 else -> "Welcome to my solstice atelier, $firstName! Tap me to see all 8 butterfly dances!"
             }
+            GameCatalog.AKARI_MASCOT_ID -> "Pick a silk, $firstName. I’ll find a comb to match."
             "mascot_wukong" -> when (hour) {
                 in 5..11 -> "Dragon Palace armory is open, $firstName! Pick my battle mail and let's fly!"
                 in 20..23, in 0..4 -> "Golden armor gleams sharpest at midnight, $firstName — tap me to spin the Ruyi Staff!"
@@ -205,6 +209,11 @@ object CompanionVoice {
                     "Warm solar gold makes every silk wrap shimmer like noon sunlight.",
                     "A curious heart solves faster than a worried mind, $firstName!"
                 )
+                GameCatalog.AKARI_MASCOT_ID -> listOf(
+                    "My tails keep borrowing my hairpins.",
+                    "The first lantern is for the wish we almost forgot.",
+                    "Try the jade silk under the lanterns, $firstName."
+                )
                 "mascot_wukong" -> listOf(
                     "13,500 jin of iron-gold staff and I still spin it with one finger, $firstName!",
                     "Phoenix-Feather Crown + Great Sage Mail? Even the Dragon King would applaud!",
@@ -273,6 +282,11 @@ object CompanionVoice {
                     "Every big number unfolds like soft petals when you look closely.",
                     "Your +25% solstice blessing is glowing — let's gather a meadow full of coins!",
                     "Ready to spread our wings and chase a brand-new personal best, $firstName?"
+                )
+                GameCatalog.AKARI_MASCOT_ID -> listOf(
+                    "Nine tails, nine lanterns each. That’s 81 little lights.",
+                    "Listen closely. Even a tiny wish makes a sound.",
+                    "Take your time, $firstName. I’ll keep the light on."
                 )
                 "mascot_wukong" -> listOf(
                     "72 × 15 = 1080! Just like the 108,000 li of my Somersault Cloud, $firstName!",
@@ -354,6 +368,16 @@ object CompanionVoice {
                 "Sun-lotus pollen on the warm breeze — feels like a winning streak!",
                 "I wove a golden butterfly spiral for your next personal best, $firstName!",
                 "Solstice finale!! A dazzling swarm of golden butterflies just for you!"
+            )
+            GameCatalog.AKARI_MASCOT_ID -> listOf(
+                "Shh… did you hear that wish?",
+                "Caught it! Right on a cherry petal.",
+                "One little breath… there’s the light.",
+                "Nine tails to clear the way!",
+                "Through the mask, I can see the crossing.",
+                "Follow the fireflies, $firstName.",
+                "Up you go. Find your way home.",
+                "A shower of blossoms! Our wish made it."
             )
             "mascot_wukong" -> listOf(
                 "Jindouyun flip!! One somersault and we're halfway across the sky, $firstName!",
@@ -454,6 +478,7 @@ object CompanionVoice {
                     "Look how $itemName brings out my golden hair!"
                 )[Math.floorMod(nonce, 4)]
             }
+            GameCatalog.AKARI_MASCOT_ID -> "The lantern light suits $itemName, don’t you think?"
             "mascot_wukong" -> when (itemName) {
                 "Phoenix-Feather Crown" -> "Heh! The Fengchi Zijinguan — twin crimson phoenix plumes sweeping the clouds!"
                 "Golden Fillet" -> "My iconic Golden Fillet, glowing with ember fire — sharp focus, zero hesitation!"
@@ -487,6 +512,7 @@ object CompanionVoice {
         "mascot_frost_queen" -> "\"Let the aurora prisms awaken — spectrum clarity is ours!\""
         "mascot_cinderella" -> "\"Constellations aligned, comets awake — every star in the sky is ours!\""
         "mascot_aurelia" -> "\"Watch the golden butterflies rise — a radiant new adventure awaits us!\""
+        GameCatalog.AKARI_MASCOT_ID -> "I’m Akari. Help me carry a wish home?"
         "mascot_wukong" -> "\"Ruyi Staff ready, Somersault Cloud beneath us — let's stir up some math havoc!\""
         else -> "\"Clock's ticking — let's fly!\""
     }

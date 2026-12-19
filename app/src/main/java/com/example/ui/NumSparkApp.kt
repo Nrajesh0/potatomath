@@ -603,6 +603,8 @@ internal fun NumSparkApp(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> false
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> true
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> false
+        AppThemeAtmosphere.AKARI_NIGHT -> true
+        AppThemeAtmosphere.AKARI_DAWN -> false
         AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> true
         AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> false
         AppThemeAtmosphere.NONE -> activeSurfacePreset.isDark

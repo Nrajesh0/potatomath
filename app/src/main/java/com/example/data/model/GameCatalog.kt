@@ -19,7 +19,7 @@ object GameCatalog {
     val redeemCodesEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
 
     fun isPreviewMascot(id: String): Boolean =
-        id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID
+        id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID
 
     fun isMascotEnabled(id: String): Boolean =
         if (id == AURELIA_MASCOT_ID) aureliaPreviewEnabled
@@ -28,6 +28,14 @@ object GameCatalog {
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
     const val AURELIA_MASCOT_ID = "mascot_aurelia"
+    const val AKARI_MASCOT_ID = "mascot_akari"
+    const val LIMITED_5_PROMO_CODE = "GETLIMITED5"
+    const val UNHIDE_LIMITED_5_MARKER = "secret_unhide_limited_5"
+    const val AKARI_NIGHT = "theme_akari_night"
+    const val AKARI_DAWN = "theme_akari_dawn"
+    @Volatile internal var akariUnhiddenByCode = false
+    val isAkariEventActive get() = unreleasedCompanionsEnabled && akariUnhiddenByCode
+
     const val WUKONG_MASCOT_ID = "mascot_wukong"
 
     // Feature toggles for Limited #2 (Aurelia) and Limited #3 (Ella)
@@ -81,6 +89,7 @@ object GameCatalog {
     fun resetHiddenEventOverridesForTesting() {
         aureliaUnhiddenByCode = false
         cinderellaUnhiddenByCode = false
+        akariUnhiddenByCode = false
         wukongUnhiddenByCode = false
         overrideCalendarForTesting = null
     }
@@ -103,6 +112,7 @@ object GameCatalog {
         FROST_QUEEN_MASCOT_ID -> frostThemeIds
         AURELIA_MASCOT_ID -> aureliaThemeIds
         CINDERELLA_MASCOT_ID -> cinderellaThemeIds
+        AKARI_MASCOT_ID -> listOf(AKARI_NIGHT, AKARI_DAWN)
         WUKONG_MASCOT_ID -> wukongThemeIds
         else -> emptyList()
     }
@@ -122,7 +132,7 @@ object GameCatalog {
         AURELIA_THEME_SUNDROP_BLOOM_ID,
         WUKONG_THEME_HEAVEN_HAVOC_ID,
         WUKONG_THEME_HUAGUOSHAN_ID
-    )
+    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) else emptyList()
 
     val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
 
@@ -232,7 +242,20 @@ object GameCatalog {
             limitedDurationDays = FROST_EVENT_DURATION_DAYS,
             limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         )
-    )
+    ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        MascotDefinition(
+            id = AKARI_MASCOT_ID,
+            name = "Akari",
+            speciesLabel = "Nine-tailed fox",
+            personality = "At dusk she catches lost wishes in cherry petals and lights their way home.",
+            perkLabel = "+25% Session XP & Coins",
+            costCoins = 0,
+            defaultColorHex = 0xFFDB1634,
+            accentHex = 0xFFFF9268,
+            isLimitedTime = true,
+            limitedTagline = "Lantern Festival · Keeper of Wishes"
+        )
+    ) else emptyList()
 
     val bots: List<BotOpponent> = listOf(
         BotOpponent(
@@ -459,7 +482,18 @@ object GameCatalog {
         RewardItem("title_sundrop_luminary", "Solstice Luminary", "Aurelia Exclusive · Weaver of Sun-Lotus Blossoms & Butterflies", RewardCategory.TITLE, 900, 0xFFF59E0B, "sundrop_luminary", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)
-    )
+    ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        RewardItem("hat_akari_moon", "Crescent Comb", "Akari Exclusive · A hammered gold moon framed by tiny stars", RewardCategory.HAT, 0, 0xFFFFCC61, "akari_moon", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("hat_akari_sakura", "Sakura Kanzashi", "Akari Exclusive · A spray of cherry blossoms with dancing pearl drops", RewardCategory.HAT, 0, 0xFFFF87AC, "akari_sakura", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("fx_akari_fireflies", "Wish Lights", "Akari Exclusive · Golden fireflies trace the path home", RewardCategory.FX, 0, 0xFFFFB54D, "akari_fireflies", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("fx_akari_lanterns", "Lantern Procession", "Akari Exclusive · A flotilla of rising paper lanterns", RewardCategory.FX, 0, 0xFFFF684D, "akari_lanterns", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("color_akari_indigo", "Midnight Indigo", "Akari Exclusive · Indigo silk shaded with violet", RewardCategory.COLOR, 0, 0xFF6356CB, "akari_indigo", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("color_akari_jade", "River Jade", "Akari Exclusive · Jade sleeves with seafoam folds", RewardCategory.COLOR, 0, 0xFF169787, "akari_jade", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("color_akari_plum", "Plum Blossom", "Akari Exclusive · Mulberry satin with pink highlights", RewardCategory.COLOR, 0, 0xFFC04185, "akari_plum", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("theme_akari_night", "Lantern Festival UI", "Akari Exclusive · Glowing lanterns over a midnight plum sky", RewardCategory.THEME, 0, 0xFFFF996B, "akari_night", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("theme_akari_dawn", "Sakura Dawn UI", "Akari Exclusive · Soft petals over ivory and rose", RewardCategory.THEME, 0, 0xFFBA345B, "akari_dawn", exclusiveMascotId = AKARI_MASCOT_ID),
+        RewardItem("title_akari_keeper", "Keeper of Wishes", "Akari Exclusive · Carry a lost wish safely home", RewardCategory.TITLE, 0, 0xFFF4567E, "akari_keeper", exclusiveMascotId = AKARI_MASCOT_ID),
+    ) else emptyList()
 
     const val STREAK_FREEZE_COST = 650
     const val STREAK_FREEZE_MAX = 2
@@ -591,6 +625,7 @@ object GameCatalog {
             return isAureliaBannerOpenNow()
         }
         if (!isCinderellaEventActive && mascot.id == CINDERELLA_MASCOT_ID) return false
+        if (mascot.id == AKARI_MASCOT_ID) return isAkariEventActive && isOwned
         if (!isWukongEventActive && mascot.id == WUKONG_MASCOT_ID) return false
         if (!mascot.isLimitedTime) return true
         if (isOwned) return true
@@ -610,6 +645,8 @@ object GameCatalog {
         val requiredMascotId = item.exclusiveMascotId ?: return true
         if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
         if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
+        if (requiredMascotId == AKARI_MASCOT_ID) return isAkariEventActive &&
+            UNHIDE_LIMITED_5_MARKER in unlockedRewardIds && AKARI_MASCOT_ID in unlockedRewardIds && item.id in unlockedRewardIds
         if (!isWukongEventActive && requiredMascotId == WUKONG_MASCOT_ID) return false
         if (unlockedRewardIds.contains(item.id)) return true
         val mascot = mascots.firstOrNull { it.id == requiredMascotId } ?: return true
