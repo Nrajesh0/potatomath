@@ -9,6 +9,8 @@ jobs:
     if: github.repository == 'Nrajesh0/potatomath' && github.ref == 'refs/heads/codex/dev-crash-smoke-129'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      ANDROID_AVD_HOME: /home/runner/.android/avd
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
@@ -27,7 +29,13 @@ jobs:
           sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
           yes | "$sdk/sdkmanager" --licenses >/dev/null || true
           "$sdk/sdkmanager" "platform-tools" "platforms;android-36.1" "build-tools;36.0.0" "emulator" "system-images;android-34;google_apis;x86_64" >/dev/null
-          echo no | "$sdk/avdmanager" create avd -n test -k "system-images;android-34;google_apis;x86_64"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force --name test --path "$ANDROID_AVD_HOME/test.avd" -k "system-images;android-34;google_apis;x86_64"
+          if [ ! -s "$ANDROID_AVD_HOME/test.ini" ]; then
+            test -f "$ANDROID_AVD_HOME/test.avd/config.ini"
+            printf 'avd.ini.encoding=UTF-8\npath=%s/test.avd\ntarget=android-34\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/test.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -x test
           sudo chown "$(whoami)" /dev/kvm
           keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 2 -dname "CN=CI Emulator Only"
       - name: Configure developer variant only
@@ -62,10 +70,11 @@ jobs:
         run: |
           set -eu
           export PATH="$ANDROID_HOME/platform-tools:$PATH"
+          test -s "$ANDROID_AVD_HOME/test.ini"
           adb start-server
           "$ANDROID_HOME/emulator/emulator" @test -no-window -no-snapshot -no-audio -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator" 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 180 adb wait-for-device || { tail -12 "$RUNNER_TEMP/emulator"; exit 1; }
+          timeout 90 adb wait-for-device || { tail -12 "$RUNNER_TEMP/emulator"; exit 1; }
           for i in {1..90}; do [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]] && break; sleep 2; done
           adb shell input keyevent 82
           adb install app/build/outputs/apk/developer/app-developer.apk
