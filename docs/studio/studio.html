@@ -1,116 +1,71 @@
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Potato Math · Studio prototype</title>
-<style>
-body{background:#dbe4f2;margin:0;display:grid;justify-items:center;font:14px system-ui;color:#35425a}
-svg{width:min(100%,400px);margin:12px auto}
-[data-action]{cursor:pointer}
-[data-action]:focus-visible{outline:3px solid #886aff}
-p{max-width:360px;text-align:center;margin:0 15px 14px}
-</style>
-<svg viewBox="-2 -2 364 686" aria-label="Studio"></svg>
-<p>Design preview · Sample inventory and artwork. Changes last until you refresh.</p>
-<script>
-const names=['Pip','Mochi','Kibo','Lumi','Byte','Freya'], colors=['#36db9a','#ff9cc2','#61c8ff','#ff86b4','#45d8ed','#bba0ff'], ink='#142440',mint='#75f5bd',white='#fff',muted='#536584'
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Studio · Gallery concept</title>
+<style>body{margin:0;background:#e4e6ee}svg{width:min(100%,410px);display:block;margin:auto}[data-id]{cursor:pointer}[data-id]:focus-visible{outline:2px solid blue}p{margin:14px auto;max-width:360px;font:14px/1.45 system-ui;color:#343745}</style>
+<svg viewBox="0 0 390 844"><defs><linearGradient id="hero" x2="1" y2="1"><stop stop-color="#252d47"/><stop offset=".55" stop-color="#11141c"/><stop offset="1" stop-color="#102331"/></linearGradient><radialGradient id="glow"><stop stop-color="#363c5a"/><stop offset="1" stop-color="#1f2438" stop-opacity="0"/></radialGradient></defs><g id="view"></g></svg>
+<p>Gallery concept · Switch categories, filter owned items or try gear on Rook. Store, purchases and app navigation are display only.</p>
+<script>const ink='#10131a', muted='#586172', white='#fff',blue='#2442c8'
 const g=(x,y,s,k=1)=>'<g transform="translate('+x+' '+y+') scale('+k+')">'+s+'</g>'
 const rect=(x,y,w,h,c,r=15,b='none',sw=2)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+c+'" stroke="'+b+'" stroke-width="'+sw+'"/>'
-const t=(x,y,str,size=14,c=ink,anchor='start',weight=700)=>'<text x="'+x+'" y="'+y+'" font-family="Arial, sans-serif" font-size="'+size+'" font-weight="'+weight+'" fill="'+c+'" text-anchor="'+anchor+'">'+str+'</text>'
+const t=(x,y,str,size=14,c=ink,anchor='start',weight=500)=>'<text x="'+x+'" y="'+y+'" font-family="Arial, sans-serif" font-size="'+size+'" font-weight="'+weight+'" fill="'+c+'" text-anchor="'+anchor+'">'+str+'</text>'
 const center=(x,y,str,size,c)=>t(x,y,str,size,c,'middle')
 const path=(d,c,b='none',w=2)=>'<path d="'+d+'" fill="'+c+'" stroke="'+b+'" stroke-width="'+w+'" stroke-linejoin="round" stroke-linecap="round"/>'
 const dot=(x,y,r,c)=>'<circle cx="'+x+'" cy="'+y+'" r="'+r+'" fill="'+c+'"/>'
 const star=(x,y,k,c)=>g(x,y,path('M0 -10 Q1 0 9 0 Q1 1 0 10 Q-1 1 -9 0 Q-1 -1 0 -10',c),k)
-const hats=[
-path('M0 0 Q-24 -19 -24 -5 Q-18 6 0 0 Q22 3 20 -14 Q4 -15 0 0',mint,ink,3),
-path('M-38 20 V11 A38 32 0 0 1 38 11 V20','none',ink,11)+path('M-38 20 V11 A38 32 0 0 1 38 11 V20','none','#9682ff',6)+[-44,30].map(x=>rect(x,11,14,27,'#8972ef',6,ink,3)).join(''),
-dot(0,-27,9,'#ffad96')+path('M-32 2 A32 24 0 0 1 32 2','#ff667b',ink,3)+rect(-36,-5,72,14,'#ff947f',6,ink,3),
-path('M-36 0 Q-15 -14 32 -6 L43 6 Q28 14 -36 7Z','#46bff8',ink,3)+path('M-24 2 H16','none',white,3),
-'<ellipse cy="-10" rx="36" ry="9" fill="none" stroke="#ffbe2e" stroke-width="6"/>'+star(25,-16,1,white),
-path('M-27 5 L-32 -22 L-14 -11 L0 -32 L14 -11 L32 -22 L27 5Z','#ffce45',ink,3)+rect(-28,0,56,9,'#ff9941',4,ink,2)+dot(0,-8,5,'#ff526b')]
-function pet(i,k,hat=0,coat=0,fx=0){
-const c=[colors[i],'#5acaff','#ffa374','#b99cff','#ffd150'][coat]
-let ears=[path('M-34 4 L-40 -37 Q-38 -44 -12 -21 H12 Q38 -44 40 -37 L34 4',c,ink,3),[-30,8].map(x=>rect(x,-48,22,48,c,11,ink,3)+rect(x+6,-40,10,30,'#ffdbeb',5)).join(''),path('M-36 0 L-40 -33 L0 -13 L40 -33 L36 0',c,ink,3),[-1,1].map(a=>g(a*37,0,dot(0,-14,10,c)+dot(a*7,0,10,c)+dot(0,14,10,c))).join(''),rect(-47,-5,94,22,c,6,ink,3),path('M-36 0 L-48 -33 L-18 -18 L0 -46 L18 -18 L48 -33 L36 0','#97ebff',ink,3)][i]
-return g(0,0,(fx?Array.from({length:8},(_,j)=>g(58*Math.cos(j*.785),48*Math.sin(j*.785),fx===2?dot(0,0,5,'#85dfff'):star(0,0,1,['',mint,'','#ffc747'][fx]))).join(''):'')+rect(-24,22,48,30,c,14,ink,3)+ears+rect(-39,-23,78,62,c,i===4?13:29,ink,3)+rect(-31,-7,62,39,i===4?ink:'#fff9ea',19)+[-1,1].map(a=>dot(a*15,8,6,i===4?mint:ink)+dot(a*15-1,6,2,white)+dot(a*23,18,3,'#ff9e9a')+rect(a*19-9,41,18,13,c,6,ink,3)).join('')+(i===2?path('M-6 14 H6 L0 22Z','#f29238'):path('M-5 16 Q0 23 5 16','none',i===4?mint:ink,3))+g(0,-22,hat?hats[hat]:i===0?hats[0]:''),k)}
-const slots=['Hats','Coats','Effects','Titles'],items=[['Classic Crest','Focus Pods','Cozy Beanie','Sky Visor','Solar Halo','Royal Crown'],['Original','Cloud Sky','Sunny Apricot','Soft Lilac','Gold'],['None','Sparkles','Bubbles','Starlight'],['Spark Rookie','Flash Solver','Square Savant','Arena Champ']]
-const themes=['Standard','Aurora Night','Prism Glass','Butterfly Dusk','Solstice Meadow','Starlight Cosmos']
-const palettes=[['#162844',mint],['#302562','#65ede2'],['#34588c','#afeaff'],['#502654','#ffb985'],['#145448','#ffdf69'],['#252558','#d7b0ff']]
-const click=(id,label,s)=>'<g data-action="'+id+'" role="button" tabindex="0" aria-label="'+label+'">'+s+'</g>'
-function screen(page,m=0,slot=0,look=[1,0,1,0],theme=0,owned=false,saved=false){
-const [dark,accent]=palettes[theme]
-let s=rect(0,0,360,682,'#f1f5fc',29,'#d5deec')+t(19,41,'Studio',27)+rect(244,17,98,32,white,16)+dot(263,33,10,'#ffb627')+star(263,33,.67,'#fff3a1')+t(280,38,'4,280',15)
-s+=rect(16,63,328,45,'#e0e7f3',15)+['Mascots','Wardrobe','Themes'].map((v,i)=>click('p'+i,v,rect(20+i*107,67,106,37,i===page?dark:'transparent',12)+center(73+i*107,91,v,14,i===page?white:muted))).join('')
-const stars=star(42,154,.8,accent)+star(306,203,1,accent)+star(276,147,.55,white)+star(74,234,.55,white)
-s+=rect(16,122,328,160,dark,23)+stars
-if(page===0){
-s+=g(96,200,pet(m,1.1,...look))+t(176,167,'BOND  •  LV 6',11,accent)+t(176,199,names[m],26,white)+t(176,221,['+10% Sprint XP','+15% Combo Coins','+20% Squares XP','+15% Quest Coins','+20% Arcade Coins','+25% All Rewards'][m],13,white)
-s+=click('p1','Open wardrobe',rect(174,235,138,32,accent,11)+center(243,256,'Customize  →',14))
-s+=t(18,320,'Collection',20)+[false,true].map((v,i)=>click('o'+i,v?'Owned':'All',rect(183+64*i,295,60+i*32,34,owned===v?dark:white,15)+center(213+80*i,317,v?'Owned 4':'All 6',13,owned===v?white:muted))).join('')
-}else if(page===1){
-s+=g(180,199,pet(m,1.21,...look))+center(180,269,names[m]+'  ·  '+items[3][look[3]],13,white)
-s+=slots.map((v,i)=>click('s'+i,v,rect(16+i*83,295,79,36,i===slot?dark:white,13)+center(55+i*83,318,v,13,i===slot?white:muted))).join('')
-}else{
-s+=t(37,158,'HOME PREVIEW',11,accent)+t(37,189,'Daily Challenge',18,white)+t(37,215,'7 day streak',14,white)+rect(37,231,109,33,accent,12)+center(91,253,'Play now',14)+g(267,198,pet(m,.96,...look))
-s+=t(18,320,'App themes',20)+t(342,319,themes[theme],13,muted,'end')
+const fur='#8b879e',mask='#393347',cream='#fff9f1',gold='#ffbf00'
+function raccoon(c=fur){
+return path('M-12 24 Q-34 24 -45 4 C-60 -17 -85 9 -53 28 Q-36 43 -11 36',mask)+path('M-66 8 Q-56 4 -45 10 L-41 17 Q-55 13 -63 19Z M-55 29 Q-44 18 -30 25 Q-42 26 -44 36Z',c)+rect(-26,35,23,10,mask,6)+rect(4,35,23,10,mask,6)+rect(-25,-2,50,41,c,18)+dot(0,22,12,'#e0dce8')+path('M-17 13 Q-17 28 -3 18 M17 13 Q17 28 3 18','none',mask,10)+path('M-30 -16 Q-42 -66 -15 -34 Q0 -38 15 -34 Q41 -66 30 -16 L40 -7 Q0 23 -40 -7Z',c)+path('M-40 -6 Q0 21 40 -6 L33 -17 L-33 -17Z',cream)+path('M-9 -35 H9 L0 -11Z','#5b546a')+[-1,1].map(d=>'<g transform="scale('+d+' 1)">'+path('M18 -31 Q33 -49 29 -26Z M4 -16 Q22 -33 40 -10 L15 0 L4 -3Z',mask)+dot(15,-12,9,cream)+dot(13,-11,5,'#271d34')+dot(12,-13,1.4,white)+path('M6 -15 L24 -19','none',mask,3)+path('M2 -17 Q1 -22 6 -22 L26 -24 Q32 -24 29 -17 L26 -7 Q25 -3 20 -3 H9 Q2 -3 2 -17Z','none',gold,3.5)+'</g>').join('')+path('M-3 -16H3','none',gold,3)+rect(-5,-6,10,6,'#251d33',4)+path('M-4 2Q1 6 7 0','none','#251d33',1.5)
 }
-const list=page===0?names.slice(0,owned?4:6):page===1?slot===1&&m!==0?["Original","Sky","Apricot","Lilac","Gold"]:items[slot]:themes
-const chosen=[m,look[slot],theme][page]
-s+=list.map((label,i)=>{
-const active=i===chosen,locked=page===0&&i>=4
-let a=rect(0,0,104,119,active?'#e0fff2':white,17,active?'#0b996c':'#dce4f1',active?2.5:1)
-if(page===0)a+=g(52,49,pet(i,.71))
-if(page===1)a+=g(52,49,[g(0,0,hats[i]||'',.81),pet(m,.65,0,i),pet(m,.64,0,0,i),star(0,0,2.5,['#ffbb31','#62d4d2','#7d8af8','#ef8fac'][i])][slot])
-if(page===2){
-const [bg,hi]=palettes[i]
-a+=rect(9,10,86,70,bg,10)+rect(17,19,32,5,white,2)+rect(17,29,21,3,hi,1)+rect(17,57,34,12,hi,5)+g(72,44,pet(m,.28))+star(50,37,.55,hi)
-}
-a+=center(52,99,label,label.length>12?11:13,ink)
-if(locked)a+=center(52,113,i===4?'3,500 coins':'Limited',10,muted)
-if(active)a+=dot(90,14,10,'#087d5b')+path('M86 14 l3 3 5 -6','none',white,2)
-return click('i'+i,label,g(16+i%3*112,345+Math.floor(i/3)*128,a))
-}).join('')
-let action=page!==2&&m>=4?(m===4?'Preview only  ·  3,500 coins':'Preview only  ·  Limited'):saved?'✓  Saved':['Use '+names[m],'Save look','Apply '+themes[theme]][page]
-return s+click('a0',action,rect(16,609,328,50,dark,16)+center(180,640,action,16,accent))+rect(130,670,100,4,'#c4cddd',2)
-}
+const header=t(18,26,'COMPANION &amp; COL…',12,muted)+t(18,60,'Studio',29,ink,'start',600)+rect(155,22,105,38,white,19)+dot(174,41,6,'#a16800')+center(174,45,'$',11,white)+t(185,46,'100',13)+path('M215 35V47','none','#d6dbe5',1)+path('M225 39L228 35H234L237 39L231 46Z','#0085cc')+t(242,46,'0',13)+dot(292,41,19,'#e7ebff')+path('M285 39L287 34H297L299 39L298 40V48H286V40Z',blue)+path('M289 35V39 M292 35V39 M295 35V39','none',white,1.4)+dot(348,41,19,white)+center(348,48,'⚙',20)+rect(18,88,354,334,'url(#hero)',31)+rect(38,118,71,28,'#1e2331',14,'#383d4a',1)+t(50,137,'Alex',15,white)+path('M86 137L94 129','none','#a5afbf',3)+rect(267,119,85,26,'#1e2331',13,'#525662',1)+center(309,136,'BOND LV 1',12,'#ffe04a')+dot(195,248,80,'url(#glow)')+center(195,349,'Rook · Spark Rookie',19,white)+center(195,370,'+10% Sprint XP  ·  1 Shield',14,'#7993ff')+center(195,399,'“Morning makeover, Alex! Make me look fast!”',14,'#a1aabc')+t(20,459,'Gallery',19,ink,'start',600)
+const freya=dot(0,0,53,'#0b2139')+path('M-45 24 Q-25 -42 44 -8 Q53 6 -41 34','none','#42c9c3',3)+rect(-25,-34,50,63,'#e5eeff',22)+path('M0 -1L-28 36Q0 41 28 36Z','#42bac6','#a4f3ff',1)+dot(0,-17,19,'#ffe8df')+path('M-21 -14Q0 -24 0 -31Q1 -24 21 -14Q19 -40 0 -40Q-18 -40 -21 -14',white)+[-9,9].map(x=>dot(x,-14,4,'#135681')+dot(x-1,-15,1.5,white)).join('')+path('M-4 -6Q0 -3 4 -6','none','#da586a',1.5)+path('M-14 -35L-17 -46L-7 -40L0 -52L7 -40L17 -46L14 -35Z','#71deff','#9486ff',1.5)+star(33,7,1.2,white)+star(-36,-8,.9,white)
+const promo=rect(18,539,354,206,'#113550',27,'#5395ac',1)+t(36,570,'✦  LIMITED · 30D LEFT',12,'#ccedff')+t(231,570,'+25% All Rewards',12,'#6cf0e1')+g(91,652,freya)+t(163,610,'Freya',21,white)+t(163,634,'Aurora Prism Weaver',14,'#76eaff')+t(163,660,'Includes Aurora Night UI',13,'#b9ddef')+rect(162,679,192,40,'#183653',20,'#52718a',1)+center(258,704,'Unlock · 6,000c',14,'#c5eaff')+center(91,727,'Tap to cast',12,'#79ccf5')
 
-let page=0,m=0,slot=0,look=[1,0,1,0],theme=0,owned=false,saved=false
-const app=document.querySelector('svg')
-const outfits=names.map(()=>[1,0,1,0])
-let current=0,applied=0
-function render(){app.innerHTML=screen(page,m,slot,look,theme,owned,saved)}
-function choose(id){
- const n=Number(id.slice(1))
- saved=false
- switch(id[0]){
- case 'p':
-   if(page===2)theme=applied
-   if(n===2){m=current;look=outfits[m].slice()}
-   page=n;break
- case 'o':owned=!!n;break
- case 's':slot=n;break
- case 'i':
-   if(page===0){m=n;look=outfits[n].slice()}
-   if(page===1)look[slot]=n
-   if(page===2)theme=n
-   break
- case 'a':
-   if(page===2)applied=theme
-   else if(m<4){current=m;outfits[m]=look.slice()}
-   else return
-   saved=true
- }
+const hit=(action,label,body)=>'<g role="button" aria-label="'+label+'" data-id="'+action+'" tabindex="0">'+body+'</g>'
+const dock=rect(18,765,354,62,'#151923',31)+rect(235,772,129,48,'#7792ff',24)+t(284,801,'Studio',15,ink,'start',600)+g(0,796,path('M44 8V-1L53 -9L62 -1V8H56V2H50V8Z M105 -9A9 9 0 1 0 105 9A9 9 0 1 0 105 -9 M101 4L104 -1L109 -4L106 1Z M151 -6H164Q167 -6 168 5Q168 10 162 4H153Q147 10 147 5Z M151 -1H155 M153 -3V1 M162 -1H163 M205 7V-1M210 7V-8M215 7V-4','none','#acb4c4',2)+path('M255 -5L263 9L274 3L266 -11Z M252 0L258 11 M251 6L253 11',ink,ink,1.7)+dot(264,-5,1.7,'#7792ff'))
+const tabs=['Mascots','Gear','Themes','Boosts']
+const slots=['Hats','Coats','Effects','Titles']
+const gear=[['Classic Crest','Focus Pods','Cozy Beanie','Sky Speed Visor'],['Original','Cloud Sky','Sunny Apricot','Soft Lilac'],['Clean Minimal','Soft Sparkles','Floating Bubbles','Starlight Orbit'],['Spark Rookie','Flash Solver','Square Savant','Arena Champion']]
+function phone(p,slot=0,owned=false,preview=false){
+const trying=p===1&&preview&&!owned
+const extra=!trying?'':[path('M-38 -12V-21C-38 -58 38 -58 38 -21V-12','none','#827aff',6)+rect(-42,-21,10,24,blue,5)+rect(32,-21,10,24,blue,5),'',star(54,-17,1,gold)+star(-52,-33,.85,white)+star(45,23,.7,white),''][slot]
+let s=rect(0,0,390,844,'#f1f2f6',0)+header+g(195,251,raccoon(trying&&slot===1?"#38bdf8":fur)+extra)
+s+=hit('owned','Show owned items',rect(267,437,105,30,owned?ink:white,16)+center(319,457,owned?'✓ Owned':'Owned only',13,owned?white:ink))
+s+=tabs.map((v,i)=>hit('p'+i,v,rect([18,119,195,289][i],480,[93,68,86,83][i],36,p===i?ink:white,19)+center([64,153,238,330][i],503,v,14,p===i?white:ink))).join('')
+function row(y,name,caption,icon,action){
+return rect(18,y,354,82,white,24)+icon+t(109,y+33,name,16,ink,'start',600)+t(109,y+55,caption,12,muted)+rect(273,y+24,86,34,'#e9edff',18)+center(316,y+46,action,12,blue)
+}
+const rook=y=>g(72,y+41,raccoon(),.55)
+if(p===0){
+if(!owned)s+=promo
+else s+=row(539,'Rook','+10% Sprint XP',rook(539),'Equipped')+t(20,654,'1 mascot owned',14,muted)
+}
+if(p===1){
+s+=slots.map((v,i)=>hit('s'+i,v,rect(18+89*i,529,85,34,i===slot?'#dce3ff':'#f1f2f6',17)+center(60+89*i,551,v,14,i===slot?blue:muted))).join('')
+s+=row(577,gear[slot][0],'Rook  ·  Equipped',rook(577),'Active')
+if(!owned)s+=hit("preview","Try on",row(670,gear[slot][1],slot===1?'Rook exclusive':'All mascots',rect(32,679,65,64,'#edf0ff',18)+g(64,711,[path('M-19 8V-3A19 19 0 0 1 19 -3V8','none',blue,4)+rect(-22,-2,10,18,'#7080ff',5)+rect(12,-2,10,18,'#7080ff',5),dot(0,0,19,'#38bdf8'),star(0,1,2,blue)+star(13,-12,.7,blue),center(0,6,'Aa',20,blue)][slot]),trying?'Undo':'Try on'))
+}
+if(p===2){
+s+=t(20,551,'Full-app themes',16,ink,'start',600)
+s+=row(568,'Standard UI','Settings palette',rect(32,582,62,54,'#edf0f7',10)+rect(37,591,52,34,'url(#hero)',7)+g(64,608,raccoon(),.29),'Active')
+if(!owned)s+=row(662,'Aurora Night','Gift with Freya',g(65,703,freya,.58),'Freya')
+}
+if(p===3)s+=row(539,'Streak Freeze','Protect your streak',center(65,589,'❄',30,blue),'1 shield')+row(633,'Mastery Star','Prestige · +60 Bond XP',star(65,674,2,'#e6ac21'),'Boost')
+return (trying&&slot===3?s.replace("Rook · Spark Rookie","Rook · Flash Solver"):s)+dock
+}
+let page=0,slot=0,owned=false,preview=false
+const root=document.querySelector('#view')
+function render(){root.innerHTML=phone(page,slot,owned,preview)}
+function select(id){
+ if(id==='owned')owned=!owned
+ if(id.startsWith('p')&&id!=='preview')page=Number(id[1])
+ if(id.startsWith('s'))slot=Number(id[1])
+ preview=id==='preview'&&!preview
  render()
 }
 function activate(e){
- const el=e.target.closest('[data-action]')
- if(!el)return
- const id=el.dataset.action
- choose(id)
- if(e.type==='keydown')app.querySelector('[data-action="'+id+'"]')?.focus()
+ const id=e.target.closest('[data-id]')?.dataset.id
+ if(!id)return
+ select(id)
+ if(e.type==='keydown')root.querySelector('[data-id="'+id+'"]')?.focus()
 }
-app.onclick=activate
-app.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();activate(e)}}
-render()
-
-</script>
-</html>
+root.onclick=activate
+root.onkeydown=e=>{if(['Enter',' '].includes(e.key)){e.preventDefault();activate(e)}}
+render()</script></html>
