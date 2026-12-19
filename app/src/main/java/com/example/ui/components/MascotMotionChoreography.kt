@@ -73,7 +73,7 @@ internal suspend fun playMascotSignatureTrick(
     rig.burstProgress.snapTo(0f)
 
     when (mascotId) {
-        // 1. Pip (Spark Fox): electric dashes & agile flips
+        // 1. Rook (Spark Raccoon): electric dashes & agile flips
         "mascot_pip" -> when (trickIndex % 4) {
             0 -> {
                 // Volt Zig-Zag Dash: crouch -> fast electric dash left-right -> snap back
@@ -159,7 +159,7 @@ internal suspend fun playMascotSignatureTrick(
                 }
             }
             else -> {
-                // Playful Fox Pounce Pop
+                // Playful Raccoon Pounce Pop
                 onMoodChange(PipMood.CHEER)
                 coroutineScope {
                     launch { rig.scaleXAnim.animateTo(1.22f, tween(150, easing = FastOutSlowInEasing)) }

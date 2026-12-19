@@ -124,14 +124,15 @@ object GameCatalog {
 
     val mascots: List<MascotDefinition> = listOf(
         MascotDefinition(
+            // Keep the original ID for saved profiles, coat ownership, and cloud sync.
             id = "mascot_pip",
-            name = "Pip",
-            speciesLabel = "Spark Fox",
-            personality = "Hyper speed-freak who treats every second like a sprint",
+            name = "Rook",
+            speciesLabel = "Spark Raccoon",
+            personality = "Quick-thinking raccoon with a plan for every sprint",
             perkLabel = "+10% Sprint XP",
             costCoins = 0,
-            defaultColorHex = 0xFF2ED48F,
-            accentHex = 0xFF18B86A
+            defaultColorHex = 0xFF8B879E,
+            accentHex = 0xFFFFBF08
         ),
         MascotDefinition(
             id = "mascot_mochi",
@@ -391,13 +392,13 @@ object GameCatalog {
         RewardItem(WUKONG_THEME_HUAGUOSHAN_ID, "Flower-Fruit Peak UI", "Wukong Exclusive · Sunlit celadon-jade mist, Water Curtain Cave waterfall shimmer & drifting immortal peach blossoms", RewardCategory.THEME, 0, 0xFF0F766E, "wukong_huaguoshan", exclusiveMascotId = WUKONG_MASCOT_ID, costGems = 180),
 
         // Per-Mascot Coats (no universal coats; each mascot owns its own wardrobe)
-        RewardItem("color_default", "Signature Coat", "Original studio look for this buddy", RewardCategory.COLOR, 0, 0xFF2ED48F, "default"),
+        RewardItem("color_default", "Signature Coat", "Original studio look for this buddy", RewardCategory.COLOR, 0, 0xFF8B879E, "default"),
 
-        // Pip's Coats (Standard · Affordable Coin progression)
-        RewardItem("color_pip_sky", "Cloud Sky", "Pip Exclusive · Cool cerulean breeze studio finish", RewardCategory.COLOR, 150, 0xFF38BDF8, "pip_sky", exclusiveMascotId = "mascot_pip"),
-        RewardItem("color_pip_peach", "Sunny Apricot", "Pip Exclusive · Warm coral-peach citrus glaze", RewardCategory.COLOR, 250, 0xFFFB923C, "pip_peach", exclusiveMascotId = "mascot_pip"),
-        RewardItem("color_pip_lilac", "Soft Lilac", "Pip Exclusive · Dreamy pastel lavender coat", RewardCategory.COLOR, 380, 0xFFA78BFA, "pip_lilac", exclusiveMascotId = "mascot_pip"),
-        RewardItem("color_pip_gold", "Champion Gold", "Pip Exclusive · Honey-gold speedster finish", RewardCategory.COLOR, 550, 0xFFFBBF24, "pip_gold", exclusiveMascotId = "mascot_pip"),
+        // Rook's Coats (Standard · Affordable Coin progression)
+        RewardItem("color_pip_sky", "Cloud Sky", "Rook Exclusive · Cool cerulean breeze studio finish", RewardCategory.COLOR, 150, 0xFF38BDF8, "pip_sky", exclusiveMascotId = "mascot_pip"),
+        RewardItem("color_pip_peach", "Sunny Apricot", "Rook Exclusive · Warm coral-peach citrus glaze", RewardCategory.COLOR, 250, 0xFFFB923C, "pip_peach", exclusiveMascotId = "mascot_pip"),
+        RewardItem("color_pip_lilac", "Soft Lilac", "Rook Exclusive · Dreamy pastel lavender coat", RewardCategory.COLOR, 380, 0xFFA78BFA, "pip_lilac", exclusiveMascotId = "mascot_pip"),
+        RewardItem("color_pip_gold", "Champion Gold", "Rook Exclusive · Honey-gold speedster finish", RewardCategory.COLOR, 550, 0xFFFBBF24, "pip_gold", exclusiveMascotId = "mascot_pip"),
 
         // Mochi's Coats
         RewardItem("color_mochi_matcha", "Matcha Cream", "Mochi Exclusive · Soft Uji matcha & whipped cream coat", RewardCategory.COLOR, 150, 0xFF86EFAC, "mochi_matcha", exclusiveMascotId = "mascot_mochi"),

@@ -1177,17 +1177,20 @@ class NumSparkRepositoryTest {
         repo.ensureInitialized()
         dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 5000))
 
-        val pip = GameCatalog.getMascotById("mascot_pip")
+        val rook = GameCatalog.getMascotById("mascot_pip")
+        assertEquals("Rook", rook.name)
+        assertEquals("Spark Raccoon", rook.speciesLabel)
+        assertEquals(rook.id, dao.currentProfile().equippedMascotId)
         val mochi = GameCatalog.getMascotById("mascot_mochi")
-        val pipGold = GameCatalog.rewards.first { it.id == "color_pip_gold" }
+        val rookGold = GameCatalog.rewards.first { it.id == "color_pip_gold" }
         val mochiBerry = GameCatalog.rewards.first { it.id == "color_mochi_berry" }
 
-        // Equip Pip's Champion Gold coat
-        assertTrue(repo.purchaseOrEquipReward(pipGold, alreadyUnlocked = false))
+        // Equip Rook's Champion Gold coat
+        assertTrue(repo.purchaseOrEquipReward(rookGold, alreadyUnlocked = false))
         assertEquals("mascot_pip", dao.currentProfile().equippedMascotId)
         assertEquals("color_pip_gold", dao.currentProfile().equippedColorId)
 
-        // Unlock & switch to Mochi -> Mochi starts with Signature Coat (not Pip's coat!)
+        // Unlock & switch to Mochi -> Mochi starts with Signature Coat (not Rook's coat!)
         assertTrue(repo.buyOrEquipMascot(mochi, alreadyUnlocked = false))
         assertEquals("mascot_mochi", dao.currentProfile().equippedMascotId)
         assertEquals("color_default", dao.currentProfile().equippedColorId)
@@ -1196,8 +1199,8 @@ class NumSparkRepositoryTest {
         assertTrue(repo.purchaseOrEquipReward(mochiBerry, alreadyUnlocked = false))
         assertEquals("color_mochi_berry", dao.currentProfile().equippedColorId)
 
-        // Switch back to Pip -> automatically restores Pip's Champion Gold coat
-        assertTrue(repo.buyOrEquipMascot(pip, alreadyUnlocked = true))
+        // Switch back to Rook -> automatically restores Rook's Champion Gold coat
+        assertTrue(repo.buyOrEquipMascot(rook, alreadyUnlocked = true))
         assertEquals("mascot_pip", dao.currentProfile().equippedMascotId)
         assertEquals("color_pip_gold", dao.currentProfile().equippedColorId)
 

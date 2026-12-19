@@ -217,7 +217,7 @@ fun UnlockCelebrationOverlay(
 
                 if (current.isMascot) {
                     when (current.mascotId) {
-                        "mascot_pip" -> drawPipVoltDashReveal(cx, cy, accent, brightAccent, wave, loopAngle, pulse)
+                        "mascot_pip" -> drawRookVoltDashReveal(cx, cy, accent, brightAccent, wave, loopAngle, pulse)
                         "mascot_mochi" -> drawMochiSakuraBloomReveal(cx, cy, accent, brightAccent, wave, loopAngle, pulse)
                         "mascot_kibo" -> drawKiboBlueprintReveal(cx, cy, accent, brightAccent, wave, loopAngle, pulse)
                         "mascot_bloop" -> drawByteCrtMatrixReveal(cx, cy, accent, brightAccent, wave, loopAngle, pulse)
@@ -417,8 +417,8 @@ private fun DrawScope.drawStudioShowcaseReveal(
     }
 }
 
-/** 1. Pip: Volt Dash Ignition — kinetic speed streaks + lightning flashes */
-private fun DrawScope.drawPipVoltDashReveal(
+/** 1. Rook: Volt Dash Ignition — kinetic speed streaks + lightning flashes */
+private fun DrawScope.drawRookVoltDashReveal(
     cx: Float,
     cy: Float,
     accent: Color,
