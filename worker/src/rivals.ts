@@ -1,3 +1,4 @@
+import { flag, rivalProfile, safetyPath, type Safety } from "./playerSafety";
 import type { DocData, FirestoreRestClient, FirestoreTx } from "./firestoreRest";
 import { ApiError, getGoogleAccessToken, parseServiceAccount } from "./googleAuth";
 import type { Env } from "./index";
@@ -70,7 +71,7 @@ type Link = {lastEnd?:number; id:string; from:number; accepted:boolean; notice:s
   prefs:{alias:string; muted:boolean; blocked:boolean}[]};
 const defaults = () => ({alias:"", muted:false, blocked:false});
 const actions = new Set(["state","alerts","add","withdraw","decline","accept","unfriend",
-  "block","unblock","mute","alias","invite","join","ready","cancel","leave","answer","history"]);
+  "block","report","unblock","mute","alias","invite","join","ready","cancel","leave","answer","history"]);
 const mascot = (value:unknown) => typeof value==="string" && Object.hasOwn(MASCOT_COSTS,value) ? value : "mascot_pip";
 
 // New companions stay private until explicitly released for friends.
@@ -185,7 +186,7 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
   const docs=await tx.getAll(...choices.flatMap(c=>c.paths.slice(0,3)));
   const rows=choices.map((c,n)=>({...c,link:docs[3*n].data(),invite:docs[3*n+1].data(),game:docs[3*n+2].data()}));
   const now=Date.now();
-  const direct=["add","withdraw","decline","accept","unfriend","block","unblock","mute","alias","invite","history"].includes(String(data.action));
+  const direct=["add","withdraw","decline","accept","unfriend","block","report","unblock","mute","alias","invite","history"].includes(String(data.action));
   const selected=direct ? rows.find(c=>ids.get(c.target)===data.code) :
     rows.find(c=>Number(c.invite?.expires)>now || Number(c.game?.end)>now) ??
     rows.find(c=>c.game || c.invite) ??
@@ -308,11 +309,17 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         if (action==="accept") {link.accepted=true; link.id=crypto.randomUUID();}
         else { clear(); notice(action==="withdraw"?"Request cancelled.":"Request declined."); }
         break;
-      case "unfriend": case "block": case "unblock":
+      case "report": case "unfriend": case "block": case "unblock":
         requireLink();
         if (busy()) invalid("Close your invitation or finish the duel first.");
         if (action==="unblock" ? !mine.blocked : !active || link.from<0 || (action==="unfriend" && !link.accepted)) invalid();
-        clear(); link.prefs[side].blocked=action==="block";
+        if (action==="report") {
+          const path=safetyPath(target);
+          const state=structuredClone((await tx.get(path)).data() ?? {}) as Safety;
+          flag(state,"rivals",link.accepted ? friendName(peer.data()) : "Friend request");
+          tx.set(path,state);
+        }
+        clear(); link.prefs[side].blocked=action==="block" || action==="report";
         break;
       case "alias": case "mute":
         requireLink();
@@ -370,7 +377,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
 
     const finished=game && game.end<=now ? game : undefined;
     const showHistory=action==="history";
-    const purge=action==="unfriend" || action==="block";
+    const purge=action==="report" || action==="unfriend" || action==="block";
     let recent:Match[]=[];
     if (available && (finished || showHistory || (!game && link.lastEnd && link.lastEnd>now-120000))) {
       const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
@@ -400,7 +407,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     registrations.forEach((doc,n)=>{
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
-    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,peer.data()) : [];
+    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? await rivalProfile(tx,target,peer.data()) : undefined) : [];
     const extra=[...ids.keys()].find(id=>!members.includes(id));
     if (extra) {
       const otherMembers=[uid,extra].sort();
@@ -408,7 +415,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       if (edge && (edge.from>=0 || edge.prefs[otherMembers.indexOf(uid)].blocked)) {
         const [user,session,profile]=await tx.getAll("users/"+extra,"device_sessions/"+extra,"rivals_players/"+extra);
         if (user.exists && !user.data()?.deletingAccount && session.data()?.generation)
-          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,user.data()));
+          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,edge.accepted ? await rivalProfile(tx,extra,user.data()) : undefined));
       }
     }
     // Reveal only busy status to accepted friends, never the third identity.

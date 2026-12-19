@@ -1,3 +1,4 @@
+import { leagueSafety } from "./playerSafety";
 import { ApiError } from "./googleAuth";
 import { serverUtcWeekNumber, type IncomingCurrencyEvent } from "./catalog";
 import { SERVER_TIMESTAMP, type DocData, type FirestoreRestClient, type FirestoreTx } from "./firestoreRest";
@@ -260,7 +261,7 @@ export async function eraseLeague(tx:FirestoreTx,uid:string) {
 
 export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData,opts:Options) {
   const action=data.action;
-  if(!["read","join","leave","rename"].includes(String(action)) || typeof action!=="string") fail("Invalid action.");
+  if(!["read","join","leave","rename","report","block","unblock"].includes(String(action)) || typeof action!=="string") fail("Invalid action.");
   const chosen=action==="join" || action==="rename" ? nickname(data.name) : "";
   const now=Date.now(), week=serverUtcWeekNumber(now);
   const prior=member((await db.getDoc(profile(uid))).data());
@@ -270,6 +271,8 @@ export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData
     const m=member(p.data()),user=u.data();
     if(!user || user.deletingAccount || !s.exists) fail("Sync your account before joining.");
     if(m.group && m.week!==week) fail("Weekly results are being calculated. Try again in two minutes.");
+    if (["report","block","unblock"].includes(action) &&
+        (!m.joined || !m.group || data.ticket!==m.ticket)) fail("Refresh your membership first.");
     if(action==="leave" && m.joined) {
       if(data.ticket!==m.ticket) fail("Refresh your membership first.");
       const path=groupPath(m.group),g=m.group?(await tx.get(path)).data() as Group|undefined:undefined;
@@ -304,10 +307,11 @@ export async function leagueBoard(db:FirestoreRestClient,uid:string,data:DocData
     if(moved || action==="rename" || Number(p.data()?.pending)>0 || changed)
       tx.set(groupPath(m.group),g);
     const today=Math.floor(now/day);
+    const visible=await leagueSafety(tx,g.rows,uid,action,data.name);
     return {joined:true,practiceCap,sprintCap,practiceToday:m.daily?.[today]??(today===m.day?m.earned:0),
       sprintToday:row.sprintDay===today?row.sprintXp:0,ticket:m.ticket,nickname:m.name,choices,highest:m.highest,
       streak:m.history[0]?.week===week-1?m.streak:0,history:m.history,
-      ...view(g,uid,opts,now)};
+      ...view({...g,rows:visible},uid,opts,now)};
   });
 }
 

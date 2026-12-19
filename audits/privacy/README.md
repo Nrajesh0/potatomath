@@ -1,6 +1,6 @@
 # Potato Math privacy and Play review
 
-18 December 2026 · candidate 1.1.29 (40) · com.byrj.potato
+19 December 2026 · candidate 1.1.29 (40) · com.byrj.potato
 
 This is a source review and draft declaration. Check every version still distributed under the Play package, including active testing tracks. The developer APK has its own package. No player records, live deletion, payments or Play Console submissions were used. The owner confirmed ages 13–17 and adults. The actual Data safety answers, country list, signed dependency manifest and store listing remain unverified.
 
@@ -16,10 +16,10 @@ Each row below proposes **collected**, **not ephemeral** unless marked for verif
 | Email address | Optional | Firebase Auth email or Google login. Account management and security. |
 | User IDs | Optional | Firebase UID, friend code, Play account hash. Account management, functionality, fraud prevention and security. |
 | Financial info → Purchase history | Optional | Product, quantity, receipt, purchase token, order and refund state. Functionality and fraud prevention. Play handles payment details. |
-| Contacts | Optional | Friend graph, requests and block state. Functionality. No address book permission required for an in-app graph. |
+| Contacts | Optional | Friend graph, requests, random block references and moderation state. Functionality. No address book permission required for an in-app graph. |
 | App activity → Other actions | Optional | Backups, mistakes, scores, gameplay answers, timing, XP and rewards. Functionality and fraud prevention. |
 | App interactions | Review required status | Synced activity, feature requests and operational signals. Functionality and analytics. Check whether guest operational requests record interactions and which signals reach the server. |
-| Other user-generated content | Review | Check free-form shared text beyond names. Avoid double counting a name. Verify actual enabled modes. |
+| Other user-generated content | Review | Include user reports and submitted names for safety and abuse prevention. Check free-form shared text beyond names. Avoid double counting a name. Verify actual enabled modes. |
 | Crash logs | Optional | Opt-in Crashlytics crash traces. Analytics. |
 | Diagnostics | Review required status | Opt-in Crashlytics freezes, performance and handled errors, plus automatic Worker latency and failure telemetry. Analytics. Use required if any covered diagnostics cannot be declined. |
 | Device or other IDs | Required | Firebase Installations and Remote Config even for online guests. Also FCM, installation lock and opted-in Crashlytics. Functionality, account management, security and analytics. |
@@ -48,7 +48,7 @@ Use isolated synthetic data. Record actual outcomes, app version, date and teste
 
 - Match ages 13–15, 16–17 and 18+ to the actual product, countries and store artwork. Do not assume a global age of consent of 13. Review local child definitions and applicable Families obligations before distribution. No age assurance or adult control flow was verified.
 - Declare information exchange in the content rating questionnaire. Rivals is restricted by the server roster. Accepted friends can see a first name and presence. RivalLobby allows mute and block. League permits user-chosen names with format and reserved-name checks. Those checks alone do not moderate abuse.
-- Before enabling these features broadly, verify terms acceptance, a safety reminder, reporting a player and their displayed content, blocking, response handling and moderation. No complete reporting path was established in this review. Where required for child users, verify adult management and adult action before personal exchange. Keep affected modes restricted until resolved.
+- Before enabling these features broadly, verify terms acceptance, a safety reminder, reporting a player and their displayed content, blocking, response handling and moderation. See the [moderation runbook](moderation.md) for the new reporting path. Verify end-to-end handling with test accounts. Where required for child users, verify adult management and adult action before personal exchange. Keep affected modes restricted until resolved.
 - Test Play purchase authentication, approval with a supervised account, exact localized prices, cancellation, duplicate, pending, refund and recovery. Confirm no misleading urgency or confusing real-money versus virtual-currency offers. Family Link is an external control.
 - Confirm the parent contact and deletion path works without installing the app. Use no real minors or real payments for tests.
 
