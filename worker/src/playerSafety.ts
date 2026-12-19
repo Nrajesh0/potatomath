@@ -19,8 +19,7 @@ export function flag(state:Safety, mode:"league"|"rivals", label:string) {
   state.pending = true;
 }
 
-export async function rivalProfile(tx:FirestoreTx, uid:string, profile?:Record<string,unknown>) {
-  const state = (await tx.get(safetyPath(uid))).data();
+export function rivalProfile(state?:Record<string,unknown>, profile?:Record<string,unknown>) {
   return state?.hideNames === true ? {...profile, displayName:"Player"} : profile;
 }
 

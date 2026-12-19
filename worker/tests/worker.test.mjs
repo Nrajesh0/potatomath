@@ -1778,10 +1778,12 @@ test("Rivals live frames keep access checks, skip lobby reads and settle on the 
   now+=5100;
   paths.clear();
   const full=await call(alice);
-  assert.equal(paths.size,11);
+  assert.ok(paths.has("users/"+bob+"/player_safety/state"));
+  assert.equal(paths.size,12);
   paths.clear();
   const frame=await call(alice,"state",hint);
   assert.equal(paths.size,6);
+  assert.ok(!paths.has("users/"+bob+"/player_safety/state"));
   for (const uid of [alice,bob]) for(const collection of ["users","device_sessions"])
     assert.ok(paths.has(collection+"/"+uid));
   assert.equal(frame.liveOnly,true);
@@ -2859,4 +2861,13 @@ test("Rivals reports require a current link, save only the public name, and bloc
   assert.equal(db.docs.get(path).rivals.label,"Mira");
   assert.equal(db.docs.get(path).pending,true);
   assert.equal(JSON.stringify(result).includes("Mira"),false);
+});
+
+test("Incoming reports block requests without recording a private profile",async()=>{
+  const {db,call}=privateRoom();
+  db.docs.set("users/"+alice,{displayName:"Private Person"});
+  const req=await call(alice,"add",{code:"654321"});
+  const reply=await call(bob,"report",{code:"123456",linkId:req.friends[0].linkId});
+  assert.equal(reply.friends[0].status,"blocked");
+  assert.equal(db.docs.get("users/"+alice+"/player_safety/state").rivals.label,"Friend request");
 });

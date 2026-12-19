@@ -238,9 +238,9 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         return {result:{enabled:true,liveOnly:true,...liveRound(current,side,at)} as DocData,push:null};
       }
     }
-    const [account,peer,session,remote,l,i,m,p0,p1,d0,d1]=await tx.getAll(
+    const [account,peer,session,remote,l,i,m,p0,p1,d0,d1,peerSafety]=await tx.getAll(
       "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
-      links,invites,matches,...players,...devices);
+      links,invites,matches,...players,...devices,safetyPath(target));
     const generation=session.data()?.generation;
     if (!generation || !account.exists || account.data()?.deletingAccount) return disabled;
     const available=peer.exists && !peer.data()?.deletingAccount && !!remote.data()?.generation;
@@ -315,7 +315,7 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
         if (action==="unblock" ? !mine.blocked : !active || link.from<0 || (action==="unfriend" && !link.accepted)) invalid();
         if (action==="report") {
           const path=safetyPath(target);
-          const state=structuredClone((await tx.get(path)).data() ?? {}) as Safety;
+          const state=structuredClone(peerSafety.data() ?? {}) as Safety;
           flag(state,"rivals",link.accepted ? friendName(peer.data()) : "Friend request");
           tx.set(path,state);
         }
@@ -407,15 +407,15 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
     registrations.forEach((doc,n)=>{
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
-    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? await rivalProfile(tx,target,peer.data()) : undefined) : [];
+    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
     const extra=[...ids.keys()].find(id=>!members.includes(id));
     if (extra) {
       const otherMembers=[uid,extra].sort();
       const edge=(await tx.get(pairPaths(await sha256Hex(otherMembers.join(":")))[0])).data() as Link|undefined;
       if (edge && (edge.from>=0 || edge.prefs[otherMembers.indexOf(uid)].blocked)) {
-        const [user,session,profile]=await tx.getAll("users/"+extra,"device_sessions/"+extra,"rivals_players/"+extra);
+        const [user,session,profile,safety]=await tx.getAll("users/"+extra,"device_sessions/"+extra,"rivals_players/"+extra,safetyPath(extra));
         if (user.exists && !user.data()?.deletingAccount && session.data()?.generation)
-          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,edge.accepted ? await rivalProfile(tx,extra,user.data()) : undefined));
+          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,edge.accepted ? rivalProfile(safety.data(),user.data()) : undefined));
       }
     }
     // Reveal only busy status to accepted friends, never the third identity.
