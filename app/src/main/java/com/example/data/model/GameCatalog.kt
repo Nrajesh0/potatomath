@@ -17,7 +17,10 @@ object GameCatalog {
 
     val unreleasedCompanionsEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
 
-    fun isPreviewMascot(id: String): Boolean =
+    fun isDeveloperGear(id: String): Boolean = id.substringBefore('_') in
+        setOf("hat", "theme", "fx", "color", "title") && id.substringAfter('_').startsWith("dev_")
+
+    fun isPreviewMascot(id: String): Boolean = id.startsWith("mascot_dev_") ||
         id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID
 
     fun isMascotEnabled(id: String): Boolean =
@@ -615,6 +618,7 @@ object GameCatalog {
         firstSeenEpochDay: Long,
         todayEpochDay: Long
     ): Boolean {
+        if (mascot.id.startsWith("mascot_dev_")) return BuildConfig.DEVELOPER_FEATURES && isOwned
         if (mascot.id == AURELIA_MASCOT_ID) {
             if (!isAureliaEventActive) return false
             if (isOwned) return true
@@ -638,6 +642,7 @@ object GameCatalog {
         firstSeenEpochDay: Long,
         todayEpochDay: Long
     ): Boolean {
+        if (isDeveloperGear(item.id)) return BuildConfig.DEVELOPER_FEATURES && item.id in unlockedRewardIds
         val requiredMascotId = item.exclusiveMascotId ?: return true
         if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
         if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
