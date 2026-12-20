@@ -22,8 +22,7 @@ object GameCatalog {
         id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID
 
     fun isMascotEnabled(id: String): Boolean =
-        if (id == AURELIA_MASCOT_ID) aureliaPreviewEnabled
-        else unreleasedCompanionsEnabled || !isPreviewMascot(id)
+        unreleasedCompanionsEnabled || !isPreviewMascot(id)
 
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
@@ -41,8 +40,6 @@ object GameCatalog {
     // Feature toggles for Limited #2 (Aurelia) and Limited #3 (Ella)
     // Aurelia runs Dec 15 at 8:00 AM through Jan 15 (3 launch pop-ups max, hidden once owned).
     const val SHOW_AURELIA_EVENT = false
-    // Distributed developer APKs also enable developer features. Allow only explicit debug previews.
-    val aureliaPreviewEnabled: Boolean get() = BuildConfig.DEBUG && unreleasedCompanionsEnabled
     const val AURELIA_ENFORCE_SCHEDULE_DATES = true
     const val AURELIA_EVENT_START_MONTH = 12
     const val AURELIA_EVENT_START_DAY = 15
@@ -78,7 +75,7 @@ object GameCatalog {
     var overrideCalendarForTesting: Triple<Int, Int, Int>? = null
 
     val isAureliaEventActive: Boolean
-        get() = aureliaPreviewEnabled && (SHOW_AURELIA_EVENT || aureliaUnhiddenByCode)
+        get() = unreleasedCompanionsEnabled && (SHOW_AURELIA_EVENT || aureliaUnhiddenByCode)
 
     val isCinderellaEventActive: Boolean
         get() = unreleasedCompanionsEnabled && (SHOW_CINDERELLA_EVENT || cinderellaUnhiddenByCode)

@@ -856,7 +856,7 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `aurelia stays hidden during the scheduled window unless explicitly previewed in debug`() {
+    fun `aurelia stays hidden during the scheduled window until redeemed in a developer build`() {
         GameCatalog.resetHiddenEventOverridesForTesting()
         try {
             assertFalse(GameCatalog.SHOW_AURELIA_EVENT)
@@ -868,7 +868,14 @@ class MathQuestionGeneratorTest {
             assertFalse(GameCatalog.isMascotVisibleInShop(hidden, false, 0L, 1L))
             assertFalse(GameCatalog.isMascotVisibleInShop(hidden, true, 0L, 1L))
             GameCatalog.aureliaUnhiddenByCode = true
-            assertTrue(GameCatalog.isAureliaEventActive)
+            val developerPackage = BuildConfig.APPLICATION_ID == "com.byrj.potato.dev"
+            assertEquals(developerPackage, GameCatalog.isMascotEnabled(hidden.id))
+            assertEquals(developerPackage, GameCatalog.isAureliaEventActive)
+            if (!developerPackage) {
+                assertFalse(GameCatalog.isMascotVisibleInShop(hidden, true, 0L, 1L))
+                assertFalse(GameCatalog.isAureliaBannerOpenNow())
+                return
+            }
             assertTrue(GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
             assertEquals(8, GameCatalog.AURELIA_EVENT_START_HOUR)
             assertEquals(3, GameCatalog.AURELIA_PROMO_MAX_POPUPS)
