@@ -1010,7 +1010,8 @@ export function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent
           mascotId === "mascot_freya" ||
           mascotId === "mascot_cinderella" ||
           mascotId === "mascot_wukong" ||
-          mascotId === "mascot_akari"
+          mascotId === "mascot_akari" ||
+          mascotId === "mascot_rio"
         ) {
           coins = Math.round(coins * 1.25);
         }

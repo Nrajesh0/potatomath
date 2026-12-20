@@ -200,7 +200,9 @@ fun AtmosphericScreenCanvas(
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> Color(0xFF9333EA)
         AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> Color(0xFFDC2626)
         AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> Color(0xFF14B8A6)
+        AppThemeAtmosphere.RIO_NIGHT -> Color(0xFF18CEFF)
         AppThemeAtmosphere.AKARI_NIGHT -> Color(0xFFFF7549)
+        AppThemeAtmosphere.RIO_DAWN -> Color(0xFFFF9653)
         AppThemeAtmosphere.AKARI_DAWN -> Color(0xFFFF8EAE)
         AppThemeAtmosphere.NONE -> auraColor
     }
@@ -213,6 +215,7 @@ fun AtmosphericScreenCanvas(
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> 0.11f
         AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> 0.18f
         AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> 0.14f
+        AppThemeAtmosphere.RIO_NIGHT, AppThemeAtmosphere.RIO_DAWN -> 0.16f
         AppThemeAtmosphere.AKARI_NIGHT, AppThemeAtmosphere.AKARI_DAWN -> 0.16f
         AppThemeAtmosphere.NONE -> if (palette.isDark) 0.14f else 0.08f
     }
@@ -281,6 +284,10 @@ fun ThemeAtmosphereBackdrop(
     phaseState: State<Float> = LocalThemeStoryPhase.current
 ) {
     if (atmosphere == AppThemeAtmosphere.NONE) return
+    if (atmosphere == AppThemeAtmosphere.RIO_NIGHT || atmosphere == AppThemeAtmosphere.RIO_DAWN) {
+        RioBackdrop(atmosphere == AppThemeAtmosphere.RIO_NIGHT, modifier.fillMaxSize(), phaseState)
+        return
+    }
 
     Box(
         modifier = modifier
@@ -546,6 +553,7 @@ fun ThemeAtmosphereBackdrop(
                     val flicker = 0.88f + 0.12f * sin(angle * 4f)
 
                     when (atmosphere) {
+                        AppThemeAtmosphere.RIO_NIGHT, AppThemeAtmosphere.RIO_DAWN -> Unit // Dedicated cached backdrop above
                         AppThemeAtmosphere.AKARI_NIGHT -> drawFestival(phase, night = true)
                         AppThemeAtmosphere.AKARI_DAWN -> drawFestival(phase, night = false)
                         AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> {

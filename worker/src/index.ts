@@ -933,7 +933,19 @@ export async function handleSyncCloudWallet(
       "color_akari_plum",
       "theme_akari_night",
       "theme_akari_dawn",
-      "title_akari_keeper"]);
+      "title_akari_keeper",
+      "mascot_rio",
+      "secret_unhide_limited_6",
+      "hat_rio_bolt",
+      "hat_rio_crown",
+      "fx_rio_comets",
+      "fx_rio_equalizer",
+      "color_rio_mint",
+      "color_rio_grape",
+      "color_rio_coral",
+      "theme_rio_night",
+      "theme_rio_dawn",
+      "title_rio_rider"]);
     if (tester && Array.isArray(data.testerRewardIds) && profile?.syncVersion != null && data.backupVersion === profile.syncVersion) {
       for (const id of data.testerRewardIds.slice(0,300)) {
         if (typeof id === "string" && (testMarkers.has(id) || Object.hasOwn(MASCOT_COSTS,id) ||

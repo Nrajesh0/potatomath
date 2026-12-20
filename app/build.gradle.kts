@@ -15,8 +15,8 @@ android {
     buildConfigField("boolean", "DEVELOPER_FEATURES", "false")
     minSdk = 24
     targetSdk = 36
-    versionCode = 48
-    versionName = "1.1.37"
+    versionCode = 49
+    versionName = "1.1.38"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -65,6 +65,7 @@ android {
       signingConfig = signingConfigs.getByName("debugConfig")
     }
   }
+  listOf("debug", "developer").forEach { sourceSets.getByName(it).kotlin.directories += "src/preview/java" }
   sourceSets.getByName("developer").res.srcDir("src/debug/res")
   listOf("release", "developer").forEach {
     sourceSets.getByName(it).kotlin.directories += "src/monitored/java"

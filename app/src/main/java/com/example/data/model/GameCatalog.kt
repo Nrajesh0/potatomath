@@ -18,7 +18,7 @@ object GameCatalog {
     val unreleasedCompanionsEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
 
     fun isPreviewMascot(id: String): Boolean =
-        id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID
+        id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID || id == RIO_MASCOT_ID
 
     fun isMascotEnabled(id: String): Boolean =
         unreleasedCompanionsEnabled || !isPreviewMascot(id)
@@ -26,6 +26,14 @@ object GameCatalog {
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
     const val AURELIA_MASCOT_ID = "mascot_aurelia"
+    const val RIO_MASCOT_ID = "mascot_rio"
+    const val LIMITED_6_PROMO_CODE = "GETLIMITED6"
+    const val UNHIDE_LIMITED_6_MARKER = "secret_unhide_limited_6"
+    const val RIO_NIGHT = "theme_rio_night"
+    const val RIO_DAWN = "theme_rio_dawn"
+    @Volatile internal var rioUnhiddenByCode = false
+    val isRioEventActive get() = unreleasedCompanionsEnabled && rioUnhiddenByCode
+
     const val AKARI_MASCOT_ID = "mascot_akari"
     const val LIMITED_5_PROMO_CODE = "GETLIMITED5"
     const val UNHIDE_LIMITED_5_MARKER = "secret_unhide_limited_5"
@@ -85,6 +93,7 @@ object GameCatalog {
     fun resetHiddenEventOverridesForTesting() {
         aureliaUnhiddenByCode = false
         cinderellaUnhiddenByCode = false
+        rioUnhiddenByCode = false
         akariUnhiddenByCode = false
         wukongUnhiddenByCode = false
         overrideCalendarForTesting = null
@@ -108,6 +117,7 @@ object GameCatalog {
         FROST_QUEEN_MASCOT_ID -> frostThemeIds
         AURELIA_MASCOT_ID -> aureliaThemeIds
         CINDERELLA_MASCOT_ID -> cinderellaThemeIds
+        RIO_MASCOT_ID -> listOf(RIO_NIGHT, RIO_DAWN)
         AKARI_MASCOT_ID -> listOf(AKARI_NIGHT, AKARI_DAWN)
         WUKONG_MASCOT_ID -> wukongThemeIds
         else -> emptyList()
@@ -128,7 +138,7 @@ object GameCatalog {
         AURELIA_THEME_SUNDROP_BLOOM_ID,
         WUKONG_THEME_HEAVEN_HAVOC_ID,
         WUKONG_THEME_HUAGUOSHAN_ID
-    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) else emptyList()
+    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) else emptyList()
 
     val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
 
@@ -239,6 +249,18 @@ object GameCatalog {
             limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         )
     ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        MascotDefinition(
+            id = RIO_MASCOT_ID,
+            name = "Rio",
+            speciesLabel = "Neon skater",
+            personality = "Rio paints the rooftops on eight wheels. Cap always gets the last splash.",
+            perkLabel = "+25% Session XP & Coins",
+            costCoins = 0,
+            defaultColorHex = 0xFF2549CE,
+            accentHex = 0xFF13E7FC,
+            isLimitedTime = true,
+            limitedTagline = "Neon Overpass · Rooftop Rider"
+        ),
         MascotDefinition(
             id = AKARI_MASCOT_ID,
             name = "Akari",
@@ -479,6 +501,16 @@ object GameCatalog {
         RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)
     ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        RewardItem("hat_rio_bolt", "Voltage Wings", "Rio Exclusive · Twin lightning fins on the headphones", RewardCategory.HAT, 0, 0xFFFFAB32, "rio_bolt", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("hat_rio_crown", "Signal Crown", "Rio Exclusive · A floating crown of neon tubing", RewardCategory.HAT, 0, 0xFF56EEFC, "rio_crown", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("fx_rio_comets", "Comet Wheels", "Rio Exclusive · Hot sparks spin off the skates", RewardCategory.FX, 0, 0xFFFF852A, "rio_comets", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("fx_rio_equalizer", "Bassline", "Rio Exclusive · Twin meters bounce to the beat", RewardCategory.FX, 0, 0xFF23E6F4, "rio_equalizer", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("color_rio_mint", "Mint Circuit", "Rio Exclusive · Sea glass and deep teal", RewardCategory.COLOR, 0, 0xFF00B59C, "rio_mint", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("color_rio_grape", "Ultraviolet", "Rio Exclusive · Violet with orchid highlights", RewardCategory.COLOR, 0, 0xFF914CE9, "rio_grape", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("color_rio_coral", "Heatwave", "Rio Exclusive · Coral with a cherry shadow", RewardCategory.COLOR, 0, 0xFFF44960, "rio_coral", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("theme_rio_night", "Neon Overpass UI", "Rio Exclusive · Twin trails over a midnight skyline", RewardCategory.THEME, 0, 0xFF27DDED, "rio_night", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("theme_rio_dawn", "Sunrise Boardwalk UI", "Rio Exclusive · Apricot sun over a lagoon skate park", RewardCategory.THEME, 0, 0xFF007881, "rio_dawn", exclusiveMascotId = RIO_MASCOT_ID),
+        RewardItem("title_rio_rider", "Rooftop Rider", "Rio Exclusive · Land a trick above the city", RewardCategory.TITLE, 0, 0xFFFF923E, "rio_rider", exclusiveMascotId = RIO_MASCOT_ID),
         RewardItem("hat_akari_moon", "Crescent Comb", "Akari Exclusive · A hammered gold moon framed by tiny stars", RewardCategory.HAT, 0, 0xFFFFCC61, "akari_moon", exclusiveMascotId = AKARI_MASCOT_ID),
         RewardItem("hat_akari_sakura", "Sakura Kanzashi", "Akari Exclusive · A spray of cherry blossoms with dancing pearl drops", RewardCategory.HAT, 0, 0xFFFF87AC, "akari_sakura", exclusiveMascotId = AKARI_MASCOT_ID),
         RewardItem("fx_akari_fireflies", "Wish Lights", "Akari Exclusive · Golden fireflies trace the path home", RewardCategory.FX, 0, 0xFFFFB54D, "akari_fireflies", exclusiveMascotId = AKARI_MASCOT_ID),
@@ -621,6 +653,7 @@ object GameCatalog {
             return isAureliaBannerOpenNow()
         }
         if (!isCinderellaEventActive && mascot.id == CINDERELLA_MASCOT_ID) return false
+        if (mascot.id == RIO_MASCOT_ID) return isRioEventActive && isOwned
         if (mascot.id == AKARI_MASCOT_ID) return isAkariEventActive && isOwned
         if (!isWukongEventActive && mascot.id == WUKONG_MASCOT_ID) return false
         if (!mascot.isLimitedTime) return true
@@ -641,6 +674,8 @@ object GameCatalog {
         val requiredMascotId = item.exclusiveMascotId ?: return true
         if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
         if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
+        if (requiredMascotId == RIO_MASCOT_ID) return isRioEventActive &&
+            UNHIDE_LIMITED_6_MARKER in unlockedRewardIds && RIO_MASCOT_ID in unlockedRewardIds && item.id in unlockedRewardIds
         if (requiredMascotId == AKARI_MASCOT_ID) return isAkariEventActive &&
             UNHIDE_LIMITED_5_MARKER in unlockedRewardIds && AKARI_MASCOT_ID in unlockedRewardIds && item.id in unlockedRewardIds
         if (!isWukongEventActive && requiredMascotId == WUKONG_MASCOT_ID) return false

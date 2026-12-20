@@ -1254,9 +1254,21 @@ test("tester rewards require approval and never become Play ownership", async ()
   const db = memoryFirestore({"users/alice": {syncVersion:4, unlockedRewardIds:["mascot_pip"]}});
   const preview = ["mascot_akari", "secret_unhide_limited_5", "theme_akari_night", "theme_akari_dawn",
     "color_akari_jade", "color_akari_plum", "color_akari_indigo", "fx_akari_fireflies", "fx_akari_lanterns",
-    "hat_akari_sakura", "hat_akari_moon", "title_akari_keeper"];
+    "hat_akari_sakura", "hat_akari_moon", "title_akari_keeper",
+      "mascot_rio",
+      "secret_unhide_limited_6",
+      "hat_rio_bolt",
+      "hat_rio_crown",
+      "fx_rio_comets",
+      "fx_rio_equalizer",
+      "color_rio_mint",
+      "color_rio_grape",
+      "color_rio_coral",
+      "theme_rio_night",
+      "theme_rio_dawn",
+      "title_rio_rider"];
   for (const sourceId of preview) {
-    const sourceType = sourceId === "mascot_akari" ? "MASCOT_PURCHASE" : "REWARD_PURCHASE";
+    const sourceType = sourceId.startsWith("mascot_") ? "MASCOT_PURCHASE" : "REWARD_PURCHASE";
     assert.equal(catalog.evaluateIncomingEvent({direction:"SPEND", sourceType, sourceId, metadata:{}}).valid, false);
   }
   const request = {events:[],backupVersion:4,testerRewardIds:["mascot_frost_queen","dev_grant_freya",...preview,"unexpected"]};
@@ -2924,6 +2936,12 @@ test("public promo uses server amounts, settles debt, preserves holds and surviv
   assert.equal(wallet.heldCoins, 7);
   assert.equal(db.docs.get("users/bob").earnedCoins, undefined);
   assert.equal([...db.docs.values()].filter(d => d.sourceType === "PUBLIC_PROMO").length, 1);
+});
+
+test("Rio stays private even if configured as a public code", async () => {
+  const { db, redeem, offer } = promoFixture();
+  db.docs.set("redeem_codes/GETLIMITED6", offer);
+  assert.equal((await redeem("GETLIMITED6")).status, "invalid");
 });
 
 test("developer codes stay invalid even if accidentally configured, and guesses are limited", async () => {

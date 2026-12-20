@@ -712,8 +712,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                     SoundEffectEngine.preloadMascotClips(result.mascot.id)
                     if (result.alreadyOwned) {
                         SoundEffectEngine.playMascotJoy(variant = 0, mascotId = result.mascot.id)
-                        _toastMessage.value = if (result.mascot.id == GameCatalog.AKARI_MASCOT_ID)
-                            "Akari’s full kit is already in Studio."
+                        _toastMessage.value = if (result.mascot.id == GameCatalog.AKARI_MASCOT_ID || result.mascot.id == GameCatalog.RIO_MASCOT_ID)
+                            "${result.mascot.name}’s full kit is already in Studio."
                         else "${result.mascot.name} & all exclusive gear equipped!"
                     } else {
                         val isFreya = result.mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
@@ -723,6 +723,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         val note = when (result.mascot.id) {
                             GameCatalog.AURELIA_MASCOT_ID -> "Unlocked via GETLIMITED2 · All Aurelia Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
                             GameCatalog.CINDERELLA_MASCOT_ID -> "Unlocked via GETLIMITED3 · All Ella Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
+                            GameCatalog.RIO_MASCOT_ID -> "Neon Overpass · All ten Rio items unlocked"
                             GameCatalog.AKARI_MASCOT_ID -> "Lantern Festival · All ten Akari items unlocked"
                             GameCatalog.WUKONG_MASCOT_ID -> "Unlocked via GETLIMITED4 · All Wukong Crowns, Effects, Armor, Title & UI Themes Unhidden in Studio!"
                             else -> "Unlocked via GETFREYA · Includes All Freya Hats, Effects, Coats, Title & UI Themes!"

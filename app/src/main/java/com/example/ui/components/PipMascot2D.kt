@@ -146,6 +146,10 @@ fun MascotAvatar2D(
         FreyaAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
+    if (mascotId == GameCatalog.RIO_MASCOT_ID && GameCatalog.isRioEventActive) {
+        RioAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
+        return
+    }
     if (mascotId == GameCatalog.AKARI_MASCOT_ID && GameCatalog.isAkariEventActive) {
         AkariAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
