@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.unit.IntSize
@@ -837,7 +838,7 @@ private const val PETAL_PATH = "M-16 7Q-12 -12 9 -11L16 -15Q16 3 -2 5L-5 2Z"
 
 // Record vector commands once per draw cache. Keep the halo, handle, pulsing light,
 // body and swinging tassel in their original paint order. No offscreen bitmap.
-internal fun CacheDrawScope.festivalBackdrop(night: Boolean, phase: () -> Float): androidx.compose.ui.draw.DrawResult {
+internal fun CacheDrawScope.festivalBackdrop(night: Boolean, phase: () -> Float): DrawResult {
     if (!night) {
         val petal = path(PETAL_PATH)
         val tint = Brush.verticalGradient(listOf(cream, pink), -15f, 4f)
@@ -845,6 +846,7 @@ internal fun CacheDrawScope.festivalBackdrop(night: Boolean, phase: () -> Float)
             festivalParticles(phase(), false) { drawPath(petal, tint) }
         }
     }
+    // Record in local coordinates with enough padding for negative artwork bounds.
     val handle = obtainGraphicsLayer()
     handle.record(size = IntSize(522, 522)) {
         translate(261f, 171f) {
@@ -860,13 +862,20 @@ internal fun CacheDrawScope.festivalBackdrop(night: Boolean, phase: () -> Float)
     val glow = Brush.radialGradient(listOf(gold, gold.copy(alpha = 0f)), center, 111f)
     return onDrawBehind {
         val frame = phase()
+        // A screenshot or software window cannot replay Android RenderNodes.
+        val hardware = drawContext.canvas.nativeCanvas.isHardwareAccelerated
         val pulse = sin(3.14159f * (frame * 14))
         festivalParticles(frame, true) {
-            translate(-261f, -171f) { drawLayer(handle) }
+            if (hardware) {
+                translate(-261f, -171f) { drawLayer(handle) }
+            } else {
+                light(0, 90, 260f, coral.copy(alpha = 0.45f))
+                lanternHandle()
+            }
             drawCircle(glow, 111f, center, alpha = 0.38f + 0.12f * pulse)
-            translate(-70f, 25f) { drawLayer(body) }
+            if (hardware) translate(-70f, 25f) { drawLayer(body) } else lanternBody()
             rotate(-15 * pulse, Offset(0f, 150f)) {
-                translate(-20f, 150f) { drawLayer(tassel) }
+                if (hardware) translate(-20f, 150f) { drawLayer(tassel) } else lanternTassel()
             }
         }
     }

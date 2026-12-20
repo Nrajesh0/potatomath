@@ -32,7 +32,26 @@ import org.robolectric.annotation.GraphicsMode
 class ThemeBackdropTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun festivalLayersMatchDirectPaintingAcrossFramesAndThemeChanges() {
+    @Test fun everyBackdropRespondsToPhaseAfterSwitchingThemes() {
+        lateinit var host: View
+        val theme = mutableStateOf(AppThemeAtmosphere.NONE)
+        val phase = mutableFloatStateOf(0f)
+        ui.setContent {
+            host = LocalView.current
+            Box(Modifier.size(180.dp, 320.dp).background(Color.Black)) {
+                ThemeAtmosphereBackdrop(theme.value, phaseState = phase)
+            }
+        }
+        for (atmosphere in AppThemeAtmosphere.entries) {
+            if (atmosphere == AppThemeAtmosphere.NONE) continue
+            ui.runOnIdle { theme.value = atmosphere }
+            val first = frame(host, phase, 0.14f)
+            val second = frame(host, phase, 0.63f)
+            assertTrue("Static backdrop: $atmosphere", !first.contentEquals(second))
+        }
+    }
+
+    @Test fun festivalOnSoftwareCanvasMatchesDirectPaintingAcrossFramesAndThemeChanges() {
         lateinit var host: View
         val night = mutableStateOf(true)
         val direct = mutableStateOf(false)
@@ -50,25 +69,14 @@ class ThemeBackdropTest {
                 }
             }
         }
-        fun frame(t: Float): IntArray {
-            ui.runOnIdle { phase.floatValue = t }
-            return ui.runOnIdle {
-                val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
-                host.draw(Canvas(bitmap))
-                val pixels = IntArray(host.width * host.height)
-                bitmap.getPixels(pixels, 0, host.width, 0, 0, host.width, host.height)
-                bitmap.recycle()
-                pixels
-            }
-        }
         val times = listOf(0.14f, 0.63f)
         for (dark in listOf(true, false)) {
             ui.runOnIdle { night.value = dark; direct.value = false }
-            val cached = times.map { frame(it) }
+            val cached = times.map { frame(host, phase, it) }
             assertTrue("Phase must advance the artwork", !cached[0].contentEquals(cached[1]))
             ui.runOnIdle { direct.value = true }
             times.forEachIndexed { index, t ->
-                val reference = frame(t)
+                val reference = frame(host, phase, t)
                 var intensity = 0L
                 var difference = 0L
                 for (i in reference.indices) {
@@ -82,6 +90,18 @@ class ThemeBackdropTest {
                 assertTrue("night=$dark phase=$t RGB error=$difference / $intensity",
                     intensity > 0 && difference < intensity * 0.02)
             }
+        }
+    }
+
+    private fun frame(host: View, phase: androidx.compose.runtime.MutableFloatState, t: Float): IntArray {
+        ui.runOnIdle { phase.floatValue = t }
+        return ui.runOnIdle {
+            val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
+            host.draw(Canvas(bitmap))
+            val pixels = IntArray(host.width * host.height)
+            bitmap.getPixels(pixels, 0, host.width, 0, 0, host.width, host.height)
+            bitmap.recycle()
+            pixels
         }
     }
 }
