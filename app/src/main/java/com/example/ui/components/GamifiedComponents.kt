@@ -78,6 +78,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
@@ -264,18 +266,10 @@ private val SUN_BLOSSOM_COLORS = listOf(
     Color(0xFFFBBF24),
     Color(0xFFA855F7)
 )
-private val backdropAuroraScratchPath = Path()
-private val backdropPrismScratchPath = Path()
-private val backdropCindyRibbonScratchPath = Path()
-private val backdropStaircaseScratchPath = Path()
 private val cardFiligreeScratchPath = Path()
 
-/**
- * Subtle, battery-friendly full-screen ambient animation expressing the equipped
- * mascot UI atmosphere (Freya's northern lights & glacier crystals, Cinderella's midnight ball
- * & palace staircase crystal slipper quest, or Aurelia's lanterns & blossoms).
- * Reads [phaseState] strictly in the draw phase and caches Brushes/Paths via [drawWithCache]
- * so per-frame recompositions and GC allocations stay at zero.
+/** Keep the moving background in its own display list, separate from screen content.
+ * Only the selected theme prepares brushes and paths. Read the clock during drawing.
  */
 @Composable
 fun ThemeAtmosphereBackdrop(
@@ -292,862 +286,947 @@ fun ThemeAtmosphereBackdrop(
     Box(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer()
             .drawWithCache {
-                val w = size.width
-                val h = size.height
-                val twoPi = (2.0 * PI).toFloat()
-
-                // Borealis night backdrop brushes
-                val borealisTopLeftCenter = Offset(w * 0.16f, h * 0.14f)
-                val borealisTopLeftRadius = (w * 0.72f).coerceAtLeast(1f)
-                val borealisTopLeftBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF5EEAD4).copy(alpha = 0.11f), Color.Transparent),
-                    center = borealisTopLeftCenter,
-                    radius = borealisTopLeftRadius
-                )
-                val borealisBotRightCenter = Offset(w * 0.84f, h * 0.84f)
-                val borealisBotRightRadius = (w * 0.68f).coerceAtLeast(1f)
-                val borealisBotRightBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFA78BFA).copy(alpha = 0.10f), Color.Transparent),
-                    center = borealisBotRightCenter,
-                    radius = borealisBotRightRadius
-                )
-                val borealisAuroraBrush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFF5EEAD4).copy(alpha = 0.10f),
-                        Color(0xFF38BDF8).copy(alpha = 0.13f),
-                        Color(0xFFA78BFA).copy(alpha = 0.09f),
-                        Color.Transparent
-                    )
-                )
-                val borealisAuroraStroke = Stroke(width = h * 0.11f, cap = StrokeCap.Round)
-
-                // Frost glass depth lenses and glacier brushes
-                val lightGlassLensRadiusA = (w * 0.76f).coerceAtLeast(1f)
-                val lightGlassLensBrushA = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFFFFF).copy(alpha = 0.82f),
-                        Color(0xFFBAE6FD).copy(alpha = 0.26f),
-                        Color.Transparent
-                    ),
-                    center = Offset.Zero,
-                    radius = lightGlassLensRadiusA
-                )
-                val lightGlassLensRadiusB = (w * 0.68f).coerceAtLeast(1f)
-                val lightGlassLensBrushB = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFF5EEAD4).copy(alpha = 0.22f),
-                        Color(0xFF38BDF8).copy(alpha = 0.18f),
-                        Color.Transparent
-                    ),
-                    center = Offset.Zero,
-                    radius = lightGlassLensRadiusB
-                )
-                val lightGlassLensRadiusC = (w * 0.56f).coerceAtLeast(1f)
-                val lightGlassLensBrushC = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFA78BFA).copy(alpha = 0.14f),
-                        Color(0xFF7DD3FC).copy(alpha = 0.12f),
-                        Color.Transparent
-                    ),
-                    center = Offset.Zero,
-                    radius = lightGlassLensRadiusC
-                )
-                val glacierFrostRibbonBrush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFF38BDF8).copy(alpha = 0.09f),
-                        Color(0xFF5EEAD4).copy(alpha = 0.11f),
-                        Color(0xFF7DD3FC).copy(alpha = 0.09f),
-                        Color.Transparent
-                    )
-                )
-                val glacierFrostRibbonStroke = Stroke(width = h * 0.095f, cap = StrokeCap.Round)
-
-                // Midnight ball backdrop brushes
-                val cindyBallBotLeftCenter = Offset(w * 0.18f, h * 0.85f)
-                val cindyBallBotLeftRadius = (w * 0.76f).coerceAtLeast(1f)
-                val cindyBallBotLeftBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF2563EB).copy(alpha = 0.22f), Color.Transparent),
-                    center = cindyBallBotLeftCenter,
-                    radius = cindyBallBotLeftRadius
-                )
-                val cindyChandelierLeftCenter = Offset(w * 0.14f, h * 0.05f)
-                val cindyChandelierLeftRadius = (w * 0.60f).coerceAtLeast(1f)
-                val cindyChandelierLeftBrush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFDE68A).copy(alpha = 0.20f),
-                        Color(0xFFFBBF24).copy(alpha = 0.08f),
-                        Color.Transparent
-                    ),
-                    center = cindyChandelierLeftCenter,
-                    radius = cindyChandelierLeftRadius
-                )
-                val cindyChandelierRightCenter = Offset(w * 0.86f, h * 0.08f)
-                val cindyChandelierRightRadius = (w * 0.66f).coerceAtLeast(1f)
-                val cindyChandelierRightBrush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFDE68A).copy(alpha = 0.22f),
-                        Color(0xFF60A5FA).copy(alpha = 0.08f),
-                        Color.Transparent
-                    ),
-                    center = cindyChandelierRightCenter,
-                    radius = cindyChandelierRightRadius
-                )
-                val cindyChandelierBeamBrush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color(0xFFFDE68A).copy(alpha = 0.09f),
-                        Color(0xFF60A5FA).copy(alpha = 0.03f),
-                        Color.Transparent
-                    ),
-                    startY = 0f,
-                    endY = h * 0.48f
-                )
-                val cindyFairyRibbonBrush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFFFDE68A).copy(alpha = 0.16f),
-                        Color(0xFF93C5FD).copy(alpha = 0.16f),
-                        Color(0xFFFDE68A).copy(alpha = 0.12f),
-                        Color.Transparent
-                    )
-                )
-                val cindyFairyRibbonStroke = Stroke(width = h * 0.068f, cap = StrokeCap.Round)
-                val cindyGlassRibbonBrush = Brush.linearGradient(
-                    colors = listOf(
-                        Color(0xFF3B82F6).copy(alpha = 0.12f),
-                        Color(0xFFF59E0B).copy(alpha = 0.14f),
-                        Color(0xFF60A5FA).copy(alpha = 0.15f),
-                        Color.Transparent
-                    ),
-                    start = Offset(w * 0.85f, h * 0.12f),
-                    end = Offset(w * 0.15f, h * 0.76f)
-                )
-                val cindyGlassRibbonStroke = Stroke(width = h * 0.042f, cap = StrokeCap.Round)
-                val cindyGlassGoldBrush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFDE68A).copy(alpha = 0.26f),
-                        Color(0xFF93C5FD).copy(alpha = 0.18f),
-                        Color.Transparent
-                    ),
-                    center = Offset.Zero,
-                    radius = lightGlassLensRadiusC
-                )
-                val cindySlipperSpotCenter = Offset(w * 0.78f, h * 0.70f)
-                val cindySlipperSpotRadius = (w * 0.30f).coerceAtLeast(1f)
-                val cindySlipperSpotBrush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFDE68A).copy(alpha = 0.32f),
-                        Color(0xFF60A5FA).copy(alpha = 0.20f),
-                        Color.Transparent
-                    ),
-                    center = cindySlipperSpotCenter,
-                    radius = cindySlipperSpotRadius
-                )
-                val cindySlipperBeamBrush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFF3B82F6).copy(alpha = 0.08f),
-                        Color(0xFFFDE68A).copy(alpha = 0.16f)
-                    ),
-                    startY = h * 0.36f,
-                    endY = h * 0.73f
-                )
-                val cindyCoachWidth = (w * 0.26f).coerceAtLeast(52f)
-
-                val lanternBotLeftCenter = Offset(w * 0.16f, h * 0.86f)
-                val lanternBotLeftRadius = (w * 0.72f).coerceAtLeast(1f)
-                val lanternBotLeftBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFA855F7).copy(alpha = 0.13f), Color.Transparent),
-                    center = lanternBotLeftCenter,
-                    radius = lanternBotLeftRadius
-                )
-
-                val sundropTopLeftCenter = Offset(w * 0.20f, h * 0.10f)
-                val sundropTopLeftRadius = (w * 0.76f).coerceAtLeast(1f)
-                val sundropTopLeftBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFBBF24).copy(alpha = 0.14f), Color.Transparent),
-                    center = sundropTopLeftCenter,
-                    radius = sundropTopLeftRadius
-                )
-                val sundropBotRightCenter = Offset(w * 0.84f, h * 0.84f)
-                val sundropBotRightRadius = (w * 0.70f).coerceAtLeast(1f)
-                val sundropBotRightBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFC084FC).copy(alpha = 0.10f), Color.Transparent),
-                    center = sundropBotRightCenter,
-                    radius = sundropBotRightRadius
-                )
-
-                // Sun Wukong — Havoc in Heaven (imperial crimson & molten gold) + Flower-Fruit Peak (celadon waterfall & peach mist)
-                val wukongHeavenTopCenter = Offset(w * 0.18f, h * 0.10f)
-                val wukongHeavenTopRadius = (w * 0.78f).coerceAtLeast(1f)
-                val wukongHeavenTopBrush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFDC2626).copy(alpha = 0.18f),
-                        Color(0xFFF59E0B).copy(alpha = 0.08f),
-                        Color.Transparent
-                    ),
-                    center = wukongHeavenTopCenter,
-                    radius = wukongHeavenTopRadius
-                )
-                val wukongHeavenBotCenter = Offset(w * 0.84f, h * 0.86f)
-                val wukongHeavenBotRadius = (w * 0.72f).coerceAtLeast(1f)
-                val wukongHeavenBotBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFF59E0B).copy(alpha = 0.14f), Color.Transparent),
-                    center = wukongHeavenBotCenter,
-                    radius = wukongHeavenBotRadius
-                )
-                val wukongHeavenRibbonBrush = Brush.horizontalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFFDC2626).copy(alpha = 0.12f),
-                        Color(0xFFF59E0B).copy(alpha = 0.14f),
-                        Color(0xFFEF4444).copy(alpha = 0.10f),
-                        Color.Transparent
-                    )
-                )
-                val wukongHeavenRibbonStroke = Stroke(width = h * 0.075f, cap = StrokeCap.Round)
-
-                val wukongPeakTopCenter = Offset(w * 0.22f, h * 0.09f)
-                val wukongPeakTopRadius = (w * 0.76f).coerceAtLeast(1f)
-                val wukongPeakTopBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFFFDE68A).copy(alpha = 0.22f), Color.Transparent),
-                    center = wukongPeakTopCenter,
-                    radius = wukongPeakTopRadius
-                )
-                val wukongPeakBotCenter = Offset(w * 0.82f, h * 0.84f)
-                val wukongPeakBotRadius = (w * 0.72f).coerceAtLeast(1f)
-                val wukongPeakBotBrush = Brush.radialGradient(
-                    colors = listOf(Color(0xFF14B8A6).copy(alpha = 0.14f), Color.Transparent),
-                    center = wukongPeakBotCenter,
-                    radius = wukongPeakBotRadius
-                )
-                val wukongWaterfallBrush = Brush.verticalGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color(0xFF14B8A6).copy(alpha = 0.10f),
-                        Color(0xFF99F6E4).copy(alpha = 0.13f),
-                        Color.Transparent
-                    ),
-                    startY = h * 0.04f,
-                    endY = h * 0.62f
-                )
-
-                val stroke11 = 1.1.dp.toPx()
-                val stroke14 = 1.4.dp.toPx()
-                val stroke16 = 1.6.dp.toPx()
-                val drift14 = 14.dp.toPx()
-                val drift16 = 16.dp.toPx()
-                val crestCenterHigh = Offset(w * 0.86f, h * 0.12f)
-                val crestCenterBloom = Offset(w * 0.86f, h * 0.11f)
-                val flakeRadii6 = FloatArray(6) { i -> (8f + (i % 3) * 3f).dp.toPx() }
-                val starRadii6 = FloatArray(6) { i -> (4.5f + (i % 2) * 2.5f).dp.toPx() }
-                val lanternUnits6 = FloatArray(6) { i -> (10f + (i % 3) * 3.5f).dp.toPx() }
-                val blossomRadii7 = FloatArray(7) { i -> (7.5f + (i % 3) * 2f).dp.toPx() }
-                val sunMoteRadii7 = FloatArray(7) { i -> (6f + (i % 2) * 2f).dp.toPx() }
-
-                onDrawBehind {
-                    val phase = phaseState.value
-                    val angle = phase * twoPi
-                    val flicker = 0.88f + 0.12f * sin(angle * 4f)
-
-                    when (atmosphere) {
-                        AppThemeAtmosphere.RIO_NIGHT, AppThemeAtmosphere.RIO_DAWN -> Unit // Dedicated cached backdrop above
-                        AppThemeAtmosphere.AKARI_NIGHT -> drawFestival(phase, night = true)
-                        AppThemeAtmosphere.AKARI_DAWN -> drawFestival(phase, night = false)
-                        AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> {
-                            drawLunarSky(phase, night = true)
-                            drawCircle(
-                                brush = borealisTopLeftBrush,
-                                radius = borealisTopLeftRadius,
-                                center = borealisTopLeftCenter,
-                                alpha = flicker
-                            )
-                            drawCircle(
-                                brush = borealisBotRightBrush,
-                                radius = borealisBotRightRadius,
-                                center = borealisBotRightCenter
-                            )
-
-                            val auroraSway = sin(angle) * w * 0.08f
-                            backdropAuroraScratchPath.rewind()
-                            backdropAuroraScratchPath.moveTo(-w * 0.05f, h * 0.22f)
-                            backdropAuroraScratchPath.cubicTo(
-                                w * 0.28f + auroraSway, h * 0.08f,
-                                w * 0.72f - auroraSway, h * 0.26f,
-                                w * 1.05f, h * 0.14f
-                            )
-                            drawPath(
-                                path = backdropAuroraScratchPath,
-                                brush = borealisAuroraBrush,
-                                style = borealisAuroraStroke
-                            )
-
-                            drawAuroraPrismMandala(
-                                center = crestCenterHigh,
-                                radius = w * 0.21f,
-                                rotationDeg = phase * 360f * 0.25f,
-                                primaryColor = Color(0xFFBAE6FD).copy(alpha = 0.085f),
-                                accentColor = Color(0xFFC4B5FD).copy(alpha = 0.075f),
-                                strokeWidth = stroke14
-                            )
-
-                            for (i in 0 until 6) {
-                                val p = (phase + i * 0.167f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val sx = w * BACKDROP_ANCHORS_6[i] + sin(angle + i * 1.5f) * (w * 0.036f)
-                                val sy = h * (0.06f + p * 0.90f)
-                                drawFacetedPrism(
-                                    center = Offset(sx, sy),
-                                    radius = flakeRadii6[i] * 0.92f,
-                                    rotationDeg = (phase * 180f * (if (i % 2 == 0) 1f else -1f) + i * 35f) % 360f,
-                                    alpha = fade * 0.30f
-                                )
-                            }
-
-                            for (i in 0 until 6) {
-                                val p = (phase * 1.25f + i * 0.18f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val mx = w * (0.08f + i * 0.165f) + cos(angle + i * 2.0f) * drift14
-                                val my = h * (0.88f - p * 0.74f)
-                                drawStarSpark(
-                                    center = Offset(mx, my),
-                                    r = starRadii6[i] * (0.7f + 0.3f * sin(angle * 3f + i)),
-                                    color = if (i % 2 == 0) Color(0xFF67E8F9).copy(alpha = fade * 0.26f) else Color(0xFFF472B6).copy(alpha = fade * 0.20f)
-                                )
-                            }
-                        }
-
-                        AppThemeAtmosphere.FREYA_GLACIER_PALACE -> {
-                            drawLunarSky(phase, night = false)
-                            // 1. Prismatic aurora depth lenses breathing beneath frosted glass cards
-                            val ax = w * 0.22f + sin(angle) * w * 0.09f
-                            val ay = h * 0.18f + cos(angle) * h * 0.05f
-                            translate(ax, ay) {
-                                drawCircle(
-                                    brush = lightGlassLensBrushA,
-                                    radius = lightGlassLensRadiusA,
-                                    center = Offset.Zero
-                                )
-                            }
-                            val bx = w * 0.82f - sin(angle) * w * 0.08f
-                            val by = h * 0.62f + cos(angle * 0.5f) * h * 0.06f
-                            translate(bx, by) {
-                                drawCircle(
-                                    brush = lightGlassLensBrushB,
-                                    radius = lightGlassLensRadiusB,
-                                    center = Offset.Zero,
-                                    alpha = flicker
-                                )
-                            }
-                            val cxOrb = w * 0.30f + cos(angle * 0.7f) * w * 0.07f
-                            val cyOrb = h * 0.88f + sin(angle) * h * 0.04f
-                            translate(cxOrb, cyOrb) {
-                                drawCircle(
-                                    brush = lightGlassLensBrushC,
-                                    radius = lightGlassLensRadiusC,
-                                    center = Offset.Zero
-                                )
-                            }
-
-                            // 2. Soft Spectrum Aurora Veil undulating gently across the upper sky
-                            val prismWave = sin(angle) * (h * 0.035f)
-                            backdropAuroraScratchPath.rewind()
-                            backdropAuroraScratchPath.moveTo(-w * 0.05f, h * 0.20f)
-                            backdropAuroraScratchPath.cubicTo(
-                                w * 0.28f, h * 0.09f + prismWave,
-                                w * 0.72f, h * 0.26f - prismWave,
-                                w * 1.05f, h * 0.14f
-                            )
-                            drawPath(
-                                path = backdropAuroraScratchPath,
-                                brush = glacierFrostRibbonBrush,
-                                style = glacierFrostRibbonStroke
-                            )
-
-                            // 3. Geometric Aurora Prism Mandala watermark in the upper-right sky
-                            drawAuroraPrismMandala(
-                                center = crestCenterBloom,
-                                radius = w * 0.20f,
-                                rotationDeg = (phase * 360f * 0.15f) % 360f,
-                                primaryColor = Color(0xFF0284C7).copy(alpha = 0.11f),
-                                accentColor = Color(0xFF8B5CF6).copy(alpha = 0.12f),
-                                strokeWidth = stroke14
-                            )
-
-                            // 4. Floating faceted spectrum prisms & refracted light glints
-                            for (i in 0 until 6) {
-                                val p = (phase + i * 0.167f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val fx = w * (0.10f + i * 0.16f) + sin(angle * 1.25f + i * 1.4f) * drift14
-                                val fy = h * (0.10f + p * 0.80f)
-                                if (i % 2 == 0) {
-                                    drawFacetedPrism(
-                                        center = Offset(fx, fy),
-                                        radius = flakeRadii6[i] * 0.90f,
-                                        rotationDeg = (phase * 140f + i * 45f) % 360f,
-                                        alpha = fade * 0.24f
-                                    )
-                                } else {
-                                    drawStarSpark(
-                                        center = Offset(fx, fy),
-                                        r = starRadii6[i] * (0.82f + 0.20f * sin(angle * 3f + i)),
-                                        color = if (i == 3) Color(0xFF8B5CF6).copy(alpha = fade * 0.24f) else Color(0xFF0284C7).copy(alpha = fade * 0.22f)
-                                    )
-                                }
-                            }
-                        }
-
-                        AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL -> {
-                            // Deep starlight cosmos nebula glow & twin celestial blooms
-                            drawCircle(
-                                brush = cindyBallBotLeftBrush,
-                                radius = cindyBallBotLeftRadius,
-                                center = cindyBallBotLeftCenter,
-                                alpha = flicker
-                            )
-                            drawCircle(
-                                brush = cindyChandelierLeftBrush,
-                                radius = cindyChandelierLeftRadius,
-                                center = cindyChandelierLeftCenter,
-                                alpha = flicker
-                            )
-                            drawCircle(
-                                brush = cindyChandelierRightBrush,
-                                radius = cindyChandelierRightRadius,
-                                center = cindyChandelierRightCenter,
-                                alpha = 0.90f + 0.10f * cos(angle * 3f)
-                            )
-
-                            // Soft Starlight Nebula beam cone fanning gently from the upper right vault
-                            val beamShift = sin(angle) * w * 0.04f
-                            backdropPrismScratchPath.rewind()
-                            backdropPrismScratchPath.moveTo(w * 0.74f, 0f)
-                            backdropPrismScratchPath.lineTo(w * 0.96f, 0f)
-                            backdropPrismScratchPath.lineTo(w * 0.62f + beamShift, h * 0.48f)
-                            backdropPrismScratchPath.lineTo(w * 0.24f + beamShift, h * 0.48f)
-                            backdropPrismScratchPath.close()
-                            drawPath(path = backdropPrismScratchPath, brush = cindyChandelierBeamBrush)
-
-                            // Sweeping golden and sapphire milky-way ribbon
-                            val ribbonSway = sin(angle) * w * 0.06f
-                            backdropCindyRibbonScratchPath.rewind()
-                            backdropCindyRibbonScratchPath.moveTo(-w * 0.06f, h * 0.30f)
-                            backdropCindyRibbonScratchPath.cubicTo(
-                                w * 0.28f + ribbonSway, h * 0.15f,
-                                w * 0.70f - ribbonSway, h * 0.36f,
-                                w * 1.06f, h * 0.22f
-                            )
-                            drawPath(
-                                path = backdropCindyRibbonScratchPath,
-                                brush = cindyFairyRibbonBrush,
-                                style = cindyFairyRibbonStroke
-                            )
-
-                            // Spinning Golden Constellation Astrolabe Mandala + Starlight Pulse Ring
-                            val starPulse = (phase * 2f) % 1f
-                            drawCircle(
-                                color = Color(0xFFFDE68A).copy(alpha = (1f - starPulse) * 0.16f),
-                                radius = w * (0.22f + starPulse * 0.16f),
-                                center = crestCenterHigh,
-                                style = Stroke(width = stroke11)
-                            )
-                            drawConstellationChartMandala(
-                                center = crestCenterHigh,
-                                radius = w * 0.22f,
-                                phase = angle * 0.45f,
-                                goldColor = Color(0xFFFDE68A).copy(alpha = 0.18f),
-                                accentColor = Color(0xFF93C5FD).copy(alpha = 0.14f),
-                                strokeWidth = stroke14
-                            )
-
-                            // Sweeping Golden Shooting Comet streaking gracefully across the lower horizon
-                            val cometTraverse = ((phase * 1.0f) % 1f)
-                            val cometX = -w * 0.14f + cometTraverse * (w * 1.28f)
-                            val cometY = h * (0.86f - cometTraverse * 0.16f)
-                            val cometAlpha = (sin(cometTraverse * PI).toFloat().coerceIn(0f, 1f)) * 0.40f
-                            if (cometAlpha > 0.01f) {
-                                drawShootingComet(
-                                    head = Offset(cometX, cometY),
-                                    tailLength = w * 0.22f,
-                                    angleDeg = -14f,
-                                    alpha = cometAlpha
-                                )
-                            }
-
-                            // Floating golden crescents & starlight cosmos sparks
-                            for (i in 0 until 6) {
-                                val p = (phase * 1.15f + i * 0.167f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val sx = w * BACKDROP_ANCHORS_6[i] + sin(angle + i * 1.4f) * drift14
-                                val sy = h * (0.90f - p * 0.78f)
-                                if (i == 1 || i == 4) {
-                                    drawLunarCrescent(
-                                        center = Offset(sx, sy),
-                                        radius = w * 0.026f,
-                                        rotationDeg = -18f + sin(angle + i) * 12f,
-                                        alpha = fade * 0.46f
-                                    )
-                                } else {
-                                    drawStarSpark(
-                                        center = Offset(sx, sy),
-                                        r = starRadii6[i] * (0.75f + 0.25f * sin(angle * 3f + i)),
-                                        color = if (i % 2 == 0) Color(0xFFFDE68A).copy(alpha = fade * 0.34f) else Color(0xFF93C5FD).copy(alpha = fade * 0.28f)
-                                    )
-                                }
-                            }
-                        }
-
-                        AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> {
-                            // Breathing lunar silver & celestial champagne depth lenses
-                            val ax = w * 0.22f + sin(angle) * w * 0.09f
-                            val ay = h * 0.18f + cos(angle) * h * 0.05f
-                            translate(ax, ay) {
-                                drawCircle(brush = lightGlassLensBrushA, radius = lightGlassLensRadiusA, center = Offset.Zero)
-                            }
-                            val bx = w * 0.80f - sin(angle) * w * 0.08f
-                            val by = h * 0.62f + cos(angle * 0.5f) * h * 0.06f
-                            translate(bx, by) {
-                                drawCircle(brush = lightGlassLensBrushB, radius = lightGlassLensRadiusB, center = Offset.Zero, alpha = flicker)
-                            }
-                            val cxOrb = w * 0.30f + cos(angle * 0.7f) * w * 0.07f
-                            val cyOrb = h * 0.84f + sin(angle) * h * 0.04f
-                            translate(cxOrb, cyOrb) {
-                                drawCircle(brush = cindyGlassGoldBrush, radius = lightGlassLensRadiusC, center = Offset.Zero)
-                            }
-
-                            // 1. Swirling starlight ribbon linking the upper astrolabe to the glowing lunar crescent
-                            val ribbonWave = sin(angle) * w * 0.05f
-                            backdropCindyRibbonScratchPath.rewind()
-                            backdropCindyRibbonScratchPath.moveTo(w * 0.92f, h * 0.12f)
-                            backdropCindyRibbonScratchPath.cubicTo(
-                                w * 0.48f - ribbonWave, h * 0.24f,
-                                w * 0.22f + ribbonWave, h * 0.52f,
-                                cindySlipperSpotCenter.x, cindySlipperSpotCenter.y
-                            )
-                            drawPath(
-                                path = backdropCindyRibbonScratchPath,
-                                brush = cindyGlassRibbonBrush,
-                                style = cindyGlassRibbonStroke
-                            )
-
-                            // 2. Spinning Constellation Astrolabe & Expanding Starlight Resonance Rings
-                            for (ring in 0..1) {
-                                val chimeP = (phase * 1.8f + ring * 0.5f) % 1f
-                                drawCircle(
-                                    color = Color(0xFF2563EB).copy(alpha = (1f - chimeP) * 0.13f),
-                                    radius = w * (0.20f + chimeP * 0.16f),
-                                    center = crestCenterBloom,
-                                    style = Stroke(width = stroke11)
-                                )
-                            }
-                            drawConstellationChartMandala(
-                                center = crestCenterBloom,
-                                radius = w * 0.22f,
-                                phase = angle * 0.38f,
-                                goldColor = Color(0xFF1D4ED8).copy(alpha = 0.14f),
-                                accentColor = Color(0xFFD97706).copy(alpha = 0.13f),
-                                strokeWidth = stroke14
-                            )
-
-                            // 3. Sweeping silver-gold shooting comet streaking across the lower sky
-                            val cometTraverse = ((phase * 0.9f + 0.15f) % 1f)
-                            val cometX = -w * 0.14f + cometTraverse * (w * 1.28f)
-                            val cometAlpha = (sin(cometTraverse * PI).toFloat().coerceIn(0f, 1f)) * 0.30f
-                            if (cometAlpha > 0.01f) {
-                                drawShootingComet(
-                                    head = Offset(cometX, h * 0.82f),
-                                    tailLength = w * 0.20f,
-                                    angleDeg = -10f,
-                                    alpha = cometAlpha
-                                )
-                            }
-
-                            // 4. Luminous Floating Golden Lunar Crescent resting inside concentric starlight halo
-                            val moonFloatY = sin(angle * 2f) * (h * 0.008f)
-                            val activeMoonCenter = Offset(cindySlipperSpotCenter.x, cindySlipperSpotCenter.y + moonFloatY)
-                            drawCircle(
-                                brush = cindySlipperSpotBrush,
-                                radius = cindySlipperSpotRadius,
-                                center = activeMoonCenter,
-                                alpha = flicker
-                            )
-                            val ringPulse = (phase * 2.2f) % 1f
-                            drawCircle(
-                                color = Color(0xFFD97706).copy(alpha = (1f - ringPulse) * 0.22f),
-                                radius = w * (0.09f + ringPulse * 0.08f),
-                                center = activeMoonCenter,
-                                style = Stroke(width = stroke11)
-                            )
-                            drawLunarCrescent(
-                                center = activeMoonCenter,
-                                radius = w * 0.072f,
-                                rotationDeg = -18f + sin(angle) * 8f,
-                                alpha = 0.56f
-                            )
-
-                            // 5. Rising miniature lunar crescents & golden star sparks
-                            for (i in 0 until 6) {
-                                val p = (phase + i * 0.167f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val sx = w * (0.12f + i * 0.16f) + sin(angle * 1.3f + i * 1.5f) * drift14
-                                val sy = h * (0.82f - p * 0.68f)
-                                if (i % 2 == 0) {
-                                    drawLunarCrescent(
-                                        center = Offset(sx, sy),
-                                        radius = w * 0.022f,
-                                        rotationDeg = -22f + cos(angle + i) * 14f,
-                                        alpha = fade * 0.34f
-                                    )
-                                } else {
-                                    drawStarSpark(
-                                        center = Offset(sx, sy),
-                                        r = starRadii6[i] * (0.80f + 0.25f * sin(angle * 3f + i)),
-                                        color = if (i == 1 || i == 5) Color(0xFFD97706).copy(alpha = fade * 0.34f) else Color(0xFF2563EB).copy(alpha = fade * 0.28f)
-                                    )
-                                }
-                            }
-                        }
-
-                        AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> {
-                            drawCircle(
-                                brush = lanternBotLeftBrush,
-                                radius = lanternBotLeftRadius,
-                                center = lanternBotLeftCenter
-                            )
-
-                            drawSunCrestMandala(
-                                center = crestCenterHigh,
-                                radius = w * 0.22f,
-                                rotationDeg = phase * 360f * 0.25f,
-                                color = Color(0xFFFDE68A).copy(alpha = 0.065f),
-                                strokeWidth = stroke14
-                            )
-
-                            for (i in 0 until 6) {
-                                val p = (phase + i * 0.167f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val lx = w * BACKDROP_ANCHORS_6[i] + sin(angle * 1.4f + i * 1.4f) * (w * 0.042f)
-                                val ly = h * (0.96f - p * 0.92f)
-                                drawSolarButterfly(
-                                    center = Offset(lx, ly),
-                                    sizeUnit = lanternUnits6[i] * 1.05f,
-                                    wingFlap = 0.28f + 0.72f * kotlin.math.abs(sin(angle * 5f + i * 1.3f)),
-                                    headingDeg = -18f + cos(angle + i) * 18f,
-                                    primaryColor = if (i % 2 == 0) Color(0xFFFBBF24) else Color(0xFFFB7185),
-                                    accentColor = Color(0xFFFFFBEB),
-                                    alpha = fade * 0.34f,
-                                    softBokeh = i % 2 == 1
-                                )
-                            }
-
-                            for (i in 0 until 6) {
-                                val p = (phase * 1.3f + i * 0.19f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val sx = w * (0.08f + i * 0.165f) + cos(angle + i * 2.1f) * drift14
-                                val sy = h * (0.88f - p * 0.74f)
-                                drawStarSpark(
-                                    center = Offset(sx, sy),
-                                    r = starRadii6[i] * (0.7f + 0.3f * sin(angle * 3f + i)),
-                                    color = Color(0xFFFDE68A).copy(alpha = fade * 0.24f)
-                                )
-                            }
-                        }
-
-                        AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> {
-                            drawCircle(
-                                brush = sundropTopLeftBrush,
-                                radius = sundropTopLeftRadius,
-                                center = sundropTopLeftCenter,
-                                alpha = flicker
-                            )
-                            drawCircle(
-                                brush = sundropBotRightBrush,
-                                radius = sundropBotRightRadius,
-                                center = sundropBotRightCenter
-                            )
-
-                            drawBloomingSunLotus(
-                                center = crestCenterBloom,
-                                radius = w * 0.18f,
-                                bloomOpen = 0.88f + 0.08f * sin(angle * 2f),
-                                rotationDeg = phase * 360f * 0.20f,
-                                alpha = 0.12f,
-                                flicker = flicker
-                            )
-                            drawSunCrestMandala(
-                                center = crestCenterBloom,
-                                radius = w * 0.24f,
-                                rotationDeg = phase * 360f * 0.25f,
-                                color = Color(0xFFD97706).copy(alpha = 0.08f),
-                                strokeWidth = stroke16
-                            )
-
-                            for (i in 0 until 7) {
-                                val p = (phase + i * 0.143f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val fx = w * BACKDROP_ANCHORS_7[i] + sin(angle * 1.5f + i * 1.3f) * drift16
-                                val fy = h * (0.06f + p * 0.88f)
-                                when (i % 3) {
-                                    0 -> drawMiniWildflower(
-                                        center = Offset(fx, fy),
-                                        radius = blossomRadii7[i],
-                                        petalColor = SUN_BLOSSOM_COLORS[i % SUN_BLOSSOM_COLORS.size],
-                                        centerColor = Color(0xFFFDE047),
-                                        alpha = fade * 0.26f
-                                    )
-                                    1 -> drawSolarButterfly(
-                                        center = Offset(fx, fy),
-                                        sizeUnit = blossomRadii7[i] * 1.4f,
-                                        wingFlap = 0.28f + 0.72f * kotlin.math.abs(sin(angle * 5.2f + i)),
-                                        headingDeg = -16f + cos(angle + i) * 18f,
-                                        primaryColor = Color(0xFFF59E0B),
-                                        accentColor = Color(0xFFFB7185),
-                                        alpha = fade * 0.28f,
-                                        softBokeh = false
-                                    )
-                                    else -> drawStarSpark(
-                                        center = Offset(fx, fy),
-                                        r = sunMoteRadii7[i],
-                                        color = Color(0xFFF59E0B).copy(alpha = fade * 0.24f)
-                                    )
-                                }
-                            }
-                        }
-
-                        AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> {
-                            // Imperial crimson-gold atmospheric glows
-                            drawCircle(
-                                brush = wukongHeavenTopBrush,
-                                radius = wukongHeavenTopRadius,
-                                center = wukongHeavenTopCenter,
-                                alpha = flicker
-                            )
-                            drawCircle(
-                                brush = wukongHeavenBotBrush,
-                                radius = wukongHeavenBotRadius,
-                                center = wukongHeavenBotCenter
-                            )
-                            // Swirling Havoc in Heaven celestial cloud-ribbon across upper palace sky
-                            val cloudSway = sin(angle) * w * 0.06f
-                            backdropAuroraScratchPath.rewind()
-                            backdropAuroraScratchPath.moveTo(-w * 0.08f, h * 0.24f)
-                            backdropAuroraScratchPath.cubicTo(
-                                w * 0.30f + cloudSway, h * 0.12f,
-                                w * 0.68f - cloudSway, h * 0.32f,
-                                w * 1.08f, h * 0.18f
-                            )
-                            drawPath(
-                                path = backdropAuroraScratchPath,
-                                brush = wukongHeavenRibbonBrush,
-                                style = wukongHeavenRibbonStroke
-                            )
-                            // Rotating Great Sage Seal Mandala in upper-right vault
-                            drawWukongSealMandala(
-                                center = crestCenterHigh,
-                                radius = w * 0.23f,
-                                phase = angle * 0.42f,
-                                goldColor = Color(0xFFF59E0B).copy(alpha = 0.18f),
-                                crimsonColor = Color(0xFFEF4444).copy(alpha = 0.14f),
-                                strokeWidth = stroke14
-                            )
-                            // Floating golden xiangyun cloud scrolls & rising molten embers
-                            for (i in 0 until 6) {
-                                val p = (phase + i * 0.167f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val sx = w * BACKDROP_ANCHORS_6[i] + sin(angle * 1.2f + i * 1.5f) * drift16
-                                val sy = h * (0.94f - p * 0.86f)
-                                if (i % 2 == 0) {
-                                    drawWukongCloudScroll(
-                                        center = Offset(sx, sy),
-                                        size = w * 0.085f,
-                                        color = Color(0xFFFDE68A).copy(alpha = fade * 0.28f),
-                                        flipped = i == 2
-                                    )
-                                } else {
-                                    drawStarSpark(
-                                        center = Offset(sx, sy),
-                                        r = starRadii6[i] * (0.75f + 0.25f * sin(angle * 3.2f + i)),
-                                        color = if (i == 3) Color(0xFFEF4444).copy(alpha = fade * 0.36f) else Color(0xFFF59E0B).copy(alpha = fade * 0.34f)
-                                    )
-                                }
-                            }
-                        }
-
-                        AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> {
-                            // Sunlit celadon mountain mist & jade cavern warmth
-                            drawCircle(
-                                brush = wukongPeakTopBrush,
-                                radius = wukongPeakTopRadius,
-                                center = wukongPeakTopCenter,
-                                alpha = flicker
-                            )
-                            drawCircle(
-                                brush = wukongPeakBotBrush,
-                                radius = wukongPeakBotRadius,
-                                center = wukongPeakBotCenter
-                            )
-                            // Water Curtain Cave (Shuilian Dong) shimmering vertical waterfall veil ribbons
-                            for (s in 0 until 3) {
-                                val wx = w * (0.72f + s * 0.085f) + sin(angle + s * 1.2f) * (w * 0.012f)
-                                val sway = cos(angle * 1.4f + s) * (w * 0.014f)
-                                backdropPrismScratchPath.rewind()
-                                backdropPrismScratchPath.moveTo(wx, h * 0.03f)
-                                backdropPrismScratchPath.cubicTo(
-                                    wx + sway, h * 0.22f,
-                                    wx - sway, h * 0.42f,
-                                    wx + sway * 0.5f, h * 0.60f
-                                )
-                                drawPath(
-                                    path = backdropPrismScratchPath,
-                                    brush = wukongWaterfallBrush,
-                                    style = Stroke(width = w * (0.045f - s * 0.008f), cap = StrokeCap.Round)
-                                )
-                            }
-                            // Subtle misty celadon mountain ridge silhouette along lower horizon
-                            backdropStaircaseScratchPath.rewind()
-                            backdropStaircaseScratchPath.moveTo(0f, h)
-                            backdropStaircaseScratchPath.lineTo(0f, h * 0.87f)
-                            backdropStaircaseScratchPath.quadraticTo(w * 0.24f, h * 0.77f, w * 0.48f, h * 0.85f)
-                            backdropStaircaseScratchPath.quadraticTo(w * 0.74f, h * 0.74f, w, h * 0.83f)
-                            backdropStaircaseScratchPath.lineTo(w, h)
-                            backdropStaircaseScratchPath.close()
-                            drawPath(
-                                path = backdropStaircaseScratchPath,
-                                color = Color(0xFF0F766E).copy(alpha = 0.065f)
-                            )
-                            // Drifting Immortal Peach Blossoms & serene mountain cloud scrolls
-                            for (i in 0 until 7) {
-                                val p = (phase + i * 0.143f) % 1f
-                                val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
-                                val px = w * BACKDROP_ANCHORS_7[i] + sin(angle * 1.3f + i * 1.4f) * drift16
-                                val py = h * (0.06f + p * 0.86f)
-                                if (i % 3 == 0) {
-                                    drawWukongCloudScroll(
-                                        center = Offset(px, py),
-                                        size = w * 0.078f,
-                                        color = Color(0xFF0F766E).copy(alpha = fade * 0.16f),
-                                        flipped = i % 2 == 1
-                                    )
-                                } else {
-                                    drawPeachBlossom(
-                                        center = Offset(px, py),
-                                        radius = blossomRadii7[i],
-                                        rotationDeg = phase * 220f + i * 48f,
-                                        petalColor = if (i % 2 == 0) Color(0xFFF472B6) else Color(0xFFF9A8D4),
-                                        centerColor = Color(0xFFF59E0B),
-                                        alpha = fade * 0.30f
-                                    )
-                                }
-                            }
-                        }
-
-                        AppThemeAtmosphere.NONE -> Unit
-                    }
+                when (atmosphere) {
+                    AppThemeAtmosphere.RIO_NIGHT, AppThemeAtmosphere.RIO_DAWN, AppThemeAtmosphere.NONE -> onDrawBehind {}
+                    AppThemeAtmosphere.AKARI_NIGHT -> festivalBackdrop(true) { phaseState.value }
+                    AppThemeAtmosphere.AKARI_DAWN -> festivalBackdrop(false) { phaseState.value }
+                    AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> freyaBorealisNightBackdrop(phaseState)
+                    AppThemeAtmosphere.FREYA_GLACIER_PALACE -> freyaGlacierPalaceBackdrop(phaseState)
+                    AppThemeAtmosphere.CINDERELLA_MIDNIGHT_BALL -> cinderellaMidnightBallBackdrop(phaseState)
+                    AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> cinderellaGlassSlipperBackdrop(phaseState)
+                    AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> aureliaLanternNightBackdrop(phaseState)
+                    AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> aureliaSundropBloomBackdrop(phaseState)
+                    AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> wukongHeavenHavocBackdrop(phaseState)
+                    AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> wukongHuaguoshanBackdrop(phaseState)
                 }
             }
     )
+}
+
+private fun CacheDrawScope.freyaBorealisNightBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val borealisTopLeftCenter = Offset(w * 0.16f, h * 0.14f)
+    val borealisTopLeftRadius = (w * 0.72f).coerceAtLeast(1f)
+    val borealisTopLeftBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFF5EEAD4).copy(alpha = 0.11f), Color.Transparent),
+        center = borealisTopLeftCenter,
+        radius = borealisTopLeftRadius
+    )
+    val borealisBotRightCenter = Offset(w * 0.84f, h * 0.84f)
+    val borealisBotRightRadius = (w * 0.68f).coerceAtLeast(1f)
+    val borealisBotRightBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFFA78BFA).copy(alpha = 0.10f), Color.Transparent),
+        center = borealisBotRightCenter,
+        radius = borealisBotRightRadius
+    )
+    val borealisAuroraBrush = Brush.horizontalGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color(0xFF5EEAD4).copy(alpha = 0.10f),
+            Color(0xFF38BDF8).copy(alpha = 0.13f),
+            Color(0xFFA78BFA).copy(alpha = 0.09f),
+            Color.Transparent
+        )
+    )
+    val borealisAuroraStroke = Stroke(width = h * 0.11f, cap = StrokeCap.Round)
+    val stroke14 = 1.4.dp.toPx()
+    val drift14 = 14.dp.toPx()
+    val crestCenterHigh = Offset(w * 0.86f, h * 0.12f)
+    val flakeRadii6 = FloatArray(6) { i -> (8f + (i % 3) * 3f).dp.toPx() }
+    val starRadii6 = FloatArray(6) { i -> (4.5f + (i % 2) * 2.5f).dp.toPx() }
+    val backdropAuroraScratchPath = Path()
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        val flicker = 0.88f + 0.12f * sin(angle * 4f)
+        drawLunarSky(phase, night = true)
+        drawCircle(
+            brush = borealisTopLeftBrush,
+            radius = borealisTopLeftRadius,
+            center = borealisTopLeftCenter,
+            alpha = flicker
+        )
+        drawCircle(
+            brush = borealisBotRightBrush,
+            radius = borealisBotRightRadius,
+            center = borealisBotRightCenter
+        )
+
+        val auroraSway = sin(angle) * w * 0.08f
+        backdropAuroraScratchPath.rewind()
+        backdropAuroraScratchPath.moveTo(-w * 0.05f, h * 0.22f)
+        backdropAuroraScratchPath.cubicTo(
+            w * 0.28f + auroraSway, h * 0.08f,
+            w * 0.72f - auroraSway, h * 0.26f,
+            w * 1.05f, h * 0.14f
+        )
+        drawPath(
+            path = backdropAuroraScratchPath,
+            brush = borealisAuroraBrush,
+            style = borealisAuroraStroke
+        )
+
+        drawAuroraPrismMandala(
+            center = crestCenterHigh,
+            radius = w * 0.21f,
+            rotationDeg = phase * 360f * 0.25f,
+            primaryColor = Color(0xFFBAE6FD).copy(alpha = 0.085f),
+            accentColor = Color(0xFFC4B5FD).copy(alpha = 0.075f),
+            strokeWidth = stroke14
+        )
+
+        for (i in 0 until 6) {
+            val p = (phase + i * 0.167f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val sx = w * BACKDROP_ANCHORS_6[i] + sin(angle + i * 1.5f) * (w * 0.036f)
+            val sy = h * (0.06f + p * 0.90f)
+            drawFacetedPrism(
+                center = Offset(sx, sy),
+                radius = flakeRadii6[i] * 0.92f,
+                rotationDeg = (phase * 180f * (if (i % 2 == 0) 1f else -1f) + i * 35f) % 360f,
+                alpha = fade * 0.30f
+            )
+        }
+
+        for (i in 0 until 6) {
+            val p = (phase * 1.25f + i * 0.18f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val mx = w * (0.08f + i * 0.165f) + cos(angle + i * 2.0f) * drift14
+            val my = h * (0.88f - p * 0.74f)
+            drawStarSpark(
+                center = Offset(mx, my),
+                r = starRadii6[i] * (0.7f + 0.3f * sin(angle * 3f + i)),
+                color = if (i % 2 == 0) Color(0xFF67E8F9).copy(alpha = fade * 0.26f) else Color(0xFFF472B6).copy(alpha = fade * 0.20f)
+            )
+        }
+    }
+}
+
+private fun CacheDrawScope.freyaGlacierPalaceBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val lightGlassLensRadiusA = (w * 0.76f).coerceAtLeast(1f)
+    val lightGlassLensBrushA = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFFFFFFF).copy(alpha = 0.82f),
+            Color(0xFFBAE6FD).copy(alpha = 0.26f),
+            Color.Transparent
+        ),
+        center = Offset.Zero,
+        radius = lightGlassLensRadiusA
+    )
+    val lightGlassLensRadiusB = (w * 0.68f).coerceAtLeast(1f)
+    val lightGlassLensBrushB = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFF5EEAD4).copy(alpha = 0.22f),
+            Color(0xFF38BDF8).copy(alpha = 0.18f),
+            Color.Transparent
+        ),
+        center = Offset.Zero,
+        radius = lightGlassLensRadiusB
+    )
+    val lightGlassLensRadiusC = (w * 0.56f).coerceAtLeast(1f)
+    val lightGlassLensBrushC = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFA78BFA).copy(alpha = 0.14f),
+            Color(0xFF7DD3FC).copy(alpha = 0.12f),
+            Color.Transparent
+        ),
+        center = Offset.Zero,
+        radius = lightGlassLensRadiusC
+    )
+    val glacierFrostRibbonBrush = Brush.horizontalGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color(0xFF38BDF8).copy(alpha = 0.09f),
+            Color(0xFF5EEAD4).copy(alpha = 0.11f),
+            Color(0xFF7DD3FC).copy(alpha = 0.09f),
+            Color.Transparent
+        )
+    )
+    val glacierFrostRibbonStroke = Stroke(width = h * 0.095f, cap = StrokeCap.Round)
+    val stroke14 = 1.4.dp.toPx()
+    val drift14 = 14.dp.toPx()
+    val crestCenterBloom = Offset(w * 0.86f, h * 0.11f)
+    val flakeRadii6 = FloatArray(6) { i -> (8f + (i % 3) * 3f).dp.toPx() }
+    val starRadii6 = FloatArray(6) { i -> (4.5f + (i % 2) * 2.5f).dp.toPx() }
+    val backdropAuroraScratchPath = Path()
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        val flicker = 0.88f + 0.12f * sin(angle * 4f)
+        drawLunarSky(phase, night = false)
+        // 1. Prismatic aurora depth lenses breathing beneath frosted glass cards
+        val ax = w * 0.22f + sin(angle) * w * 0.09f
+        val ay = h * 0.18f + cos(angle) * h * 0.05f
+        translate(ax, ay) {
+            drawCircle(
+                brush = lightGlassLensBrushA,
+                radius = lightGlassLensRadiusA,
+                center = Offset.Zero
+            )
+        }
+        val bx = w * 0.82f - sin(angle) * w * 0.08f
+        val by = h * 0.62f + cos(angle * 0.5f) * h * 0.06f
+        translate(bx, by) {
+            drawCircle(
+                brush = lightGlassLensBrushB,
+                radius = lightGlassLensRadiusB,
+                center = Offset.Zero,
+                alpha = flicker
+            )
+        }
+        val cxOrb = w * 0.30f + cos(angle * 0.7f) * w * 0.07f
+        val cyOrb = h * 0.88f + sin(angle) * h * 0.04f
+        translate(cxOrb, cyOrb) {
+            drawCircle(
+                brush = lightGlassLensBrushC,
+                radius = lightGlassLensRadiusC,
+                center = Offset.Zero
+            )
+        }
+
+        // 2. Soft Spectrum Aurora Veil undulating gently across the upper sky
+        val prismWave = sin(angle) * (h * 0.035f)
+        backdropAuroraScratchPath.rewind()
+        backdropAuroraScratchPath.moveTo(-w * 0.05f, h * 0.20f)
+        backdropAuroraScratchPath.cubicTo(
+            w * 0.28f, h * 0.09f + prismWave,
+            w * 0.72f, h * 0.26f - prismWave,
+            w * 1.05f, h * 0.14f
+        )
+        drawPath(
+            path = backdropAuroraScratchPath,
+            brush = glacierFrostRibbonBrush,
+            style = glacierFrostRibbonStroke
+        )
+
+        // 3. Geometric Aurora Prism Mandala watermark in the upper-right sky
+        drawAuroraPrismMandala(
+            center = crestCenterBloom,
+            radius = w * 0.20f,
+            rotationDeg = (phase * 360f * 0.15f) % 360f,
+            primaryColor = Color(0xFF0284C7).copy(alpha = 0.11f),
+            accentColor = Color(0xFF8B5CF6).copy(alpha = 0.12f),
+            strokeWidth = stroke14
+        )
+
+        // 4. Floating faceted spectrum prisms & refracted light glints
+        for (i in 0 until 6) {
+            val p = (phase + i * 0.167f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val fx = w * (0.10f + i * 0.16f) + sin(angle * 1.25f + i * 1.4f) * drift14
+            val fy = h * (0.10f + p * 0.80f)
+            if (i % 2 == 0) {
+                drawFacetedPrism(
+                    center = Offset(fx, fy),
+                    radius = flakeRadii6[i] * 0.90f,
+                    rotationDeg = (phase * 140f + i * 45f) % 360f,
+                    alpha = fade * 0.24f
+                )
+            } else {
+                drawStarSpark(
+                    center = Offset(fx, fy),
+                    r = starRadii6[i] * (0.82f + 0.20f * sin(angle * 3f + i)),
+                    color = if (i == 3) Color(0xFF8B5CF6).copy(alpha = fade * 0.24f) else Color(0xFF0284C7).copy(alpha = fade * 0.22f)
+                )
+            }
+        }
+    }
+}
+
+private fun CacheDrawScope.cinderellaMidnightBallBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val cindyBallBotLeftCenter = Offset(w * 0.18f, h * 0.85f)
+    val cindyBallBotLeftRadius = (w * 0.76f).coerceAtLeast(1f)
+    val cindyBallBotLeftBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFF2563EB).copy(alpha = 0.22f), Color.Transparent),
+        center = cindyBallBotLeftCenter,
+        radius = cindyBallBotLeftRadius
+    )
+    val cindyChandelierLeftCenter = Offset(w * 0.14f, h * 0.05f)
+    val cindyChandelierLeftRadius = (w * 0.60f).coerceAtLeast(1f)
+    val cindyChandelierLeftBrush = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFFDE68A).copy(alpha = 0.20f),
+            Color(0xFFFBBF24).copy(alpha = 0.08f),
+            Color.Transparent
+        ),
+        center = cindyChandelierLeftCenter,
+        radius = cindyChandelierLeftRadius
+    )
+    val cindyChandelierRightCenter = Offset(w * 0.86f, h * 0.08f)
+    val cindyChandelierRightRadius = (w * 0.66f).coerceAtLeast(1f)
+    val cindyChandelierRightBrush = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFFDE68A).copy(alpha = 0.22f),
+            Color(0xFF60A5FA).copy(alpha = 0.08f),
+            Color.Transparent
+        ),
+        center = cindyChandelierRightCenter,
+        radius = cindyChandelierRightRadius
+    )
+    val cindyChandelierBeamBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color(0xFFFDE68A).copy(alpha = 0.09f),
+            Color(0xFF60A5FA).copy(alpha = 0.03f),
+            Color.Transparent
+        ),
+        startY = 0f,
+        endY = h * 0.48f
+    )
+    val cindyFairyRibbonBrush = Brush.horizontalGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color(0xFFFDE68A).copy(alpha = 0.16f),
+            Color(0xFF93C5FD).copy(alpha = 0.16f),
+            Color(0xFFFDE68A).copy(alpha = 0.12f),
+            Color.Transparent
+        )
+    )
+    val cindyFairyRibbonStroke = Stroke(width = h * 0.068f, cap = StrokeCap.Round)
+    val thinStroke = Stroke(width = 1.1.dp.toPx())
+    val stroke14 = 1.4.dp.toPx()
+    val drift14 = 14.dp.toPx()
+    val crestCenterHigh = Offset(w * 0.86f, h * 0.12f)
+    val starRadii6 = FloatArray(6) { i -> (4.5f + (i % 2) * 2.5f).dp.toPx() }
+    val backdropPrismScratchPath = Path()
+    val backdropCindyRibbonScratchPath = Path()
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        val flicker = 0.88f + 0.12f * sin(angle * 4f)
+        // Deep starlight cosmos nebula glow & twin celestial blooms
+        drawCircle(
+            brush = cindyBallBotLeftBrush,
+            radius = cindyBallBotLeftRadius,
+            center = cindyBallBotLeftCenter,
+            alpha = flicker
+        )
+        drawCircle(
+            brush = cindyChandelierLeftBrush,
+            radius = cindyChandelierLeftRadius,
+            center = cindyChandelierLeftCenter,
+            alpha = flicker
+        )
+        drawCircle(
+            brush = cindyChandelierRightBrush,
+            radius = cindyChandelierRightRadius,
+            center = cindyChandelierRightCenter,
+            alpha = 0.90f + 0.10f * cos(angle * 3f)
+        )
+
+        // Soft Starlight Nebula beam cone fanning gently from the upper right vault
+        val beamShift = sin(angle) * w * 0.04f
+        backdropPrismScratchPath.rewind()
+        backdropPrismScratchPath.moveTo(w * 0.74f, 0f)
+        backdropPrismScratchPath.lineTo(w * 0.96f, 0f)
+        backdropPrismScratchPath.lineTo(w * 0.62f + beamShift, h * 0.48f)
+        backdropPrismScratchPath.lineTo(w * 0.24f + beamShift, h * 0.48f)
+        backdropPrismScratchPath.close()
+        drawPath(path = backdropPrismScratchPath, brush = cindyChandelierBeamBrush)
+
+        // Sweeping golden and sapphire milky-way ribbon
+        val ribbonSway = sin(angle) * w * 0.06f
+        backdropCindyRibbonScratchPath.rewind()
+        backdropCindyRibbonScratchPath.moveTo(-w * 0.06f, h * 0.30f)
+        backdropCindyRibbonScratchPath.cubicTo(
+            w * 0.28f + ribbonSway, h * 0.15f,
+            w * 0.70f - ribbonSway, h * 0.36f,
+            w * 1.06f, h * 0.22f
+        )
+        drawPath(
+            path = backdropCindyRibbonScratchPath,
+            brush = cindyFairyRibbonBrush,
+            style = cindyFairyRibbonStroke
+        )
+
+        // Spinning Golden Constellation Astrolabe Mandala + Starlight Pulse Ring
+        val starPulse = (phase * 2f) % 1f
+        drawCircle(
+            color = Color(0xFFFDE68A).copy(alpha = (1f - starPulse) * 0.16f),
+            radius = w * (0.22f + starPulse * 0.16f),
+            center = crestCenterHigh,
+            style = thinStroke
+        )
+        drawConstellationChartMandala(
+            center = crestCenterHigh,
+            radius = w * 0.22f,
+            phase = angle * 0.45f,
+            goldColor = Color(0xFFFDE68A).copy(alpha = 0.18f),
+            accentColor = Color(0xFF93C5FD).copy(alpha = 0.14f),
+            strokeWidth = stroke14
+        )
+
+        // Sweeping Golden Shooting Comet streaking gracefully across the lower horizon
+        val cometTraverse = ((phase * 1.0f) % 1f)
+        val cometX = -w * 0.14f + cometTraverse * (w * 1.28f)
+        val cometY = h * (0.86f - cometTraverse * 0.16f)
+        val cometAlpha = (sin(cometTraverse * PI).toFloat().coerceIn(0f, 1f)) * 0.40f
+        if (cometAlpha > 0.01f) {
+            drawShootingComet(
+                head = Offset(cometX, cometY),
+                tailLength = w * 0.22f,
+                angleDeg = -14f,
+                alpha = cometAlpha
+            )
+        }
+
+        // Floating golden crescents & starlight cosmos sparks
+        for (i in 0 until 6) {
+            val p = (phase * 1.15f + i * 0.167f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val sx = w * BACKDROP_ANCHORS_6[i] + sin(angle + i * 1.4f) * drift14
+            val sy = h * (0.90f - p * 0.78f)
+            if (i == 1 || i == 4) {
+                drawLunarCrescent(
+                    center = Offset(sx, sy),
+                    radius = w * 0.026f,
+                    rotationDeg = -18f + sin(angle + i) * 12f,
+                    alpha = fade * 0.46f
+                )
+            } else {
+                drawStarSpark(
+                    center = Offset(sx, sy),
+                    r = starRadii6[i] * (0.75f + 0.25f * sin(angle * 3f + i)),
+                    color = if (i % 2 == 0) Color(0xFFFDE68A).copy(alpha = fade * 0.34f) else Color(0xFF93C5FD).copy(alpha = fade * 0.28f)
+                )
+            }
+        }
+    }
+}
+
+private fun CacheDrawScope.cinderellaGlassSlipperBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val lightGlassLensRadiusA = (w * 0.76f).coerceAtLeast(1f)
+    val lightGlassLensBrushA = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFFFFFFF).copy(alpha = 0.82f),
+            Color(0xFFBAE6FD).copy(alpha = 0.26f),
+            Color.Transparent
+        ),
+        center = Offset.Zero,
+        radius = lightGlassLensRadiusA
+    )
+    val lightGlassLensRadiusB = (w * 0.68f).coerceAtLeast(1f)
+    val lightGlassLensBrushB = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFF5EEAD4).copy(alpha = 0.22f),
+            Color(0xFF38BDF8).copy(alpha = 0.18f),
+            Color.Transparent
+        ),
+        center = Offset.Zero,
+        radius = lightGlassLensRadiusB
+    )
+    val lightGlassLensRadiusC = (w * 0.56f).coerceAtLeast(1f)
+    val cindyGlassRibbonBrush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF3B82F6).copy(alpha = 0.12f),
+            Color(0xFFF59E0B).copy(alpha = 0.14f),
+            Color(0xFF60A5FA).copy(alpha = 0.15f),
+            Color.Transparent
+        ),
+        start = Offset(w * 0.85f, h * 0.12f),
+        end = Offset(w * 0.15f, h * 0.76f)
+    )
+    val cindyGlassRibbonStroke = Stroke(width = h * 0.042f, cap = StrokeCap.Round)
+    val cindyGlassGoldBrush = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFFDE68A).copy(alpha = 0.26f),
+            Color(0xFF93C5FD).copy(alpha = 0.18f),
+            Color.Transparent
+        ),
+        center = Offset.Zero,
+        radius = lightGlassLensRadiusC
+    )
+    val cindySlipperSpotCenter = Offset(w * 0.78f, h * 0.70f)
+    val cindySlipperSpotRadius = (w * 0.30f).coerceAtLeast(1f)
+    val cindySlipperSpotBrush = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFFDE68A).copy(alpha = 0.32f),
+            Color(0xFF60A5FA).copy(alpha = 0.20f),
+            Color.Transparent
+        ),
+        center = cindySlipperSpotCenter,
+        radius = cindySlipperSpotRadius
+    )
+    val thinStroke = Stroke(width = 1.1.dp.toPx())
+    val stroke14 = 1.4.dp.toPx()
+    val drift14 = 14.dp.toPx()
+    val crestCenterBloom = Offset(w * 0.86f, h * 0.11f)
+    val starRadii6 = FloatArray(6) { i -> (4.5f + (i % 2) * 2.5f).dp.toPx() }
+    val backdropCindyRibbonScratchPath = Path()
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        val flicker = 0.88f + 0.12f * sin(angle * 4f)
+        // Breathing lunar silver & celestial champagne depth lenses
+        val ax = w * 0.22f + sin(angle) * w * 0.09f
+        val ay = h * 0.18f + cos(angle) * h * 0.05f
+        translate(ax, ay) {
+            drawCircle(brush = lightGlassLensBrushA, radius = lightGlassLensRadiusA, center = Offset.Zero)
+        }
+        val bx = w * 0.80f - sin(angle) * w * 0.08f
+        val by = h * 0.62f + cos(angle * 0.5f) * h * 0.06f
+        translate(bx, by) {
+            drawCircle(brush = lightGlassLensBrushB, radius = lightGlassLensRadiusB, center = Offset.Zero, alpha = flicker)
+        }
+        val cxOrb = w * 0.30f + cos(angle * 0.7f) * w * 0.07f
+        val cyOrb = h * 0.84f + sin(angle) * h * 0.04f
+        translate(cxOrb, cyOrb) {
+            drawCircle(brush = cindyGlassGoldBrush, radius = lightGlassLensRadiusC, center = Offset.Zero)
+        }
+
+        // 1. Swirling starlight ribbon linking the upper astrolabe to the glowing lunar crescent
+        val ribbonWave = sin(angle) * w * 0.05f
+        backdropCindyRibbonScratchPath.rewind()
+        backdropCindyRibbonScratchPath.moveTo(w * 0.92f, h * 0.12f)
+        backdropCindyRibbonScratchPath.cubicTo(
+            w * 0.48f - ribbonWave, h * 0.24f,
+            w * 0.22f + ribbonWave, h * 0.52f,
+            cindySlipperSpotCenter.x, cindySlipperSpotCenter.y
+        )
+        drawPath(
+            path = backdropCindyRibbonScratchPath,
+            brush = cindyGlassRibbonBrush,
+            style = cindyGlassRibbonStroke
+        )
+
+        // 2. Spinning Constellation Astrolabe & Expanding Starlight Resonance Rings
+        for (ring in 0..1) {
+            val chimeP = (phase * 1.8f + ring * 0.5f) % 1f
+            drawCircle(
+                color = Color(0xFF2563EB).copy(alpha = (1f - chimeP) * 0.13f),
+                radius = w * (0.20f + chimeP * 0.16f),
+                center = crestCenterBloom,
+                style = thinStroke
+            )
+        }
+        drawConstellationChartMandala(
+            center = crestCenterBloom,
+            radius = w * 0.22f,
+            phase = angle * 0.38f,
+            goldColor = Color(0xFF1D4ED8).copy(alpha = 0.14f),
+            accentColor = Color(0xFFD97706).copy(alpha = 0.13f),
+            strokeWidth = stroke14
+        )
+
+        // 3. Sweeping silver-gold shooting comet streaking across the lower sky
+        val cometTraverse = ((phase * 0.9f + 0.15f) % 1f)
+        val cometX = -w * 0.14f + cometTraverse * (w * 1.28f)
+        val cometAlpha = (sin(cometTraverse * PI).toFloat().coerceIn(0f, 1f)) * 0.30f
+        if (cometAlpha > 0.01f) {
+            drawShootingComet(
+                head = Offset(cometX, h * 0.82f),
+                tailLength = w * 0.20f,
+                angleDeg = -10f,
+                alpha = cometAlpha
+            )
+        }
+
+        // 4. Luminous Floating Golden Lunar Crescent resting inside concentric starlight halo
+        val moonFloatY = sin(angle * 2f) * (h * 0.008f)
+        val activeMoonCenter = Offset(cindySlipperSpotCenter.x, cindySlipperSpotCenter.y + moonFloatY)
+        drawCircle(
+            brush = cindySlipperSpotBrush,
+            radius = cindySlipperSpotRadius,
+            center = activeMoonCenter,
+            alpha = flicker
+        )
+        val ringPulse = (phase * 2.2f) % 1f
+        drawCircle(
+            color = Color(0xFFD97706).copy(alpha = (1f - ringPulse) * 0.22f),
+            radius = w * (0.09f + ringPulse * 0.08f),
+            center = activeMoonCenter,
+            style = thinStroke
+        )
+        drawLunarCrescent(
+            center = activeMoonCenter,
+            radius = w * 0.072f,
+            rotationDeg = -18f + sin(angle) * 8f,
+            alpha = 0.56f
+        )
+
+        // 5. Rising miniature lunar crescents & golden star sparks
+        for (i in 0 until 6) {
+            val p = (phase + i * 0.167f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val sx = w * (0.12f + i * 0.16f) + sin(angle * 1.3f + i * 1.5f) * drift14
+            val sy = h * (0.82f - p * 0.68f)
+            if (i % 2 == 0) {
+                drawLunarCrescent(
+                    center = Offset(sx, sy),
+                    radius = w * 0.022f,
+                    rotationDeg = -22f + cos(angle + i) * 14f,
+                    alpha = fade * 0.34f
+                )
+            } else {
+                drawStarSpark(
+                    center = Offset(sx, sy),
+                    r = starRadii6[i] * (0.80f + 0.25f * sin(angle * 3f + i)),
+                    color = if (i == 1 || i == 5) Color(0xFFD97706).copy(alpha = fade * 0.34f) else Color(0xFF2563EB).copy(alpha = fade * 0.28f)
+                )
+            }
+        }
+    }
+}
+
+private fun CacheDrawScope.aureliaLanternNightBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val lanternBotLeftCenter = Offset(w * 0.16f, h * 0.86f)
+    val lanternBotLeftRadius = (w * 0.72f).coerceAtLeast(1f)
+    val lanternBotLeftBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFFA855F7).copy(alpha = 0.13f), Color.Transparent),
+        center = lanternBotLeftCenter,
+        radius = lanternBotLeftRadius
+    )
+    val stroke14 = 1.4.dp.toPx()
+    val drift14 = 14.dp.toPx()
+    val crestCenterHigh = Offset(w * 0.86f, h * 0.12f)
+    val starRadii6 = FloatArray(6) { i -> (4.5f + (i % 2) * 2.5f).dp.toPx() }
+    val lanternUnits6 = FloatArray(6) { i -> (10f + (i % 3) * 3.5f).dp.toPx() }
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        drawCircle(
+            brush = lanternBotLeftBrush,
+            radius = lanternBotLeftRadius,
+            center = lanternBotLeftCenter
+        )
+
+        drawSunCrestMandala(
+            center = crestCenterHigh,
+            radius = w * 0.22f,
+            rotationDeg = phase * 360f * 0.25f,
+            color = Color(0xFFFDE68A).copy(alpha = 0.065f),
+            strokeWidth = stroke14
+        )
+
+        for (i in 0 until 6) {
+            val p = (phase + i * 0.167f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val lx = w * BACKDROP_ANCHORS_6[i] + sin(angle * 1.4f + i * 1.4f) * (w * 0.042f)
+            val ly = h * (0.96f - p * 0.92f)
+            drawSolarButterfly(
+                center = Offset(lx, ly),
+                sizeUnit = lanternUnits6[i] * 1.05f,
+                wingFlap = 0.28f + 0.72f * kotlin.math.abs(sin(angle * 5f + i * 1.3f)),
+                headingDeg = -18f + cos(angle + i) * 18f,
+                primaryColor = if (i % 2 == 0) Color(0xFFFBBF24) else Color(0xFFFB7185),
+                accentColor = Color(0xFFFFFBEB),
+                alpha = fade * 0.34f,
+                softBokeh = i % 2 == 1
+            )
+        }
+
+        for (i in 0 until 6) {
+            val p = (phase * 1.3f + i * 0.19f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val sx = w * (0.08f + i * 0.165f) + cos(angle + i * 2.1f) * drift14
+            val sy = h * (0.88f - p * 0.74f)
+            drawStarSpark(
+                center = Offset(sx, sy),
+                r = starRadii6[i] * (0.7f + 0.3f * sin(angle * 3f + i)),
+                color = Color(0xFFFDE68A).copy(alpha = fade * 0.24f)
+            )
+        }
+    }
+}
+
+private fun CacheDrawScope.aureliaSundropBloomBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val sundropTopLeftCenter = Offset(w * 0.20f, h * 0.10f)
+    val sundropTopLeftRadius = (w * 0.76f).coerceAtLeast(1f)
+    val sundropTopLeftBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFFFBBF24).copy(alpha = 0.14f), Color.Transparent),
+        center = sundropTopLeftCenter,
+        radius = sundropTopLeftRadius
+    )
+    val sundropBotRightCenter = Offset(w * 0.84f, h * 0.84f)
+    val sundropBotRightRadius = (w * 0.70f).coerceAtLeast(1f)
+    val sundropBotRightBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFFC084FC).copy(alpha = 0.10f), Color.Transparent),
+        center = sundropBotRightCenter,
+        radius = sundropBotRightRadius
+    )
+    val stroke16 = 1.6.dp.toPx()
+    val drift16 = 16.dp.toPx()
+    val crestCenterBloom = Offset(w * 0.86f, h * 0.11f)
+    val blossomRadii7 = FloatArray(7) { i -> (7.5f + (i % 3) * 2f).dp.toPx() }
+    val sunMoteRadii7 = FloatArray(7) { i -> (6f + (i % 2) * 2f).dp.toPx() }
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        val flicker = 0.88f + 0.12f * sin(angle * 4f)
+        drawCircle(
+            brush = sundropTopLeftBrush,
+            radius = sundropTopLeftRadius,
+            center = sundropTopLeftCenter,
+            alpha = flicker
+        )
+        drawCircle(
+            brush = sundropBotRightBrush,
+            radius = sundropBotRightRadius,
+            center = sundropBotRightCenter
+        )
+
+        drawBloomingSunLotus(
+            center = crestCenterBloom,
+            radius = w * 0.18f,
+            bloomOpen = 0.88f + 0.08f * sin(angle * 2f),
+            rotationDeg = phase * 360f * 0.20f,
+            alpha = 0.12f,
+            flicker = flicker
+        )
+        drawSunCrestMandala(
+            center = crestCenterBloom,
+            radius = w * 0.24f,
+            rotationDeg = phase * 360f * 0.25f,
+            color = Color(0xFFD97706).copy(alpha = 0.08f),
+            strokeWidth = stroke16
+        )
+
+        for (i in 0 until 7) {
+            val p = (phase + i * 0.143f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val fx = w * BACKDROP_ANCHORS_7[i] + sin(angle * 1.5f + i * 1.3f) * drift16
+            val fy = h * (0.06f + p * 0.88f)
+            when (i % 3) {
+                0 -> drawMiniWildflower(
+                    center = Offset(fx, fy),
+                    radius = blossomRadii7[i],
+                    petalColor = SUN_BLOSSOM_COLORS[i % SUN_BLOSSOM_COLORS.size],
+                    centerColor = Color(0xFFFDE047),
+                    alpha = fade * 0.26f
+                )
+                1 -> drawSolarButterfly(
+                    center = Offset(fx, fy),
+                    sizeUnit = blossomRadii7[i] * 1.4f,
+                    wingFlap = 0.28f + 0.72f * kotlin.math.abs(sin(angle * 5.2f + i)),
+                    headingDeg = -16f + cos(angle + i) * 18f,
+                    primaryColor = Color(0xFFF59E0B),
+                    accentColor = Color(0xFFFB7185),
+                    alpha = fade * 0.28f,
+                    softBokeh = false
+                )
+                else -> drawStarSpark(
+                    center = Offset(fx, fy),
+                    r = sunMoteRadii7[i],
+                    color = Color(0xFFF59E0B).copy(alpha = fade * 0.24f)
+                )
+            }
+        }
+    }
+}
+
+private fun CacheDrawScope.wukongHeavenHavocBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val wukongHeavenTopCenter = Offset(w * 0.18f, h * 0.10f)
+    val wukongHeavenTopRadius = (w * 0.78f).coerceAtLeast(1f)
+    val wukongHeavenTopBrush = Brush.radialGradient(
+        colors = listOf(
+            Color(0xFFDC2626).copy(alpha = 0.18f),
+            Color(0xFFF59E0B).copy(alpha = 0.08f),
+            Color.Transparent
+        ),
+        center = wukongHeavenTopCenter,
+        radius = wukongHeavenTopRadius
+    )
+    val wukongHeavenBotCenter = Offset(w * 0.84f, h * 0.86f)
+    val wukongHeavenBotRadius = (w * 0.72f).coerceAtLeast(1f)
+    val wukongHeavenBotBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFFF59E0B).copy(alpha = 0.14f), Color.Transparent),
+        center = wukongHeavenBotCenter,
+        radius = wukongHeavenBotRadius
+    )
+    val wukongHeavenRibbonBrush = Brush.horizontalGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color(0xFFDC2626).copy(alpha = 0.12f),
+            Color(0xFFF59E0B).copy(alpha = 0.14f),
+            Color(0xFFEF4444).copy(alpha = 0.10f),
+            Color.Transparent
+        )
+    )
+    val wukongHeavenRibbonStroke = Stroke(width = h * 0.075f, cap = StrokeCap.Round)
+    val stroke14 = 1.4.dp.toPx()
+    val drift16 = 16.dp.toPx()
+    val crestCenterHigh = Offset(w * 0.86f, h * 0.12f)
+    val starRadii6 = FloatArray(6) { i -> (4.5f + (i % 2) * 2.5f).dp.toPx() }
+    val backdropAuroraScratchPath = Path()
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        val flicker = 0.88f + 0.12f * sin(angle * 4f)
+        // Imperial crimson-gold atmospheric glows
+        drawCircle(
+            brush = wukongHeavenTopBrush,
+            radius = wukongHeavenTopRadius,
+            center = wukongHeavenTopCenter,
+            alpha = flicker
+        )
+        drawCircle(
+            brush = wukongHeavenBotBrush,
+            radius = wukongHeavenBotRadius,
+            center = wukongHeavenBotCenter
+        )
+        // Swirling Havoc in Heaven celestial cloud-ribbon across upper palace sky
+        val cloudSway = sin(angle) * w * 0.06f
+        backdropAuroraScratchPath.rewind()
+        backdropAuroraScratchPath.moveTo(-w * 0.08f, h * 0.24f)
+        backdropAuroraScratchPath.cubicTo(
+            w * 0.30f + cloudSway, h * 0.12f,
+            w * 0.68f - cloudSway, h * 0.32f,
+            w * 1.08f, h * 0.18f
+        )
+        drawPath(
+            path = backdropAuroraScratchPath,
+            brush = wukongHeavenRibbonBrush,
+            style = wukongHeavenRibbonStroke
+        )
+        // Rotating Great Sage Seal Mandala in upper-right vault
+        drawWukongSealMandala(
+            center = crestCenterHigh,
+            radius = w * 0.23f,
+            phase = angle * 0.42f,
+            goldColor = Color(0xFFF59E0B).copy(alpha = 0.18f),
+            crimsonColor = Color(0xFFEF4444).copy(alpha = 0.14f),
+            strokeWidth = stroke14
+        )
+        // Floating golden xiangyun cloud scrolls & rising molten embers
+        for (i in 0 until 6) {
+            val p = (phase + i * 0.167f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val sx = w * BACKDROP_ANCHORS_6[i] + sin(angle * 1.2f + i * 1.5f) * drift16
+            val sy = h * (0.94f - p * 0.86f)
+            if (i % 2 == 0) {
+                drawWukongCloudScroll(
+                    center = Offset(sx, sy),
+                    size = w * 0.085f,
+                    color = Color(0xFFFDE68A).copy(alpha = fade * 0.28f),
+                    flipped = i == 2
+                )
+            } else {
+                drawStarSpark(
+                    center = Offset(sx, sy),
+                    r = starRadii6[i] * (0.75f + 0.25f * sin(angle * 3.2f + i)),
+                    color = if (i == 3) Color(0xFFEF4444).copy(alpha = fade * 0.36f) else Color(0xFFF59E0B).copy(alpha = fade * 0.34f)
+                )
+            }
+        }
+    }
+}
+
+private fun CacheDrawScope.wukongHuaguoshanBackdrop(phaseState: State<Float>): DrawResult {
+    val w = size.width
+    val h = size.height
+    val wukongPeakTopCenter = Offset(w * 0.22f, h * 0.09f)
+    val wukongPeakTopRadius = (w * 0.76f).coerceAtLeast(1f)
+    val wukongPeakTopBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFFFDE68A).copy(alpha = 0.22f), Color.Transparent),
+        center = wukongPeakTopCenter,
+        radius = wukongPeakTopRadius
+    )
+    val wukongPeakBotCenter = Offset(w * 0.82f, h * 0.84f)
+    val wukongPeakBotRadius = (w * 0.72f).coerceAtLeast(1f)
+    val wukongPeakBotBrush = Brush.radialGradient(
+        colors = listOf(Color(0xFF14B8A6).copy(alpha = 0.14f), Color.Transparent),
+        center = wukongPeakBotCenter,
+        radius = wukongPeakBotRadius
+    )
+    val wukongWaterfallBrush = Brush.verticalGradient(
+        colors = listOf(
+            Color.Transparent,
+            Color(0xFF14B8A6).copy(alpha = 0.10f),
+            Color(0xFF99F6E4).copy(alpha = 0.13f),
+            Color.Transparent
+        ),
+        startY = h * 0.04f,
+        endY = h * 0.62f
+    )
+    val drift16 = 16.dp.toPx()
+    val blossomRadii7 = FloatArray(7) { i -> (7.5f + (i % 3) * 2f).dp.toPx() }
+    val backdropPrismScratchPath = Path()
+    val ridge = Path().apply {
+        moveTo(0f, h)
+        lineTo(0f, h * 0.87f)
+        quadraticTo(w * 0.24f, h * 0.77f, w * 0.48f, h * 0.85f)
+        quadraticTo(w * 0.74f, h * 0.74f, w, h * 0.83f)
+        lineTo(w, h)
+        close()
+    }
+    val waterfallStrokes = Array(3) { i -> Stroke(width = w * (0.045f - i * 0.008f), cap = StrokeCap.Round) }
+    return onDrawBehind {
+        val phase = phaseState.value
+        val angle = phase * (2.0 * PI).toFloat()
+        val flicker = 0.88f + 0.12f * sin(angle * 4f)
+        // Sunlit celadon mountain mist & jade cavern warmth
+        drawCircle(
+            brush = wukongPeakTopBrush,
+            radius = wukongPeakTopRadius,
+            center = wukongPeakTopCenter,
+            alpha = flicker
+        )
+        drawCircle(
+            brush = wukongPeakBotBrush,
+            radius = wukongPeakBotRadius,
+            center = wukongPeakBotCenter
+        )
+        // Water Curtain Cave (Shuilian Dong) shimmering vertical waterfall veil ribbons
+        for (s in 0 until 3) {
+            val wx = w * (0.72f + s * 0.085f) + sin(angle + s * 1.2f) * (w * 0.012f)
+            val sway = cos(angle * 1.4f + s) * (w * 0.014f)
+            backdropPrismScratchPath.rewind()
+            backdropPrismScratchPath.moveTo(wx, h * 0.03f)
+            backdropPrismScratchPath.cubicTo(
+                wx + sway, h * 0.22f,
+                wx - sway, h * 0.42f,
+                wx + sway * 0.5f, h * 0.60f
+            )
+            drawPath(
+                path = backdropPrismScratchPath,
+                brush = wukongWaterfallBrush,
+                style = waterfallStrokes[s]
+            )
+        }
+        // Subtle misty celadon mountain ridge silhouette along lower horizon
+        drawPath(
+            path = ridge,
+            color = Color(0xFF0F766E).copy(alpha = 0.065f)
+        )
+        // Drifting Immortal Peach Blossoms & serene mountain cloud scrolls
+        for (i in 0 until 7) {
+            val p = (phase + i * 0.143f) % 1f
+            val fade = sin(p * PI).toFloat().coerceIn(0f, 1f)
+            val px = w * BACKDROP_ANCHORS_7[i] + sin(angle * 1.3f + i * 1.4f) * drift16
+            val py = h * (0.06f + p * 0.86f)
+            if (i % 3 == 0) {
+                drawWukongCloudScroll(
+                    center = Offset(px, py),
+                    size = w * 0.078f,
+                    color = Color(0xFF0F766E).copy(alpha = fade * 0.16f),
+                    flipped = i % 2 == 1
+                )
+            } else {
+                drawPeachBlossom(
+                    center = Offset(px, py),
+                    radius = blossomRadii7[i],
+                    rotationDeg = phase * 220f + i * 48f,
+                    petalColor = if (i % 2 == 0) Color(0xFFF472B6) else Color(0xFFF9A8D4),
+                    centerColor = Color(0xFFF59E0B),
+                    alpha = fade * 0.30f
+                )
+            }
+        }
+    }
 }
 
 /**
