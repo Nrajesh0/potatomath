@@ -2076,7 +2076,7 @@ class NumSparkRepository(
             return@walletMutation RedeemCodeResult.Failed("Invalid code.")
         }
         ensureInitialized()
-        val normalized = rawCode.trim().replace(" ", "").uppercase()
+        val normalized = GameCatalog.normalizeDeveloperCode(rawCode)
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val result = when (normalized) {
             "FRENCHFRIES" -> {

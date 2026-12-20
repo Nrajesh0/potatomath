@@ -122,6 +122,16 @@ import com.example.ui.theme.SurfaceThemePreset
 import com.google.firebase.auth.FirebaseUser
 import kotlin.math.roundToInt
 
+internal fun settingsSyncLabel(
+    signedIn: Boolean, manualBackup: Boolean, accountActionRequired: Boolean, reviewSaves: Boolean
+): String = when {
+    !signedIn -> "Sign In"
+    manualBackup -> "Syncing..."
+    accountActionRequired -> "Account"
+    reviewSaves -> "Review saves"
+    else -> "Sync Now"
+}
+
 private enum class SettingsSheet {
     SURFACE_THEME,
     ACCENT_COLOR,
@@ -159,6 +169,7 @@ fun SettingsScreen(
     accountActionRequired: Boolean = false,
     reviewSaves: Boolean = false,
     isSyncing: Boolean = false,
+    manualBackup: Boolean = false,
     emailVerified: Boolean? = true,
     onSyncNow: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
@@ -389,13 +400,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 ChunkyButton(
-                                    text = when {
-                                        currentUser == null -> "Sign In"
-                                        isSyncing -> "Syncing..."
-                                        accountActionRequired -> "Account"
-                                        reviewSaves -> "Review saves"
-                                        else -> "Sync Now"
-                                    },
+                                    text = settingsSyncLabel(currentUser != null, manualBackup, accountActionRequired, reviewSaves),
                                     enabled = !isSyncing,
                                     containerColor = palette.heroAccent,
                                     contentColor = palette.onHeroAccent,
@@ -654,7 +659,6 @@ fun SettingsScreen(
                 item {
                     val cloudValue = when {
                         currentUser == null -> "Sign in to sync"
-                        isSyncing -> "Syncing..."
                         reviewSaves -> "Review saves"
                         accountActionRequired -> "Review account"
                         checkingBackup -> "Checking…"
@@ -665,7 +669,7 @@ fun SettingsScreen(
                         icon = Icons.Rounded.Backup,
                         title = "Cloud Sync",
                         value = cloudValue,
-                        leadingValueDotColor = if (currentUser != null && !backupPending && !isSyncing) palette.emerald else null,
+                        leadingValueDotColor = if (currentUser != null && !backupPending) palette.emerald else null,
                         onClick = {
                             SoundEffectEngine.playTap()
                             onOpenAuth()
@@ -698,8 +702,7 @@ fun SettingsScreen(
                         value = when {
                             currentUser == null -> "Sign in"
                             emailVerified == false -> "Verify email"
-                            isSyncing -> "Syncing…"
-                            !redemptionReady -> "Sync first"
+                            !redemptionReady && !isSyncing -> "Sync first"
                             else -> ""
                         },
                         onClick = {
@@ -707,7 +710,7 @@ fun SettingsScreen(
                             when {
                                 currentUser == null || accountActionRequired -> onOpenAuth()
                                 emailVerified == false -> onOpenEmailVerification()
-                                !redemptionReady -> onSyncNow()
+                                !redemptionReady && !isSyncing -> onSyncNow()
                                 else -> activeSheet = SettingsSheet.PUBLIC_CODE
                             }
                         },
@@ -1232,10 +1235,13 @@ fun SettingsScreen(
                     SettingsSheet.PUBLIC_CODE, SettingsSheet.DEVELOPER_CODE -> {
                         val developer = activeSheet == SettingsSheet.DEVELOPER_CODE
                         if ((developer && BuildConfig.DEVELOPER_FEATURES) || (!developer && currentUser != null)) {
-                            val ready = developer || (redemptionReady && !isSyncing && emailVerified == true)
+                            val normalized = if (developer) GameCatalog.normalizeDeveloperCode(codeDraft) else codeDraft.trim()
+                            val serverCode = normalized.startsWith("DEV-") || normalized == "TESTGEMS"
+                            val ready = if (developer) !serverCode || !isSyncing
+                                else redemptionReady && !isSyncing && emailVerified == true
 
                             val submitCode = {
-                                val trimmed = codeDraft.trim()
+                                val trimmed = normalized
                                 if (trimmed.isNotEmpty() && ready) {
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
@@ -1268,9 +1274,19 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                if (developer) {
+                                    FlowRow {
+                                        TextButton(onClick = { codeDraft = GameCatalog.LIMITED_5_PROMO_CODE }) {
+                                            Text("Akari · ${GameCatalog.LIMITED_5_PROMO_CODE}")
+                                        }
+                                        TextButton(onClick = { codeDraft = GameCatalog.LIMITED_6_PROMO_CODE }) {
+                                            Text("Rio · ${GameCatalog.LIMITED_6_PROMO_CODE}")
+                                        }
+                                    }
+                                }
                                 OutlinedTextField(
                                     value = codeDraft,
-                                    onValueChange = { if (it.length <= 24) codeDraft = it },
+                                    onValueChange = { if (it.length <= (if (developer) 64 else 24)) codeDraft = it },
                                     singleLine = true,
                                     placeholder = { Text("Enter code") },
                                     keyboardOptions = KeyboardOptions(
@@ -1286,7 +1302,7 @@ fun SettingsScreen(
                                 ChunkyButton(
                                     text = "Redeem Code",
                                     height = 50.dp,
-                                    enabled = ready && codeDraft.isNotBlank(),
+                                    enabled = ready && normalized.isNotBlank(),
                                     onClick = submitCode,
                                     testTag = "redeem_code_button",
                                     modifier = Modifier.fillMaxWidth()

@@ -921,7 +921,7 @@ class NumSparkRepositoryTest {
         val today = repo.currentEpochDay()
         assertFalse(GameCatalog.isAkariEventActive)
         assertFalse(kit.any { GameCatalog.isRewardVisibleInShop(it, emptySet(), today, today) })
-        val result = repo.redeemCode(" getlimited5 ")
+        val result = repo.redeemCode("\u200B get\u00A0limited5 \uFEFF")
         if (!developerPackage) {
             assertTrue(result is RedeemCodeResult.Failed)
             assertTrue(kit.isEmpty())

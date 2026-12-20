@@ -1055,6 +1055,18 @@ test("a failed leaderboard query is evicted and the next request can recover", a
   assert.equal(queries,2);
 });
 
+test("concurrent inbox requests use contention backoff without relaxing the limit", async () => {
+  const db = memoryFirestore({ "users/alice": { syncVersion: 1 } });
+  const transact = db.runTransaction.bind(db);
+  db.runTransaction = (callback, options) => {
+    assert.equal(options.contentionBackoff, true);
+    return transact(callback);
+  };
+  const request = () => workerMod.enforceRateLimit(db, "alice", "giftInbox", 1, 60_000);
+  await request();
+  await assert.rejects(request(), { code: "resource-exhausted" });
+});
+
 test("rate limits block excess calls and allow allowWhileDeleting routes while deletion is active", async () => {
   const db = memoryFirestore({"users/alice":{deletingAccount:true}});
   await assert.rejects(
