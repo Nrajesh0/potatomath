@@ -127,7 +127,8 @@ private enum class SettingsSheet {
     ACCENT_COLOR,
     SOUND_AND_VOICES,
     DAILY_GOAL,
-    REDEEM_CODE
+    PUBLIC_CODE,
+    DEVELOPER_CODE
 }
 
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
@@ -147,7 +148,11 @@ fun SettingsScreen(
     onUpdateReminderSettings: (enabled: Boolean, hour: Int, minute: Int) -> Unit,
     onStartAppTour: () -> Unit,
     onReplayGuidedTour: () -> Unit,
-    onRedeemCode: (String) -> Unit,
+    onGiftInbox: () -> Unit,
+    giftCount: Int,
+    onDeveloperCode: (String) -> Unit,
+    onPublicCode: (String) -> Unit,
+    redemptionReady: Boolean,
     currentUser: FirebaseUser? = null,
     backupPending: Boolean = false,
     checkingBackup: Boolean = false,
@@ -173,9 +178,9 @@ fun SettingsScreen(
         GameCatalog.getMascotById(profile.equippedMascotId)
     }
 
-    var activeSheet by remember { mutableStateOf<SettingsSheet?>(null) }
+    var activeSheet by remember(currentUser?.uid) { mutableStateOf<SettingsSheet?>(null) }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
-    var codeDraft by remember { mutableStateOf("") }
+    var codeDraft by remember(currentUser?.uid, activeSheet) { mutableStateOf("") }
     var reminderNotice by remember { mutableStateOf<String?>(null) }
     var sfxVolDraft by remember(profile.sfxVolume) { mutableStateOf(profile.sfxVolume) }
     var previewIndex by remember { mutableIntStateOf(0) }
@@ -670,17 +675,58 @@ fun SettingsScreen(
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
+                item {
+                    SettingsValueRow(
+                        icon = Icons.Rounded.CardGiftcard,
+                        title = "Gift Inbox",
+                        value = when {
+                            currentUser == null -> "Sign in"
+                            emailVerified == false -> "Verify email"
+                            giftCount > 0 -> "$giftCount ready"
+                            else -> ""
+                        },
+                        onClick = onGiftInbox,
+                        testTag = "gift_inbox"
+                    )
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                }
+
+                item {
+                    SettingsValueRow(
+                        icon = Icons.Rounded.CardGiftcard,
+                        title = "Redeem Code",
+                        value = when {
+                            currentUser == null -> "Sign in"
+                            emailVerified == false -> "Verify email"
+                            isSyncing -> "Syncing…"
+                            !redemptionReady -> "Sync first"
+                            else -> ""
+                        },
+                        onClick = {
+                            SoundEffectEngine.playTap()
+                            when {
+                                currentUser == null || accountActionRequired -> onOpenAuth()
+                                emailVerified == false -> onOpenEmailVerification()
+                                !redemptionReady -> onSyncNow()
+                                else -> activeSheet = SettingsSheet.PUBLIC_CODE
+                            }
+                        },
+                        testTag = "toggle_redeem_section"
+                    )
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                }
+
                 if (BuildConfig.DEVELOPER_FEATURES) {
                     item {
                         SettingsValueRow(
                             icon = Icons.Rounded.CardGiftcard,
-                            title = "Redeem Code",
+                            title = "Developer Code",
                             value = "",
                             onClick = {
                                 SoundEffectEngine.playTap()
-                                activeSheet = SettingsSheet.REDEEM_CODE
+                                activeSheet = SettingsSheet.DEVELOPER_CODE
                             },
-                            testTag = "toggle_redeem_section"
+                            testTag = "developer_code_section"
                         )
                         HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                     }
@@ -1183,14 +1229,17 @@ fun SettingsScreen(
                         }
                     }
 
-                    SettingsSheet.REDEEM_CODE -> {
-                        if (BuildConfig.DEVELOPER_FEATURES) {
+                    SettingsSheet.PUBLIC_CODE, SettingsSheet.DEVELOPER_CODE -> {
+                        val developer = activeSheet == SettingsSheet.DEVELOPER_CODE
+                        if ((developer && BuildConfig.DEVELOPER_FEATURES) || (!developer && currentUser != null)) {
+                            val ready = developer || (redemptionReady && !isSyncing && emailVerified == true)
+
                             val submitCode = {
                                 val trimmed = codeDraft.trim()
-                                if (trimmed.isNotEmpty()) {
+                                if (trimmed.isNotEmpty() && ready) {
                                     focusManager.clearFocus()
                                     keyboardController?.hide()
-                                    onRedeemCode(trimmed)
+                                    if (developer) onDeveloperCode(trimmed) else onPublicCode(trimmed)
                                     codeDraft = ""
                                     activeSheet = null
                                 }
@@ -1203,7 +1252,7 @@ fun SettingsScreen(
                                 verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
                                 Text(
-                                    text = "Redeem developer code",
+                                    text = if (developer) "Redeem developer code" else "Redeem a gift code",
                                     style = MaterialTheme.typography.titleLarge.copy(
                                         fontFamily = NunitoFontFamily,
                                         fontWeight = FontWeight.ExtraBold
@@ -1211,7 +1260,10 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = if (currentUser == null) "Playing as Guest. Test rewards stay on this phone unless you move this save to a new test account."
+                                    text = if (!developer) {
+                                        if (ready) "Claim once on ${currentUser?.email ?: "this account"}. An internet connection is required."
+                                        else "Finish cloud sync before redeeming."
+                                    } else if (currentUser == null) "Playing as Guest. Test rewards stay on this phone unless you move this save to a new test account."
                                     else "Rewards go to ${currentUser.email ?: "this account"} and sync only for approved testers. Test companions stay in developer builds.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1234,6 +1286,7 @@ fun SettingsScreen(
                                 ChunkyButton(
                                     text = "Redeem Code",
                                     height = 50.dp,
+                                    enabled = ready && codeDraft.isNotBlank(),
                                     onClick = submitCode,
                                     testTag = "redeem_code_button",
                                     modifier = Modifier.fillMaxWidth()

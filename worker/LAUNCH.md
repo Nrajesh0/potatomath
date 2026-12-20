@@ -181,3 +181,92 @@ installed separately. “Skip this version” suppresses that target code on thi
 “Maybe later” keeps the reminder interval.
 The prompt uses the existing config refresh
 and is limited to the first few seconds on Home. No Worker deployment is needed.
+
+## Public gift codes
+
+Deploy the Worker before distributing the Android update. Confirm its source fingerprint.
+No offer is active by default. In the Firebase console, choose the same named Firestore
+database as the Worker and create a top-level collection called `redeem_codes`. Use the
+uppercase code as the document ID, for example `LAUNCH-2027`. Use 4–24 ASCII letters,
+digits or hyphens. Reserve FRENCHFRIES, GETFREYA and all GETLIMITED codes for developer
+builds. Add future developer codes to the server exclusion list and its tests first.
+
+| Field | Firestore type | Example or limit |
+| --- | --- | --- |
+| enabled | boolean | Start with false and enable after review |
+| startsAt | timestamp | First eligible instant |
+| expiresAt | timestamp | First ineligible instant |
+| maxClaims | number | 1 for a single-use gift or 100 for the first 100 accounts, up to 1,000,000 |
+| claimedCount | number | Set to 0 only at creation, then let the Worker manage it |
+| coins | number | 500, allowed range 0–99,999 |
+| gems | number | 10, allowed range 0–9,999 |
+| itemId | string, optional | One approved permanent item |
+
+Enter whole numbers. Include both currency fields even for an item-only gift. At least one
+reward must be present. Allowed items are `mascot_mochi`, `mascot_kibo`, `mascot_astro`,
+`mascot_bloop`, `hat_headphones`, `hat_beanie`, `hat_visor`, `hat_halo` and `hat_crown`.
+An already owned item alone consumes no slot. A mixed offer still credits its currency.
+Existing refund debt can reduce the visible increase.
+
+To pause a giveaway, edit only `enabled`. Preserve the counter and use a fresh document ID
+for each new promotion. A verified account can claim each code once across devices. A limit
+per account cannot prevent one person from using several accounts. Use random single-use
+codes for private giveaways. Keep these gifts free.
+
+Test on staging with two accounts via Settings → Redeem Code. Confirm guests reach sign-in,
+unverified users reach email verification, and a developer code returns the generic invalid
+message without a hold. Retry a valid claim after reconnecting, then sync on another device.
+Check one PUBLIC_PROMO entry under the recipient's currency_events and one count increment.
+The receipt in claimed_rewards and the event are removed with the account. The anonymous
+campaign count remains. App clients have no direct access to campaign documents or receipts.
+
+## Gift Inbox
+
+After the Worker and app update, open the app's named database in Firebase Console.
+Add a **top-level** collection called `global_gifts` alongside `users`. Create one
+document per gift with a unique ID, for example `launch_2027`. Use 1–64 letters,
+digits, underscores or hyphens. Never reuse an ID. A receipt follows the ID even if
+the campaign is edited, disabled or recreated.
+
+| Field | Firestore type | Example |
+| --- | --- | --- |
+| enabled | boolean | false until reviewed, then true |
+| title | string | Welcome to Potato Math! (80 characters maximum) |
+| message | string | Thanks for joining us at launch. (optional, up to 400 characters) |
+| delivery | string | `auto` for immediate credit on inbox check or `claim` for a button |
+| audience | string | `all` for all verified signed-in accounts |
+| startsAt | timestamp | Start date and time, inclusive |
+| expiresAt | timestamp | End date and time, exclusive |
+| coins | number | 500 |
+| gems | number | 10 |
+| itemId | string | Optional, for example `hat_beanie` |
+
+Use the same item list and whole-number reward limits as public codes. For an item-only gift,
+set both currencies to 0. An already owned item consumes no slot on its own. With a mixed gift
+the player receives the currency and any new item. Existing refund debt may reduce spendable funds.
+
+**Audience options**
+
+- `selected` requires a `uids` array of exact Firebase Authentication UID strings. Use this for compensation.
+- `testers` uses the Worker's developer allowlist. For ordinary recipients use `selected` to avoid granting tester privileges.
+- `existing` and `new` compare the server creation time of the account's first Firestore save against
+  `startsAt` or an optional `cutoff` timestamp. Existing means before the cutoff. New includes the cutoff.
+  This measures cloud saves, not installs or Authentication signup dates.
+
+Leave both counters out for everyone to receive a gift. To limit a giveaway, add both
+`maxClaims` (whole number from 1 to 1,000,000) and `claimedCount` (number initially 0).
+Never reset the counter. Disable expired campaigns to stay within 50 enabled documents,
+including scheduled gifts. More than 50 prevents the inbox from loading until corrected.
+
+Test with a fresh ID and `selected` containing your own UID. Sign in, verify email and sync,
+then open Settings → Gift Inbox. Check the reward after a second refresh. For launch, use a
+new ID, set the intended audience and dates, and enable it. Set `enabled` to false to pause.
+Previously delivered rewards stay in place. Avoid changing rewards mid-campaign.
+
+Automatic gifts are delivered on an eligible online inbox check during the active window.
+The app checks Home and Settings after sync and about every five minutes while in the foreground.
+Opening or refreshing the inbox requests a check immediately when ready. An account that never
+connects during the window receives nothing. There is no push notification or bulk offline credit.
+Received cards remain visible during the window. Account deletion removes personal claims and
+wallet events. Capped campaign totals remain. Review an individual delivery under
+`users/{uid}/currency_events/inbox_gift_{documentId}`. No client may read campaign targeting data directly.

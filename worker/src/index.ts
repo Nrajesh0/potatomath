@@ -1,3 +1,5 @@
+import { giftInbox } from "./giftInbox";
+import { redeemPublicCode } from "./redeem";
 import { commerce, aged } from "./commerceMonitoring";
 import { PLAY_ACCOUNTS, PENDING_JOBS, playAccountId, pollPending, pullPlayOrders } from "./playNotifications";
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
@@ -766,6 +768,22 @@ function purchaseItems(id: string): string[] {
   return id === "mascot_frost_queen" ? [id, "fx_frost_blizzard"] : [id];
 }
 
+export async function handleGiftInbox(
+  db: FirestoreRestClient, user: { uid: string; emailVerified: boolean }, data: DocData, testers = ""
+) {
+  if (!user.emailVerified) throw new ApiError("permission-denied", "Verify your email to collect gifts.");
+  await enforceRateLimit(db, user.uid, "giftInbox", 15, 60_000);
+  return giftInbox(db, user.uid, data, testers.split(",").some(id => id.trim() === user.uid));
+}
+
+export async function handleRedeemCode(
+  db: FirestoreRestClient, user: { uid: string; emailVerified: boolean }, data: DocData
+) {
+  if (!user.emailVerified) throw new ApiError("permission-denied", "Verify your email before redeeming.");
+  await enforceRateLimit(db, user.uid, "redeemCode", 6, 60_000);
+  return redeemPublicCode(db, user.uid, data.code);
+}
+
 export async function handleSyncCloudWallet(
   db: FirestoreRestClient,
   uid: string,
@@ -809,6 +827,8 @@ export async function handleSyncCloudWallet(
 
     if (
       !/^[a-zA-Z0-9_:\-]{4,128}$/.test(eventId) ||
+      eventId.startsWith("inbox_gift_") || sourceType === "INBOX_GIFT" ||
+      eventId.startsWith("promo_") || sourceType === "PUBLIC_PROMO" ||
       eventId.startsWith("league_") || sourceType === "LEAGUE_PRIZE" ||
       eventId.startsWith("rival_") || sourceType === "RIVALS_REWARD" ||
       (direction !== "EARN" && direction !== "SPEND") ||
@@ -2040,7 +2060,7 @@ export async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Prom
 const MAX_REQUEST_BYTES = 512 * 1024;
 const routes = new Set([
   "rivals",
-  "claimDevice", "readStandings", "potatoLeague",
+  "claimDevice", "readStandings", "potatoLeague", "redeemCode", "giftInbox",
   "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
   "startLeaderboardChallenge", "publishWeeklyLeaderboard", "deleteUserAccountData",
 ]);
@@ -2164,7 +2184,7 @@ const handlers = {
         env.FIREBASE_PROJECT_ID
       );
 
-      const data = await readRequestData(request);
+      const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" ? 1024 : MAX_REQUEST_BYTES);
       if (route === "rivals" && (!user.emailVerified || !roster(env).has(user.uid))) return jsonResponse({ result: { enabled: false } });
 
       const league=env.WEEKLY_LEAGUE_ENABLED==="true" ? trialOptions(env,route,data.leagueVersion) : undefined;
@@ -2208,6 +2228,12 @@ const handlers = {
           break;
         case "reconcilePlayPurchases":
           result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data);
+          break;
+        case "giftInbox":
+          result = await handleGiftInbox(db, user, data, env.TESTER_COIN_UIDS);
+          break;
+        case "redeemCode":
+          result = await handleRedeemCode(db, user, data);
           break;
         case "syncCloudWallet":
           result = await handleSyncCloudWallet(db, user.uid, data, env.TESTER_COIN_UIDS, user.emailVerified ? league:undefined);

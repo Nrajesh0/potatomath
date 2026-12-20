@@ -708,6 +708,64 @@ internal fun NumSparkApp(
             navController.navigate("sub/auth?mode=${AuthMode.LOGIN.name}")
         }
 
+        val inbox by key(currentUser?.uid) {
+            cloudViewModel?.inbox?.collectAsStateWithLifecycle()
+                ?: remember { mutableStateOf(com.example.cloud.GiftInbox()) }
+        }
+        var giftsOpen by remember(currentUser?.uid) { mutableStateOf(false) }
+        val giftsReady = cloudViewModel != null && onlineFeatures && emailVerified == true &&
+            syncedRevision == profile.localRevision && profile.onboardingCompleted
+        val giftScreen = currentRoute == ROUTE_HOME || currentRoute == ROUTE_SETTINGS
+        var giftClock by remember(inbox.checkedAt) { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+        LaunchedEffect(lifecycleOwner, giftScreen, inbox.checkedAt) {
+            if (giftScreen && inbox.gifts.isNotEmpty()) lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    giftClock = android.os.SystemClock.elapsedRealtime()
+                    delay(15_000L)
+                }
+            }
+        }
+        val visibleGifts = inbox.active(giftClock)
+        val readyCount = visibleGifts.count { it.claimable }
+        LaunchedEffect(lifecycleOwner, cloudViewModel, giftsReady, giftScreen, showAppTour) {
+            if (giftsReady && giftScreen && !showAppTour && cloudViewModel != null) {
+                lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    while (true) {
+                        cloudViewModel.isSyncing.first { !it }
+                        cloudViewModel.refreshGifts(background = true)
+                        delay(300_000L)
+                    }
+                }
+            }
+        }
+        val openGifts: () -> Unit = {
+            SoundEffectEngine.playTap()
+            if (currentUser == null || emailVerified != true || deviceAccess.requiresAccountAction) openAuth()
+            else {
+                giftsOpen = true
+                if (giftsReady && !isCloudSyncing) cloudViewModel?.refreshGifts()
+                else if (!isCloudSyncing && internetAvailable) retryBackup()
+            }
+        }
+        LaunchedEffect(giftsOpen, inbox.newAutomatic) {
+            if (giftsOpen && inbox.newAutomatic) cloudViewModel?.markGiftsSeen()
+        }
+        if (giftsOpen && giftScreen && currentUser != null && !isDeletingAccount && pendingConflict == null &&
+            pendingAccountSwitch == null && overspendConflict.isEmpty()) {
+            com.example.ui.screens.GiftInboxSheet(
+                inbox, visibleGifts, currentUser.email ?: "Your signed-in account",
+                availability = when {
+                    !internetAvailable -> "You’re offline. Reconnect to collect your gifts."
+                    isCloudSyncing && !inbox.loading -> "Syncing your account…"
+                    !giftsReady && !inbox.loading -> "Finish cloud sync to collect your gifts."
+                    else -> null
+                },
+                onRefresh = { cloudViewModel?.refreshGifts() },
+                onClaim = { cloudViewModel?.refreshGifts(claim = it) },
+                onDismiss = { giftsOpen = false }
+            )
+        }
+
         val league = repository.league?.takeIf { remoteFlags.potatoLeague && emailVerified == true }
         val openLeague: () -> Unit = {
             if (league == null) openAuth()
@@ -927,6 +985,10 @@ internal fun NumSparkApp(
                                 ExamTricksCatalog.parseCompletedIds(profile.completedLessonIds).size
                             }
                             HomeScreen(
+                                giftShortcut = if (!showAppTour && (readyCount > 0 ||
+                                    (inbox.newAutomatic && visibleGifts.any { it.automatic && it.status == "claimed" }))) {
+                                    { com.example.ui.screens.GiftBanner(readyCount, openGifts) }
+                                } else null,
                                 backupStatus = if (pendingConflict != null && reviewDeferred) {
                                     { SaveReviewNotice(cloudReady, isCloudSyncing, retryBackup) }
                                 } else if (currentUser != null && deviceAccess.requiresAccountAction &&
@@ -1385,7 +1447,14 @@ internal fun NumSparkApp(
                                     navController.popBackStack()
                                     appViewModel.replayGuidedTour()
                                 },
-                                onRedeemCode = appViewModel::redeemCode,
+                                onGiftInbox = openGifts,
+                                giftCount = readyCount,
+                                onDeveloperCode = appViewModel::redeemCode,
+                                onPublicCode = { cloudViewModel?.redeemPublicCode(it) },
+                                redemptionReady = cloudViewModel != null && cloudReady && !isCloudSyncing &&
+                                    !syncPending && syncedRevision == profile.localRevision &&
+                                    pendingConflict == null && pendingAccountSwitch == null &&
+                                    overspendConflict.isEmpty() && emailVerified == true,
                                 backupPending = pendingConflict != null || !cloudReady || syncPending || syncedRevision != profile.localRevision,
                                 checkingBackup = deviceAccess == CloudAccess.Checking && internetAvailable,
                                 accountActionRequired = deviceAccess.requiresAccountAction,

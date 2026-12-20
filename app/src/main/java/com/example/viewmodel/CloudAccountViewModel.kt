@@ -2,6 +2,8 @@ package com.example.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cloud.GiftInbox
+import com.example.cloud.InboxGift
 import com.example.cloud.AccountRequests
 import com.example.cloud.acknowledgement
 import com.example.cloud.CloudConflictSnapshot
@@ -314,6 +316,89 @@ class CloudAccountViewModel(
                     _retryNeeded.value = true
                     _syncMessage.value = "Still signed in. Some changes haven’t synced. Try again or choose Sign out anyway."
                 }
+            }
+        }
+    }
+
+    private val _inbox = MutableStateFlow(GiftInbox())
+    internal val inbox = _inbox.asStateFlow()
+    private var lastGiftCheck: Long? = null
+
+    internal fun markGiftsSeen() {
+        _inbox.value = _inbox.value.copy(newAutomatic = false)
+    }
+
+    internal fun refreshGifts(claim: InboxGift? = null, background: Boolean = false) {
+        if (_isSyncing.value || _isDeletingAccount.value || !initialCheckDone || _retryNeeded.value ||
+            _pendingAccountSwitch.value != null || _pendingConflict.value != null ||
+            _overspendConflict.value.isNotEmpty() || _emailVerified.value != true) return
+        if (background && lastGiftCheck?.let { now() - it < 300_000L } == true) return
+        if (claim != null && (!claim.claimable || claim !in _inbox.value.gifts)) return
+        lastGiftCheck = now()
+        launchSync {
+            _inbox.value = _inbox.value.copy(loading = true, claiming = claim?.id, error = null, notice = null)
+            try {
+                val reply = syncRepository.loadGifts(claim)
+                if (Firebase.auth.currentUser?.uid != currentUserId || _isDeletingAccount.value) return@launchSync
+                // A receipt may have committed before a timeout or app restart. Always reconcile
+                // from the authoritative save, never add the displayed reward locally.
+                if (reply.missingReceipts) {
+                    initialCheckDone = false
+                    proceedWithInitialCloudCheck()
+                }
+                if (Firebase.auth.currentUser?.uid != currentUserId || _isDeletingAccount.value) return@launchSync
+                _inbox.value = reply.inbox.copy(
+                    newAutomatic = reply.inbox.newAutomatic || _inbox.value.newAutomatic,
+                    notice = if (reply.missingReceipts && !initialCheckDone)
+                        "Gift saved. Finish cloud sync to see your rewards." else reply.inbox.notice
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                val message = when ((error as? com.example.cloud.WorkerApiException)?.code) {
+                    "resource-exhausted" -> "Please wait a minute before refreshing."
+                    "permission-denied", "unauthenticated" -> "Check your sign-in and verify your email."
+                    "failed-precondition" -> "Finish cloud sync to check your gifts."
+                    else -> "Couldn’t confirm delivery. Refresh to check your gifts safely."
+                }
+                _inbox.value = _inbox.value.copy(error = message)
+            } finally {
+                _inbox.value = _inbox.value.copy(loading = false, claiming = null)
+            }
+        }
+    }
+
+    fun redeemPublicCode(code: String) {
+        if (_isSyncing.value || _isDeletingAccount.value || waitForRateLimit()) return
+        if (!initialCheckDone || _retryNeeded.value || _pendingAccountSwitch.value != null ||
+            _pendingConflict.value != null || _overspendConflict.value.isNotEmpty()) {
+            _syncMessage.value = "Finish cloud sync before redeeming."
+            return
+        }
+        launchSync {
+            val receipt = try {
+                syncRepository.redeemPublicCode(code)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                if (Firebase.auth.currentUser?.uid != currentUserId) return@launchSync
+                _syncMessage.value = when ((error as? com.example.cloud.WorkerApiException)?.code) {
+                    "resource-exhausted" -> "Too many attempts. Try again in a minute."
+                    "permission-denied" -> "Verify your email and check your sign-in."
+                    "failed-precondition", "unauthenticated" -> "Check your account and sync before redeeming."
+                    else -> "Couldn’t confirm the gift. Reconnect and retry the same code."
+                }
+                return@launchSync
+            }
+            // Never add currency locally. Re-read the server ledger, including on lost-reply retries.
+            if (receipt.refresh) {
+                initialCheckDone = false
+                proceedWithInitialCloudCheck()
+            }
+            if (Firebase.auth.currentUser?.uid == currentUserId && !_isDeletingAccount.value) {
+                _syncMessage.value = if (receipt.refresh && !initialCheckDone)
+                    "Gift saved to your account. Finish cloud sync to see it here."
+                else receipt.message
             }
         }
     }
