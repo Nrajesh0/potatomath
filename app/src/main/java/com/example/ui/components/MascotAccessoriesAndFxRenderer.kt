@@ -37,7 +37,6 @@ internal fun DrawScope.drawMascotFxBehind(
     w: Float,
     h: Float,
     phase: Float,
-    frostCache: FrostBrushCache? = null,
     cinderellaCache: CinderellaBrushCache? = null
 ) {
     when (fxId) {
@@ -67,10 +66,10 @@ internal fun DrawScope.drawMascotFxBehind(
             }
         }
         "fx_frost_blizzard", "fx_borealis_flurry" -> {
-            drawFrostBlizzardFxBehind(cx, cy, w, h, phase, frostCache = frostCache)
+            drawFrostBlizzardFxBehind(cx, cy, w, h, phase)
         }
         "fx_glacier_palace", "fx_glacier_prisms" -> {
-            drawGlacierPalaceFxBehind(cx, cy, w, h, phase, frostCache = frostCache)
+            drawGlacierPalaceFxBehind(cx, cy, w, h, phase)
         }
         "fx_fairy_godmother", "theme_glass_slipper" -> {
             drawFairyGodmotherFxBehind(cx, cy, w, h, phase, cinderellaCache = cinderellaCache)
@@ -285,7 +284,6 @@ internal fun DrawScope.drawMascotHat(
     eyeY: Float,
     w: Float,
     h: Float,
-    frostCache: FrostBrushCache? = null,
     cinderellaCache: CinderellaBrushCache? = null,
     wukongCache: WukongBrushCache? = null,
     fxPhase: Float = 0f
@@ -372,7 +370,7 @@ internal fun DrawScope.drawMascotHat(
             drawStarSpark(Offset(cx, headTop - h * 0.08f), w * 0.04f, Color(0xFFFDE047))
         }
         "hat_frost_tiara" -> {
-            drawFrostQueenTiara(cx, headTop, bodyW, w, h, frostCache = frostCache)
+            drawFrostQueenTiara(cx, headTop, bodyW, w, h)
         }
         "hat_frost_veil_crown" -> {
             drawSnowflakeCoronetHat(cx, headTop, bodyW, w, h)

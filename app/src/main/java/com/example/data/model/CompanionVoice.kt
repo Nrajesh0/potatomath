@@ -10,7 +10,7 @@ import java.util.Calendar
  * - Kibo (Scholar Owl): Dry, analytical tactician
  * - Byte (8-Bit Bot): Chaotic retro arcade gamer
  * - Lumi (Starlight Axolotl): Neon bioluminescent axolotl with effortless main-character energy
- * - Freya (Aurora Prism Weaver): Regal light-prism weaver commanding northern lights & crystal beams
+ * - Freya (Lunar Rider) races the northern lights with Orbit, her snowy owl.
  * - Ella (Starlight Weaver): Graceful stargazer weaving golden constellations, comets & lunar crescents
  * - Aurelia (Solstice Blossom): Warm sunlit weaver summoning golden solar butterflies & blooming sun-lotuses
  * - Wukong (Great Sage Monkey King): Bold, playful, razor-sharp Monkey King surfing the Somersault Cloud
@@ -49,7 +49,7 @@ object CompanionVoice {
                 "mascot_kibo" -> "$streak-day cadence, $firstName. Statistically rare."
                 "mascot_bloop" -> "${streak}X DAY STREAK!! DON'T DROP THE COMBO, ${firstName.uppercase()}!"
                 "mascot_astro" -> "$streak-day glow streak, $firstName! Main character unlocked~"
-                "mascot_frost_queen" -> "$streak days of prismatic brilliance, $firstName. Unstoppable clarity!"
+                "mascot_frost_queen" -> "$streak days airborne, $firstName! Orbit is counting too."
                 "mascot_cinderella" -> "$streak days shining across the cosmos, $firstName! Every constellation marks a new record!"
                 "mascot_aurelia" -> "$streak sunlit days together, $firstName! Our golden butterflies shine brighter every morning!"
                 GameCatalog.AKARI_MASCOT_ID -> "$streak days, $firstName! One more lantern for the river."
@@ -79,10 +79,10 @@ object CompanionVoice {
                 else -> "Heyyy $firstName! Gills glowing, brain flowing!"
             }
             "mascot_frost_queen" -> when (hour) {
-                in 5..11 -> "Morning light refracts cleanly, $firstName. Let clarity guide every answer."
-                in 12..16 -> "Welcome back, $firstName. Poise, precision, and prismatic speed."
-                in 17..20 -> "Aurora ribbons rise at dusk, $firstName. Ready for a radiant run?"
-                else -> "The northern spectrum dances bright tonight, $firstName. Shall we begin?"
+                in 5..11 -> "Morning, $firstName! Orbit’s up early. Race him?"
+                in 12..16 -> "Hey $firstName, I saved you the front of the board."
+                in 17..20 -> "There’s the first star, $firstName. Ready for takeoff?"
+                else -> "Quiet skies tonight, $firstName. Let’s fly."
             }
             "mascot_cinderella" -> when (hour) {
                 in 5..11 -> "Dawn stars fade into gold, $firstName! A calm mind beats any timer!"
@@ -124,9 +124,9 @@ object CompanionVoice {
             "mascot_bloop" -> "CHARACTER SELECT!! PICK MY SKIN, ${firstName.uppercase()}!"
             "mascot_astro" -> "Glow-up check, $firstName! Let's pick an iconic look~"
             "mascot_frost_queen" -> when (hour) {
-                in 5..11 -> "Morning light in the prism atelier, $firstName. Shall we weave a new look?"
-                in 20..23, in 0..4 -> "Aurora ribbons shimmer across the hall, $firstName. Pick our regalia."
-                else -> "The prism studio awaits, $firstName. Ready for aurora couture?"
+                in 5..11 -> "Morning, $firstName! Which suit should we fly in?"
+                in 20..23, in 0..4 -> "Orbit wants the sparkly one, $firstName. Your call."
+                else -> "Goggles up, $firstName! Try a new flight suit."
             }
             "mascot_cinderella" -> when (hour) {
                 in 5..11 -> "Morning light in the starlight atelier, $firstName! Shall we style our gown?"
@@ -184,14 +184,14 @@ object CompanionVoice {
                     "Bubble check: immaculate."
                 )
                 "mascot_frost_queen" -> listOf(
-                    "Every prism splits white light into pure symmetry — just like clean math.",
-                    "Spectrum clarity turns hard numbers effortless, $firstName.",
-                    "Aurora silk shimmer suits a true grandmaster.",
-                    "Let refracted light sharpen your focus to diamond brilliance.",
-                    "Prism Crown + Aurora Ribbons? Pure northern radiance~",
-                    "Every light beam travels straight and true — zero hesitation.",
-                    "You unlocked a 30-day sovereign, $firstName — let's shine forever!",
-                    "Tap me again if you want to see another aurora prism spell!"
+                    "Orbit learned to count by tracking shooting stars.",
+                    "My first moonflip ended in a snowbank.",
+                    "Orbit keeps stealing my goggles. He has his own!",
+                    "The trick to landing? Look where you want to go.",
+                    "The Prism Crown doubles as a landing beacon.",
+                    "My compass always points to the next challenge.",
+                    "We’ve got a tailwind, $firstName!",
+                    "Tap me to see a trick. Orbit’s been practicing!"
                 )
                 "mascot_cinderella" -> listOf(
                     "Every constellation connects the dots smoothly — just like mental shortcuts!",
@@ -264,7 +264,7 @@ object CompanionVoice {
                     "Let's paint the leaderboard in aurora light!",
                     "12.5% is simply dividing by 8 — clean as a cut prism.",
                     "A calm mind calculates twice as fast as a rushed one.",
-                    "Your +25% sovereign blessing is active — go claim those coins!",
+                    "Our +25% reward boost is ready for takeoff!",
                     "Ready for a cascade of perfect streaks, $firstName?"
                 )
                 "mascot_cinderella" -> listOf(
@@ -340,14 +340,14 @@ object CompanionVoice {
                 "Let's go make the leaderboard sparkle!"
             )
             "mascot_frost_queen" -> listOf(
-                "A prismatic pirouette — refracting rainbow light just for you, $firstName!",
-                "Feel the aurora rise! Pure light makes every problem weightless.",
-                "Watch the diamond prisms spin and split into seven colors!",
-                "Spectrum finale! *iridescent prisms burst into rainbow starlight*",
-                "Twin crystal beams — summoned at your command, $firstName!",
-                "Look up — I wove the northern aurora ribbons across the sky!",
-                "A radiant curtsy for my favorite speedster~",
-                "Aurora supernova! Not even the fastest clock can outrun light!"
+                "One moonflip, coming right up!",
+                "Orbit! That’s my head, not a runway.",
+                "Goggles down. Race you to the next star, $firstName!",
+                "A perfect loop, Orbit! You’ve been practicing.",
+                "Shh… just five more minutes.",
+                "Catch that aurora, $firstName!",
+                "Wing five! Nailed it.",
+                "Make a wish, $firstName! I’ll catch the next one."
             )
             "mascot_cinderella" -> listOf(
                 "A celestial pirouette across the starlight just for you, $firstName!",
@@ -427,16 +427,17 @@ object CompanionVoice {
                 "10/10 glow-up!"
             )[Math.floorMod(nonce, 3)]
             "mascot_frost_queen" -> when (itemName) {
-                "Prism Crown" -> "My true prism crown returns! Look how the faceted diamond catches the aurora."
-                "Borealis Halo" -> "Look closely — orbiting light prisms and a shimmering aurora halo!"
-                "Aurora Ribbons", "Aurora Night UI" -> "Let the northern lights weave — the whole app is glowing with aurora ribbons!"
-                "Prism Resonance", "Prism Glass UI" -> "Spectrum clarity unlocked! Every screen now gleams in refracted Prism Glass."
-                "Borealis Gown" -> "Emerald northern-lights silk spun from pure prismatic starlight!"
-                "Sapphire Prism" -> "Deep indigo silk and cyan prism filigree — radiant through every run."
-                "Aurora Sovereign" -> "Aurora Sovereign equipped — master of northern light and crystal clarity!"
+                "Prism Crown" -> "The crown fits over my goggles! Now for a test flight."
+                "Borealis Halo" -> "Orbit, fly through the halo!"
+                "Aurora Ribbons", "Aurora Night UI" -> "Follow the aurora ribbons. They lead us home."
+                "Prism Resonance", "Prism Glass UI" -> "The whole sky shines like Prism Glass!"
+                "Emerald Flight Suit" -> "Emerald flight suit on. Let’s chase the northern lights!"
+                "Sapphire Flight Suit" -> "Sapphire blue for a midnight run."
+                "Rose Flight Suit" -> "Pink snowflakes! Orbit can spot me from a mile away."
+                "Moonboard Ace" -> "Moonboard Ace! That took a lot of snowy landings."
                 else -> listOf(
                     "$itemName shimmers like freshly cut prisms!",
-                    "Regal perfection — $itemName catches the aurora beautifully.",
+                    "Orbit approves of $itemName.",
                     "Enchanting choice! $itemName feels woven from pure starlight.",
                     "Crisp, luminous, and unmistakably radiant — $itemName fits right in.",
                     "Ooh, $itemName brings out my prismatic sparkle!",
@@ -509,7 +510,7 @@ object CompanionVoice {
         "mascot_kibo" -> "\"Precision precedes velocity.\""
         "mascot_bloop" -> "\"NEW CHALLENGER LOADED!! READY!\""
         "mascot_astro" -> "\"Gills glowing! Ready to make every run iconic~\" "
-        "mascot_frost_queen" -> "\"Let the aurora prisms awaken — spectrum clarity is ours!\""
+        "mascot_frost_queen" -> "Goggles down, Orbit. We’re cleared for takeoff!"
         "mascot_cinderella" -> "\"Constellations aligned, comets awake — every star in the sky is ours!\""
         "mascot_aurelia" -> "\"Watch the golden butterflies rise — a radiant new adventure awaits us!\""
         GameCatalog.AKARI_MASCOT_ID -> "I’m Akari. Help me carry a wish home?"

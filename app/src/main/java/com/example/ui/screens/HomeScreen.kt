@@ -93,6 +93,7 @@ import com.example.ui.components.AppTabHeader
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
+import com.example.ui.components.drawLunarSky
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
@@ -602,9 +603,9 @@ fun HomeScreen(
                                 .drawWithCache {
                                     val bg = Brush.horizontalGradient(
                                         colors = listOf(
-                                            Color(0xFF071529),
-                                            Color(0xFF0D2846),
-                                            Color(0xFF123759)
+                                            Color(0xFF090A30),
+                                            Color(0xFF252358),
+                                            Color(0xFF143B62)
                                         )
                                     )
                                     val glow = Brush.radialGradient(
@@ -618,6 +619,7 @@ fun HomeScreen(
                                     onDrawBehind {
                                         drawRect(brush = bg)
                                         drawRect(brush = glow)
+                                        drawLunarSky(0.22f, night = true, banner = true)
                                     }
                                 }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
@@ -626,18 +628,16 @@ fun HomeScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF081D36)),
+                                    .size(86.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 MascotAvatar2D(
                                     mascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
                                     mood = PipMood.IDLE,
-                                    hatId = "hat_frost_tiara",
+                                    hatId = "hat_none",
                                     colorId = "color_default",
                                     fxId = "fx_none",
-                                    size = 52.dp,
+                                    size = 86.dp,
                                     animated = true
                                 )
                             }
@@ -668,7 +668,7 @@ fun HomeScreen(
                                     )
                                 }
                                 Text(
-                                    text = "Freya · Aurora Prism Weaver",
+                                    text = "Freya · Lunar Rider",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontFamily = BricolageFontFamily,
                                         fontWeight = FontWeight.Bold
@@ -678,7 +678,7 @@ fun HomeScreen(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "6,000c · Exclusive prism gear in Studio",
+                                    text = "6,000c · Meet Orbit in Studio",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFFBAE6FD).copy(alpha = 0.86f),
                                     maxLines = 1,

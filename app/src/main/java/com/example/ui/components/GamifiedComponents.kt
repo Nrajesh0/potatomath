@@ -549,6 +549,7 @@ fun ThemeAtmosphereBackdrop(
                         AppThemeAtmosphere.AKARI_NIGHT -> drawFestival(phase, night = true)
                         AppThemeAtmosphere.AKARI_DAWN -> drawFestival(phase, night = false)
                         AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> {
+                            drawLunarSky(phase, night = true)
                             drawCircle(
                                 brush = borealisTopLeftBrush,
                                 radius = borealisTopLeftRadius,
@@ -611,6 +612,7 @@ fun ThemeAtmosphereBackdrop(
                         }
 
                         AppThemeAtmosphere.FREYA_GLACIER_PALACE -> {
+                            drawLunarSky(phase, night = false)
                             // 1. Prismatic aurora depth lenses breathing beneath frosted glass cards
                             val ax = w * 0.22f + sin(angle) * w * 0.09f
                             val ay = h * 0.18f + cos(angle) * h * 0.05f
