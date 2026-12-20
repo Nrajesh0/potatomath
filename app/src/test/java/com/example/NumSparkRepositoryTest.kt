@@ -921,7 +921,7 @@ class NumSparkRepositoryTest {
         val today = repo.currentEpochDay()
         assertFalse(GameCatalog.isAkariEventActive)
         assertFalse(kit.any { GameCatalog.isRewardVisibleInShop(it, emptySet(), today, today) })
-        val result = repo.redeemCode(" getlimited5 ")
+        val result = repo.redeemCode("\u200B get\u00A0limited5 \uFEFF")
         if (!developerPackage) {
             assertTrue(result is RedeemCodeResult.Failed)
             assertTrue(kit.isEmpty())
@@ -965,6 +965,33 @@ class NumSparkRepositoryTest {
             assertFalse(otherSave.buyOrEquipMascot(GameCatalog.getMascotById(id), false))
             assertFalse(otherSave.purchaseOrEquipReward(kit.first(), false))
         }
+    }
+
+    @Test
+    fun onlyFreyaIsPublicAndTesterCodesWorkAfterTheEvent() = runBlocking {
+        repo.ensureInitialized()
+        val today = repo.currentEpochDay()
+        dao.upsertProfile(dao.currentProfile().copy(frostEventFirstSeenEpochDay = today - 90))
+        val freya = GameCatalog.FROST_QUEEN_MASCOT_ID
+        val visible = GameCatalog.mascots.filter { it.isLimitedTime &&
+            GameCatalog.isMascotVisibleInShop(it, false, today, today) }
+        assertEquals(listOf(freya), visible.map { it.id })
+        assertEquals(developerPackage, repo.redeemCode("GETFREYA") is RedeemCodeResult.MascotUnlocked)
+        val before = dao.currentProfile()
+        val result = repo.redeemCode("getallmascots")
+        if (developerPackage) {
+            assertEquals(RedeemCodeResult.AllMascotsGranted, result)
+            val ids = repo.unlockedRewardIds.first()
+            assertTrue(GameCatalog.mascots.all { it.id in ids &&
+                GameCatalog.isMascotVisibleInShop(it, true, today - 90, today) })
+            assertEquals(result, repo.redeemCode("GETALLMASCOTS"))
+        } else {
+            assertTrue(result is RedeemCodeResult.Failed)
+            assertFalse(GameCatalog.mascots.any { it.isLimitedTime && it.id != freya &&
+                GameCatalog.isMascotVisibleInShop(it, true, today, today) })
+        }
+        assertEquals(before.sparkCoins, dao.currentProfile().sparkCoins)
+        assertEquals(before.sparkGems, dao.currentProfile().sparkGems)
     }
 
     @Test

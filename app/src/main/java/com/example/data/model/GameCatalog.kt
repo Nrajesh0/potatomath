@@ -40,6 +40,9 @@ object GameCatalog {
     val isRioEventActive get() = unreleasedCompanionsEnabled && rioUnhiddenByCode
 
     const val AKARI_MASCOT_ID = "mascot_akari"
+    internal fun normalizeDeveloperCode(raw: String): String =
+        raw.filterNot { it.isWhitespace() || it.category == CharCategory.FORMAT }.uppercase()
+
     const val LIMITED_5_PROMO_CODE = "GETLIMITED5"
     const val UNHIDE_LIMITED_5_MARKER = "secret_unhide_limited_5"
     const val AKARI_NIGHT = "theme_akari_night"
@@ -768,8 +771,7 @@ object GameCatalog {
     }
 
     /**
-     * Promo code [FROST_PROMO_CODE] ("GETFREYA") can unlock Freya for free
-     * strictly while the 30-day limited-time window is active.
+     * Public event window. Developer grants are independent of the event.
      */
     fun canRedeemFrostGiveaway(
         firstSeenEpochDay: Long,

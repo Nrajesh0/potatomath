@@ -141,7 +141,7 @@ export async function enforceRateLimit(
       );
     }
     tx.update(ratePath, { count: count + 1, updatedAt: SERVER_TIMESTAMP });
-  });
+  }, { contentionBackoff: fnName === "giftInbox" });
 }
 
 function revokePlayPurchaseInTx(

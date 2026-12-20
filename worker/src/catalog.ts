@@ -26,7 +26,14 @@ export const PACK_REWARDS: Record<string, { coins: number; gems: number }> = {
 };
 
 // Keep catalogue entries for existing saves. Reject new spends from older developer builds.
-const unreleasedAureliaGear = new Set([
+const previewMascots = new Set(["mascot_aurelia", "mascot_cinderella", "mascot_wukong", "mascot_akari", "mascot_rio"]);
+const previewGear = new Set([
+  "hat_glass_tiara", "hat_bibbidi_fascinator", "fx_fairy_godmother", "fx_midnight_chime",
+  "theme_midnight_ball", "theme_glass_slipper", "color_pink_blossom_gown", "color_midnight_waltz",
+  "color_ella_diamond_gala", "title_midnight_royalty",
+  "hat_phoenix_crown", "hat_sage_headband", "fx_jindouyun_cloud", "fx_ruyi_orbit",
+  "theme_wukong_heaven", "theme_wukong_huaguoshan", "color_jade_pilgrim", "color_sage_armor",
+  "color_wukong_celestial_ember", "title_great_sage",
   "hat_sun_diadem", "hat_floral_braid_crown", "hat_pascal_pal",
   "fx_lantern_flotilla", "fx_sundrop_petals", "fx_sky_lanterns", "fx_sundrop_bloom",
   "color_sundrop_silk", "color_twilight_lagoon", "color_aurelia_celestial_gold", "title_sundrop_luminary",
@@ -938,8 +945,8 @@ export function validateActivity(
 
 export function evaluateIncomingEvent(ev: IncomingCurrencyEvent, testerRate?: number): EvaluatedEvent {
   if (ev.direction === "SPEND" && (
-    (ev.sourceType === "MASCOT_PURCHASE" && ev.sourceId === "mascot_aurelia") ||
-    (ev.sourceType === "REWARD_PURCHASE" && unreleasedAureliaGear.has(ev.sourceId))
+    (ev.sourceType === "MASCOT_PURCHASE" && previewMascots.has(ev.sourceId)) ||
+    (ev.sourceType === "REWARD_PURCHASE" && previewGear.has(ev.sourceId))
   )) {
     return { valid: false, heldReason: "This event is not available.", serverCoins: 0, serverGems: 0 };
   }

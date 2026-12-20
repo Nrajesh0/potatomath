@@ -1428,7 +1428,10 @@ internal fun NumSparkApp(
                         }
 
                         composable(ROUTE_SETTINGS) {
+                            val manualBackup by (cloudViewModel?.manualBackup?.collectAsStateWithLifecycle()
+                                ?: remember { mutableStateOf(false) })
                             SettingsScreen(
+                                manualBackup = manualBackup,
                                 profile = profile,
                                 onSelectSurfaceTheme = appViewModel::selectSurfaceTheme,
                                 onSelectAccentColor = appViewModel::selectAccentColor,
@@ -1452,15 +1455,15 @@ internal fun NumSparkApp(
                                 onGiftInbox = openGifts,
                                 giftCount = readyCount,
                                 onDeveloperCode = { raw ->
-                                    val code = raw.trim().replace(" ", "").uppercase()
+                                    val code = GameCatalog.normalizeDeveloperCode(raw)
                                     if (code.startsWith("DEV-") || code == "TESTGEMS") {
                                         if (cloudViewModel == null || !cloudReady)
                                             appViewModel.showToast("Sign in and connect to redeem this developer code.")
                                         else cloudViewModel.redeemDeveloperCode(code)
-                                    } else appViewModel.redeemCode(raw)
+                                    } else appViewModel.redeemCode(code)
                                 },
                                 onPublicCode = { cloudViewModel?.redeemPublicCode(it) },
-                                redemptionReady = cloudViewModel != null && cloudReady && !isCloudSyncing &&
+                                redemptionReady = cloudViewModel != null && cloudReady && firstSaveChecked &&
                                     !syncPending && syncedRevision == profile.localRevision &&
                                     pendingConflict == null && pendingAccountSwitch == null &&
                                     overspendConflict.isEmpty() && emailVerified == true,
