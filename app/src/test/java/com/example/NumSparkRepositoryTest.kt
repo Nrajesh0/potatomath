@@ -858,6 +858,61 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun rioGrantIsDeveloperOnlyAndPersistsTheWholeKit() = runBlocking {
+        repo.ensureInitialized()
+        val id = GameCatalog.RIO_MASCOT_ID
+        val marker = GameCatalog.UNHIDE_LIMITED_6_MARKER
+        val kit = GameCatalog.rewards.filter { it.exclusiveMascotId == id }
+        val today = repo.currentEpochDay()
+        assertFalse(GameCatalog.isRioEventActive)
+        assertFalse(kit.any { GameCatalog.isRewardVisibleInShop(it, emptySet(), today, today) })
+        val result = repo.redeemCode(" getlimited6 ")
+        if (!developerPackage) {
+            assertTrue(result is RedeemCodeResult.Failed)
+            assertTrue(kit.isEmpty())
+            assertFalse(GameCatalog.mascots.any { it.id == id })
+            assertFalse(GameCatalog.RIO_NIGHT in GameCatalog.fullAppThemeRewardIds)
+            dao.insertUnlockedRewards(listOf(id, marker, GameCatalog.RIO_NIGHT, "hat_rio_bolt",
+                "color_rio_mint", "fx_rio_comets", "title_rio_rider").map { UnlockedRewardEntity(it) })
+            dao.upsertProfile(dao.currentProfile().copy(equippedMascotId = id, equippedThemeId = GameCatalog.RIO_NIGHT,
+                equippedHatId = "hat_rio_bolt", equippedColorId = "color_rio_mint",
+                equippedFxId = "fx_rio_comets", equippedTitleId = "title_rio_rider"))
+            repo.ensureInitialized()
+            assertFalse(repo.unlockedRewardIds.first().any { "rio" in it || it == marker })
+            assertFalse(GameCatalog.isRioEventActive)
+            val clean = dao.currentProfile()
+            assertEquals("mascot_pip", clean.equippedMascotId)
+            assertEquals(GameCatalog.DEFAULT_THEME_ID, clean.equippedThemeId)
+            assertEquals("hat_none", clean.equippedHatId)
+            assertEquals("fx_none", clean.equippedFxId)
+            assertEquals("color_default", clean.equippedColorId)
+            assertEquals("title_spark", clean.equippedTitleId)
+        } else {
+            assertTrue(result is RedeemCodeResult.MascotUnlocked)
+            assertEquals(id, dao.currentProfile().equippedMascotId)
+            assertEquals(10, kit.map { it.id }.distinct().size)
+            val owned = repo.unlockedRewardIds.first()
+            assertTrue(owned.containsAll(listOf(marker, id) + kit.map { it.id }))
+            GameCatalog.resetHiddenEventOverridesForTesting()
+            repo.ensureInitialized()
+            assertTrue(GameCatalog.isRioEventActive)
+            for (item in kit) {
+                assertTrue(GameCatalog.isRewardVisibleInShop(item, owned, today, today))
+                assertTrue(repo.purchaseOrEquipReward(item, true))
+                val p = dao.currentProfile()
+                assertTrue(item.id in listOf(p.equippedHatId, p.equippedFxId, p.equippedTitleId,
+                    p.equippedColorId, p.equippedThemeId))
+            }
+            val before = dao.currentProfile()
+            assertTrue((repo.redeemCode("GETLIMITED6") as RedeemCodeResult.MascotUnlocked).alreadyOwned)
+            assertEquals(before, dao.currentProfile())
+            val otherSave = NumSparkRepository(FakeNumSparkDao())
+            assertFalse(otherSave.buyOrEquipMascot(GameCatalog.getMascotById(id), false))
+            assertFalse(otherSave.purchaseOrEquipReward(kit.first(), false))
+        }
+    }
+
+    @Test
     fun akariGrantIsDeveloperOnlyAndPersistsTheWholeKit() = runBlocking {
         repo.ensureInitialized()
         val id = GameCatalog.AKARI_MASCOT_ID

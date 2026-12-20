@@ -603,7 +603,9 @@ internal fun NumSparkApp(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> false
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> true
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> false
+        AppThemeAtmosphere.RIO_NIGHT -> true
         AppThemeAtmosphere.AKARI_NIGHT -> true
+        AppThemeAtmosphere.RIO_DAWN -> false
         AppThemeAtmosphere.AKARI_DAWN -> false
         AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> true
         AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> false
@@ -1449,7 +1451,14 @@ internal fun NumSparkApp(
                                 },
                                 onGiftInbox = openGifts,
                                 giftCount = readyCount,
-                                onDeveloperCode = appViewModel::redeemCode,
+                                onDeveloperCode = { raw ->
+                                    val code = raw.trim().replace(" ", "").uppercase()
+                                    if (code.startsWith("DEV-") || code == "TESTGEMS") {
+                                        if (cloudViewModel == null || !cloudReady)
+                                            appViewModel.showToast("Sign in and connect to redeem this developer code.")
+                                        else cloudViewModel.redeemDeveloperCode(code)
+                                    } else appViewModel.redeemCode(raw)
+                                },
                                 onPublicCode = { cloudViewModel?.redeemPublicCode(it) },
                                 redemptionReady = cloudViewModel != null && cloudReady && !isCloudSyncing &&
                                     !syncPending && syncedRevision == profile.localRevision &&
@@ -1662,7 +1671,7 @@ internal fun NumSparkApp(
                                 switchRequired = deviceAccess == CloudAccess.SwitchRequired,
                                 backupPending = needsBackup,
                                 hasPreviewRewards = com.example.BuildConfig.DEVELOPER_FEATURES &&
-                                    unlockedRewards.any { GameCatalog.isPreviewMascot(it) },
+                                    unlockedRewards.any { GameCatalog.isDeveloperMascot(it) },
                                 onSyncAndSignOut = {
                                     if (cloudReady) cloudViewModel?.syncNow(afterBackup = {
                                         if (currentUser != null && Firebase.auth.currentUser?.uid == currentUser.uid) {

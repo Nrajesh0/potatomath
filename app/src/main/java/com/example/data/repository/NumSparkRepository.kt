@@ -299,6 +299,7 @@ class NumSparkRepository(
             GameCatalog.UNHIDE_LIMITED_2_MARKER,
             GameCatalog.UNHIDE_LIMITED_3_MARKER,
             GameCatalog.UNHIDE_LIMITED_4_MARKER,
+            GameCatalog.UNHIDE_LIMITED_6_MARKER,
             GameCatalog.UNHIDE_LIMITED_5_MARKER
         ) else emptySet()
 
@@ -333,6 +334,7 @@ class NumSparkRepository(
 
     private fun UserProfileEntity.withAvailableEquipment(owned: Set<String>): UserProfileEntity {
         fun available(id: String) = GameCatalog.isMascotEnabled(id) &&
+            (id != GameCatalog.RIO_MASCOT_ID || (GameCatalog.UNHIDE_LIMITED_6_MARKER in owned && id in owned)) &&
             (id != GameCatalog.AKARI_MASCOT_ID || (GameCatalog.UNHIDE_LIMITED_5_MARKER in owned && id in owned))
         fun rewardId(id: String, category: RewardCategory, fallback: String): String =
             id.takeIf { it == fallback || it in owned && GameCatalog.rewards.any { reward ->
@@ -383,6 +385,7 @@ class NumSparkRepository(
             GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in rawSet
             GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in rawSet
             GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in rawSet
+            GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in rawSet
             GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in rawSet
             rawSet + setOf(
                 "mascot_pip",
@@ -425,6 +428,7 @@ class NumSparkRepository(
         GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in owned
         GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in owned
         GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in owned
+        GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in owned
         GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in owned
         val saved = dao.getProfileOnce()
         val existing = saved?.withAvailableEquipment(owned + starterRewards)
@@ -792,7 +796,8 @@ class NumSparkRepository(
             (maxCombo / 3)
 
         // Apply active Mascot Companion passive perk!
-        val activeMascotId = profile.withAvailableEquipment().equippedMascotId
+        val sessionItems = starterRewards + dao.getAllUnlockedRewardsOnce().map { it.rewardId }
+        val activeMascotId = profile.withAvailableEquipment(sessionItems).equippedMascotId
         when (activeMascotId) {
             "mascot_pip" -> if (mode == GameMode.SPEED_DRILL) xpEarned = (xpEarned * 1.10).roundToInt()
             "mascot_mochi" -> if (maxCombo >= 5) baseSessionCoins = (baseSessionCoins * 1.15).roundToInt()
@@ -804,11 +809,17 @@ class NumSparkRepository(
             GameCatalog.FROST_QUEEN_MASCOT_ID,
             GameCatalog.CINDERELLA_MASCOT_ID,
             GameCatalog.AURELIA_MASCOT_ID,
+            GameCatalog.RIO_MASCOT_ID,
             GameCatalog.AKARI_MASCOT_ID,
             GameCatalog.WUKONG_MASCOT_ID -> {
                 xpEarned = (xpEarned * 1.25).roundToInt()
                 baseSessionCoins = (baseSessionCoins * 1.25).roundToInt()
             }
+        }
+        if (BuildConfig.DEVELOPER_FEATURES && activeMascotId.startsWith("mascot_dev_")) {
+            val rate = sessionItems.firstOrNull { it.startsWith("devrate:$activeMascotId:") }
+                ?.substringAfterLast(':')?.toDoubleOrNull()?.takeIf { it in 1.0..2.0 } ?: 1.0
+            baseSessionCoins = (baseSessionCoins * rate).roundToInt()
         }
         var coinsEarned = baseSessionCoins
         val sessionEvents = mutableListOf<CurrencyChangeEventEntity>()
@@ -1535,6 +1546,8 @@ class NumSparkRepository(
 
     suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean = walletMutation {
         if (mascot !in GameCatalog.mascots || !GameCatalog.isMascotEnabled(mascot.id)) return@walletMutation false
+        if (mascot.id == GameCatalog.RIO_MASCOT_ID &&
+            (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_6_MARKER) || !dao.isRewardUnlocked(mascot.id))) return@walletMutation false
         if (mascot.id == GameCatalog.AKARI_MASCOT_ID &&
             (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_5_MARKER) || !dao.isRewardUnlocked(mascot.id))) return@walletMutation false
         // Visibility flags are shared by the UI. Only this save can authorize a hidden event.
@@ -1547,7 +1560,7 @@ class NumSparkRepository(
         if (!GameCatalog.isWukongEventActive && mascot.id == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(mascot.id) || mascot.id == "mascot_pip"
-        if (alreadyUnlocked && !isOwnedInDb) return@walletMutation false
+        if ((alreadyUnlocked || mascot.id.startsWith("mascot_dev_")) && !isOwnedInDb) return@walletMutation false
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
         val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
 
@@ -1640,6 +1653,8 @@ class NumSparkRepository(
 
     suspend fun purchaseOrEquipReward(item: RewardItem, alreadyUnlocked: Boolean): Boolean = walletMutation {
         if (item !in GameCatalog.rewards) return@walletMutation false
+        if (item.exclusiveMascotId == GameCatalog.RIO_MASCOT_ID &&
+            (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_6_MARKER) || !dao.isRewardUnlocked(item.id))) return@walletMutation false
         if (item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID &&
             (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_5_MARKER) || !dao.isRewardUnlocked(item.id))) return@walletMutation false
         if (!GameCatalog.isAureliaEventActive && item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID) return@walletMutation false
@@ -1647,7 +1662,7 @@ class NumSparkRepository(
         if (!GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(item.id) || item.id in starterRewards
-        if (alreadyUnlocked && !isOwnedInDb) return@walletMutation false
+        if ((alreadyUnlocked || GameCatalog.isDeveloperGear(item.id)) && !isOwnedInDb) return@walletMutation false
         val requiredMascotId = item.exclusiveMascotId
         if (requiredMascotId != null && requiredMascotId != "mascot_pip") {
             val isUnlocked = dao.isRewardUnlocked(requiredMascotId)
@@ -2148,23 +2163,24 @@ class NumSparkRepository(
                 )
                 RedeemCodeResult.MascotUnlocked(mascot = ella, alreadyOwned = alreadyUnhidden)
             }
-            GameCatalog.LIMITED_5_PROMO_CODE -> {
-                val akari = GameCatalog.getMascotById(GameCatalog.AKARI_MASCOT_ID)
-                val marker = GameCatalog.UNHIDE_LIMITED_5_MARKER
+            GameCatalog.LIMITED_5_PROMO_CODE, GameCatalog.LIMITED_6_PROMO_CODE -> {
+                val rio = normalized == GameCatalog.LIMITED_6_PROMO_CODE
+                val companion = GameCatalog.getMascotById(if (rio) GameCatalog.RIO_MASCOT_ID else GameCatalog.AKARI_MASCOT_ID)
+                val marker = if (rio) GameCatalog.UNHIDE_LIMITED_6_MARKER else GameCatalog.UNHIDE_LIMITED_5_MARKER
                 val alreadyOwned = dao.isRewardUnlocked(marker)
-                val kit = GameCatalog.rewards.filter { it.exclusiveMascotId == akari.id }
-                dao.insertUnlockedRewards((listOf(marker, akari.id) + kit.map { it.id }).map { UnlockedRewardEntity(it) })
-                GameCatalog.akariUnhiddenByCode = true
+                val kit = GameCatalog.rewards.filter { it.exclusiveMascotId == companion.id }
+                dao.insertUnlockedRewards((listOf(marker, companion.id) + kit.map { it.id }).map { UnlockedRewardEntity(it) })
+                if (rio) GameCatalog.rioUnhiddenByCode = true else GameCatalog.akariUnhiddenByCode = true
                 if (!alreadyOwned) {
                     val coats = parseSavedCoats(p.mascotSavedCoats)
                     coats[p.equippedMascotId] = p.equippedColorId
                     dao.upsertLocalProfileMutation(p.copy(
-                        equippedMascotId = akari.id, equippedColorId = "color_default",
+                        equippedMascotId = companion.id, equippedColorId = "color_default",
                         equippedHatId = "hat_none", equippedFxId = "fx_none",
                         mascotSavedCoats = encodeSavedCoats(coats)
                     ))
                 }
-                RedeemCodeResult.MascotUnlocked(mascot = akari, alreadyOwned = alreadyOwned)
+                RedeemCodeResult.MascotUnlocked(mascot = companion, alreadyOwned = alreadyOwned)
             }
             GameCatalog.LIMITED_4_PROMO_CODE -> {
                 if (!GameCatalog.unreleasedCompanionsEnabled) return@walletMutation RedeemCodeResult.Failed("Invalid code.")

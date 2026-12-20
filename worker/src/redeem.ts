@@ -41,7 +41,7 @@ export function prepareReward(profile: DocData, coins: number, gems: number, ite
 export async function redeemPublicCode(db: FirestoreRestClient, uid: string, input: unknown) {
   if (typeof input !== "string" || !/^[a-zA-Z0-9-]{4,24}$/.test(input.trim())) return invalid;
   const code = input.trim().toUpperCase();
-  if (code === "FRENCHFRIES" || code === "GETFREYA" || code.startsWith("GETLIMITED")) return invalid;
+  if (code.startsWith("DEV-") || code === "TESTGEMS" || code === "FRENCHFRIES" || code === "GETFREYA" || code.startsWith("GETLIMITED")) return invalid;
 
   const campaign = "redeem_codes/" + code;
   const user = "users/" + uid;

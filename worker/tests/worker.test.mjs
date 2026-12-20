@@ -12,6 +12,7 @@ await esbuild.build({
   entryPoints: [
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
+    path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
     path.join(__dirname, "../src/league.ts"),
     path.join(__dirname, "../src/potatoLeague.ts"),
@@ -1254,9 +1255,21 @@ test("tester rewards require approval and never become Play ownership", async ()
   const db = memoryFirestore({"users/alice": {syncVersion:4, unlockedRewardIds:["mascot_pip"]}});
   const preview = ["mascot_akari", "secret_unhide_limited_5", "theme_akari_night", "theme_akari_dawn",
     "color_akari_jade", "color_akari_plum", "color_akari_indigo", "fx_akari_fireflies", "fx_akari_lanterns",
-    "hat_akari_sakura", "hat_akari_moon", "title_akari_keeper"];
+    "hat_akari_sakura", "hat_akari_moon", "title_akari_keeper",
+      "mascot_rio",
+      "secret_unhide_limited_6",
+      "hat_rio_bolt",
+      "hat_rio_crown",
+      "fx_rio_comets",
+      "fx_rio_equalizer",
+      "color_rio_mint",
+      "color_rio_grape",
+      "color_rio_coral",
+      "theme_rio_night",
+      "theme_rio_dawn",
+      "title_rio_rider"];
   for (const sourceId of preview) {
-    const sourceType = sourceId === "mascot_akari" ? "MASCOT_PURCHASE" : "REWARD_PURCHASE";
+    const sourceType = sourceId.startsWith("mascot_") ? "MASCOT_PURCHASE" : "REWARD_PURCHASE";
     assert.equal(catalog.evaluateIncomingEvent({direction:"SPEND", sourceType, sourceId, metadata:{}}).valid, false);
   }
   const request = {events:[],backupVersion:4,testerRewardIds:["mascot_frost_queen","dev_grant_freya",...preview,"unexpected"]};
@@ -2926,6 +2939,12 @@ test("public promo uses server amounts, settles debt, preserves holds and surviv
   assert.equal([...db.docs.values()].filter(d => d.sourceType === "PUBLIC_PROMO").length, 1);
 });
 
+test("Rio stays private even if configured as a public code", async () => {
+  const { db, redeem, offer } = promoFixture();
+  db.docs.set("redeem_codes/GETLIMITED6", offer);
+  assert.equal((await redeem("GETLIMITED6")).status, "invalid");
+});
+
 test("developer codes stay invalid even if accidentally configured, and guesses are limited", async () => {
   const { db, redeem, offer } = promoFixture();
   for (const code of ["FRENCHFRIES", "GETFREYA", "GETLIMITED2", "GETLIMITED3", "GETLIMITED4", "GETLIMITED5"]) {
@@ -3067,4 +3086,77 @@ test("blocked and owned gifts do not consume a slot or prevent other gifts", asy
   db.docs.get("users/alice").pendingSpendConflict = false;
   assert.deepEqual((await inbox()).gifts.map(g => g.status), ["owned", "claimed"]);
   assert.equal(db.docs.get("global_gifts/owned").claimedCount, 0);
+});
+
+const { developerCode } = await import(path.join(outDir, "developers.js"));
+const luna = { enabled: true, testerOnly: true, redeemCode: "DEV-LUNA", coinMultiplier: 1.25,
+  includedItems: ["hat_dev_luna"] };
+test("Firebase tester overrides are authoritative and existing whitelist still grants legacy coins", async () => {
+  const db = memoryFirestore({"users/alice": {syncVersion:1}});
+  const coins = eventId => workerMod.handleSyncCloudWallet(db,"alice",{backupVersion:1,events:[{
+    eventId, sourceType:"TESTER_COINS", direction:"EARN", coinsDelta:100, gemsDelta:0,
+  }]},"alice");
+  assert.equal((await coins("first")).sparkCoins,200);
+  db.docs.set("dev_testers/alice",{enabled:false,allowTestCoins:true});
+  assert.equal((await coins("blocked")).sparkCoins,200);
+  db.docs.set("dev_testers/alice",{enabled:true,allowDevCharacters:true});
+  assert.equal((await coins("disabled")).sparkCoins,200);
+  db.docs.set("dev_testers/alice",{enabled:true,allowTestCoins:true});
+  assert.equal((await coins("next")).sparkCoins,300);
+});
+
+test("configured kits require a grant and recheck the current tester, items and bonus", async () => {
+  const db = memoryFirestore({"users/alice":{syncVersion:1},"dev_characters/mascot_dev_luna":luna});
+  const grant = () => developerCode(db,"alice",{code:"DEV-LUNA"},"");
+  const restore = () => developerCode(db,"alice",{action:"restore"},"");
+  assert.equal((await grant()).status,"invalid");
+  db.docs.set("dev_testers/alice",{enabled:true,allowDevCharacters:true});
+  await workerMod.handleSyncCloudWallet(db,"alice",{events:[],backupVersion:1,testerRewardIds:["mascot_dev_luna"]});
+  assert.deepEqual((await restore()).kits,[]);
+  assert.equal((await grant()).status,"character");
+  await grant();
+  assert.deepEqual(db.docs.get("users/alice").devCharacterIds,["mascot_dev_luna"]);
+  assert.deepEqual((await restore()).kits,[{id:"mascot_dev_luna",includedItems:["hat_dev_luna"],coinMultiplier:1.25}]);
+  const now=Date.now(),epochDay=Math.floor(now/86400000);
+  const session={timestampMillis:now,epochDay,mode:"SPEED_DRILL",difficulty:"EASY",
+    durationSeconds:30,correctCount:10,wrongCount:0,maxCombo:10};
+  db.docs.set("users/alice/sessions/s_"+now+"_SPEED_DRILL",session);
+  const event={eventId:"luna_session",sourceType:"SESSION",sourceId:"SPEED_DRILL",direction:"EARN",
+    coinsDelta:15,gemsDelta:0,epochDay,createdAtMillis:now,metadataJson:JSON.stringify({...session,
+      sessionTimestamp:now,sessionMode:"SPEED_DRILL",elapsedSeconds:30,mascotId:"mascot_dev_luna",coinMultiplier:500})};
+  const result=await workerMod.handleSyncCloudWallet(db,"alice",{events:[event],backupVersion:1});
+  assert.equal(result.sparkCoins,115);
+  assert.ok(!db.docs.get("users/alice").unlockedRewardIds?.includes("mascot_dev_luna"));
+  db.docs.set("dev_characters/mascot_dev_luna",{...luna,enabled:false});
+  assert.deepEqual((await restore()).kits,[]);
+  db.docs.set("dev_characters/mascot_dev_luna",luna);
+  db.docs.set("dev_testers/alice",{enabled:false});
+  assert.deepEqual((await restore()).kits,[]);
+});
+
+test("developer namespaces, bad config and duplicate codes fail closed",async()=>{
+  const db=memoryFirestore({"users/alice":{syncVersion:1}});
+  const grant=()=>developerCode(db,"alice",{code:"DEV-LUNA"},"alice");
+  for(const patch of [{testerOnly:false},{coinMultiplier:20},{includedItems:["hat_beanie"]}]) {
+    db.docs.set("dev_characters/mascot_dev_luna",{...luna,...patch});
+    assert.equal((await grant()).status,"invalid");
+  }
+  db.docs.set("dev_characters/mascot_dev_luna",luna);
+  db.docs.set("dev_characters/mascot_dev_other",luna);
+  assert.equal((await grant()).status,"invalid");
+  for(const code of ["DEV-LUNA","TESTGEMS"]) {
+    const fixture=promoFixture();
+    fixture.db.docs.set("redeem_codes/"+code,fixture.offer);
+    assert.equal((await fixture.redeem(code)).status,"invalid");
+  }
+});
+
+test("test gems need separate permission and a retried request pays once",async()=>{
+  const db=memoryFirestore({"users/alice":{syncVersion:1}});
+  const data={code:"TESTGEMS",requestId:crypto.randomUUID(),gems:999999};
+  const grant=()=>developerCode(db,"alice",data,"alice");
+  assert.equal((await grant()).status,"invalid");
+  db.docs.set("dev_testers/alice",{enabled:true,allowTestGems:true});
+  await grant(); await grant();
+  assert.equal(db.docs.get("users/alice").sparkGems,100);
 });

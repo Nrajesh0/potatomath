@@ -1084,13 +1084,21 @@ class CloudSyncRepository(
                 CloudRestoreStrategy.OVERWRITE_CLOUD_WITH_LOCAL -> localProfile.copy(ownerUid = uid)
             }
 
-            val testerItems = if (com.example.BuildConfig.DEVELOPER_FEATURES) cloud.testerRewardIds else emptyList()
+            val developer = com.example.BuildConfig.DEVELOPER_FEATURES
+            val managed = if (developer && cloudSnap.contains("devCharacterIds")) {
+                val reply = WorkerApiClient.callFunction(baseUrl = workerBaseUrl, functionName = "developerCode",
+                    payload = mapOf("action" to "restore"), auth = auth, expectedUid = uid)
+                requireUserId()
+                developerInventory(reply["kits"] as List<*>,
+                    (GameCatalog.mascots.map { it.id } + GameCatalog.rewards.map { it.id }).toSet())
+            } else emptySet()
+            val testerItems = if (developer) cloud.testerRewardIds + managed else emptyList()
             val removedUnlocks = revokedPurchaseItems(cloudEvents, unconfirmedEvents, testerItems)
             val cloudInventory = cloud.unlockedRewardIds.toSet() + testerItems
             val mergedUnlockedIds = (if (strategy == CloudRestoreStrategy.USE_CLOUD) {
                 cloudInventory
             } else {
-                localUnlocked + cloudInventory
+                localUnlocked.filterNot(::managedDeveloperItem).toSet() + cloudInventory
             }) - removedUnlocks
 
             val mergedProfile = applyCloudRevocations(baseProfile, cloud, cloudEvents, unconfirmedEvents, removedUnlocks)
@@ -1358,6 +1366,21 @@ class CloudSyncRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.GET, path)
             Result.failure(e)
+        }
+    }
+
+    internal suspend fun redeemDeveloperCode(code: String): String {
+        check(com.example.BuildConfig.DEVELOPER_FEATURES)
+        val uid = requireUserId()
+        if (!backupIsCurrent()) throw WorkerApiException("failed-precondition", "Sync first.")
+        val result = WorkerApiClient.callFunction(baseUrl = workerBaseUrl, functionName = "developerCode",
+            payload = mapOf("code" to code, "requestId" to UUID.randomUUID().toString()), auth = auth, expectedUid = uid)
+        requireUserId()
+        return when (result["status"]) {
+            "gems" -> "100 test gems credited."
+            "character" -> GameCatalog.mascots.find { it.id == result["id"] }?.let { "${it.name} unlocked in Studio." }
+                ?: "Character saved. Install a developer build with this character."
+            else -> ""
         }
     }
 

@@ -4,6 +4,11 @@ import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.DrawResult
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
@@ -208,9 +213,18 @@ private fun DrawScope.tails(m: Motion) {
 }
 
 private fun DrawScope.lantern(t: Float, p: Float) {
+    lanternHandle()
+    light(0, 93, 111f + 48 * p, gold.copy(alpha = 0.38f + 0.12f * sin(t * 3.14159f) + 0.41f * p))
+    lanternBody()
+    rotate(-15 * sin(3.14159f * t), Offset(0f, 150f)) { lanternTassel() }
+}
+
+private fun DrawScope.lanternHandle() {
     line("M-30 53C-40 -10 32 -14 33 53", brown, 6f)
     line("M-28 48Q-29 19 -13 11", gold, 2f)
-    light(0, 93, 111f + 48 * p, gold.copy(alpha = 0.38f + 0.12f * sin(t * 3.14159f) + 0.41f * p))
+}
+
+private fun DrawScope.lanternBody() {
     for (y in listOf(46, 147)) {
         shapeBar(-31f, y - 7f, 62f, 15f, brown)
         shapeBar(-27f, y - 5f, 54f, 10f, amber)
@@ -226,19 +240,20 @@ private fun DrawScope.lantern(t: Float, p: Float) {
         drawLine(amber.copy(alpha = 0.19f), Offset(-w, 95 + i * 16f), Offset(w, 95 + i * 16f), 1.4f)
     }
     flower(0f, 95f, 1.17f, coral)
-    rotate(-15 * sin(3.14159f * t), Offset(0f, 150f)) {
-        shape(
-            "M0 157Q-16 176 -16 213Q0 219 16 213Q13 171 0 157",
-            lemon,
-            Color(0xFFFF9D14),
-            160,
-            213,
-            amber,
-        )
-        line("M-3 171L-5 211 M4 181L6 212", cream, 3f)
-        dot(0, 160, 11, amber, 7)
-        dot(0, 159, 9, gold, 6)
-    }
+}
+
+private fun DrawScope.lanternTassel() {
+    shape(
+        "M0 157Q-16 176 -16 213Q0 219 16 213Q13 171 0 157",
+        lemon,
+        Color(0xFFFF9D14),
+        160,
+        213,
+        amber,
+    )
+    line("M-3 171L-5 211 M4 181L6 212", cream, 3f)
+    dot(0, 160, 11, amber, 7)
+    dot(0, 159, 9, gold, 6)
 }
 
 private fun DrawScope.shapeBar(x: Float, y: Float, w: Float, h: Float, c: Color) =
@@ -804,37 +819,94 @@ internal fun AkariAvatar(
             pulse.animateTo(0f, tween(260))
         }
     }
-    Canvas(modifier.semantics { contentDescription = "Companion Akari" }) {
+    val festival = when (effect) {
+        "theme_akari_night" -> Modifier.drawWithCache { festivalBackdrop(true) { seconds.value / 24f } }
+        "theme_akari_dawn" -> Modifier.drawWithCache { festivalBackdrop(false) { seconds.value / 24f } }
+        else -> Modifier
+    }
+    Canvas(modifier.then(festival).semantics { contentDescription = "Companion Akari" }) {
         if (size.minDimension <= 0f) return@Canvas
         val action =
             if (story.value < 1f && tap > 0) Wish.entries[(tap - 1) % Wish.entries.size] else null
-        when (effect) {
-            "theme_akari_night" -> drawFestival(seconds.value / 24f, night = true)
-            "theme_akari_dawn" -> drawFestival(seconds.value / 24f, night = false)
-        }
         scale(1.07f + 0.06f * pulse.value) {
             drawAkari(seconds.value, action, story.value, mood, hat, silk, effect)
         }
     }
 }
 
-// The ambient screen supplies a 14-second loop and handles reduced motion.
+private const val PETAL_PATH = "M-16 7Q-12 -12 9 -11L16 -15Q16 3 -2 5L-5 2Z"
+
+// Record vector commands once per draw cache. Keep the halo, handle, pulsing light,
+// body and swinging tassel in their original paint order. No offscreen bitmap.
+internal fun CacheDrawScope.festivalBackdrop(night: Boolean, phase: () -> Float): DrawResult {
+    if (!night) {
+        val petal = path(PETAL_PATH)
+        val tint = Brush.verticalGradient(listOf(cream, pink), -15f, 4f)
+        return onDrawBehind {
+            festivalParticles(phase(), false) { drawPath(petal, tint) }
+        }
+    }
+    // Record in local coordinates with enough padding for negative artwork bounds.
+    val handle = obtainGraphicsLayer()
+    handle.record(size = IntSize(522, 522)) {
+        translate(261f, 171f) {
+            light(0, 90, 260f, coral.copy(alpha = 0.45f))
+            lanternHandle()
+        }
+    }
+    val body = obtainGraphicsLayer()
+    body.record(size = IntSize(140, 140)) { translate(70f, -25f) { lanternBody() } }
+    val tassel = obtainGraphicsLayer()
+    tassel.record(size = IntSize(40, 72)) { translate(20f, -150f) { lanternTassel() } }
+    val center = Offset(0f, 93f)
+    val glow = Brush.radialGradient(listOf(gold, gold.copy(alpha = 0f)), center, 111f)
+    return onDrawBehind {
+        val frame = phase()
+        // A screenshot or software window cannot replay Android RenderNodes.
+        val hardware = drawContext.canvas.nativeCanvas.isHardwareAccelerated
+        val pulse = sin(3.14159f * (frame * 14))
+        festivalParticles(frame, true) {
+            if (hardware) {
+                translate(-261f, -171f) { drawLayer(handle) }
+            } else {
+                light(0, 90, 260f, coral.copy(alpha = 0.45f))
+                lanternHandle()
+            }
+            drawCircle(glow, 111f, center, alpha = 0.38f + 0.12f * pulse)
+            if (hardware) translate(-70f, 25f) { drawLayer(body) } else lanternBody()
+            rotate(-15 * pulse, Offset(0f, 150f)) {
+                if (hardware) translate(-20f, 150f) { drawLayer(tassel) } else lanternTassel()
+            }
+        }
+    }
+}
+
+// One-shot banners and the unlock overlay can draw directly without retaining layers.
 internal fun DrawScope.drawFestival(phase: Float, night: Boolean) {
+    festivalParticles(phase, night) {
+        if (night) {
+            light(0, 90, 260f, coral.copy(alpha = 0.45f))
+            lantern(phase * 14, 0f)
+        } else {
+            shape(PETAL_PATH, cream, pink, -15, 4)
+        }
+    }
+}
+
+private inline fun DrawScope.festivalParticles(phase: Float, night: Boolean, draw: DrawScope.() -> Unit) {
+    if (size.minDimension <= 0f) return
     val unit = size.width / 480f
     for (i in 0 until if (night) 7 else 22) {
         val f = (phase + i * 0.381966f) % 1f
         val x = size.width * ((0.09f + i * 0.618034f) % 1f) + 18 * unit * sin(6.283f * f + i)
         val y = size.height * if (night) 1 - f else f
         val swell = sin(f * PI.toFloat())
-        if (night) {
-            pose(x, y, unit * swell * (0.14f + i % 3 * 0.06f), 6 * sin(f * 6.283f)) {
-                light(0, 90, 260f, coral.copy(alpha = 0.45f))
-                lantern(phase * 14, 0f)
-            }
-        } else {
-            pose(x, y, unit * swell * (0.42f + i % 4 * 0.12f), 290 * f + i * 44) {
-                shape("M-16 7Q-12 -12 9 -11L16 -15Q16 3 -2 5L-5 2Z", cream, pink, -15, 4)
-            }
-        }
+        val particleScale = unit * swell * if (night) (0.14f + i % 3 * 0.06f) else (0.42f + i % 4 * 0.12f)
+        val angle = if (night) 6 * sin(f * 6.283f) else 290 * f + i * 44
+        withTransform({
+            translate(x, y)
+            rotate(angle, Offset.Zero)
+            scale(particleScale, particleScale, Offset.Zero)
+        }) { draw() }
     }
 }

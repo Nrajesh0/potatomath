@@ -151,7 +151,7 @@ internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE
         }
         val visibleMascot = when {
             mascot.isBlank() -> if (mine) "mascot_pip" else "mascot_mochi"
-            !mine && com.example.data.model.GameCatalog.isPreviewMascot(mascot) -> "mascot_pip"
+            !mine && com.example.data.model.GameCatalog.isDeveloperMascot(mascot) -> "mascot_pip"
             !com.example.data.model.GameCatalog.isMascotEnabled(mascot) -> "mascot_pip"
             else -> mascot
         }

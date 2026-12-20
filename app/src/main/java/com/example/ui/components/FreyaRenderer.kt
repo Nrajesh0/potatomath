@@ -83,8 +83,13 @@ private fun Float.e(a: Float, b: Float) = smooth((this - a) / (b - a))
 
 private fun Float.beat(a: Float, b: Float, c: Float, d: Float) = e(a, b) * (1 - e(c, d))
 
+private val starPath by lazy { path("M0 -22Q2 -2 18 0Q2 2 0 22Q-2 2 -18 0Q-2 -2 0 -22") }
+
 private fun DrawScope.star(x: Float, y: Float, r: Float, c: Color = cream) {
-    pose(x, y, r / 20) { shape("M0 -22Q2 -2 18 0Q2 2 0 22Q-2 2 -18 0Q-2 -2 0 -22", c) }
+    withTransform({
+        translate(x, y)
+        scale(r / 20, r / 20, Offset.Zero)
+    }) { drawPath(starPath, c) }
 }
 
 private fun DrawScope.flake(x: Float, y: Float, r: Float) {
@@ -1104,6 +1109,10 @@ internal fun FreyaAvatar(
 }
 
 // The same crescent and star route appear on the launch banners and both theme skies.
+// Reuse the same local gradient as the shooting stars travel across the screen.
+private val nightTrail = Brush.linearGradient(listOf(Color.Transparent, ice), Offset(0.18f, -0.06f), Offset.Zero)
+private val dayTrail = Brush.linearGradient(listOf(Color.Transparent, Color(0xFF3466A1)), Offset(0.18f, -0.06f), Offset.Zero)
+
 internal fun DrawScope.drawLunarSky(phase: Float, night: Boolean, banner: Boolean = false) {
     val w = size.width
     val h = size.height
@@ -1136,14 +1145,16 @@ internal fun DrawScope.drawLunarSky(phase: Float, night: Boolean, banner: Boolea
     repeat(3) { i ->
         val f = (phase + i / 3f) % 1f
         val end = Offset(w * (1.1f - 1.2f * f), h * (0.08f + i * 0.22f + 0.3f * f))
-        val start = end + Offset(unit * 0.18f, -unit * 0.06f)
         val color = tint.copy(alpha = sin(f * PI.toFloat()) * 0.34f)
-        drawLine(
-            Brush.linearGradient(listOf(Color.Transparent, color), start, end),
-            start,
-            end,
-            unit * 0.003f,
-        )
+        withTransform({
+            translate(end.x, end.y)
+            scale(unit, unit, Offset.Zero)
+        }) {
+            drawLine(
+                if (night) nightTrail else dayTrail,
+                Offset(0.18f, -0.06f), Offset.Zero, 0.003f, alpha = color.alpha
+            )
+        }
         star(end.x, end.y, unit * 0.011f, color)
     }
 }

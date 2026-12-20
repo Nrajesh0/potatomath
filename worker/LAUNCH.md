@@ -107,9 +107,9 @@ Rank by weekly XP, then best pace, then descending Firestore document ID. The gl
 
 ## Closed testing only
 
-Before redeeming test coins, deploy the updated Worker with TESTER_COIN_UIDS set to a comma-separated list of disposable Firebase Auth UIDs. An empty list disables new credits. Unapproved grants are held and replaying the same event after approval does not release them. Approved accounts can repeatedly add test coins. Use separate test accounts because the wallet and inventory also sync to the Play package.
+Use the Firebase developer testing instructions below. TESTER_COIN_UIDS remains a fallback for accounts without a Firebase tester document. Unapproved grants are held and replaying the same event after approval does not release them. Approved accounts can repeatedly add test coins. Use separate test accounts because the wallet and inventory also sync to the Play package.
 
-Before public release, remove TESTER_COIN_UIDS, verify new grants receive no credit, disable signed-in developer grants and review test balances and inventory. Disabling grants does not remove earlier credits.
+Before public release, review enabled dev_testers documents and remove TESTER_COIN_UIDS, verify new grants receive no credit, disable signed-in developer grants and review test balances and inventory. Disabling grants does not remove earlier credits.
 
 ## Inventory transition from Android 1.1.12
 
@@ -270,3 +270,54 @@ connects during the window receives nothing. There is no push notification or bu
 Received cards remain visible during the window. Account deletion removes personal claims and
 wallet events. Capped campaign totals remain. Review an individual delivery under
 `users/{uid}/currency_events/inbox_gift_{documentId}`. No client may read campaign targeting data directly.
+
+## Firebase developer testing
+
+Deploy the updated Worker before testing the new codes. Use the same named Firestore database as the app.
+Both collections are top-level, private and managed in Firebase Console. No codes or tester UIDs belong in Git.
+
+### Tester accounts
+
+In Authentication → Users, copy the exact UID. Create `dev_testers/{uid}` with boolean fields.
+
+| Field | Purpose |
+| --- | --- |
+| enabled | Master switch, including eligibility for tester inbox campaigns |
+| allowTestCoins | Accept FRENCHFRIES coin credits during cloud sync |
+| allowDevCharacters | Accept legacy tester uploads and DEV- character unlocks |
+| allowTestGems | Allow TESTGEMS to credit 100 gems on each new request |
+
+A document overrides the entire legacy entry. Missing flags are false. **To revoke access, set enabled to false.**
+Deleting a document restores the Cloudflare TESTER_COIN_UIDS fallback for listed UIDs, which allows
+coins and characters only. Legacy guest codes, Freya's original timing rules and local previews are unchanged.
+Revocation blocks future server grants and bonuses. It does not claw back earlier currency or wipe offline saves.
+Test currency shares the account wallet with Play. Use dedicated accounts. These permissions do not grant Rivals access.
+
+### Developer-only characters
+
+In `dev_characters`, create a document whose ID matches a character bundled in the developer app.
+For example, a future Luna build could use `mascot_dev_luna` with these fields.
+
+| Field | Type | Example |
+| --- | --- | --- |
+| enabled | boolean | true |
+| testerOnly | boolean | true |
+| redeemCode | string | DEV-LUNA |
+| coinMultiplier | number | 1.25 |
+| includedItems | array of strings | hat_dev_luna, theme_dev_moon |
+
+Use a unique uppercase DEV- code of 5–24 letters, digits and hyphens. Duplicate codes fail closed.
+Use lowercase letters, digits and underscores after mascot_dev_ (1–40 characters).
+Optional gear IDs start with hat_dev_, fx_dev_, color_dev_, theme_dev_ or title_dev_
+and have 1–48 suffix characters. Include up to 30 items. The multiplier defaults to 1 and supports
+1 through 2 for session coins. A tester can register up to 30 distinct developer characters.
+Use a new permanent ID per character. Never put preview IDs in public price tables.
+
+Bundle new characters and gear inside the developer-only catalog block, following Akari.
+Art, rendering, names and custom mechanics still require app changes. Sign in, finish sync, then
+enter the code under Settings → Developer Code. Open Studio to equip the character. Sync Now
+refreshes grants after edits. Disabled kits disappear on a full restore and lose server bonuses
+immediately. Redeeming a code before installing the matching build saves the grant for later.
+Rotating a code leaves existing grants intact. To pause the kit, turn off enabled.
+Built-in FRENCHFRIES, GETFREYA and GETLIMITED codes use their existing path.
+Public giveaway codes cannot use the DEV- prefix or TESTGEMS.
