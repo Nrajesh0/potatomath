@@ -2113,7 +2113,7 @@ class NumSparkRepository(
                 RedeemCodeResult.MascotUnlocked(mascot = freya, alreadyOwned = false)
             }
             GameCatalog.LIMITED_2_PROMO_CODE -> {
-                if (!GameCatalog.aureliaPreviewEnabled) return@walletMutation RedeemCodeResult.Failed("Invalid code.")
+                if (!GameCatalog.unreleasedCompanionsEnabled) return@walletMutation RedeemCodeResult.Failed("Invalid code.")
                 val alreadyUnhidden = dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)
                 GameCatalog.aureliaUnhiddenByCode = true
                 dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.UNHIDE_LIMITED_2_MARKER))
