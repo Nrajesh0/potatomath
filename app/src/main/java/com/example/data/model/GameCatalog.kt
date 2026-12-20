@@ -20,11 +20,13 @@ object GameCatalog {
     fun isDeveloperGear(id: String): Boolean = id.substringBefore('_') in
         setOf("hat", "theme", "fx", "color", "title") && id.substringAfter('_').startsWith("dev_")
 
-    fun isPreviewMascot(id: String): Boolean = id.startsWith("mascot_dev_") ||
+    fun isDeveloperMascot(id: String): Boolean = id.startsWith("mascot_dev_") || isPreviewMascot(id)
+
+    fun isPreviewMascot(id: String): Boolean =
         id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID
 
     fun isMascotEnabled(id: String): Boolean =
-        unreleasedCompanionsEnabled || !isPreviewMascot(id)
+        unreleasedCompanionsEnabled || !isDeveloperMascot(id)
 
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"

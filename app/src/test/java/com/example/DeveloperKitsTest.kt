@@ -15,6 +15,6 @@ class DeveloperKitsTest {
         assertEquals(setOf("mascot_dev_luna", "hat_dev_luna", "devrate:mascot_dev_luna:1.25"), items)
         assertTrue(items.all(::managedDeveloperItem))
         assertFalse(managedDeveloperItem("mascot_akari"))
-        assertTrue(GameCatalog.isPreviewMascot("mascot_dev_luna"))
+        assertTrue(GameCatalog.isDeveloperMascot("mascot_dev_luna"))
     }
 }

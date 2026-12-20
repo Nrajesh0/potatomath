@@ -1669,7 +1669,7 @@ internal fun NumSparkApp(
                                 switchRequired = deviceAccess == CloudAccess.SwitchRequired,
                                 backupPending = needsBackup,
                                 hasPreviewRewards = com.example.BuildConfig.DEVELOPER_FEATURES &&
-                                    unlockedRewards.any { GameCatalog.isPreviewMascot(it) },
+                                    unlockedRewards.any { GameCatalog.isDeveloperMascot(it) },
                                 onSyncAndSignOut = {
                                     if (cloudReady) cloudViewModel?.syncNow(afterBackup = {
                                         if (currentUser != null && Firebase.auth.currentUser?.uid == currentUser.uid) {
