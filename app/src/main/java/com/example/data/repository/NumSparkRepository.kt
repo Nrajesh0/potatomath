@@ -334,6 +334,7 @@ class NumSparkRepository(
 
     private fun UserProfileEntity.withAvailableEquipment(owned: Set<String>): UserProfileEntity {
         fun available(id: String) = GameCatalog.isMascotEnabled(id) &&
+            (!id.startsWith("mascot_dev_") || id in owned) &&
             (id != GameCatalog.RIO_MASCOT_ID || (GameCatalog.UNHIDE_LIMITED_6_MARKER in owned && id in owned)) &&
             (id != GameCatalog.AKARI_MASCOT_ID || (GameCatalog.UNHIDE_LIMITED_5_MARKER in owned && id in owned))
         fun rewardId(id: String, category: RewardCategory, fallback: String): String =

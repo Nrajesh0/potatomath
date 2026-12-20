@@ -21,6 +21,7 @@ object CompanionVoice {
         mascotId == "mascot_pebble" -> "mascot_pip"
         mascotId == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.isAureliaEventActive -> "mascot_pip"
         mascotId == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.isCinderellaEventActive -> "mascot_pip"
+        mascotId == GameCatalog.VESPA_MASCOT_ID && !GameCatalog.unreleasedCompanionsEnabled -> "mascot_pip"
         mascotId == GameCatalog.RIO_MASCOT_ID && !GameCatalog.isRioEventActive -> "mascot_pip"
         mascotId == GameCatalog.AKARI_MASCOT_ID && !GameCatalog.isAkariEventActive -> "mascot_pip"
         mascotId == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.isWukongEventActive -> "mascot_pip"
@@ -53,6 +54,7 @@ object CompanionVoice {
                 "mascot_frost_queen" -> "$streak days airborne, $firstName! Orbit is counting too."
                 "mascot_cinderella" -> "$streak days shining across the cosmos, $firstName! Every constellation marks a new record!"
                 "mascot_aurelia" -> "$streak sunlit days together, $firstName! Our golden butterflies shine brighter every morning!"
+                GameCatalog.VESPA_MASCOT_ID -> "$streak days in a row, $firstName. Zip’s keeping count!"
                 GameCatalog.RIO_MASCOT_ID -> "$streak days on the rails, $firstName!"
                 GameCatalog.AKARI_MASCOT_ID -> "$streak days, $firstName! One more lantern for the river."
                 "mascot_wukong" -> "$streak days riding the Somersault Cloud, $firstName! Not even the Jade Palace could stop this streak!"
@@ -98,6 +100,7 @@ object CompanionVoice {
                 in 17..20 -> "Golden butterflies are rising at dusk, $firstName — let's make every answer glow!"
                 else -> "Warm solstice blooms tonight, $firstName. One serene run?"
             }
+            GameCatalog.VESPA_MASCOT_ID -> "Hey $firstName, one warm-up lap before we go for a record?"
             GameCatalog.RIO_MASCOT_ID -> "Hey $firstName, Cap saved you a spot on the ramp."
             GameCatalog.AKARI_MASCOT_ID -> "I saved you a lantern, $firstName. What shall we wish for?"
             "mascot_wukong" -> when (hour) {
@@ -141,6 +144,7 @@ object CompanionVoice {
                 in 20..23, in 0..4 -> "Golden butterfly glow in the dressing room, $firstName! Pick something bright!"
                 else -> "Welcome to my solstice atelier, $firstName! Tap me to see all 8 butterfly dances!"
             }
+            GameCatalog.VESPA_MASCOT_ID -> "Zip wants the helmet with wings. What do you think, $firstName?"
             GameCatalog.RIO_MASCOT_ID -> "Which hoodie goes with these wheels, $firstName?"
             GameCatalog.AKARI_MASCOT_ID -> "Pick a silk, $firstName. I’ll find a comb to match."
             "mascot_wukong" -> when (hour) {
@@ -212,6 +216,11 @@ object CompanionVoice {
                     "Tap me again! I practiced 8 whole butterfly dances with my sunfinch buddy!",
                     "Warm solar gold makes every silk wrap shimmer like noon sunlight.",
                     "A curious heart solves faster than a worried mind, $firstName!"
+                )
+                GameCatalog.VESPA_MASCOT_ID -> listOf(
+                    "Zip, the helmet is not a parking spot.",
+                    "Which color looks fastest in the dark?",
+                    "The fins stay on for the next lap."
                 )
                 GameCatalog.RIO_MASCOT_ID -> listOf(
                     "Cap, we talked about spraying the laces.",
@@ -291,6 +300,11 @@ object CompanionVoice {
                     "Every big number unfolds like soft petals when you look closely.",
                     "Your +25% solstice blessing is glowing — let's gather a meadow full of coins!",
                     "Ready to spread our wings and chase a brand-new personal best, $firstName?"
+                )
+                GameCatalog.VESPA_MASCOT_ID -> listOf(
+                    "Four laps in 60 seconds. That’s 15 seconds a lap!",
+                    "If the numbers look big, split them at the bend.",
+                    "Clean lap first. Speed comes later, $firstName."
                 )
                 GameCatalog.RIO_MASCOT_ID -> listOf(
                     "Three tricks on each of four ramps. Twelve landings!",
@@ -382,6 +396,16 @@ object CompanionVoice {
                 "Sun-lotus pollen on the warm breeze — feels like a winning streak!",
                 "I wove a golden butterfly spiral for your next personal best, $firstName!",
                 "Solstice finale!! A dazzling swarm of golden butterflies just for you!"
+            )
+            GameCatalog.VESPA_MASCOT_ID -> listOf(
+                "Front wheel up!",
+                "One spin… caught it!",
+                "Knuckles, Zip!",
+                "Tuck in. Here comes the straight!",
+                "Visor clear. Thanks, Zip!",
+                "That’s my starting grid song!",
+                "Just resting my eyes…",
+                "We took the flag, $firstName!"
             )
             GameCatalog.RIO_MASCOT_ID -> listOf(
                 "Two stripes. Stick the landing!",
@@ -503,6 +527,7 @@ object CompanionVoice {
                     "Look how $itemName brings out my golden hair!"
                 )[Math.floorMod(nonce, 4)]
             }
+            GameCatalog.VESPA_MASCOT_ID -> "$itemName goes straight on the starting grid!"
             GameCatalog.RIO_MASCOT_ID -> "$itemName looks fast already."
             GameCatalog.AKARI_MASCOT_ID -> "The lantern light suits $itemName, don’t you think?"
             "mascot_wukong" -> when (itemName) {
@@ -538,6 +563,7 @@ object CompanionVoice {
         "mascot_frost_queen" -> "Goggles down, Orbit. We’re cleared for takeoff!"
         "mascot_cinderella" -> "\"Constellations aligned, comets awake — every star in the sky is ours!\""
         "mascot_aurelia" -> "\"Watch the golden butterflies rise — a radiant new adventure awaits us!\""
+        GameCatalog.VESPA_MASCOT_ID -> "I’m Vespa. Zip’s the one with the wings."
         GameCatalog.RIO_MASCOT_ID -> "I’m Rio. The little guy with the paint is Cap."
         GameCatalog.AKARI_MASCOT_ID -> "I’m Akari. Help me carry a wish home?"
         "mascot_wukong" -> "\"Ruyi Staff ready, Somersault Cloud beneath us — let's stir up some math havoc!\""

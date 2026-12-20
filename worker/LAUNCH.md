@@ -295,6 +295,8 @@ Test currency shares the account wallet with Play. Use dedicated accounts. These
 
 ### Developer-only characters
 
+For Vespa, use [the example document](vespa.example.json) at `dev_characters/mascot_dev_vespa`. Choose a unique redeem code before enabling the document. Only approved character testers can redeem it. The example grants all ten items and a 1.25 session coin multiplier. Pushing this file does not create a live grant.
+
 In `dev_characters`, create a document whose ID matches a character bundled in the developer app.
 For example, a future Luna build could use `mascot_dev_luna` with these fields.
 

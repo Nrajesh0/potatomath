@@ -858,6 +858,50 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun vespaRequiresServerOwnershipAndRestoresOnlyGrantedGear() = runBlocking {
+        repo.ensureInitialized()
+        val id = GameCatalog.VESPA_MASCOT_ID
+        val kit = GameCatalog.rewards.filter { it.exclusiveMascotId == id }
+        val installed = (GameCatalog.mascots.map { it.id } + GameCatalog.rewards.map { it.id }).toSet()
+        val grant = mapOf("id" to id, "coinMultiplier" to 1.25, "includedItems" to kit.map { it.id })
+        val owned = com.example.cloud.developerInventory(listOf(grant), installed)
+        assertTrue(repo.redeemCode("DEV-VESPA") is RedeemCodeResult.Failed)
+        if (!developerPackage) {
+            assertTrue(kit.isEmpty())
+            assertFalse(id in installed)
+            assertTrue(owned.isEmpty())
+            assertFalse(GameCatalog.VESPA_NIGHT in GameCatalog.fullAppThemeRewardIds)
+        } else {
+            val vespa = GameCatalog.getMascotById(id)
+            assertEquals(10, kit.map { it.id }.distinct().size)
+            assertTrue("devrate:$id:1.25" in owned)
+            assertFalse(GameCatalog.isMascotVisibleInShop(vespa, false, 0, 0))
+            assertFalse(repo.buyOrEquipMascot(vespa, false))
+            dao.insertUnlockedReward(UnlockedRewardEntity(id))
+            assertTrue(repo.buyOrEquipMascot(vespa, true))
+            for (item in kit) {
+                assertFalse(GameCatalog.isRewardVisibleInShop(item, setOf(id), 0, 0))
+                assertFalse(repo.purchaseOrEquipReward(item, false))
+            }
+            dao.insertUnlockedRewards(owned.map { UnlockedRewardEntity(it) })
+            for (item in kit) {
+                assertTrue(GameCatalog.isRewardVisibleInShop(item, owned, 0, 0))
+                assertTrue(repo.purchaseOrEquipReward(item, true))
+                val p = dao.currentProfile()
+                assertTrue(item.id in listOf(p.equippedHatId, p.equippedFxId, p.equippedTitleId,
+                    p.equippedColorId, p.equippedThemeId))
+            }
+            dao.deleteUnlockedReward(id)
+            repo.ensureInitialized()
+            val clean = dao.currentProfile()
+            assertEquals("mascot_pip", clean.equippedMascotId)
+            assertEquals(GameCatalog.DEFAULT_THEME_ID, clean.equippedThemeId)
+            assertEquals("hat_none", clean.equippedHatId)
+            assertEquals("color_default", clean.equippedColorId)
+        }
+    }
+
+    @Test
     fun rioGrantIsDeveloperOnlyAndPersistsTheWholeKit() = runBlocking {
         repo.ensureInitialized()
         val id = GameCatalog.RIO_MASCOT_ID

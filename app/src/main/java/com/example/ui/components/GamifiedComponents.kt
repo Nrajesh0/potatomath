@@ -202,8 +202,10 @@ fun AtmosphericScreenCanvas(
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> Color(0xFF9333EA)
         AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> Color(0xFFDC2626)
         AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> Color(0xFF14B8A6)
+        AppThemeAtmosphere.VESPA_NIGHT -> Color(0xFFFF479A)
         AppThemeAtmosphere.RIO_NIGHT -> Color(0xFF18CEFF)
         AppThemeAtmosphere.AKARI_NIGHT -> Color(0xFFFF7549)
+        AppThemeAtmosphere.VESPA_DAWN -> Color(0xFF09AD88)
         AppThemeAtmosphere.RIO_DAWN -> Color(0xFFFF9653)
         AppThemeAtmosphere.AKARI_DAWN -> Color(0xFFFF8EAE)
         AppThemeAtmosphere.NONE -> auraColor
@@ -217,6 +219,7 @@ fun AtmosphericScreenCanvas(
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> 0.11f
         AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> 0.18f
         AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> 0.14f
+        AppThemeAtmosphere.VESPA_NIGHT, AppThemeAtmosphere.VESPA_DAWN -> 0.16f
         AppThemeAtmosphere.RIO_NIGHT, AppThemeAtmosphere.RIO_DAWN -> 0.16f
         AppThemeAtmosphere.AKARI_NIGHT, AppThemeAtmosphere.AKARI_DAWN -> 0.16f
         AppThemeAtmosphere.NONE -> if (palette.isDark) 0.14f else 0.08f
@@ -278,6 +281,11 @@ fun ThemeAtmosphereBackdrop(
     phaseState: State<Float> = LocalThemeStoryPhase.current
 ) {
     if (atmosphere == AppThemeAtmosphere.NONE) return
+    if (atmosphere == AppThemeAtmosphere.VESPA_NIGHT || atmosphere == AppThemeAtmosphere.VESPA_DAWN) {
+        VespaBackdrop(atmosphere == AppThemeAtmosphere.VESPA_NIGHT, modifier.fillMaxSize(), phaseState)
+        return
+    }
+
     if (atmosphere == AppThemeAtmosphere.RIO_NIGHT || atmosphere == AppThemeAtmosphere.RIO_DAWN) {
         RioBackdrop(atmosphere == AppThemeAtmosphere.RIO_NIGHT, modifier.fillMaxSize(), phaseState)
         return
@@ -289,6 +297,7 @@ fun ThemeAtmosphereBackdrop(
             .graphicsLayer()
             .drawWithCache {
                 when (atmosphere) {
+                    AppThemeAtmosphere.VESPA_NIGHT, AppThemeAtmosphere.VESPA_DAWN,
                     AppThemeAtmosphere.RIO_NIGHT, AppThemeAtmosphere.RIO_DAWN, AppThemeAtmosphere.NONE -> onDrawBehind {}
                     AppThemeAtmosphere.AKARI_NIGHT -> festivalBackdrop(true) { phaseState.value }
                     AppThemeAtmosphere.AKARI_DAWN -> festivalBackdrop(false) { phaseState.value }

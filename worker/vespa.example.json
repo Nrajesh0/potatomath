@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "testerOnly": true,
+  "redeemCode": "DEV-VESPA",
+  "coinMultiplier": 1.25,
+  "includedItems": [
+    "hat_dev_vespa_fins",
+    "hat_dev_vespa_halo",
+    "fx_dev_vespa_boost",
+    "fx_dev_vespa_flags",
+    "color_dev_vespa_ice",
+    "color_dev_vespa_sun",
+    "color_dev_vespa_iris",
+    "theme_dev_vespa_night",
+    "theme_dev_vespa_dawn",
+    "title_dev_vespa_ace"
+  ]
+}
