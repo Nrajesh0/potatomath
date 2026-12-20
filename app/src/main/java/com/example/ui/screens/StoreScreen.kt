@@ -50,6 +50,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import com.example.ui.components.drawLunarSky
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -292,6 +294,11 @@ fun StoreScreen(
 
             when (selectedTab) {
                 StoreTab.FEATURED -> {
+                    if (GameCatalog.FROST_QUEEN_MASCOT_ID in unlockedRewardIds) {
+                        item(key = "freya_flight_gear") {
+                            LunarRiderBanner(onOpenStudio)
+                        }
+                    }
                     if (GameCatalog.isAkariEventActive && GameCatalog.AKARI_MASCOT_ID in unlockedRewardIds) {
                         item(key = "akari_themes") {
                             AkariBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
@@ -1093,13 +1100,15 @@ private fun StoreRewardGridCard(
             val previewBrush = when {
                 item.id == GameCatalog.AKARI_DAWN -> Brush.linearGradient(listOf(Color(0xFFFFF5DF), Color(0xFFFFB5C6)))
                 item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID -> Brush.linearGradient(listOf(Color(0xFF251333), Color(0xFF893650)))
-                isFrostExclusive -> Brush.linearGradient(listOf(Color(0xFF071930), Color(0xFF0F3458)))
+                item.id == GameCatalog.FROST_THEME_GLACIER_ID -> Brush.linearGradient(listOf(Color(0xFFEDEEFF), Color(0xFFC6D0FF)))
+                isFrostExclusive -> Brush.linearGradient(listOf(Color(0xFF101440), Color(0xFF223469)))
                 isAureliaExclusive -> Brush.linearGradient(listOf(Color(0xFF1A0E2E), Color(0xFF3B1B54)))
                 isCinderellaExclusive -> Brush.linearGradient(listOf(Color(0xFF091330), Color(0xFF1D336B)))
                 isWukongExclusive -> Brush.linearGradient(listOf(Color(0xFF21090E), Color(0xFF4A141E)))
                 else -> Brush.linearGradient(listOf(palette.subtleSurface, palette.subtleSurface))
             }
-            val isDarkPreview = (item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID && item.id != GameCatalog.AKARI_DAWN) || isFrostExclusive || isAureliaExclusive || isCinderellaExclusive || isWukongExclusive
+            val isDarkPreview = (item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID && item.id != GameCatalog.AKARI_DAWN) ||
+                (isFrostExclusive && item.id != GameCatalog.FROST_THEME_GLACIER_ID) || isAureliaExclusive || isCinderellaExclusive || isWukongExclusive
 
             Box(
                 modifier = Modifier
@@ -1311,6 +1320,40 @@ private fun StoreRewardGridCard(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LunarRiderBanner(onOpenStudio: () -> Unit) {
+    Surface(
+        onClick = onOpenStudio,
+        shape = RoundedCornerShape(24.dp),
+        color = Color(0xFF101440),
+        border = BorderStroke(1.dp, Color(0x6659F6F0))
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth()
+                .background(Brush.linearGradient(listOf(Color(0xFF090A30), Color(0xFF252358), Color(0xFF143B62))))
+                .drawBehind { drawLunarSky(0.22f, night = true, banner = true) }
+                .padding(start = 18.dp, top = 12.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val gold = Color(0xFFFFCE69)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("LUNAR RIDER", color = gold, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                Text("Freya & Orbit", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
+                Text("3 flight suits · 2 sky themes", color = Color(0xFFDDEFFF), fontSize = 13.sp)
+                Text(
+                    "Open Studio", color = Color(0xFF101440), fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.background(gold, RoundedCornerShape(50)).padding(12.dp, 5.dp)
+                )
+            }
+            MascotAvatar2D(
+                mascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
+                size = 132.dp, hatId = "hat_frost_tiara",
+                colorId = "color_aurora_emerald", fxId = "fx_borealis_flurry"
+            )
         }
     }
 }

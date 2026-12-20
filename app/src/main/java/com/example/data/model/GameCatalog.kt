@@ -191,8 +191,8 @@ object GameCatalog {
         MascotDefinition(
             id = FROST_QUEEN_MASCOT_ID,
             name = "Freya",
-            speciesLabel = "Aurora Prism Weaver",
-            personality = "Regal prism weaver channeling rainbow crystal beams & undulating northern lights",
+            speciesLabel = "Lunar Rider",
+            personality = "A moonboard pilot who races the aurora with Orbit, her snowy owl",
             perkLabel = "+25% All Rewards",
             costCoins = 6000,
             defaultColorHex = 0xFF14B8A6,
@@ -409,8 +409,8 @@ object GameCatalog {
 
         // Full-App UI Themes (Freya's Aurora Night UI is a free launch gift; all other companion themes are Gem-exclusive)
         RewardItem(DEFAULT_THEME_ID, "Standard UI", "Uses your Settings palette & accent color", RewardCategory.THEME, 0, 0xFF94A3B8, "default"),
-        RewardItem(FROST_THEME_BOREALIS_ID, "Aurora Night UI", "Freya Gift · Full-app northern lights sky, glowing aurora ribbons & floating light prisms", RewardCategory.THEME, 0, 0xFF67E8F9, "frost_blizzard", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
-        RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Exclusive · Refracted crystal beams, prismatic glass cards & rotating spectrum mandalas", RewardCategory.THEME, 0, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 120),
+        RewardItem(FROST_THEME_BOREALIS_ID, "Aurora Night UI", "Freya Gift · Ride under a gold crescent, shooting stars and the northern lights", RewardCategory.THEME, 0, 0xFF67E8F9, "frost_blizzard", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
+        RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Exclusive · A lavender daylight sky with a violet moon, glass cards and prism light", RewardCategory.THEME, 0, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 120),
         RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Exclusive · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 0, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 120),
         RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Exclusive · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 0, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 180),
         RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Exclusive · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 0, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 120),
@@ -453,9 +453,9 @@ object GameCatalog {
 
         // Limited Mascot Coats (1 High-Coin Prestige Coat + 2 Gem-Exclusive Coats per Limited Mascot)
         // Freya
-        RewardItem("color_aurora_emerald", "Borealis Gown", "Freya Exclusive · Shimmering northern-lights emerald & amethyst prism silk", RewardCategory.COLOR, 3500, 0xFF2DD4BF, "aurora_emerald", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
-        RewardItem("color_midnight_glacier", "Sapphire Prism", "Freya Exclusive · Deep indigo silk with iridescent silver-cyan prism trim", RewardCategory.COLOR, 0, 0xFF0284C7, "midnight_glacier", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 80),
-        RewardItem("color_frost_rose_crystal", "Rose Quartz Silk", "Freya Exclusive · Radiant rose-crystal gown with pale diamond frost filigree", RewardCategory.COLOR, 0, 0xFFF472B6, "frost_rose_crystal", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 150),
+        RewardItem("color_aurora_emerald", "Emerald Flight Suit", "Freya Exclusive · Emerald flight suit with amethyst seams", RewardCategory.COLOR, 3500, 0xFF2DD4BF, "aurora_emerald", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("color_midnight_glacier", "Sapphire Flight Suit", "Freya Exclusive · Midnight blue flight suit with cyan highlights", RewardCategory.COLOR, 0, 0xFF0284C7, "midnight_glacier", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 80),
+        RewardItem("color_frost_rose_crystal", "Rose Flight Suit", "Freya Exclusive · Rose flight suit with berry trim and snowflake patches", RewardCategory.COLOR, 0, 0xFFF472B6, "frost_rose_crystal", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 150),
 
         // Aurelia
         RewardItem("color_sundrop_silk", "Solstice Sun-Gown", "Aurelia Exclusive · Sunlit coral-gold wrap gown with embroidered sunburst obi", RewardCategory.COLOR, 3800, 0xFFF59E0B, "sundrop_silk", exclusiveMascotId = AURELIA_MASCOT_ID),
@@ -478,7 +478,7 @@ object GameCatalog {
         RewardItem("title_squares", "Square Savant", "Master of squares up to 50²", RewardCategory.TITLE, 480, 0xFF6366F1, "squares"),
         RewardItem("title_bot_slayer", "Arena Champion", "Conqueror of the Bot Arena", RewardCategory.TITLE, 850, 0xFFF43F5E, "bot"),
         RewardItem("title_grandmaster", "Grandmaster Mind", "Peak mental calculation legend", RewardCategory.TITLE, 1600, 0xFFF59E0B, "crown"),
-        RewardItem("title_frost_sovereign", "Aurora Sovereign", "Freya Exclusive · Sovereign of the Prismatic Aurora", RewardCategory.TITLE, 900, 0xFF38BDF8, "frost_sovereign", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
+        RewardItem("title_frost_sovereign", "Moonboard Ace", "Freya Exclusive · Master the moonflip with Freya and Orbit", RewardCategory.TITLE, 900, 0xFF38BDF8, "frost_sovereign", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
         RewardItem("title_sundrop_luminary", "Solstice Luminary", "Aurelia Exclusive · Weaver of Sun-Lotus Blossoms & Butterflies", RewardCategory.TITLE, 900, 0xFFF59E0B, "sundrop_luminary", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)

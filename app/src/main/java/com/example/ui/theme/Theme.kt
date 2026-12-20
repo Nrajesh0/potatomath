@@ -500,22 +500,22 @@ fun NumSparkTheme(
 
     when (atmosphere) {
         AppThemeAtmosphere.FREYA_BOREALIS_NIGHT -> {
-            resolvedBg = Color(0xFF051122)
-            resolvedSurface = Color(0xFF0B1C34)
-            resolvedSubtleSurface = Color(0xFF132948)
+            resolvedBg = Color(0xFF090A30)
+            resolvedSurface = Color(0xFF131942)
+            resolvedSubtleSurface = Color(0xFF202859)
             resolvedBorder = Color(0xFF214A78)
             resolvedOnBg = Color(0xFFF0FAFF)
             resolvedOnSurface = Color(0xFFF0FAFF)
             resolvedOnSurfaceVariant = Color(0xFFAAD8F5)
             resolvedKeyShadow = Color(0xFF020812)
-            resolvedHeroSurface = Color(0xFF091E38)
-            resolvedHeroSurfaceElevated = Color(0xFF123257)
-            resolvedDockSurface = Color(0xFF0A1B33)
+            resolvedHeroSurface = Color(0xFF101440)
+            resolvedHeroSurfaceElevated = Color(0xFF223469)
+            resolvedDockSurface = Color(0xFF101534)
             primaryMain = Color(0xFF38BDF8)
             onPrimaryMain = Color(0xFF03192B)
             primaryText = Color(0xFFBAE6FD)
             primaryLip = Color(0xFF0284C7)
-            resolvedHeroAccent = Color(0xFF5EEAD4)
+            resolvedHeroAccent = Color(0xFFFFCE69)
             resolvedOnHeroAccent = Color(0xFF042320)
             resolvedCardBorder = Color(0xFF67E8F9).copy(alpha = 0.24f)
             resolvedGlassCardSurface = Color.Unspecified
@@ -530,16 +530,16 @@ fun NumSparkTheme(
             resolvedDockInactiveInk = Color.Unspecified
         }
         AppThemeAtmosphere.FREYA_GLACIER_PALACE -> {
-            resolvedBg = Color(0xFFE8F2FC)
-            resolvedSurface = Color(0xFFF9FCFF)
-            resolvedSubtleSurface = Color(0xFFDCEBF8)
+            resolvedBg = Color(0xFFEDEEFF)
+            resolvedSurface = Color(0xFFFCFBFF)
+            resolvedSubtleSurface = Color(0xFFE2E5FC)
             resolvedBorder = Color(0xFF38BDF8).copy(alpha = 0.48f)
             resolvedOnBg = Color(0xFF051428)
             resolvedOnSurface = Color(0xFF051428)
             resolvedOnSurfaceVariant = Color(0xFF1A3A5E)
             resolvedKeyShadow = Color(0xFFB3D4EE)
-            resolvedHeroSurface = Color(0xFF05152B)
-            resolvedHeroSurfaceElevated = Color(0xFF0E274A)
+            resolvedHeroSurface = Color(0xFF17153B)
+            resolvedHeroSurfaceElevated = Color(0xFF302D67)
             resolvedDockSurface = Color(0xFFF9FDFF).copy(alpha = 0.95f)
             primaryMain = Color(0xFF0284C7)
             onPrimaryMain = Color.White

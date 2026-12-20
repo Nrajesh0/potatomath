@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.data.model.MascotDefinition
 import com.example.ui.components.ChunkyButton
+import com.example.ui.components.drawLunarSky
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.PipMood
 import com.example.ui.theme.BricolageFontFamily
@@ -116,9 +117,9 @@ internal fun LimitedFrostShowcaseCard(
                 .drawWithCache {
                     val bgGradient = Brush.linearGradient(
                         colors = listOf(
-                            Color(0xFF071529),
-                            Color(0xFF0D2745),
-                            Color(0xFF14385A)
+                            Color(0xFF090A30),
+                            Color(0xFF252358),
+                            Color(0xFF143B62)
                         ),
                         start = Offset.Zero,
                         end = Offset(size.width, size.height)
@@ -144,6 +145,7 @@ internal fun LimitedFrostShowcaseCard(
                         drawRect(brush = bgGradient)
                         drawRect(brush = auroraGlow)
                         drawRect(brush = topRightShimmer)
+                        drawLunarSky(0.22f, night = true, banner = true)
                     }
                 }
                 .padding(18.dp)
@@ -215,9 +217,7 @@ internal fun LimitedFrostShowcaseCard(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(116.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF081B33))
+                                .size(122.dp)
                                 .drawWithCache {
                                     val halo = Brush.radialGradient(
                                         colors = listOf(
@@ -246,16 +246,16 @@ internal fun LimitedFrostShowcaseCard(
                             MascotAvatar2D(
                                 mascotId = mascot.id,
                                 mood = PipMood.IDLE,
-                                hatId = "hat_frost_tiara",
+                                hatId = "hat_none",
                                 colorId = "color_default",
                                 fxId = "fx_frost_blizzard",
-                                size = 108.dp,
+                                size = 122.dp,
                                 animated = true,
                                 trickNonce = previewTrickNonce
                             )
                         }
                         Text(
-                            text = "Tap to cast",
+                            text = "Tap to fly",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF7DD3FC).copy(alpha = 0.85f)
                         )
@@ -285,9 +285,9 @@ internal fun LimitedFrostShowcaseCard(
                         )
                         Text(
                             text = if (unlocked) {
-                                "Yours forever · Aurora Night UI included in Studio → Themes + Prism Glass UI, prism crowns & aurora gowns."
+                                "Fly with Orbit · 3 flight suits and 2 skies in Studio."
                             } else {
-                                "30-day event · Keep forever + Aurora Night UI theme included on unlock!"
+                                "Fly with Orbit · Includes Aurora Night UI forever."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = Color(0xFFBAE6FD).copy(alpha = 0.88f),

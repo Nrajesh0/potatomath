@@ -85,7 +85,7 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Limited-time character promo overlay for Freya (Aurora Prism Weaver).
+ * Limited-time character promo overlay for Freya (Lunar Rider).
  * Shown up to 3 times on app open until owned.
  */
 @Composable
@@ -497,7 +497,7 @@ fun LimitedFrostPromoDialog(
 
                                 Spacer(Modifier.height(10.dp))
 
-                                // 2. Massive Live Character Centerpiece (Tappable to cast frost magic!)
+                                // 2. Massive Live Character Centerpiece (Tap to fly with Orbit!)
                                 Box(
                                     modifier = Modifier
                                         .size(214.dp)
@@ -520,7 +520,7 @@ fun LimitedFrostPromoDialog(
                                     MascotAvatar2D(
                                         mascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
                                         mood = PipMood.IDLE,
-                                        hatId = "hat_frost_tiara",
+                                        hatId = "hat_none",
                                         colorId = "color_default",
                                         fxId = "fx_frost_blizzard",
                                         size = 204.dp,
@@ -562,7 +562,7 @@ fun LimitedFrostPromoDialog(
                                 )
 
                                 Text(
-                                    text = "Aurora Prism Weaver",
+                                    text = "Lunar Rider",
                                     style = MaterialTheme.typography.titleMedium.copy(
                                         fontFamily = BricolageFontFamily,
                                         fontWeight = FontWeight.SemiBold,
@@ -625,7 +625,7 @@ fun LimitedFrostPromoDialog(
                                                 modifier = Modifier.size(15.dp)
                                             )
                                             Text(
-                                                text = "Exclusive Prism Gear",
+                                                text = "Lunar Flight Gear",
                                                 style = MaterialTheme.typography.labelMedium.copy(
                                                     fontWeight = FontWeight.Bold
                                                 ),

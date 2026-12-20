@@ -416,8 +416,7 @@ fun VaultProfileScreen(
                         // Radial Spotlight Stage for Mascot
                         Box(
                             modifier = Modifier
-                                .size(152.dp)
-                                .clip(CircleShape)
+                                .size(212.dp)
                                 .drawWithCache {
                                     val spotlightBrush = Brush.radialGradient(
                                         colors = listOf(
@@ -477,7 +476,7 @@ fun VaultProfileScreen(
                                     hatId = preview?.takeIf { it.category == RewardCategory.HAT }?.id ?: profile.equippedHatId,
                                     colorId = preview?.takeIf { it.category == RewardCategory.COLOR }?.id ?: profile.equippedColorId,
                                     fxId = preview?.takeIf { it.category == RewardCategory.FX }?.id ?: profile.equippedFxId,
-                                    size = 132.dp,
+                                    size = 204.dp,
                                     reactionNonce = 0,
                                     trickNonce = trickNonce
                                 )
@@ -1068,7 +1067,7 @@ fun VaultProfileScreen(
                                     .clip(previewShape)
                                     .background(
                                         Brush.linearGradient(
-                                            listOf(Color(0xFF0B2748), Color(0xFF0284C7), Color(0xFFBAE6FD))
+                                            listOf(Color(0xFFFCFBFF), Color(0xFFEDEEFF), Color(0xFFC6D0FF))
                                         )
                                     )
                                     .border(
@@ -1132,7 +1131,7 @@ fun VaultProfileScreen(
                                 isFrostExclusive -> Modifier
                                     .size(80.dp)
                                     .clip(previewShape)
-                                    .background(Color(0xFF0A203A))
+                                    .background(Color(0xFF101440))
                                 isCinderellaExclusive -> Modifier
                                     .size(80.dp)
                                     .clip(previewShape)

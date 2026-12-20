@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -59,6 +60,53 @@ class StoreAndStreakUiTest {
                 aureliaPromoPopupShownCount = com.example.data.model.GameCatalog.AURELIA_PROMO_MAX_POPUPS,
                 lastPlayedEpochDay = repo.currentEpochDay()
             ))
+        }
+    }
+
+    @Test
+    fun lunarRiderUsesTheLargerStudioStageAndRespondsToTaps() {
+        val catalog = com.example.data.model.GameCatalog
+        val freya = catalog.FROST_QUEEN_MASCOT_ID
+        val studio = mutableStateOf(false)
+        val profile = UserProfileEntity(
+            displayName = "Alex", equippedMascotId = freya,
+            equippedHatId = "hat_frost_tiara", equippedColorId = "color_aurora_emerald",
+            equippedFxId = "fx_borealis_flurry", equippedThemeId = catalog.FROST_THEME_BOREALIS_ID
+        )
+        val owned = catalog.rewards.filter { it.exclusiveMascotId == freya }.map { it.id }.toSet() + freya
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.example.ui.components.LocalBatterySaver provides true
+                    ) {
+                        NumSparkTheme(equippedThemeId = profile.equippedThemeId) {
+                            if (!studio.value) {
+                                StoreScreen(
+                                    profile = profile, unlockedRewardIds = owned, todayEpochDay = 20_000L,
+                                    onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                    onOpenStudio = { studio.value = true }, onBack = {}
+                                )
+                            } else com.example.ui.screens.VaultProfileScreen(
+                                profile = profile, unlockedRewardIds = owned,
+                                onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                onUpdateDisplayName = {}, onOpenSettings = {}
+                            )
+                        }
+                    }
+                }
+            }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Freya & Orbit"))
+            compose.onNodeWithText("Freya & Orbit").performClick()
+            val stage = hasTestTag("studio_mascot_tap")
+            compose.onNode(hasContentDescription("Freya and Orbit") and hasAnyAncestor(stage),
+                useUnmergedTree = true).assertWidthIsAtLeast(200.dp).assertIsDisplayed()
+            compose.onNode(stage).performClick()
+            compose.onNodeWithText("One moonflip", substring = true).assertExists()
+            compose.onNode(stage).performClick()
+            compose.onNodeWithText("Orbit! That’s my head", substring = true).assertExists()
         }
     }
 
