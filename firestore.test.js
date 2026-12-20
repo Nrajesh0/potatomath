@@ -703,3 +703,19 @@ test("deletion locks server reads of private child records while preserving owne
     await assertFails(doc.parent.get({source:"server"}));
   }
 });
+
+test("public gift codes cannot be discovered or managed by app clients", async () => {
+  for (const ctx of [testEnv.unauthenticatedContext(), testEnv.authenticatedContext(ALICE_UID)]) {
+    const db = ctx.firestore();
+    const codes = db.collection("redeem_codes");
+    const gifts = db.collection("global_gifts");
+    await assertFails(gifts.get());
+    await assertFails(gifts.doc("launch").get());
+    await assertFails(gifts.doc("launch").set({ enabled: true, coins: 100 }));
+    await assertFails(gifts.doc("launch").delete());
+    await assertFails(codes.get());
+    await assertFails(codes.doc("LAUNCH").get());
+    await assertFails(codes.doc("LAUNCH").set({ enabled: true, gems: 999 }));
+    await assertFails(codes.doc("LAUNCH").delete());
+  }
+});

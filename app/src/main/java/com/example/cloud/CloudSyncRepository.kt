@@ -1361,6 +1361,35 @@ class CloudSyncRepository(
         }
     }
 
+    internal suspend fun loadGifts(claim: InboxGift?): GiftReply {
+        val uid = requireUserId()
+        if (!backupIsCurrent()) throw WorkerApiException("failed-precondition", "Sync before collecting.")
+        val payload = if (claim == null) emptyMap() else {
+            check(claim.claimable)
+            mapOf("claimId" to claim.id, "revision" to claim.revision)
+        }
+        val response = WorkerApiClient.callFunction(
+            baseUrl = workerBaseUrl, functionName = "giftInbox",
+            payload = payload, auth = auth, expectedUid = uid
+        )
+        requireUserId()
+        check(localDao.getProfileOnce()?.ownerUid == uid)
+        val applied = localDao.appliedGiftIds().toSet()
+        requireUserId()
+        return giftReply(response, applied, android.os.SystemClock.elapsedRealtime())
+    }
+
+    internal suspend fun redeemPublicCode(code: String): PublicRedemption {
+        val uid = requireUserId()
+        if (!backupIsCurrent()) throw WorkerApiException("failed-precondition", "Sync before redeeming.")
+        val response = WorkerApiClient.callFunction(
+            baseUrl = workerBaseUrl, functionName = "redeemCode",
+            payload = mapOf("code" to code), auth = auth, expectedUid = uid
+        )
+        requireUserId()
+        return publicRedemption(response)
+    }
+
     suspend fun resolveOverspendConflict(revertEventIds: List<String>): Result<CloudSyncSummary> {
         return try {
             val uid = requireUserId()
@@ -2179,7 +2208,9 @@ internal fun revokedPurchaseItems(
     val returned = purchases.filter { it.syncStatus == "REVERTED" }.map { it.sourceId }
     val active = purchases.filter { it.syncStatus == "ACCEPTED" }.map { it.sourceId } +
         pending.filter { it.direction == "SPEND" }.map { it.sourceId }
-    return purchaseItems(returned) - purchaseItems(active) - testerItems.toSet()
+    val gifts = history.filter { (it.sourceType == "PUBLIC_PROMO" || it.sourceType == "INBOX_GIFT") && it.direction == "EARN" &&
+        it.syncStatus == "ACCEPTED" }.map { it.sourceId }.toSet()
+    return purchaseItems(returned) - purchaseItems(active) - testerItems.toSet() - gifts
 }
 
 private fun walletIds(map: Map<String, Any?>, key: String): Set<String> {

@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditPractice, creditSprint, settleGroup, sweepGroups, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { leagueBoard, creditPractice, creditSprint, settleGroup, sweepGroups, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleGiftInbox, handleRedeemCode, handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -588,4 +588,74 @@ test("A report persists only the displayed first name, blocks and honors moderat
   assert.equal(report.rivals.label,"Ravi");
   assert.equal(report.pending,true);
   assert.equal(JSON.stringify(report).includes(b),false);
+});
+
+test("concurrent last-slot redemptions commit one receipt and one payout", async t => {
+  const id = crypto.randomUUID().replaceAll("-", "").slice(0, 20).toUpperCase();
+  const { db } = fixture(t, id);
+  const users = [id + "a", id + "b"];
+  for (const uid of users) await db.createDoc("users/" + uid, { userId: uid, syncVersion: 1 });
+  const path = "redeem_codes/" + id;
+  await db.createDoc(path, { enabled: true, startsAt: new Date(0), expiresAt: new Date(Date.now() + 60000),
+    coins: 20, gems: 3, claimedCount: 0, maxClaims: 1 });
+  const redeem = uid => worker.handleRedeemCode(db, { uid, emailVerified: true }, { code: id });
+  const replies = await Promise.all(users.map(redeem));
+  assert.deepEqual(replies.map(r => r.status).sort(), ["granted", "invalid"]);
+  const winner = users[replies.findIndex(r => r.status === "granted")];
+  assert.equal((await redeem(winner)).status, "claimed");
+  assert.equal((await db.getDoc(path)).data().claimedCount, 1);
+  for (const uid of users) {
+    const user = "users/" + uid;
+    assert.equal((await db.getDoc(user)).data().earnedCoins ?? 0, uid === winner ? 20 : 0);
+    for (const name of ["claimed_rewards", "currency_events"]) {
+      assert.equal((await db.queryCollection(user + "/" + name, [], 5)).length, uid === winner ? 1 : 0);
+    }
+  }
+});
+
+test("concurrent retries from one account consume only one slot and reject stale devices", async t => {
+  const uid = crypto.randomUUID();
+  const code = uid.replaceAll("-", "").slice(0, 20).toUpperCase();
+  const { db, user } = fixture(t, uid);
+  const time = Math.floor(Date.now() / 1000);
+  await worker.claimDevice(db, uid, time, { deviceKey: "a".repeat(64) });
+  const redeem = async key => {
+    const guard = await worker.deviceGuard(uid, time, key.repeat(64));
+    const client = new worker.FirestoreRestClient(project, "(default)", async () => "owner", guard);
+    return worker.handleRedeemCode(client, { uid, emailVerified: true }, { code });
+  };
+  await db.createDoc(user, { userId: uid, syncVersion: 1 });
+  const path = "redeem_codes/" + code;
+  await db.createDoc(path, { enabled: true, startsAt: new Date(0), expiresAt: new Date(Date.now() + 120000),
+    coins: 0, gems: 4, claimedCount: 0, maxClaims: 100 });
+  await assert.rejects(redeem("b"), { code: "permission-denied" });
+  const results = await Promise.all([redeem("a"), redeem("a")]);
+  assert.deepEqual(results.map(r => r.status).sort(), ["claimed", "granted"]);
+  assert.equal((await db.getDoc(path)).data().claimedCount, 1);
+  assert.equal((await db.getDoc(user)).data().sparkGems, 4);
+});
+
+test("gift inbox uses server save creation time and reconciles duplicate automatic and manual requests", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  await db.createDoc(user, { userId: uid, syncVersion: 1 });
+  const id = "bonus_" + uid;
+  const offer = { enabled: true, startsAt: new Date(0), expiresAt: new Date(Date.now() + 120000),
+    title: "Thank you", delivery: "auto", coins: 80, gems: 1, audience: "existing",
+    cutoff: new Date(Date.now() + 30000) };
+  await db.createDoc("global_gifts/" + id, offer);
+  await db.createDoc("global_gifts/new_" + uid, { ...offer, audience: "new" });
+  await db.createDoc("global_gifts/manual_" + uid, { ...offer, delivery: "claim", audience: "selected",
+    uids: [uid], maxClaims: 1, claimedCount: 0 });
+  const load = (data = {}) => worker.handleGiftInbox(db, { uid, emailVerified: true }, data);
+  const [a, b] = await Promise.all([load(), load()]);
+  assert.equal(a.gifts.length, 2);
+  assert.equal(b.gifts.find(g => g.id === id).status, "claimed");
+  assert.equal((await db.getDoc(user)).data().sparkCoins, 180);
+  const manual = a.gifts.find(g => g.delivery === "claim");
+  const claim = () => load({ claimId: manual.id, revision: manual.revision });
+  assert.deepEqual((await Promise.all([claim(), claim()])).map(r => r.result).sort(), ["claimed", "granted"]);
+  assert.equal((await db.getDoc(user)).data().sparkCoins, 260);
+  assert.equal((await db.getDoc("global_gifts/" + manual.id)).data().claimedCount, 1);
+  assert.equal((await db.queryCollection(user + "/currency_events", [], 10)).length, 2);
 });

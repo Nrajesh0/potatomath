@@ -2886,3 +2886,185 @@ test("Incoming reports block requests without recording a private profile",async
   assert.equal(reply.friends[0].status,"blocked");
   assert.equal(db.docs.get("users/"+alice+"/player_safety/state").rivals.label,"Friend request");
 });
+
+function promoFixture(overrides = {}, profile = {}) {
+  const offer = { enabled: true, startsAt: 0, expiresAt: Date.now() + 60000,
+    coins: 250, gems: 5, claimedCount: 0, maxClaims: 1, ...overrides };
+  const db = memoryFirestore({ "users/alice": { syncVersion: 2, ...profile },
+    "users/bob": { syncVersion: 1 }, "redeem_codes/HELLO": offer });
+  const redeem = (code = "HELLO", uid = "alice", emailVerified = true) =>
+    workerMod.handleRedeemCode(db, { uid, emailVerified }, { code, uid: "bob", coins: 999999, itemId: "mascot_akari" });
+  return { db, redeem, offer };
+}
+
+test("public codes require authentication, verification, a synced save and a live account", async () => {
+  const response = await workerMod.default.fetch(new Request("https://example.com/redeemCode", {
+    method: "POST", body: JSON.stringify({ data: { code: "HELLO" } }),
+  }), { FIREBASE_PROJECT_ID: "demo" });
+  assert.equal(response.status, 401);
+  const { db, redeem } = promoFixture();
+  await assert.rejects(redeem("HELLO", "alice", false), { code: "permission-denied" });
+  await assert.rejects(redeem("HELLO", "missing"), { code: "failed-precondition" });
+  db.docs.get("users/alice").deletingAccount = true;
+  await assert.rejects(redeem(), { code: "failed-precondition" });
+  assert.equal(db.docs.get("redeem_codes/HELLO").claimedCount, 0);
+});
+
+test("public promo uses server amounts, settles debt, preserves holds and survives retries and sync", async () => {
+  const { db, redeem } = promoFixture({}, { purchasedCoins: 10, spentCoins: 120, heldCoins: 17,
+    refundDebtCoins: 10, heldReason: "review", earnedGems: 8, spentGems: 2 });
+  assert.deepEqual(await redeem(" hello "), { status: "granted", coins: 250, gems: 5, itemId: "" });
+  assert.equal((await redeem()).status, "claimed");
+  assert.equal((await redeem("HELLO", "bob")).status, "invalid");
+  db.docs.delete("redeem_codes/HELLO");
+  assert.equal((await redeem()).status, "claimed");
+  const wallet = await workerMod.handleSyncCloudWallet(db, "alice", { events: [] });
+  assert.equal(wallet.sparkCoins, 240);
+  assert.equal(wallet.sparkGems, 11);
+  assert.equal(wallet.heldCoins, 7);
+  assert.equal(db.docs.get("users/bob").earnedCoins, undefined);
+  assert.equal([...db.docs.values()].filter(d => d.sourceType === "PUBLIC_PROMO").length, 1);
+});
+
+test("developer codes stay invalid even if accidentally configured, and guesses are limited", async () => {
+  const { db, redeem, offer } = promoFixture();
+  for (const code of ["FRENCHFRIES", "GETFREYA", "GETLIMITED2", "GETLIMITED3", "GETLIMITED4", "GETLIMITED5"]) {
+    db.docs.set("redeem_codes/" + code, offer);
+    assert.equal((await redeem(code)).status, "invalid");
+  }
+  await assert.rejects(redeem(), { code: "resource-exhausted" });
+  assert.deepEqual(db.docs.get("users/alice"), { syncVersion: 2 });
+  assert.equal([...db.docs.keys()].some(k => k.includes("currency_events")), false);
+});
+
+test("campaigns fail closed on invalid windows, limits, rewards and codes", async () => {
+  for (const patch of [{ enabled: false }, { enabled: "true" }, { startsAt: Date.now() + 60000 },
+    { expiresAt: Date.now() }, { expiresAt: undefined }, { claimedCount: 1 }, { maxClaims: -1 },
+    { coins: "10" }, { coins: 1.2 }, { gems: -1 }, { coins: 0, gems: 0 }, { itemId: "mascot_akari" }]) {
+    assert.equal((await promoFixture(patch).redeem()).status, "invalid");
+  }
+  for (const code of [null, {}, "../HELLO", "A".repeat(25), "HEL LO"]) {
+    assert.equal((await promoFixture().redeem(code)).status, "invalid");
+  }
+});
+
+test("item gifts invalidate staged inventory and do not waste a slot on an owned item", async () => {
+  const { db, redeem } = promoFixture({ coins: 0, gems: 0, itemId: "hat_beanie" },
+    { backupSnapshotId: "save", unlockedRewardIds: ["hat_beanie"] });
+  assert.equal((await redeem()).status, "owned");
+  db.docs.get("users/alice").unlockedRewardIds = ["hat_visor"];
+  assert.equal((await redeem()).status, "granted");
+  const user = db.docs.get("users/alice");
+  assert.deepEqual(user.unlockedRewardIds, ["hat_visor", "hat_beanie"]);
+  assert.equal(user.syncVersion, 3);
+  assert.equal(user.backupSnapshotVersion, 3);
+  assert.equal(db.docs.get("redeem_codes/HELLO").claimedCount, 1);
+});
+
+test("device wallet uploads cannot mint a promo or reserve its event ID", async () => {
+  const { db } = promoFixture();
+  for (const [eventId, sourceType] of [["fake", "PUBLIC_PROMO"], ["promo_fake", "SESSION"]]) {
+    await assert.rejects(workerMod.handleSyncCloudWallet(db, "alice", { backupVersion: 2, events: [
+      { eventId, sourceType, direction: "EARN", coinsDelta: 50, epochDay: 20000, createdAtMillis: Date.now() },
+    ] }), { code: "invalid-argument" });
+  }
+});
+
+test("a rejected wallet update never takes the last campaign slot", async () => {
+  for (const profile of [{ pendingSpendConflict: true }, { earnedCoins: 99_999_900 },
+    { earnedGems: 10_000_000 }, { unlockedRewardIds: Array(300).fill("full") }]) {
+    const { db, redeem } = promoFixture({ itemId: "mascot_mochi" }, profile);
+    await assert.rejects(redeem(), { code: "failed-precondition" });
+    assert.equal(db.docs.get("redeem_codes/HELLO").claimedCount, 0);
+    assert.equal((await redeem("HELLO", "bob")).status, "granted");
+  }
+});
+
+function giftsFixture(profile = {}) {
+  const offer = { enabled: true, title: "Welcome", message: "Enjoy!", startsAt: 0,
+    expiresAt: Date.now() + 60000, delivery: "claim", audience: "all", coins: 20, gems: 2 };
+  const db = memoryFirestore({ "users/alice": { syncVersion: 3, ...profile }, "users/bob": { syncVersion: 1 } });
+  const put = (id, fields = {}) => db.docs.set("global_gifts/" + id, { ...offer, ...fields });
+  const inbox = (data = {}, uid = "alice", verified = true) =>
+    workerMod.handleGiftInbox(db, { uid, emailVerified: verified }, data, "alice");
+  return { db, put, inbox };
+}
+
+test("inbox credits a batch of automatic gifts once and preserves the original payout on edits", async () => {
+  const { db, put, inbox } = giftsFixture({ backupSnapshotId: "save", earnedCoins: 10, spentCoins: 5 });
+  put("a", { delivery: "auto", itemId: "hat_beanie" });
+  put("b", { delivery: "auto", itemId: "mascot_mochi" });
+  put("c");
+  const first = await inbox();
+  assert.deepEqual(first.gifts.map(g => g.status), ["claimed", "claimed", "ready"]);
+  const account = db.docs.get("users/alice");
+  assert.deepEqual(account.unlockedRewardIds, ["hat_beanie", "mascot_mochi"]);
+  assert.equal(account.backupSnapshotVersion, 4);
+  assert.equal(account.syncVersion, 4);
+  assert.equal(account.sparkCoins, 145);
+  assert.equal(account.sparkGems, 4);
+  put("b", { delivery: "auto", gems: 999 });
+  assert.equal((await inbox()).gifts.find(g => g.id === "b").gems, 2);
+  assert.equal(db.docs.get("users/alice").sparkGems, 4);
+  assert.equal([...db.docs.values()].filter(d => d.sourceType === "INBOX_GIFT").length, 2);
+  const wallet = await workerMod.handleSyncCloudWallet(db, "alice", { events: [] });
+  assert.equal(wallet.sparkCoins, 145);
+});
+
+test("manual gift rechecks changes, expiry, target, quantities and last slot on each request", async () => {
+  const { db, put, inbox } = giftsFixture();
+  put("one");
+  const card = (await inbox()).gifts[0];
+  assert.equal(db.docs.get("users/alice").earnedCoins, undefined);
+  const request = { claimId: "one", revision: card.revision, uid: "bob", coins: 99999 };
+  put("one", { enabled: false });
+  assert.equal((await inbox(request)).result, "unavailable");
+  put("one", { expiresAt: Date.now() });
+  assert.equal((await inbox(request)).result, "unavailable");
+  put("one", { coins: 30, maxClaims: 1, claimedCount: 0 });
+  const edited = await inbox(request);
+  assert.equal(edited.result, "changed");
+  request.revision = edited.gifts[0].revision;
+  assert.equal((await inbox(request)).result, "granted");
+  assert.equal((await inbox(request)).result, "claimed");
+  assert.equal((await inbox(request, "bob")).result, "unavailable");
+  assert.equal(db.docs.get("users/alice").earnedCoins, 30);
+  assert.equal(db.docs.get("users/bob").earnedCoins, undefined);
+  assert.equal(db.docs.get("global_gifts/one").claimedCount, 1);
+});
+
+test("inbox rejects guests, unverified accounts, deleted saves, forged events and bad configurations", async () => {
+  const response = await workerMod.default.fetch(new Request("https://example.com/giftInbox", {
+    method: "POST", body: JSON.stringify({ data: {} }),
+  }), { FIREBASE_PROJECT_ID: "demo" });
+  assert.equal(response.status, 401);
+  const { db, put, inbox } = giftsFixture();
+  await assert.rejects(inbox({}, "alice", false), { code: "permission-denied" });
+  await assert.rejects(inbox({ claimId: "../bad" }), { code: "invalid-argument" });
+  for (const [i, patch] of [{ startsAt: Date.now() + 60000 }, { coins: -5 }, { gems: "2" },
+    { audience: "everyone" }, { delivery: "other" }, { maxClaims: 2 }, { itemId: "mascot_akari" },
+    { enabled: false }, { audience: "selected", uids: ["bob"] }].entries()) put("bad" + i, patch);
+  put("testers", { audience: "testers" });
+  put("mine", { audience: "selected", uids: ["alice"] });
+  const gifts = (await inbox()).gifts;
+  assert.deepEqual(gifts.map(g => g.id), ["testers", "mine"]);
+  assert.ok(gifts.every(g => !("uids" in g)));
+  assert.deepEqual((await inbox({}, "bob")).gifts.map(g => g.id), ["bad8"]);
+  for (const [eventId, sourceType] of [["fake", "INBOX_GIFT"], ["gift_one", "SESSION"]]) {
+    await assert.rejects(workerMod.handleSyncCloudWallet(db, "alice", { backupVersion: 3, events: [
+      { eventId, sourceType, direction: "EARN", coinsDelta: 1000, epochDay: 1, createdAtMillis: Date.now() },
+    ] }), { code: "invalid-argument" });
+  }
+  db.docs.get("users/alice").deletingAccount = true;
+  await assert.rejects(inbox(), { code: "failed-precondition" });
+});
+
+test("blocked and owned gifts do not consume a slot or prevent other gifts", async () => {
+  const { db, put, inbox } = giftsFixture({ unlockedRewardIds: ["hat_beanie"], pendingSpendConflict: true });
+  put("owned", { delivery: "auto", coins: 0, gems: 0, itemId: "hat_beanie", maxClaims: 1, claimedCount: 0 });
+  put("coins", { delivery: "auto" });
+  assert.ok((await inbox()).gifts.every(g => g.status === "blocked"));
+  db.docs.get("users/alice").pendingSpendConflict = false;
+  assert.deepEqual((await inbox()).gifts.map(g => g.status), ["owned", "claimed"]);
+  assert.equal(db.docs.get("global_gifts/owned").claimedCount, 0);
+});

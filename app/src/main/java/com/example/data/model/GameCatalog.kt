@@ -16,7 +16,6 @@ object GameCatalog {
 
 
     val unreleasedCompanionsEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
-    val redeemCodesEnabled: Boolean get() = BuildConfig.DEVELOPER_FEATURES
 
     fun isPreviewMascot(id: String): Boolean =
         id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID
