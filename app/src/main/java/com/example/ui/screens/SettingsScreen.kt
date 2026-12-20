@@ -1276,6 +1276,9 @@ fun SettingsScreen(
                                 )
                                 if (developer) {
                                     FlowRow {
+                                        TextButton(onClick = { codeDraft = "GETALLMASCOTS" }) {
+                                            Text("All mascots · GETALLMASCOTS")
+                                        }
                                         TextButton(onClick = { codeDraft = GameCatalog.LIMITED_5_PROMO_CODE }) {
                                             Text("Akari · ${GameCatalog.LIMITED_5_PROMO_CODE}")
                                         }

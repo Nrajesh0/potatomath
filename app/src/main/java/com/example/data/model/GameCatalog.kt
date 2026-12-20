@@ -771,8 +771,7 @@ object GameCatalog {
     }
 
     /**
-     * Promo code [FROST_PROMO_CODE] ("GETFREYA") can unlock Freya for free
-     * strictly while the 30-day limited-time window is active.
+     * Public event window. Developer grants are independent of the event.
      */
     fun canRedeemFrostGiveaway(
         firstSeenEpochDay: Long,
