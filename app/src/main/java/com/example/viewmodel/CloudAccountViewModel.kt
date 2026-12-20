@@ -368,6 +368,34 @@ class CloudAccountViewModel(
         }
     }
 
+    fun redeemDeveloperCode(code: String) {
+        if (!com.example.BuildConfig.DEVELOPER_FEATURES) return
+        if (_isSyncing.value || !initialCheckDone || _retryNeeded.value || _pendingConflict.value != null ||
+            _pendingAccountSwitch.value != null || _overspendConflict.value.isNotEmpty()) {
+            _syncMessage.value = "Finish syncing before redeeming a developer code."
+            return
+        }
+        launchSync {
+            val message = try {
+                syncRepository.redeemDeveloperCode(code)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _syncMessage.value = if ((e as? com.example.cloud.WorkerApiException)?.code == "resource-exhausted")
+                    "Wait a minute before trying again." else "Couldn’t confirm the grant. Check your wallet and sync."
+                return@launchSync
+            }
+            if (message.isEmpty()) {
+                _syncMessage.value = "Invalid developer code or tester access disabled."
+                return@launchSync
+            }
+            initialCheckDone = false
+            proceedWithInitialCloudCheck()
+            if (Firebase.auth.currentUser?.uid == currentUserId && !_isDeletingAccount.value)
+                _syncMessage.value = if (initialCheckDone) message else "Grant saved. Finish syncing to see it."
+        }
+    }
+
     fun redeemPublicCode(code: String) {
         if (_isSyncing.value || _isDeletingAccount.value || waitForRateLimit()) return
         if (!initialCheckDone || _retryNeeded.value || _pendingAccountSwitch.value != null ||

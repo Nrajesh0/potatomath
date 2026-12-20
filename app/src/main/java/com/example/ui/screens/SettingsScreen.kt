@@ -1263,7 +1263,7 @@ fun SettingsScreen(
                                     text = if (!developer) {
                                         if (ready) "Claim once on ${currentUser?.email ?: "this account"}. An internet connection is required."
                                         else "Finish cloud sync before redeeming."
-                                    } else if (currentUser == null) "Playing as Guest. Test rewards stay on this phone unless you move this save to a new test account."
+                                    } else if (currentUser == null) "Built-in codes work locally. Sign in for Firebase character codes and test gems."
                                     else "Rewards go to ${currentUser.email ?: "this account"} and sync only for approved testers. Test companions stay in developer builds.",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant

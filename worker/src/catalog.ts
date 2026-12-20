@@ -936,7 +936,7 @@ export function validateActivity(
   }
 }
 
-export function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent {
+export function evaluateIncomingEvent(ev: IncomingCurrencyEvent, testerRate?: number): EvaluatedEvent {
   if (ev.direction === "SPEND" && (
     (ev.sourceType === "MASCOT_PURCHASE" && ev.sourceId === "mascot_aurelia") ||
     (ev.sourceType === "REWARD_PURCHASE" && unreleasedAureliaGear.has(ev.sourceId))
@@ -999,7 +999,9 @@ export function evaluateIncomingEvent(ev: IncomingCurrencyEvent): EvaluatedEvent
         let coins =
           Math.round(correctCount * 0.85 * DIFFICULTY_SCORE_MULT[difficulty]) +
           Math.floor(maxCombo / 3);
-        if (mascotId === "mascot_mochi" && maxCombo >= 5) {
+        if (testerRate !== undefined && mascotId.startsWith("mascot_dev_")) {
+          coins = Math.round(coins * testerRate);
+        } else if (mascotId === "mascot_mochi" && maxCombo >= 5) {
           coins = Math.round(coins * 1.15);
         } else if (mascotId === "mascot_astro" && mode === "QUEST") {
           coins = Math.round(coins * 1.15);

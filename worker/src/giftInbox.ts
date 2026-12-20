@@ -1,3 +1,4 @@
+import { testerAccess } from "./developers";
 import { sha256Hex } from "./catalog";
 import { DocData, FirestoreRestClient, SERVER_TIMESTAMP } from "./firestoreRest";
 import { ApiError } from "./googleAuth";
@@ -41,7 +42,7 @@ function parseOffer(id: string, data: DocData, now: number) {
   return { card, remaining, receipt: "inbox_gift_" + id };
 }
 
-export async function giftInbox(db: FirestoreRestClient, uid: string, request: DocData, tester: boolean) {
+export async function giftInbox(db: FirestoreRestClient, uid: string, request: DocData, legacy: string) {
   const target = request.claimId;
   if (target !== undefined && (typeof target !== "string" || !idPattern.test(target) ||
       typeof request.revision !== "string" || !/^[a-f0-9]{64}$/.test(request.revision))) {
@@ -57,6 +58,8 @@ export async function giftInbox(db: FirestoreRestClient, uid: string, request: D
     const docs = await tx.query("global_gifts", [{ field: "enabled", op: "EQUAL", value: true }], maxEnabled + 1);
     if (docs.length > maxEnabled) throw new ApiError("unavailable", "Too many enabled gifts.");
     const now = Date.now();
+    const tester = docs.some(d => d.data()?.audience === "testers") &&
+      (await testerAccess(tx, uid, legacy)).enabled;
     const active = docs.flatMap(doc => {
       const data = doc.data();
       if (!data || !eligible(data, uid, created, tester)) return [];

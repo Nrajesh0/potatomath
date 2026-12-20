@@ -796,7 +796,8 @@ class NumSparkRepository(
             (maxCombo / 3)
 
         // Apply active Mascot Companion passive perk!
-        val activeMascotId = profile.withAvailableEquipment().equippedMascotId
+        val sessionItems = starterRewards + dao.getAllUnlockedRewardsOnce().map { it.rewardId }
+        val activeMascotId = profile.withAvailableEquipment(sessionItems).equippedMascotId
         when (activeMascotId) {
             "mascot_pip" -> if (mode == GameMode.SPEED_DRILL) xpEarned = (xpEarned * 1.10).roundToInt()
             "mascot_mochi" -> if (maxCombo >= 5) baseSessionCoins = (baseSessionCoins * 1.15).roundToInt()
@@ -814,6 +815,11 @@ class NumSparkRepository(
                 xpEarned = (xpEarned * 1.25).roundToInt()
                 baseSessionCoins = (baseSessionCoins * 1.25).roundToInt()
             }
+        }
+        if (BuildConfig.DEVELOPER_FEATURES && activeMascotId.startsWith("mascot_dev_")) {
+            val rate = sessionItems.firstOrNull { it.startsWith("devrate:$activeMascotId:") }
+                ?.substringAfterLast(':')?.toDoubleOrNull()?.takeIf { it in 1.0..2.0 } ?: 1.0
+            baseSessionCoins = (baseSessionCoins * rate).roundToInt()
         }
         var coinsEarned = baseSessionCoins
         val sessionEvents = mutableListOf<CurrencyChangeEventEntity>()
@@ -1554,7 +1560,7 @@ class NumSparkRepository(
         if (!GameCatalog.isWukongEventActive && mascot.id == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(mascot.id) || mascot.id == "mascot_pip"
-        if (alreadyUnlocked && !isOwnedInDb) return@walletMutation false
+        if ((alreadyUnlocked || mascot.id.startsWith("mascot_dev_")) && !isOwnedInDb) return@walletMutation false
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
         val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
 
@@ -1656,7 +1662,7 @@ class NumSparkRepository(
         if (!GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(item.id) || item.id in starterRewards
-        if (alreadyUnlocked && !isOwnedInDb) return@walletMutation false
+        if ((alreadyUnlocked || GameCatalog.isDeveloperGear(item.id)) && !isOwnedInDb) return@walletMutation false
         val requiredMascotId = item.exclusiveMascotId
         if (requiredMascotId != null && requiredMascotId != "mascot_pip") {
             val isUnlocked = dao.isRewardUnlocked(requiredMascotId)

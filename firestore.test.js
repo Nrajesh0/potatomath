@@ -719,3 +719,16 @@ test("public gift codes cannot be discovered or managed by app clients", async (
     await assertFails(codes.doc("LAUNCH").delete());
   }
 });
+
+test("developer permissions, codes and server grants are private", async () => {
+  for (const ctx of [testEnv.authenticatedContext(ALICE_UID),testEnv.unauthenticatedContext()]) {
+    const db = ctx.firestore();
+    for (const name of ["dev_testers","dev_characters"]) {
+      const collection = db.collection(name);
+      await assertFails(collection.get());
+      await assertFails(collection.doc(ALICE_UID).get());
+      await assertFails(collection.doc(ALICE_UID).set({ enabled: true, allowTestGems: true }));
+      await assertFails(collection.doc(ALICE_UID).delete());
+    }
+  }
+});

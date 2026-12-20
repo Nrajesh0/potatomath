@@ -1,3 +1,4 @@
+import { testerAccess, activeKits, developerCode } from "./developers";
 import { giftInbox } from "./giftInbox";
 import { redeemPublicCode } from "./redeem";
 import { commerce, aged } from "./commerceMonitoring";
@@ -773,7 +774,7 @@ export async function handleGiftInbox(
 ) {
   if (!user.emailVerified) throw new ApiError("permission-denied", "Verify your email to collect gifts.");
   await enforceRateLimit(db, user.uid, "giftInbox", 15, 60_000);
-  return giftInbox(db, user.uid, data, testers.split(",").some(id => id.trim() === user.uid));
+  return giftInbox(db, user.uid, data, testers);
 }
 
 export async function handleRedeemCode(
@@ -827,6 +828,7 @@ export async function handleSyncCloudWallet(
 
     if (
       !/^[a-zA-Z0-9_:\-]{4,128}$/.test(eventId) ||
+      eventId.startsWith("devgem_") || sourceType === "TESTER_GEMS" ||
       eventId.startsWith("inbox_gift_") || sourceType === "INBOX_GIFT" ||
       eventId.startsWith("promo_") || sourceType === "PUBLIC_PROMO" ||
       eventId.startsWith("league_") || sourceType === "LEAGUE_PRIZE" ||
@@ -917,7 +919,13 @@ export async function handleSyncCloudWallet(
     const claimPaths = new Set<string>();
 
     // Tester grants never enter the Play inventory. Authorization is server-side.
-    const tester = testerCoinUids.split(",").some(id => id.trim() === uid && uid !== "");
+    const needsTester = !!profile?.testerRewardIds || !!profile?.devCharacterIds ||
+      (Array.isArray(data.testerRewardIds) && data.testerRewardIds.length > 0) ||
+      orderedEvents.some(ev => ev.sourceType === "TESTER_COINS");
+    const access = needsTester ? await testerAccess(tx, uid, testerCoinUids) : undefined;
+    const tester = access?.characters === true;
+    const kits = tester ? await activeKits(tx, profile) : [];
+    const rates = new Map(kits.map(k => [k.id, k.coinMultiplier]));
     const testIds = new Set<string>(Array.isArray(profile?.testerRewardIds) ? profile.testerRewardIds as string[] : []);
     const testMarkers = new Set(["dev_grant_freya", "dev_grant_freya_extras",
       "secret_unhide_limited_2", "secret_unhide_limited_3", "secret_unhide_limited_4",
@@ -954,9 +962,10 @@ export async function handleSyncCloudWallet(
     }
     const eligible = new Set(Array.isArray(profile?.unlockedRewardIds) ? profile.unlockedRewardIds : []);
     if (tester) for (const id of testIds) eligible.add(id);
+    for (const id of rates.keys()) eligible.add(id);
     const evaluatedList = orderedEvents.map((ev) => {
       if (ev.sourceType === "TESTER_COINS") {
-        const authorized = testerCoinUids.split(",").some(id => id.trim() === uid && uid !== "");
+        const authorized = access?.coins === true;
         const valid = authorized && ev.direction === "EARN" && ev.gemsDelta === 0 &&
           ev.coinsDelta > 0 && ev.coinsDelta <= 99_999;
         const evalRes: ReturnType<typeof evaluateIncomingEvent> = valid
@@ -964,7 +973,7 @@ export async function handleSyncCloudWallet(
           : { valid: false, serverCoins: 0, serverGems: 0, heldReason: "Test coins require an approved tester account." };
         return { ev: { ...ev, claimKey: null }, evalRes };
       }
-      const price = evaluateIncomingEvent(ev);
+      const price = evaluateIncomingEvent(ev, rates.get(String(ev.metadata.mascotId ?? "").trim()));
       // A session can follow a purchase in the same offline batch. Check actual
       // ownership again after processing the earlier spend, before paying out.
       if (price.valid && ev.direction === "SPEND" && ev.sourceType === "MASCOT_PURCHASE") {
@@ -1196,7 +1205,7 @@ export async function handleSyncCloudWallet(
 
       const mascot = String(ev.metadata.mascotId ?? "mascot_pip").trim();
       const missingMascot = ev.sourceType === "SESSION" && mascot !== "mascot_pip" &&
-        !unlockedSet.has(mascot) && !(tester && testIds.has(mascot));
+        !unlockedSet.has(mascot) && !(tester && testIds.has(mascot)) && !rates.has(mascot);
       if (!evalRes.valid || missingMascot) {
         if (ev.direction === "EARN") {
           diagnostics.add("held");
@@ -2072,7 +2081,7 @@ export async function runArchiveWeeklyLeaderboard(db: FirestoreRestClient): Prom
 const MAX_REQUEST_BYTES = 512 * 1024;
 const routes = new Set([
   "rivals",
-  "claimDevice", "readStandings", "potatoLeague", "redeemCode", "giftInbox",
+  "claimDevice", "readStandings", "potatoLeague", "redeemCode", "giftInbox", "developerCode",
   "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
   "startLeaderboardChallenge", "publishWeeklyLeaderboard", "deleteUserAccountData",
 ]);
@@ -2196,7 +2205,7 @@ const handlers = {
         env.FIREBASE_PROJECT_ID
       );
 
-      const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" ? 1024 : MAX_REQUEST_BYTES);
+      const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
       if (route === "rivals" && (!user.emailVerified || !roster(env).has(user.uid))) return jsonResponse({ result: { enabled: false } });
 
       const league=env.WEEKLY_LEAGUE_ENABLED==="true" ? trialOptions(env,route,data.leagueVersion) : undefined;
@@ -2240,6 +2249,10 @@ const handlers = {
           break;
         case "reconcilePlayPurchases":
           result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data);
+          break;
+        case "developerCode":
+          await enforceRateLimit(db, user.uid, "developerCode", 15, 60_000);
+          result = await developerCode(db, user.uid, data, env.TESTER_COIN_UIDS ?? "");
           break;
         case "giftInbox":
           result = await handleGiftInbox(db, user, data, env.TESTER_COIN_UIDS);
