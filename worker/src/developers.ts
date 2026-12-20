@@ -64,7 +64,7 @@ export async function developerCode(db: FirestoreRestClient, uid: string, data: 
         createdAtMillis: now, epochDay: Math.floor(now / 86400000), recordedAt: SERVER_TIMESTAMP });
       return { status: "gems" };
     }
-    if (!access.characters || !code.startsWith("DEV-")) return invalid;
+    if (!access.characters || !/^DEV-[A-Z0-9-]+$/.test(code)) return invalid;
     const matches = await tx.query("dev_characters", [{ field: "redeemCode", op: "EQUAL", value: code }], 2);
     if (matches.length !== 1) return invalid;
     const grant = kit(matches[0].id, matches[0].data());

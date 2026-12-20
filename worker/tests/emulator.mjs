@@ -9,7 +9,7 @@ assert.match(host ?? "", /^127\.0\.0\.1:\d+$/, "Requires a local Firestore emula
 const project = "demo-potato-audit";
 const { outputFiles } = await build({
   stdin: {
-    contents: 'export { leagueBoard, creditPractice, creditSprint, settleGroup, sweepGroups, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleGiftInbox, handleRedeemCode, handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
+    contents: 'export { developerCode } from "./developers"; export { leagueBoard, creditPractice, creditSprint, settleGroup, sweepGroups, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleGiftInbox, handleRedeemCode, handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
   platform: "neutral", bundle: true, format: "esm", write: false,
@@ -658,4 +658,24 @@ test("gift inbox uses server save creation time and reconciles duplicate automat
   assert.equal((await db.getDoc(user)).data().sparkCoins, 260);
   assert.equal((await db.getDoc("global_gifts/" + manual.id)).data().claimedCount, 1);
   assert.equal((await db.queryCollection(user + "/currency_events", [], 10)).length, 2);
+});
+
+test("developer access uses Firebase overrides and one receipt per gem request", async t => {
+  const uid = crypto.randomUUID();
+  const { db, user } = fixture(t, uid);
+  await db.createDoc(user, { userId: uid, syncVersion: 1 });
+  const tester = "dev_testers/" + uid;
+  const code = "DEV-" + uid.slice(0, 8).toUpperCase();
+  await db.createDoc("dev_characters/mascot_dev_luna", { enabled: true, testerOnly: true,
+    redeemCode: code, includedItems: ["hat_dev_crown"], coinMultiplier: 1.25 });
+  const redeem = data => worker.developerCode(db, uid, data, uid);
+  assert.equal((await redeem({ code })).status, "character");
+  await db.createDoc(tester, { enabled: true, allowTestGems: true, allowDevCharacters: false });
+  assert.deepEqual((await redeem({ action: "restore" })).kits, []);
+  const request = { code: "TESTGEMS", requestId: crypto.randomUUID() };
+  await Promise.all([redeem(request), redeem(request)]);
+  assert.equal((await db.getDoc(user)).data().sparkGems, 100);
+  await db.updateDoc(tester, {enabled: false});
+  assert.equal((await redeem({ code })).status, "invalid");
+  assert.equal((await redeem({ ...request, requestId: crypto.randomUUID() })).status, "invalid");
 });
