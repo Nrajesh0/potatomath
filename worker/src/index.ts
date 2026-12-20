@@ -827,7 +827,7 @@ export async function handleSyncCloudWallet(
 
     if (
       !/^[a-zA-Z0-9_:\-]{4,128}$/.test(eventId) ||
-      eventId.startsWith("gift_") || sourceType === "INBOX_GIFT" ||
+      eventId.startsWith("inbox_gift_") || sourceType === "INBOX_GIFT" ||
       eventId.startsWith("promo_") || sourceType === "PUBLIC_PROMO" ||
       eventId.startsWith("league_") || sourceType === "LEAGUE_PRIZE" ||
       eventId.startsWith("rival_") || sourceType === "RIVALS_REWARD" ||

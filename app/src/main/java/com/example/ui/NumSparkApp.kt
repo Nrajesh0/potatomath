@@ -708,8 +708,10 @@ internal fun NumSparkApp(
             navController.navigate("sub/auth?mode=${AuthMode.LOGIN.name}")
         }
 
-        val inbox by (cloudViewModel?.inbox?.collectAsStateWithLifecycle()
-            ?: remember { mutableStateOf(com.example.cloud.GiftInbox()) })
+        val inbox by key(currentUser?.uid) {
+            cloudViewModel?.inbox?.collectAsStateWithLifecycle()
+                ?: remember { mutableStateOf(com.example.cloud.GiftInbox()) }
+        }
         var giftsOpen by remember(currentUser?.uid) { mutableStateOf(false) }
         val giftsReady = cloudViewModel != null && onlineFeatures && emailVerified == true &&
             syncedRevision == profile.localRevision && profile.onboardingCompleted

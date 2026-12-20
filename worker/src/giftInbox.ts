@@ -38,7 +38,7 @@ function parseOffer(id: string, data: DocData, now: number) {
     remaining = data.maxClaims - data.claimedCount;
   }
   const card = { id, title, message, delivery, coins, gems, itemId, expiresAt };
-  return { card, remaining, receipt: "gift_" + id };
+  return { card, remaining, receipt: "inbox_gift_" + id };
 }
 
 export async function giftInbox(db: FirestoreRestClient, uid: string, request: DocData, tester: boolean) {
@@ -81,8 +81,6 @@ export async function giftInbox(db: FirestoreRestClient, uid: string, request: D
         continue;
       }
       if (remaining === 0) continue;
-      const revision = await sha256Hex(JSON.stringify(card));
-      const view = { ...card, revision, receipt: "" };
       const manual = card.delivery === "claim";
       let grant;
       try {
@@ -90,6 +88,10 @@ export async function giftInbox(db: FirestoreRestClient, uid: string, request: D
       } catch (error) {
         if (!(error instanceof ApiError) || error.code !== "failed-precondition") throw error;
       }
+      // Preview only items the player can actually receive. Reconfirm if ownership changes.
+      const preview = grant ? { ...card, itemId: grant.added } : card;
+      const revision = manual ? await sha256Hex(JSON.stringify(preview)) : "";
+      const view = { ...preview, revision, receipt: "" };
       if (grant === undefined || profile.pendingSpendConflict === true) {
         gifts.push({ ...view, status: "blocked" });
         if (requested) result = "blocked";

@@ -269,4 +269,4 @@ Opening or refreshing the inbox requests a check immediately when ready. An acco
 connects during the window receives nothing. There is no push notification or bulk offline credit.
 Received cards remain visible during the window. Account deletion removes personal claims and
 wallet events. Capped campaign totals remain. Review an individual delivery under
-`users/{uid}/currency_events/gift_{documentId}`. No client may read campaign targeting data directly.
+`users/{uid}/currency_events/inbox_gift_{documentId}`. No client may read campaign targeting data directly.

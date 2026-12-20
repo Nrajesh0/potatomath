@@ -3050,7 +3050,7 @@ test("inbox rejects guests, unverified accounts, deleted saves, forged events an
   assert.deepEqual(gifts.map(g => g.id), ["testers", "mine"]);
   assert.ok(gifts.every(g => !("uids" in g)));
   assert.deepEqual((await inbox({}, "bob")).gifts.map(g => g.id), ["bad8"]);
-  for (const [eventId, sourceType] of [["fake", "INBOX_GIFT"], ["gift_one", "SESSION"]]) {
+  for (const [eventId, sourceType] of [["fake", "INBOX_GIFT"], ["inbox_gift_one", "SESSION"]]) {
     await assert.rejects(workerMod.handleSyncCloudWallet(db, "alice", { backupVersion: 3, events: [
       { eventId, sourceType, direction: "EARN", coinsDelta: 1000, epochDay: 1, createdAtMillis: Date.now() },
     ] }), { code: "invalid-argument" });
