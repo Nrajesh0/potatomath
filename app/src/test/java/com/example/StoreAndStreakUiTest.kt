@@ -111,6 +111,60 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun runeGrantShowsTheMoonBannersAndBothThemes() {
+        if (!BuildConfig.DEVELOPER_FEATURES) return
+        val catalog = com.example.data.model.GameCatalog
+        val theme = mutableStateOf(catalog.DEFAULT_THEME_ID)
+        val owned = mutableStateOf(emptySet<String>())
+        var equipped = ""
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.example.ui.components.LocalBatterySaver provides true
+                    ) {
+                        NumSparkTheme(equippedThemeId = theme.value) {
+                            val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                            androidx.compose.foundation.layout.Column {
+                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                                if (theme.value == catalog.RUNE_NIGHT) {
+                                    com.example.ui.screens.VaultProfileScreen(
+                                        profile = profile, unlockedRewardIds = owned.value,
+                                        onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onUpdateDisplayName = {}, onOpenSettings = {}
+                                    )
+                                } else {
+                                    StoreScreen(
+                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onOpenStudio = { theme.value = catalog.RUNE_NIGHT }, onBack = {}
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("THE SHADOW KEEPER").assertDoesNotExist()
+            compose.runOnIdle {
+                owned.value = catalog.rewards.filter { it.exclusiveMascotId == catalog.RUNE_MASCOT_ID }
+                    .map { it.id }.toSet() + catalog.RUNE_MASCOT_ID
+                theme.value = catalog.RUNE_DAWN
+            }
+            compose.onNodeWithText("Active theme = Rose Mist UI").assertExists()
+            compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Rose Mist"))
+            compose.onNodeWithText("Rose Mist").performClick()
+            compose.onNodeWithText("Active theme = Howling Moon UI").assertExists()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Rune"))
+            compose.onNodeWithText("Equip Rune").performClick()
+            compose.runOnIdle { assertEquals(catalog.RUNE_MASCOT_ID, equipped) }
+        }
+    }
+
+    @Test
     fun reiGrantShowsTheOrbitBannersAndBothThemes() {
         if (!BuildConfig.DEVELOPER_FEATURES) return
         val catalog = com.example.data.model.GameCatalog

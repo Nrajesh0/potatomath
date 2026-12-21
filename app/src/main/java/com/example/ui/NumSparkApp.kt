@@ -603,10 +603,12 @@ internal fun NumSparkApp(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> false
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> true
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> false
+        AppThemeAtmosphere.RUNE_NIGHT -> true
         AppThemeAtmosphere.REI_NIGHT -> true
         AppThemeAtmosphere.VESPA_NIGHT -> true
         AppThemeAtmosphere.RIO_NIGHT -> true
         AppThemeAtmosphere.AKARI_NIGHT -> true
+        AppThemeAtmosphere.RUNE_DAWN -> false
         AppThemeAtmosphere.REI_DAWN -> false
         AppThemeAtmosphere.VESPA_DAWN -> false
         AppThemeAtmosphere.RIO_DAWN -> false

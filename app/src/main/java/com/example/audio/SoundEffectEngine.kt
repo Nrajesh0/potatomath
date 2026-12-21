@@ -126,6 +126,7 @@ object SoundEffectEngine {
         "mascot_aurelia",
         "mascot_wukong",
         GameCatalog.AKARI_MASCOT_ID,
+        GameCatalog.RUNE_MASCOT_ID,
         GameCatalog.REI_MASCOT_ID,
         GameCatalog.VESPA_MASCOT_ID,
         GameCatalog.RIO_MASCOT_ID
@@ -236,6 +237,7 @@ object SoundEffectEngine {
         val effectiveInput = when {
             !GameCatalog.isAureliaEventActive && mascotId == GameCatalog.AURELIA_MASCOT_ID -> "mascot_pip"
             !GameCatalog.isCinderellaEventActive && mascotId == GameCatalog.CINDERELLA_MASCOT_ID -> "mascot_pip"
+            !GameCatalog.unreleasedCompanionsEnabled && mascotId == GameCatalog.RUNE_MASCOT_ID -> "mascot_pip"
             !GameCatalog.unreleasedCompanionsEnabled && mascotId == GameCatalog.REI_MASCOT_ID -> "mascot_pip"
             !GameCatalog.unreleasedCompanionsEnabled && mascotId == GameCatalog.VESPA_MASCOT_ID -> "mascot_pip"
             !GameCatalog.isRioEventActive && mascotId == GameCatalog.RIO_MASCOT_ID -> "mascot_pip"
@@ -1108,6 +1110,19 @@ object SoundEffectEngine {
                 finalizePcm(buf)
             }
 
+            GameCatalog.RUNE_MASCOT_ID -> {
+                val notes = when (variant) {
+                    0 -> listOf(587.33, 880.0, 1174.66)
+                    1 -> listOf(783.99, 659.25, 987.77, 1174.66)
+                    else -> listOf(493.88, 659.25, 987.77)
+                }
+                val buf = DoubleArray(SAMPLE_RATE * 7 / 10)
+                mixEventsInto(buf, notes.mapIndexed { i, hz ->
+                    NoteEvent(hz, i * 113, 145, SynthInstrument.CELESTA_BELL, gain = 0.25, malletClick = 0.28)
+                })
+                applyStudioReverb(buf, wet = 0.36)
+                finalizePcm(buf)
+            }
             GameCatalog.REI_MASCOT_ID -> {
                 val notes = when (variant) {
                     0 -> listOf(880.0, 659.25, 440.0)
@@ -1430,6 +1445,15 @@ object SoundEffectEngine {
                 )
                 mixEventsInto(buf, events)
                 applyStudioReverb(buf, wet = 0.48)
+                finalizePcm(buf)
+            }
+            GameCatalog.RUNE_MASCOT_ID -> {
+                val buf = DoubleArray(SAMPLE_RATE * 12 / 10)
+                val notes = listOf(220.0, 329.63, 493.88, 659.25, 987.77, 880.0, 659.25)
+                mixEventsInto(buf, notes.mapIndexed { i, hz ->
+                    NoteEvent(hz, i * 106, 340, SynthInstrument.CELESTA_BELL, gain = 0.46, malletClick = 0.26)
+                })
+                applyStudioReverb(buf, wet = 0.38)
                 finalizePcm(buf)
             }
             GameCatalog.REI_MASCOT_ID -> {

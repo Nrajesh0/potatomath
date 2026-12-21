@@ -31,6 +31,9 @@ object GameCatalog {
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
     const val AURELIA_MASCOT_ID = "mascot_aurelia"
+    const val RUNE_MASCOT_ID = "mascot_dev_rune"
+    const val RUNE_NIGHT = "theme_dev_rune_night"
+    const val RUNE_DAWN = "theme_dev_rune_dawn"
     const val REI_MASCOT_ID = "mascot_dev_rei"
     const val REI_NIGHT = "theme_dev_rei_night"
     const val REI_DAWN = "theme_dev_rei_dawn"
@@ -131,6 +134,7 @@ object GameCatalog {
         FROST_QUEEN_MASCOT_ID -> frostThemeIds
         AURELIA_MASCOT_ID -> aureliaThemeIds
         CINDERELLA_MASCOT_ID -> cinderellaThemeIds
+        RUNE_MASCOT_ID -> listOf(RUNE_NIGHT, RUNE_DAWN)
         REI_MASCOT_ID -> listOf(REI_NIGHT, REI_DAWN)
         VESPA_MASCOT_ID -> listOf(VESPA_NIGHT, VESPA_DAWN)
         RIO_MASCOT_ID -> listOf(RIO_NIGHT, RIO_DAWN)
@@ -154,7 +158,7 @@ object GameCatalog {
         AURELIA_THEME_SUNDROP_BLOOM_ID,
         WUKONG_THEME_HEAVEN_HAVOC_ID,
         WUKONG_THEME_HUAGUOSHAN_ID
-    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) + themeIdsForMascot(REI_MASCOT_ID) + themeIdsForMascot(VESPA_MASCOT_ID) else emptyList()
+    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) + themeIdsForMascot(RUNE_MASCOT_ID) + themeIdsForMascot(REI_MASCOT_ID) + themeIdsForMascot(VESPA_MASCOT_ID) else emptyList()
 
     val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
 
@@ -265,6 +269,18 @@ object GameCatalog {
             limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         )
     ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        MascotDefinition(
+            id = RUNE_MASCOT_ID,
+            name = "Rune",
+            speciesLabel = "The Shadow Keeper",
+            personality = "He hides in his sleeves until someone needs protecting.",
+            perkLabel = "Session coins · Tester kit",
+            costCoins = 0,
+            defaultColorHex = 0xFF573174,
+            accentHex = 0xFFD1A6FF,
+            isLimitedTime = true,
+            limitedTagline = "Howling Moon · Rune & the Wisps"
+        ),
         MascotDefinition(
             id = REI_MASCOT_ID,
             name = "Rei",
@@ -541,6 +557,16 @@ object GameCatalog {
         RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)
     ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        RewardItem("hat_dev_rune_moon", "Moon Crest", "Rune Exclusive · A gold crescent on the hood", RewardCategory.HAT, 0, 0xFFF6C984, "rune_moon", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("hat_dev_rune_star", "Twin Stars", "Rune Exclusive · Two tiny star clips", RewardCategory.HAT, 0, 0xFFFFCA69, "rune_star", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("fx_dev_rune_dust", "Stardust", "Rune Exclusive · A drifting field of stars", RewardCategory.FX, 0, 0xFF7DDEFF, "rune_dust", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("fx_dev_rune_paws", "Wolf Tracks", "Rune Exclusive · A trail of glowing paw prints", RewardCategory.FX, 0, 0xFFBAA5FF, "rune_paws", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("color_dev_rune_ice", "Ice Blue", "Rune Exclusive · Glacial blue hoodie", RewardCategory.COLOR, 0, 0xFF91D9FF, "rune_ice", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("color_dev_rune_sun", "Apricot", "Rune Exclusive · Warm apricot hoodie", RewardCategory.COLOR, 0, 0xFFFFBD86, "rune_sun", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("color_dev_rune_iris", "Wild Iris", "Rune Exclusive · Lilac hoodie", RewardCategory.COLOR, 0, 0xFFB9A6FF, "rune_iris", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("theme_dev_rune_night", "Howling Moon UI", "Rune Exclusive · Violet pines under moonlight", RewardCategory.THEME, 0, 0xFFDCB6FF, "rune_night", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("theme_dev_rune_dawn", "Rose Mist UI", "Rune Exclusive · Soft pink mist at sunrise", RewardCategory.THEME, 0, 0xFF634BB6, "rune_dawn", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("title_dev_rune_keeper", "Shadow Keeper", "Rune Exclusive · Guardian of the little spirits", RewardCategory.TITLE, 0, 0xFFF6C984, "rune_keeper", exclusiveMascotId = RUNE_MASCOT_ID),
         RewardItem("hat_dev_rei_orbit", "Orbital Crown", "Rei Exclusive · A tilted halo with a moon in orbit", RewardCategory.HAT, 0, 0xFF64FFF2, "rei_orbit", exclusiveMascotId = REI_MASCOT_ID),
         RewardItem("hat_dev_rei_star", "Twin Stars", "Rei Exclusive · Two tiny star clips", RewardCategory.HAT, 0, 0xFFFFCA69, "rei_star", exclusiveMascotId = REI_MASCOT_ID),
         RewardItem("fx_dev_rei_dust", "Stardust", "Rei Exclusive · A drifting field of stars", RewardCategory.FX, 0, 0xFF7DDEFF, "rei_dust", exclusiveMascotId = REI_MASCOT_ID),

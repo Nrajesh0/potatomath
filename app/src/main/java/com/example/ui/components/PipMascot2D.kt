@@ -146,6 +146,10 @@ fun MascotAvatar2D(
         FreyaAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
+    if (mascotId == GameCatalog.RUNE_MASCOT_ID && GameCatalog.unreleasedCompanionsEnabled) {
+        RuneAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
+        return
+    }
     if (mascotId == GameCatalog.REI_MASCOT_ID && GameCatalog.unreleasedCompanionsEnabled) {
         ReiAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
