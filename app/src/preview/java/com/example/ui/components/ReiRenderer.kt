@@ -462,7 +462,7 @@ private fun DrawScope.character(a: ReiArt,m: Pose) = with(m) {
                     forearm(a,left)
                     forearm(a,right)
                 }
-                
+
             }
         }
     }
