@@ -21,6 +21,7 @@ object CompanionVoice {
         mascotId == "mascot_pebble" -> "mascot_pip"
         mascotId == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.isAureliaEventActive -> "mascot_pip"
         mascotId == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.isCinderellaEventActive -> "mascot_pip"
+        mascotId == GameCatalog.REI_MASCOT_ID && !GameCatalog.unreleasedCompanionsEnabled -> "mascot_pip"
         mascotId == GameCatalog.VESPA_MASCOT_ID && !GameCatalog.unreleasedCompanionsEnabled -> "mascot_pip"
         mascotId == GameCatalog.RIO_MASCOT_ID && !GameCatalog.isRioEventActive -> "mascot_pip"
         mascotId == GameCatalog.AKARI_MASCOT_ID && !GameCatalog.isAkariEventActive -> "mascot_pip"
@@ -54,6 +55,7 @@ object CompanionVoice {
                 "mascot_frost_queen" -> "$streak days airborne, $firstName! Orbit is counting too."
                 "mascot_cinderella" -> "$streak days shining across the cosmos, $firstName! Every constellation marks a new record!"
                 "mascot_aurelia" -> "$streak sunlit days together, $firstName! Our golden butterflies shine brighter every morning!"
+                GameCatalog.REI_MASCOT_ID -> "$streak days, $firstName. Dot hasn’t missed a single orbit."
                 GameCatalog.VESPA_MASCOT_ID -> "$streak days in a row, $firstName. Zip’s keeping count!"
                 GameCatalog.RIO_MASCOT_ID -> "$streak days on the rails, $firstName!"
                 GameCatalog.AKARI_MASCOT_ID -> "$streak days, $firstName! One more lantern for the river."
@@ -100,6 +102,7 @@ object CompanionVoice {
                 in 17..20 -> "Golden butterflies are rising at dusk, $firstName — let's make every answer glow!"
                 else -> "Warm solstice blooms tonight, $firstName. One serene run?"
             }
+            GameCatalog.REI_MASCOT_ID -> "One problem before my nap, $firstName?"
             GameCatalog.VESPA_MASCOT_ID -> "Hey $firstName, one warm-up lap before we go for a record?"
             GameCatalog.RIO_MASCOT_ID -> "Hey $firstName, Cap saved you a spot on the ramp."
             GameCatalog.AKARI_MASCOT_ID -> "I saved you a lantern, $firstName. What shall we wish for?"
@@ -144,6 +147,7 @@ object CompanionVoice {
                 in 20..23, in 0..4 -> "Golden butterfly glow in the dressing room, $firstName! Pick something bright!"
                 else -> "Welcome to my solstice atelier, $firstName! Tap me to see all 8 butterfly dances!"
             }
+            GameCatalog.REI_MASCOT_ID -> "Dot picked the colors, $firstName. I was asleep."
             GameCatalog.VESPA_MASCOT_ID -> "Zip wants the helmet with wings. What do you think, $firstName?"
             GameCatalog.RIO_MASCOT_ID -> "Which hoodie goes with these wheels, $firstName?"
             GameCatalog.AKARI_MASCOT_ID -> "Pick a silk, $firstName. I’ll find a comb to match."
@@ -217,6 +221,7 @@ object CompanionVoice {
                     "Warm solar gold makes every silk wrap shimmer like noon sunlight.",
                     "A curious heart solves faster than a worried mind, $firstName!"
                 )
+                GameCatalog.REI_MASCOT_ID -> listOf("Dot likes the stars.", "That one feels soft.", "Can we keep the sleeves long?")
                 GameCatalog.VESPA_MASCOT_ID -> listOf(
                     "Zip, the helmet is not a parking spot.",
                     "Which color looks fastest in the dark?",
@@ -301,6 +306,7 @@ object CompanionVoice {
                     "Your +25% solstice blessing is glowing — let's gather a meadow full of coins!",
                     "Ready to spread our wings and chase a brand-new personal best, $firstName?"
                 )
+                GameCatalog.REI_MASCOT_ID -> listOf("Double it twice to multiply by four.", "Try ten groups, then take one away for nine.", "Take a breath, $firstName. Time can wait.")
                 GameCatalog.VESPA_MASCOT_ID -> listOf(
                     "Four laps in 60 seconds. That’s 15 seconds a lap!",
                     "If the numbers look big, split them at the bend.",
@@ -397,6 +403,7 @@ object CompanionVoice {
                 "I wove a golden butterfly spiral for your next personal best, $firstName!",
                 "Solstice finale!! A dazzling swarm of golden butterflies just for you!"
             )
+            GameCatalog.REI_MASCOT_ID -> listOf("I was almost asleep…", "Gravity can take a break.", "Easy, Dot.", "Five more minutes.", "That crack was already there.", "Wrong portal!", "Eyes open, Dot.", "Goodnight, $firstName.")
             GameCatalog.VESPA_MASCOT_ID -> listOf(
                 "Front wheel up!",
                 "One spin… caught it!",
@@ -527,6 +534,7 @@ object CompanionVoice {
                     "Look how $itemName brings out my golden hair!"
                 )[Math.floorMod(nonce, 4)]
             }
+            GameCatalog.REI_MASCOT_ID -> "$itemName just entered our orbit."
             GameCatalog.VESPA_MASCOT_ID -> "$itemName goes straight on the starting grid!"
             GameCatalog.RIO_MASCOT_ID -> "$itemName looks fast already."
             GameCatalog.AKARI_MASCOT_ID -> "The lantern light suits $itemName, don’t you think?"
@@ -563,6 +571,7 @@ object CompanionVoice {
         "mascot_frost_queen" -> "Goggles down, Orbit. We’re cleared for takeoff!"
         "mascot_cinderella" -> "\"Constellations aligned, comets awake — every star in the sky is ours!\""
         "mascot_aurelia" -> "\"Watch the golden butterflies rise — a radiant new adventure awaits us!\""
+        GameCatalog.REI_MASCOT_ID -> "I’m Rei. The little black hole is Dot."
         GameCatalog.VESPA_MASCOT_ID -> "I’m Vespa. Zip’s the one with the wings."
         GameCatalog.RIO_MASCOT_ID -> "I’m Rio. The little guy with the paint is Cap."
         GameCatalog.AKARI_MASCOT_ID -> "I’m Akari. Help me carry a wish home?"

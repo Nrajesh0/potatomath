@@ -235,7 +235,7 @@ fun VaultProfileScreen(
         val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
             .map { it.id }
             .toSet()
-        visibleMascots.filterNot { it.id in showcaseMascotIds || it.id == GameCatalog.VESPA_MASCOT_ID || it.id == GameCatalog.RIO_MASCOT_ID || it.id == GameCatalog.AKARI_MASCOT_ID }.chunked(2)
+        visibleMascots.filterNot { it.id in showcaseMascotIds || it.id == GameCatalog.REI_MASCOT_ID || it.id == GameCatalog.VESPA_MASCOT_ID || it.id == GameCatalog.RIO_MASCOT_ID || it.id == GameCatalog.AKARI_MASCOT_ID }.chunked(2)
     }
     val filteredRewards = remember(
         ownedOnly,
@@ -672,6 +672,18 @@ fun VaultProfileScreen(
                     }
                 }
 
+                visibleMascots.firstOrNull { it.id == GameCatalog.REI_MASCOT_ID }?.let { rei ->
+                    item(key = "rei_orbit") {
+                        val equipped = profile.equippedMascotId == rei.id
+                        ReiBanner(dawn = false, action = if (equipped) "Equipped" else "Equip Rei") {
+                            if (!equipped) {
+                                lastEquippedLabel = rei.name
+                                equipNonce++
+                                onBuyOrEquipMascot(rei)
+                            } else trickNonce++
+                        }
+                    }
+                }
                 visibleMascots.firstOrNull { it.id == GameCatalog.VESPA_MASCOT_ID }?.let { vespa ->
                     item(key = "vespa_circuit") {
                         val equipped = profile.equippedMascotId == vespa.id
@@ -1082,6 +1094,7 @@ fun VaultProfileScreen(
                             val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
                             val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
                             val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+                            val isReiExclusive = item.exclusiveMascotId == GameCatalog.REI_MASCOT_ID
                             val isVespaExclusive = item.exclusiveMascotId == GameCatalog.VESPA_MASCOT_ID
                             val isRioExclusive = item.exclusiveMascotId == GameCatalog.RIO_MASCOT_ID
                             val isAkariExclusive = item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID
@@ -1120,6 +1133,12 @@ fun VaultProfileScreen(
                                         ),
                                         shape = previewShape
                                     )
+                                item.id == GameCatalog.REI_DAWN -> Modifier.size(80.dp).clip(previewShape).background(
+                                    Brush.linearGradient(listOf(Color(0xFFF5F1FF), Color(0xFFCEBFFF)))
+                                )
+                                isReiExclusive -> Modifier.size(80.dp).clip(previewShape).background(
+                                    Brush.linearGradient(listOf(Color(0xFF081426), Color(0xFF164362)))
+                                )
                                 item.id == GameCatalog.VESPA_DAWN -> Modifier.size(80.dp).clip(previewShape).background(
                                     Brush.linearGradient(listOf(Color(0xFFE4FFF3), Color(0xFF80EDCE)))
                                 )
@@ -1225,7 +1244,7 @@ fun VaultProfileScreen(
                                         },
                                         size = 64.dp,
                                         animated = equipped || (!listState.isScrollInProgress &&
-                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive || isRioExclusive || isVespaExclusive))
+                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive || isRioExclusive || isReiExclusive || isVespaExclusive))
                                     )
                                 } else {
                                     Box(

@@ -19,9 +19,11 @@ import com.example.data.model.GameCatalog
  */
 enum class AppThemeAtmosphere(val label: String) {
     NONE("Standard"),
+    REI_NIGHT("Event Horizon UI"),
     VESPA_NIGHT("Night Circuit UI"),
     RIO_NIGHT("Neon Overpass UI"),
     AKARI_NIGHT("Lantern Festival UI"),
+    REI_DAWN("Daybreak UI"),
     VESPA_DAWN("Mint Grand Prix UI"),
     RIO_DAWN("Sunrise Boardwalk UI"),
     AKARI_DAWN("Sakura Dawn UI"),
@@ -36,9 +38,11 @@ enum class AppThemeAtmosphere(val label: String) {
 
     companion object {
         fun fromThemeId(themeId: String): AppThemeAtmosphere = when (themeId) {
+            GameCatalog.REI_NIGHT -> if (GameCatalog.unreleasedCompanionsEnabled) REI_NIGHT else NONE
             GameCatalog.VESPA_NIGHT -> if (GameCatalog.unreleasedCompanionsEnabled) VESPA_NIGHT else NONE
             GameCatalog.RIO_NIGHT -> if (GameCatalog.isRioEventActive) RIO_NIGHT else NONE
             GameCatalog.AKARI_NIGHT -> if (GameCatalog.isAkariEventActive) AKARI_NIGHT else NONE
+            GameCatalog.REI_DAWN -> if (GameCatalog.unreleasedCompanionsEnabled) REI_DAWN else NONE
             GameCatalog.VESPA_DAWN -> if (GameCatalog.unreleasedCompanionsEnabled) VESPA_DAWN else NONE
             GameCatalog.RIO_DAWN -> if (GameCatalog.isRioEventActive) RIO_DAWN else NONE
             GameCatalog.AKARI_DAWN -> if (GameCatalog.isAkariEventActive) AKARI_DAWN else NONE
@@ -468,9 +472,11 @@ fun NumSparkTheme(
         AppThemeAtmosphere.CINDERELLA_GLASS_SLIPPER -> false
         AppThemeAtmosphere.AURELIA_LANTERN_NIGHT -> true
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> false
+        AppThemeAtmosphere.REI_NIGHT -> true
         AppThemeAtmosphere.VESPA_NIGHT -> true
         AppThemeAtmosphere.RIO_NIGHT -> true
         AppThemeAtmosphere.AKARI_NIGHT -> true
+        AppThemeAtmosphere.REI_DAWN -> false
         AppThemeAtmosphere.VESPA_DAWN -> false
         AppThemeAtmosphere.RIO_DAWN -> false
         AppThemeAtmosphere.AKARI_DAWN -> false
@@ -753,6 +759,66 @@ fun NumSparkTheme(
             resolvedDockActiveInk = Color.Unspecified
             resolvedDockInactiveInk = Color.Unspecified
         }
+        AppThemeAtmosphere.REI_NIGHT -> {
+            resolvedBg = Color(0xFF081426)
+            resolvedSurface = Color(0xFF10243A)
+            resolvedSubtleSurface = Color(0xFF193650)
+            resolvedBorder = Color(0xFF386581)
+            resolvedOnBg = Color(0xFFF1FAFF)
+            resolvedOnSurface = Color(0xFFF1FAFF)
+            resolvedOnSurfaceVariant = Color(0xFFB6D7EB)
+            resolvedKeyShadow = Color(0xFF040A15)
+            resolvedHeroSurface = Color(0xFF0B2740)
+            resolvedHeroSurfaceElevated = Color(0xFF16496A)
+            resolvedDockSurface = Color(0xFF0C2037)
+            primaryMain = Color(0xFF67F4EB)
+            onPrimaryMain = Color(0xFF022932)
+            primaryText = Color(0xFF8CF9F3)
+            primaryLip = Color(0xFF147883)
+            resolvedHeroAccent = Color(0xFFC2B2FF)
+            resolvedOnHeroAccent = Color(0xFF201544)
+            resolvedCardBorder = Color(0xFF67F4EB).copy(alpha = 0.28f)
+            resolvedGlassCardSurface = Color.Unspecified
+            resolvedGlassSubtleSurface = Color.Unspecified
+            resolvedGlassRimTop = Color.Unspecified
+            resolvedGlassRimBottom = Color.Unspecified
+            resolvedGlassSheenTop = Color.Unspecified
+            resolvedHeroRimTop = Color.Unspecified
+            resolvedHeroRimBottom = Color.Unspecified
+            resolvedDockActiveBg = Color.Unspecified
+            resolvedDockActiveInk = Color.Unspecified
+            resolvedDockInactiveInk = Color.Unspecified
+        }
+        AppThemeAtmosphere.REI_DAWN -> {
+            resolvedBg = Color(0xFFF5F1FF)
+            resolvedSurface = Color(0xFFFFFFFF)
+            resolvedSubtleSurface = Color(0xFFE7E1FF)
+            resolvedBorder = Color(0xFFB8AAE6)
+            resolvedOnBg = Color(0xFF221939)
+            resolvedOnSurface = Color(0xFF221939)
+            resolvedOnSurfaceVariant = Color(0xFF544178)
+            resolvedKeyShadow = Color(0xFFC5B6EB)
+            resolvedHeroSurface = Color(0xFF25214A)
+            resolvedHeroSurfaceElevated = Color(0xFF453D78)
+            resolvedDockSurface = Color(0xFF201D41)
+            primaryMain = Color(0xFF5839A2)
+            onPrimaryMain = Color(0xFFFFFFFF)
+            primaryText = Color(0xFF493183)
+            primaryLip = Color(0xFF311861)
+            resolvedHeroAccent = Color(0xFF87F6EC)
+            resolvedOnHeroAccent = Color(0xFF062C30)
+            resolvedCardBorder = Color(0xFF6546AC).copy(alpha = 0.28f)
+            resolvedGlassCardSurface = Color.Unspecified
+            resolvedGlassSubtleSurface = Color.Unspecified
+            resolvedGlassRimTop = Color.Unspecified
+            resolvedGlassRimBottom = Color.Unspecified
+            resolvedGlassSheenTop = Color.Unspecified
+            resolvedHeroRimTop = Color.Unspecified
+            resolvedHeroRimBottom = Color.Unspecified
+            resolvedDockActiveBg = Color.Unspecified
+            resolvedDockActiveInk = Color.Unspecified
+            resolvedDockInactiveInk = Color.Unspecified
+        }
         AppThemeAtmosphere.VESPA_NIGHT -> {
             resolvedBg = Color(0xFF180C2D)
             resolvedSurface = Color(0xFF261537)
@@ -987,9 +1053,11 @@ fun NumSparkTheme(
         AppThemeAtmosphere.AURELIA_SUNDROP_BLOOM -> Color(0xFF9333EA)
         AppThemeAtmosphere.WUKONG_HEAVEN_HAVOC -> Color(0xFFF87171)
         AppThemeAtmosphere.WUKONG_HUAGUOSHAN -> Color(0xFF0D9488)
+        AppThemeAtmosphere.REI_NIGHT -> Color(0xFF75F9EF)
         AppThemeAtmosphere.VESPA_NIGHT -> Color(0xFFFF80BD)
         AppThemeAtmosphere.RIO_NIGHT -> Color(0xFF54EDFF)
         AppThemeAtmosphere.AKARI_NIGHT -> Color(0xFFFF94AB)
+        AppThemeAtmosphere.REI_DAWN -> Color(0xFF503599)
         AppThemeAtmosphere.VESPA_DAWN -> Color(0xFF00654F)
         AppThemeAtmosphere.RIO_DAWN -> Color(0xFF006879)
         AppThemeAtmosphere.AKARI_DAWN -> Color(0xFFAC285B)
