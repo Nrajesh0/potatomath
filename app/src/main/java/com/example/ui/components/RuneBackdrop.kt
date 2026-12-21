@@ -1,6 +1,9 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.State
+import kotlin.math.sin
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -9,7 +12,32 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 
 @Composable
-internal fun RuneBackdrop(night: Boolean, modifier: Modifier) {
+internal fun RuneBackdrop(night: Boolean, modifier: Modifier, phase: State<Float>? = null) {
+    Box(modifier) {
+        RuneSky(night, Modifier.matchParentSize())
+        // The forest stays cached. Only the floating lights follow the theme clock.
+        if (phase != null) Canvas(Modifier.matchParentSize()) {
+            val time = phase.value
+            val unit = size.minDimension
+            val light = if (night) Color(0xffffdfa0) else Color(0xffab427c)
+            repeat(16) { i ->
+                val progress = (time + i * .381966f) % 1f
+                val pulse = sin(progress * Math.PI.toFloat())
+                val x = (i * 11 % 17 + 1) / 18f
+                val point = Offset(
+                    size.width * x + unit * .036f * sin(progress * 6.2831855f + i),
+                    size.height * (.98f - progress * (.4f + .15f * (i % 4))),
+                )
+                val radius = unit * (.003f + .001f * (i % 3))
+                drawCircle(light.copy(alpha = .13f * pulse), radius * 3f, point)
+                drawCircle(light.copy(alpha = .78f * pulse), radius, point)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RuneSky(night: Boolean, modifier: Modifier) {
     Box(modifier.graphicsLayer().drawWithCache {
         val w = size.width
         val h = size.height

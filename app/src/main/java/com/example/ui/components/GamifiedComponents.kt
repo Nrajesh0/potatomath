@@ -288,7 +288,7 @@ fun ThemeAtmosphereBackdrop(
 ) {
     if (atmosphere == AppThemeAtmosphere.NONE) return
     if (atmosphere == AppThemeAtmosphere.RUNE_NIGHT || atmosphere == AppThemeAtmosphere.RUNE_DAWN) {
-        RuneBackdrop(atmosphere == AppThemeAtmosphere.RUNE_NIGHT, modifier.fillMaxSize())
+        RuneBackdrop(atmosphere == AppThemeAtmosphere.RUNE_NIGHT, modifier.fillMaxSize(), phaseState)
         return
     }
     if (atmosphere == AppThemeAtmosphere.REI_NIGHT || atmosphere == AppThemeAtmosphere.REI_DAWN) {
