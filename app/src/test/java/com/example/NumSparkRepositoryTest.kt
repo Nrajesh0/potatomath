@@ -1070,8 +1070,16 @@ class NumSparkRepositoryTest {
         if (developerPackage) {
             assertEquals(RedeemCodeResult.AllMascotsGranted, result)
             val ids = repo.unlockedRewardIds.first()
-            assertTrue(GameCatalog.mascots.all { it.id in ids &&
-                GameCatalog.isMascotVisibleInShop(it, true, today - 90, today) })
+            val (managed, builtIns) = GameCatalog.mascots.partition { it.id.startsWith("mascot_dev_") }
+            for (mascot in builtIns) {
+                assertTrue("Missing built-in ${mascot.id}", mascot.id in ids)
+                assertTrue(GameCatalog.isMascotVisibleInShop(mascot, true, today - 90, today))
+            }
+            for (mascot in managed) {
+                assertFalse("Requires server grant: ${mascot.id}", mascot.id in ids)
+                assertFalse(GameCatalog.isMascotVisibleInShop(mascot, false, today, today))
+                assertFalse(GameCatalog.rewards.any { it.exclusiveMascotId == mascot.id && it.id in ids })
+            }
             assertEquals(result, repo.redeemCode("GETALLMASCOTS"))
         } else {
             assertTrue(result is RedeemCodeResult.Failed)

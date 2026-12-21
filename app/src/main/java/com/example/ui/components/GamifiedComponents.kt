@@ -285,7 +285,7 @@ fun ThemeAtmosphereBackdrop(
 ) {
     if (atmosphere == AppThemeAtmosphere.NONE) return
     if (atmosphere == AppThemeAtmosphere.REI_NIGHT || atmosphere == AppThemeAtmosphere.REI_DAWN) {
-        ReiBackdrop(atmosphere == AppThemeAtmosphere.REI_NIGHT, modifier.fillMaxSize())
+        ReiBackdrop(atmosphere == AppThemeAtmosphere.REI_NIGHT, modifier.fillMaxSize(), phaseState)
         return
     }
     if (atmosphere == AppThemeAtmosphere.VESPA_NIGHT || atmosphere == AppThemeAtmosphere.VESPA_DAWN) {
