@@ -8,6 +8,7 @@ from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "worker"))
 import revision
+import uptime
 
 
 def actions(path):
@@ -55,10 +56,17 @@ def evaluate(now, probes, releases, matches, preview):
         age = (now - datetime.fromisoformat(latest["created_at"].replace("Z", "+00:00"))).total_seconds()
         green = sum(r["conclusion"] == "success" for r in completed)
         detail = f"{green}/{len(completed)} recent checks passed. Latest started {int(age // 60)} min ago."
-        if age > 2700 or age < 0:
-            add("Scheduled API checks", "Stale history. " + detail, True)
+        if age < 0:
+            add("Scheduled API checks", "Unexpected future timestamp. " + detail, True)
         elif latest["conclusion"] != "success":
             add("Scheduled API checks", "Latest check did not pass. " + detail, True)
+        elif age > 2700:
+            print("::warning::Scheduled uptime check delayed. " + detail)
+            add("Scheduled API checks", "Schedule delayed. " + detail)
+            code, message = uptime.monitor()
+            add("Live API check", message, bool(code))
+            if code:
+                print("::error::" + message)
         else:
             add("Scheduled API checks", detail)
 

@@ -43,6 +43,9 @@ class CloudAccountViewModel(
     private val _deletionUnknown = MutableStateFlow(false)
     val deletionUnknown = _deletionUnknown.asStateFlow()
 
+    // The account lock also covers quiet inbox checks and automatic backups.
+    private val _manualBackup = MutableStateFlow(false)
+    val manualBackup = _manualBackup.asStateFlow()
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
@@ -164,9 +167,10 @@ class CloudAccountViewModel(
         }
     }
 
-    private fun launchSync(block: suspend () -> Unit) {
+    private fun launchSync(manual: Boolean = false, block: suspend () -> Unit) {
         if (_isDeletingAccount.value || _isSyncing.value) return
         _isSyncing.value = true
+        _manualBackup.value = manual
         activeSyncJob = viewModelScope.launch {
             try {
                 AccountRequests.serial {
@@ -174,6 +178,7 @@ class CloudAccountViewModel(
                 }
             } finally {
                 _resolvingConflictStrategy.value = null
+                _manualBackup.value = false
                 if (!_isDeletingAccount.value) _isSyncing.value = false
             }
         }
@@ -285,7 +290,7 @@ class CloudAccountViewModel(
         if (_pendingAccountSwitch.value != null || _pendingConflict.value != null || _overspendConflict.value.isNotEmpty()) {
             return
         }
-        launchSync {
+        launchSync(manual = !silent) {
             val mismatch = syncRepository.getLocalOwnerMismatchUid(currentUserId)
             if (mismatch != null) {
                 _pendingAccountSwitch.value = mismatch
