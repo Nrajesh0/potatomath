@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "testerOnly": true,
+  "redeemCode": "DEV-REI",
+  "coinMultiplier": 1.25,
+  "includedItems": [
+    "hat_dev_rei_orbit",
+    "hat_dev_rei_star",
+    "fx_dev_rei_dust",
+    "fx_dev_rei_rings",
+    "color_dev_rei_ice",
+    "color_dev_rei_sun",
+    "color_dev_rei_iris",
+    "theme_dev_rei_night",
+    "theme_dev_rei_dawn",
+    "title_dev_rei_void"
+  ]
+}

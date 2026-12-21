@@ -111,6 +111,114 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun reiGrantShowsTheOrbitBannersAndBothThemes() {
+        if (!BuildConfig.DEVELOPER_FEATURES) return
+        val catalog = com.example.data.model.GameCatalog
+        val theme = mutableStateOf(catalog.DEFAULT_THEME_ID)
+        val owned = mutableStateOf(emptySet<String>())
+        var equipped = ""
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.example.ui.components.LocalBatterySaver provides true
+                    ) {
+                        NumSparkTheme(equippedThemeId = theme.value) {
+                            val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                            androidx.compose.foundation.layout.Column {
+                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                                if (theme.value == catalog.REI_NIGHT) {
+                                    com.example.ui.screens.VaultProfileScreen(
+                                        profile = profile, unlockedRewardIds = owned.value,
+                                        onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onUpdateDisplayName = {}, onOpenSettings = {}
+                                    )
+                                } else {
+                                    StoreScreen(
+                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onOpenStudio = { theme.value = catalog.REI_NIGHT }, onBack = {}
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("THE COSMIC ANOMALY").assertDoesNotExist()
+            compose.runOnIdle {
+                owned.value = catalog.rewards.filter { it.exclusiveMascotId == catalog.REI_MASCOT_ID }
+                    .map { it.id }.toSet() + catalog.REI_MASCOT_ID
+                theme.value = catalog.REI_DAWN
+            }
+            compose.onNodeWithText("Active theme = Daybreak UI").assertExists()
+            compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Daybreak"))
+            compose.onNodeWithText("Daybreak").performClick()
+            compose.onNodeWithText("Active theme = Event Horizon UI").assertExists()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Rei"))
+            compose.onNodeWithText("Equip Rei").performClick()
+            compose.runOnIdle { assertEquals(catalog.REI_MASCOT_ID, equipped) }
+        }
+    }
+
+    @Test
+    fun vespaGrantShowsTheCircuitBannersAndBothThemes() {
+        if (!BuildConfig.DEVELOPER_FEATURES) return
+        val catalog = com.example.data.model.GameCatalog
+        val theme = mutableStateOf(catalog.DEFAULT_THEME_ID)
+        val owned = mutableStateOf(emptySet<String>())
+        var equipped = ""
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        com.example.ui.components.LocalBatterySaver provides true
+                    ) {
+                        NumSparkTheme(equippedThemeId = theme.value) {
+                            val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                            androidx.compose.foundation.layout.Column {
+                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                                if (theme.value == catalog.VESPA_NIGHT) {
+                                    com.example.ui.screens.VaultProfileScreen(
+                                        profile = profile, unlockedRewardIds = owned.value,
+                                        onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onUpdateDisplayName = {}, onOpenSettings = {}
+                                    )
+                                } else {
+                                    StoreScreen(
+                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onOpenStudio = { theme.value = catalog.VESPA_NIGHT }, onBack = {}
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            compose.onNodeWithText("NIGHT CIRCUIT").assertDoesNotExist()
+            compose.runOnIdle {
+                owned.value = catalog.rewards.filter { it.exclusiveMascotId == catalog.VESPA_MASCOT_ID }
+                    .map { it.id }.toSet() + catalog.VESPA_MASCOT_ID
+                theme.value = catalog.VESPA_DAWN
+            }
+            compose.onNodeWithText("Active theme = Mint Grand Prix UI").assertExists()
+            compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Mint Grand Prix"))
+            compose.onNodeWithText("Mint Grand Prix").performClick()
+            compose.onNodeWithText("Active theme = Night Circuit UI").assertExists()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Vespa"))
+            compose.onNodeWithText("Equip Vespa").performClick()
+            compose.runOnIdle { assertEquals(catalog.VESPA_MASCOT_ID, equipped) }
+        }
+    }
+
+    @Test
     fun rioBannersAndBothThemesFollowTheDeveloperGrant() {
         val catalog = com.example.data.model.GameCatalog
         val night = catalog.RIO_NIGHT

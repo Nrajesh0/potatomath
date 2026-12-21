@@ -3174,3 +3174,40 @@ test("test gems need separate permission and a retried request pays once",async(
   await grant(); await grant();
   assert.equal(db.docs.get("users/alice").sparkGems,100);
 });
+
+test("Vespa example grants exactly the ten Android kit items to approved testers", async () => {
+  const id = "mascot_dev_vespa";
+  const kit = JSON.parse(readFileSync(path.join(__dirname, "../vespa.example.json"), "utf8"));
+  const catalog = readFileSync(path.join(__dirname,
+    "../../app/src/main/java/com/example/data/model/GameCatalog.kt"), "utf8");
+  const items = [...catalog.matchAll(/RewardItem\("([a-z]+_dev_vespa_\w+)"/g)].map(m => m[1]);
+  assert.equal(new Set(items).size, 10);
+  assert.deepEqual([...kit.includedItems].sort(), items.sort());
+  const db = memoryFirestore({"users/alice": {syncVersion: 1}, ["dev_characters/" + id]: kit});
+  const grant = () => developerCode(db, "alice", {code: kit.redeemCode}, "");
+  assert.equal((await grant()).status, "invalid");
+  db.docs.set("dev_testers/alice", {enabled: true, allowDevCharacters: true});
+  assert.equal((await grant()).id, id);
+  const restore = () => developerCode(db, "alice", {action: "restore"}, "");
+  assert.deepEqual((await restore()).kits, [{id, includedItems: kit.includedItems, coinMultiplier: 1.25}]);
+  db.docs.set("dev_characters/" + id, {...kit, enabled: false});
+  assert.deepEqual((await restore()).kits, []);
+});
+test("Rei example grants exactly the ten Android kit items to approved testers", async () => {
+  const id = "mascot_dev_rei";
+  const kit = JSON.parse(readFileSync(path.join(__dirname, "../rei.example.json"), "utf8"));
+  const catalog = readFileSync(path.join(__dirname,
+    "../../app/src/main/java/com/example/data/model/GameCatalog.kt"), "utf8");
+  const items = [...catalog.matchAll(/RewardItem\("([a-z]+_dev_rei_\w+)"/g)].map(m => m[1]);
+  assert.equal(new Set(items).size, 10);
+  assert.deepEqual([...kit.includedItems].sort(), items.sort());
+  const db = memoryFirestore({"users/alice": {syncVersion: 1}, ["dev_characters/" + id]: kit});
+  const grant = () => developerCode(db, "alice", {code: kit.redeemCode}, "");
+  assert.equal((await grant()).status, "invalid");
+  db.docs.set("dev_testers/alice", {enabled: true, allowDevCharacters: true});
+  assert.equal((await grant()).id, id);
+  const restore = () => developerCode(db, "alice", {action: "restore"}, "");
+  assert.deepEqual((await restore()).kits, [{id, includedItems: kit.includedItems, coinMultiplier: 1.25}]);
+  db.docs.set("dev_characters/" + id, {...kit, enabled: false});
+  assert.deepEqual((await restore()).kits, []);
+});

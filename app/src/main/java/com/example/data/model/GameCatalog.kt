@@ -31,6 +31,12 @@ object GameCatalog {
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
     const val AURELIA_MASCOT_ID = "mascot_aurelia"
+    const val REI_MASCOT_ID = "mascot_dev_rei"
+    const val REI_NIGHT = "theme_dev_rei_night"
+    const val REI_DAWN = "theme_dev_rei_dawn"
+    const val VESPA_MASCOT_ID = "mascot_dev_vespa"
+    const val VESPA_NIGHT = "theme_dev_vespa_night"
+    const val VESPA_DAWN = "theme_dev_vespa_dawn"
     const val RIO_MASCOT_ID = "mascot_rio"
     const val LIMITED_6_PROMO_CODE = "GETLIMITED6"
     const val UNHIDE_LIMITED_6_MARKER = "secret_unhide_limited_6"
@@ -125,6 +131,8 @@ object GameCatalog {
         FROST_QUEEN_MASCOT_ID -> frostThemeIds
         AURELIA_MASCOT_ID -> aureliaThemeIds
         CINDERELLA_MASCOT_ID -> cinderellaThemeIds
+        REI_MASCOT_ID -> listOf(REI_NIGHT, REI_DAWN)
+        VESPA_MASCOT_ID -> listOf(VESPA_NIGHT, VESPA_DAWN)
         RIO_MASCOT_ID -> listOf(RIO_NIGHT, RIO_DAWN)
         AKARI_MASCOT_ID -> listOf(AKARI_NIGHT, AKARI_DAWN)
         WUKONG_MASCOT_ID -> wukongThemeIds
@@ -146,7 +154,7 @@ object GameCatalog {
         AURELIA_THEME_SUNDROP_BLOOM_ID,
         WUKONG_THEME_HEAVEN_HAVOC_ID,
         WUKONG_THEME_HUAGUOSHAN_ID
-    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) else emptyList()
+    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) + themeIdsForMascot(REI_MASCOT_ID) + themeIdsForMascot(VESPA_MASCOT_ID) else emptyList()
 
     val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
 
@@ -257,6 +265,30 @@ object GameCatalog {
             limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         )
     ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        MascotDefinition(
+            id = REI_MASCOT_ID,
+            name = "Rei",
+            speciesLabel = "The Cosmic Anomaly",
+            personality = "He could rewrite the universe. He’d rather take a nap.",
+            perkLabel = "Session coins · Tester kit",
+            costCoins = 0,
+            defaultColorHex = 0xFF283757,
+            accentHex = 0xFF59FFD9,
+            isLimitedTime = true,
+            limitedTagline = "Event Horizon · Rei & Dot"
+        ),
+        MascotDefinition(
+            id = VESPA_MASCOT_ID,
+            name = "Vespa",
+            speciesLabel = "Circuit racer",
+            personality = "Vespa reads the corners. Zip counts the laps and sneaks in a victory dance.",
+            perkLabel = "Session coins · Tester kit",
+            costCoins = 0,
+            defaultColorHex = 0xFFFF188A,
+            accentHex = 0xFF59FFD9,
+            isLimitedTime = true,
+            limitedTagline = "Night Circuit · Vespa & Zip"
+        ),
         MascotDefinition(
             id = RIO_MASCOT_ID,
             name = "Rio",
@@ -509,6 +541,26 @@ object GameCatalog {
         RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)
     ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        RewardItem("hat_dev_rei_orbit", "Orbital Crown", "Rei Exclusive · A tilted halo with a moon in orbit", RewardCategory.HAT, 0, 0xFF64FFF2, "rei_orbit", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("hat_dev_rei_star", "Twin Stars", "Rei Exclusive · Two tiny star clips", RewardCategory.HAT, 0, 0xFFFFCA69, "rei_star", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("fx_dev_rei_dust", "Stardust", "Rei Exclusive · A drifting field of stars", RewardCategory.FX, 0, 0xFF7DDEFF, "rei_dust", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("fx_dev_rei_rings", "Gravity Well", "Rei Exclusive · Two ripples of curved light", RewardCategory.FX, 0, 0xFFBAA5FF, "rei_rings", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("color_dev_rei_ice", "Ice Blue", "Rei Exclusive · Glacial blue sweatshirt", RewardCategory.COLOR, 0, 0xFF91D9FF, "rei_ice", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("color_dev_rei_sun", "Apricot", "Rei Exclusive · Warm apricot sweatshirt", RewardCategory.COLOR, 0, 0xFFFFBD86, "rei_sun", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("color_dev_rei_iris", "Nebula", "Rei Exclusive · Lilac sweatshirt", RewardCategory.COLOR, 0, 0xFFB9A6FF, "rei_iris", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("theme_dev_rei_night", "Event Horizon UI", "Rei Exclusive · Midnight orbits in cyan", RewardCategory.THEME, 0, 0xFF54F5EA, "rei_night", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("theme_dev_rei_dawn", "Daybreak UI", "Rei Exclusive · Soft violet skies at dawn", RewardCategory.THEME, 0, 0xFF634BB6, "rei_dawn", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("title_dev_rei_void", "Cosmic Anomaly", "Rei Exclusive · One nap ahead of time", RewardCategory.TITLE, 0, 0xFF64FFF2, "rei_void", exclusiveMascotId = REI_MASCOT_ID),
+        RewardItem("hat_dev_vespa_fins", "Aero Fins", "Vespa Exclusive · A pair of swept wings on the helmet", RewardCategory.HAT, 0, 0xFF57FAD8, "vespa_fins", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("hat_dev_vespa_halo", "Pole Position", "Vespa Exclusive · A gold orbit with a racing star", RewardCategory.HAT, 0, 0xFFFFBD45, "vespa_halo", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("fx_dev_vespa_boost", "Slipstream", "Vespa Exclusive · Twin neon trails behind Vespa", RewardCategory.FX, 0, 0xFFFF409F, "vespa_boost", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("fx_dev_vespa_flags", "Finish Line", "Vespa Exclusive · A shower of checkered flags and stars", RewardCategory.FX, 0, 0xFF55F6D5, "vespa_flags", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("color_dev_vespa_ice", "Glacier Blue", "Vespa Exclusive · Electric blue racing leathers", RewardCategory.COLOR, 0, 0xFF4587FF, "vespa_ice", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("color_dev_vespa_sun", "Tangerine", "Vespa Exclusive · Orange and gold pit crew colors", RewardCategory.COLOR, 0, 0xFFFF8D23, "vespa_sun", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("color_dev_vespa_iris", "Iris Rush", "Vespa Exclusive · Violet and lilac track gear", RewardCategory.COLOR, 0, 0xFFBB73FD, "vespa_iris", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("theme_dev_vespa_night", "Night Circuit UI", "Vespa Exclusive · A floodlit bend under a magenta sky", RewardCategory.THEME, 0, 0xFFFF5FA5, "vespa_night", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("theme_dev_vespa_dawn", "Mint Grand Prix UI", "Vespa Exclusive · A coastal circuit at first light", RewardCategory.THEME, 0, 0xFF007458, "vespa_dawn", exclusiveMascotId = VESPA_MASCOT_ID),
+        RewardItem("title_dev_vespa_ace", "Circuit Ace", "Vespa Exclusive · First across the line with Zip", RewardCategory.TITLE, 0, 0xFFFF5096, "vespa_ace", exclusiveMascotId = VESPA_MASCOT_ID),
         RewardItem("hat_rio_bolt", "Voltage Wings", "Rio Exclusive · Twin lightning fins on the headphones", RewardCategory.HAT, 0, 0xFFFFAB32, "rio_bolt", exclusiveMascotId = RIO_MASCOT_ID),
         RewardItem("hat_rio_crown", "Signal Crown", "Rio Exclusive · A floating crown of neon tubing", RewardCategory.HAT, 0, 0xFF56EEFC, "rio_crown", exclusiveMascotId = RIO_MASCOT_ID),
         RewardItem("fx_rio_comets", "Comet Wheels", "Rio Exclusive · Hot sparks spin off the skates", RewardCategory.FX, 0, 0xFFFF852A, "rio_comets", exclusiveMascotId = RIO_MASCOT_ID),
@@ -680,7 +732,8 @@ object GameCatalog {
         firstSeenEpochDay: Long,
         todayEpochDay: Long
     ): Boolean {
-        if (isDeveloperGear(item.id)) return BuildConfig.DEVELOPER_FEATURES && item.id in unlockedRewardIds
+        if (isDeveloperGear(item.id)) return BuildConfig.DEVELOPER_FEATURES && item.id in unlockedRewardIds &&
+            (item.exclusiveMascotId == null || item.exclusiveMascotId in unlockedRewardIds)
         val requiredMascotId = item.exclusiveMascotId ?: return true
         if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
         if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
