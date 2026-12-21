@@ -1,4 +1,8 @@
 import unittest
+import os
+import tempfile
+from pathlib import Path
+import uptime
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 import dashboard
@@ -25,8 +29,29 @@ class DashboardTests(unittest.TestCase):
         self.assertTrue(self.check_rows([])[0][2])
         self.assertFalse(self.check_rows([], preview=True)[0][2])
         self.assertFalse(self.check_rows([self.run_at(45)])[0][2])
-        self.assertTrue(self.check_rows([self.run_at(46)])[0][2])
+        self.assertTrue(self.check_rows([self.run_at(-1)])[0][2])
+        self.assertTrue(self.check_rows([self.run_at(259, "failure")])[0][2])
         self.assertTrue(self.check_rows([self.run_at(2, "cancelled")])[0][2])
+
+    def test_delayed_schedule_checks_live_api_and_propagates_outages(self):
+        for issues, expected in [([None], 0), (["timeout", None], 0), (["HTTP 503"] * 3, 1)]:
+            check = Mock(side_effect=issues)
+            monitor = uptime.monitor
+            with tempfile.TemporaryDirectory() as folder:
+                summary = Path(folder) / "summary"
+                with patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_STEP_SUMMARY": str(summary)}), \
+                        patch.object(dashboard, "history", return_value=[self.run_at(259)]), \
+                        patch.object(dashboard, "release_history", return_value=[self.run_at()]), \
+                        patch.object(dashboard.revision, "revision", return_value="main"), \
+                        patch.object(dashboard.revision, "healthy", return_value=True), \
+                        patch.object(uptime, "monitor", side_effect=lambda: monitor(check, Mock())):
+                    with patch("builtins.print"), patch.object(dashboard, "datetime", wraps=datetime) as clock:
+                        clock.now.return_value = self.now
+                        self.assertEqual(dashboard.main(), expected)
+                self.assertEqual(check.call_count, len(issues))
+                self.assertIn("Schedule delayed", summary.read_text())
+                self.assertIn("Live API check", summary.read_text())
+                self.assertEqual("**Review**" in summary.read_text(), bool(expected))
 
     def test_only_same_revision_published_after_failure_counts(self):
         failed = dict(self.run_at(60, "failure"), head_sha="current", updated_at="2026-12-18T09:00:00Z")

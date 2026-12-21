@@ -19,7 +19,7 @@ Keep broad rollout on hold until the production evidence is recorded privately. 
 
 ## Dashboard and alerts
 
-- The last 36 scheduled runs are a sample. A missing history, a latest non-success, or a result older than 45 minutes requires review. M3 probes every ten minutes. Both depend on GitHub, so a platform outage can silence both. Use an independent heartbeat for stronger coverage.
+- The last 36 scheduled runs are a sample. Missing history, a future timestamp or a latest non-success fails the dashboard. A successful result older than 45 minutes triggers a scheduling warning and a fresh public health check. Three failed attempts fail the workflow even if the revision matches. M3 probes every ten minutes. Both depend on GitHub, so a platform outage can silence both. Use an independent heartbeat for stronger coverage.
 - A failed main push or a live revision mismatch requires review. A later successful publication for the exact same commit counts as recovery. A verification-only run does not. A running release gets 90 minutes for approval before mismatch alerts. API or endpoint errors fail the check. The dashboard compares against main even during branch previews. It does not compare against a staged branch or infer store release status.
 - Failure-only notifications can repeat until recovery. The next successful summary is recovery evidence. Check the actual recipient after enabling schedules or changing the cron. Check weekly for disabled workflows and missed alerts.
 - Use Firebase Crashlytics alerts privately for M1 and M5. Opt-in reports require a later launch. Missing telemetry is not proof of zero crashes.
