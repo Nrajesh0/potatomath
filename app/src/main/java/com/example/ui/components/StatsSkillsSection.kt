@@ -127,7 +127,7 @@ fun StatsOperationSkillMapCard(
                 color = MaterialTheme.colorScheme.onSurface
             )
             Text(
-                text = "Accuracy & response speed across your drills",
+                text = "All time · Accuracy, seconds per answer and attempts",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

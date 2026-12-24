@@ -138,6 +138,10 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         initialValue = emptyList()
     )
 
+    val practiceDays = activeDay.flatMapLatest { repository.observePracticeDays(it) }.stateIn(
+        viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList()
+    )
+
     val heatmapActivity: StateFlow<Map<Long, Int>> = activeDay.flatMapLatest { repository.observeHeatmapActivity(35) }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),

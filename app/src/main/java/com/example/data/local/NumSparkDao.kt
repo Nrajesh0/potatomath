@@ -7,8 +7,25 @@ import androidx.room.Query
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
+data class PracticeDay(
+    val epochDay: Long,
+    val answered: Long,
+    val correct: Long,
+    val runs: Long,
+    val paceSum: Double
+)
+
 @Dao
 interface NumSparkDao {
+    @Query("""
+        SELECT epochDay, SUM(totalAnswered) AS answered, SUM(correctCount) AS correct,
+               COUNT(*) AS runs, SUM(qpm) AS paceSum
+        FROM session_history
+        WHERE epochDay BETWEEN :firstDay AND :lastDay AND totalAnswered > 0
+        GROUP BY epochDay ORDER BY epochDay
+    """)
+    fun observePracticeDays(firstDay: Long, lastDay: Long): Flow<List<PracticeDay>>
+
 
     // Save selection needs existence only. Keep the full fingerprint for a reviewed replacement.
     @Query("""SELECT EXISTS(SELECT 1 FROM session_history)
