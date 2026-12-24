@@ -2274,6 +2274,17 @@ private class FakeNumSparkDao : NumSparkDao {
 
     override suspend fun getAllSessionsOnce(): List<SessionHistoryEntity> = sessionsFlow.value
 
+    override fun observePracticeDays(firstDay: Long, lastDay: Long) =
+        sessionsFlow.map { sessions ->
+            sessions.filter { it.epochDay in firstDay..lastDay && it.totalAnswered > 0 }
+                .groupBy { it.epochDay }.toSortedMap().map { (day, runs) ->
+                    com.example.data.local.PracticeDay(
+                        day, runs.sumOf { it.totalAnswered.toLong() },
+                        runs.sumOf { it.correctCount.toLong() }, runs.size.toLong(), runs.sumOf { it.qpm }
+                    )
+                }
+        }
+
     override fun observeRecentSessions(): Flow<List<SessionHistoryEntity>> =
         sessionsFlow.map { it.take(60) }
 
