@@ -43,7 +43,7 @@ export async function eraseRival(tx: FirestoreTx, uid: string) {
   if (JSON.stringify(room) !== doc.state) tx.set(path, { state: JSON.stringify(room) });
 }
 
-export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER" | "RIVALS_THIRD" | "RIVALS_FOURTH">): Map<string,string> {
+export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER" | "RIVALS_THIRD" | "RIVALS_FOURTH" | "RIVALS_FIFTH">): Map<string,string> {
   const closed = new Map<string,string>();
   if (env.RIVALS_ACCESS !== "private") return closed;
   try {
@@ -53,7 +53,7 @@ export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER" | "RIVAL
         typeof code !== "string" || !/^[1-9][0-9]{5}$/.test(code))) return closed;
     const approved=new Map(entries as [string,string][]);
     // Resolve earlier slots first so adding a player cannot change existing codes.
-    for (const slot of [env.RIVALS_THIRD, env.RIVALS_FOURTH]) {
+    for (const slot of [env.RIVALS_THIRD, env.RIVALS_FOURTH, env.RIVALS_FIFTH]) {
       const extra=typeof slot==="string" && slot.match(/^([a-zA-Z0-9_-]{10,128}):([1-9][0-9]{5})$/);
       if (!extra || approved.has(extra[1])) continue;
       let code=Number(extra[2]);
@@ -116,11 +116,11 @@ function friendRow(link:Link, side:number, code:string, seen:unknown, profile?:D
 }
 
 // A pair hash never comes from the client. The small approved roster gives
-// at most six possible pairs. Recheck the snapshot before issuing receipts.
+// at most ten possible pairs. Recheck the snapshot before issuing receipts.
 export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean) {
-  if(ids.size<2 || ids.size>4) return false;
+  if(ids.size<2 || ids.size>5) return false;
   const now=Date.now();
-  const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],8);
+  const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],12);
   if(!due.length) return false;
   const users=[...ids.keys()].sort();
   for(const [n,a] of users.entries()) for(const b of users.slice(n+1)) {
@@ -209,7 +209,7 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
 export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid:string, data:DocData, rewards=false) {
   const code=ids.get(uid);
   const disabled={result:{enabled:false},push:null};
-  if (!code || (ids.size<2 || ids.size>4)) return disabled;
+  if (!code || (ids.size<2 || ids.size>5)) return disabled;
   const action=data.action;
   if (typeof action!=="string" || !actions.has(action)) invalid();
   if(action==="invite") await settleDueDuels(db,ids,rewards);
