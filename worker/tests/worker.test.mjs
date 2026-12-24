@@ -1896,6 +1896,41 @@ test("Optional third slot preserves the original pair, stays private and cannot 
   assert.equal((await rivals(null,ids,"unlisted_tester",{action:"state"})).result.enabled,false);
 });
 
+test("Fourth private slot preserves codes, lists all friends and prevents double booking",async()=>{
+  const c="third_player", d="fourth_player";
+  const config={...privateConfig,RIVALS_THIRD:c+":123456",RIVALS_FOURTH:d+":123456"};
+  const {db,ids,call,connect}=privateRoom();
+  await connect();
+  const roster4=roster(config);
+  assert.deepEqual([...roster4.values()],["123456","654321","123457","123458"]);
+  assert.equal(roster({...config,RIVALS_ACCESS:"closed"}).size,0);
+  for (const invalid of [c+":111111","bad",d+":000000",d+":111111,other:123456"])
+    assert.deepEqual(roster({...config,RIVALS_FOURTH:invalid}),roster({...config,RIVALS_FOURTH:undefined}));
+  for(const uid of [c,d]){
+    ids.set(uid,roster4.get(uid));
+    db.docs.set("users/"+uid,{});
+    db.docs.set("device_sessions/"+uid,{generation:"1"});
+  }
+  assert.equal((await call("outside_user")).enabled,false);
+  async function link(a,b){
+    const request=await call(a,"add",{code:ids.get(b)});
+    const linkId=request.friends.find(f=>f.code===ids.get(b)).linkId;
+    await call(b,"accept",{code:ids.get(a),linkId});
+    return (from,to)=>call(from,"invite",{linkId,code:ids.get(to),mode:"+",level:"Easy"});
+  }
+  await link(alice,c);
+  await link(alice,d);
+  const bd=await link(bob,d);
+  const cd=await link(c,d);
+  assert.equal((await cd(c,d)).phase,"waiting");
+  const lobby=await call(alice,"state",{lobbyOpen:true});
+  assert.equal(lobby.friends.length,3);
+  for(const peer of [bob,c,d])
+    assert.equal(lobby.friends.find(f=>f.code===ids.get(peer)).availability,peer===bob?undefined:"Invited");
+  await assert.rejects(bd(bob,d),/another duel/);
+  await assert.rejects(bd(d,bob),/another duel/);
+});
+
 test("Rivals shows profile first names and equipped companions only after acceptance", async()=>{
   const {db,call}=privateRoom();
   db.docs.set("users/"+bob,{displayName:"Neha Rao",equippedMascotId:"mascot_frost_queen"});

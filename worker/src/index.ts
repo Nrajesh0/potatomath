@@ -55,6 +55,7 @@ export interface Env {
   RIVALS_REWARDS?: string;
   RIVALS_ROSTER?: string;
   RIVALS_THIRD?: string;
+  RIVALS_FOURTH?: string;
   TESTER_COIN_UIDS?: string;
   WEEKLY_LEAGUE_ENABLED?: string;
   LEAGUE_FINAL_WEEK?: string;
