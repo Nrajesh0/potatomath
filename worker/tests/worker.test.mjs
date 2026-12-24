@@ -1915,8 +1915,9 @@ test("Fourth private slot preserves codes, lists all friends and prevents double
   async function link(a,b){
     const request=await call(a,"add",{code:ids.get(b)});
     const linkId=request.friends.find(f=>f.code===ids.get(b)).linkId;
-    await call(b,"accept",{code:ids.get(a),linkId});
-    return (from,to)=>call(from,"invite",{linkId,code:ids.get(to),mode:"+",level:"Easy"});
+    const accepted=await call(b,"accept",{code:ids.get(a),linkId});
+    const current=accepted.friends.find(f=>f.code===ids.get(a)).linkId;
+    return (from,to)=>call(from,"invite",{linkId:current,code:ids.get(to),mode:"+",level:"Easy"});
   }
   await link(alice,c);
   await link(alice,d);
