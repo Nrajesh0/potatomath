@@ -1896,6 +1896,64 @@ test("Optional third slot preserves the original pair, stays private and cannot 
   assert.equal((await rivals(null,ids,"unlisted_tester",{action:"state"})).result.enabled,false);
 });
 
+test("Fourth private slot preserves codes, lists all friends and prevents double booking",async()=>{
+  const c="third_player", d="fourth_player";
+  const config={...privateConfig,RIVALS_THIRD:c+":123456",RIVALS_FOURTH:d+":123456"};
+  const {db,ids,call,connect}=privateRoom();
+  await connect();
+  const roster4=roster(config);
+  assert.deepEqual([...roster4.values()],["123456","654321","123457","123458"]);
+  assert.equal(roster({...config,RIVALS_ACCESS:"closed"}).size,0);
+  for (const invalid of [c+":111111","bad",d+":000000",d+":111111,other:123456"])
+    assert.deepEqual(roster({...config,RIVALS_FOURTH:invalid}),roster({...config,RIVALS_FOURTH:undefined}));
+  for(const uid of [c,d]){
+    ids.set(uid,roster4.get(uid));
+    db.docs.set("users/"+uid,{});
+    db.docs.set("device_sessions/"+uid,{generation:"1"});
+  }
+  assert.equal((await call("outside_user")).enabled,false);
+  async function link(a,b){
+    const request=await call(a,"add",{code:ids.get(b)});
+    const linkId=request.friends.find(f=>f.code===ids.get(b)).linkId;
+    const accepted=await call(b,"accept",{code:ids.get(a),linkId});
+    const current=accepted.friends.find(f=>f.code===ids.get(a)).linkId;
+    return (from,to)=>call(from,"invite",{linkId:current,code:ids.get(to),mode:"+",level:"Easy"});
+  }
+  await link(alice,c);
+  await link(alice,d);
+  const bd=await link(bob,d);
+  const cd=await link(c,d);
+  assert.equal((await cd(c,d)).phase,"waiting");
+  const lobby=await call(alice,"state",{lobbyOpen:true});
+  assert.equal(lobby.friends.length,3);
+  for(const peer of [bob,c,d])
+    assert.equal(lobby.friends.find(f=>f.code===ids.get(peer)).availability,peer===bob?undefined:"Invited");
+  await assert.rejects(bd(bob,d),/another duel/);
+  await assert.rejects(bd(d,bob),/another duel/);
+});
+
+test("A fifth private player can duel the fourth without blocking a separate pair",async()=>{
+  const c="third_player",d="fourth_player",e="fifth_player";
+  const config={...privateConfig,RIVALS_THIRD:c+":333333",RIVALS_FOURTH:d+":444444"};
+  const five=roster({...config,RIVALS_FIFTH:e+":444444"});
+  assert.equal(five.get(e),"444445");
+  assert.deepEqual(roster({...config,RIVALS_FIFTH:d+":111111"}),roster(config));
+  const {ids,call,connect,db,invite}=privateRoom();
+  await connect();
+  for (const uid of [c,d,e]) {
+    ids.set(uid,five.get(uid));
+    db.docs.set("users/"+uid,{});
+    db.docs.set("device_sessions/"+uid,{generation:"1"});
+  }
+  const request=await call(d,"add",{code:ids.get(e)});
+  const accepted=await call(e,"accept",{code:ids.get(d),linkId:request.friends[0].linkId});
+  const round=await call(e,"invite",{code:ids.get(d),linkId:accepted.friends[0].linkId,mode:"+",level:"Easy"});
+  assert.equal(round.phase,"waiting");
+  assert.equal((await invite()).phase,"waiting");
+  assert.equal((await call(d)).id,round.id);
+  assert.equal((await call(c)).friends.length,0);
+});
+
 test("Rivals shows profile first names and equipped companions only after acceptance", async()=>{
   const {db,call}=privateRoom();
   db.docs.set("users/"+bob,{displayName:"Neha Rao",equippedMascotId:"mascot_frost_queen"});
