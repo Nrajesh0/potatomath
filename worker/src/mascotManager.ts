@@ -1,3 +1,4 @@
+import { verifyFirebaseIdToken } from "./googleAuth";
 import { MASCOT_COSTS } from "./catalog";
 import type { FirestoreRestClient } from "./firestoreRest";
 import type { Env } from "./index";
@@ -28,31 +29,18 @@ export function plan(data:any):Plan {
   return {...(data.update?{update:data.update}:{}),version:data.version,at:data.at,rows:validate(data.rows)};
 }
 
-function decode(s:string){
-  return Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/")),c=>c.charCodeAt(0));
+function adminHost(req:Request,env:Partial<Env>) {
+  return !!env.ADMIN_HOST && new URL(req.url).origin==="https://"+env.ADMIN_HOST;
 }
+
 export async function authorized(req:Request,env:Partial<Env>) {
-  const {ADMIN_HOST:host,ACCESS_TEAM:team,ACCESS_AUD:aud,ADMIN_EMAIL:email}=env;
-  if(!host || !team || !aud || !email || !/^[a-z0-9-]+$/.test(team) ||
-      new URL(req.url).origin!=="https://"+host) return false;
+  const {ADMIN_EMAIL:email,ADMIN_UID:uid,FIREBASE_PROJECT_ID:project}=env;
+  if(!adminHost(req,env)||!email||!uid||!project)return false;
   try {
-    const parts=(req.headers.get("Cf-Access-Jwt-Assertion")||"").split(".");
-    if(parts.length!==3)return false;
-    const [h,p,s]=parts;
-    const header=JSON.parse(new TextDecoder().decode(decode(h)));
-    const claims=JSON.parse(new TextDecoder().decode(decode(p)));
-    const issuer="https://"+team+".cloudflareaccess.com";
-    const now=Date.now()/1000;
-    if(header.alg!=="RS256"||!header.kid||claims.iss!==issuer||!Array.isArray(claims.aud)||
-      !claims.aud.includes(aud)||!Number.isFinite(claims.exp)||claims.exp<=now||
-      !Number.isFinite(claims.iat)||claims.iat>now+30||claims.nbf>now||!claims.sub||
-      claims.email?.toLowerCase()!==email.toLowerCase()) return false;
-    const response=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"error"});
-    if(!response.ok)return false;
-    const jwk=(await response.json<{keys:(JsonWebKey & {kid:string})[]}>()).keys.find(k=>k.kid===header.kid);
-    if(!jwk)return false;
-    const key=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-    return crypto.subtle.verify("RSASSA-PKCS1-v1_5",key,decode(s),new TextEncoder().encode(h+"."+p));
+    const user=await verifyFirebaseIdToken(req.headers.get("Authorization"),project);
+    const age=Math.floor(Date.now()/1000)-user.authTime;
+    return user.uid===uid && user.emailVerified && user.provider==="google.com" &&
+      user.email?.toLowerCase()===email.toLowerCase() && age>=-30 && age<1800;
   } catch {return false;}
 }
 
@@ -72,7 +60,7 @@ export async function save(db:FirestoreRestClient,body:any){
   });
 }
 export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>){
-  const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"no-referrer"};
+  const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
   try {
     if(route==="companions" && req.method==="GET"){
@@ -86,12 +74,19 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       await caches.default.put(cacheKey,res.clone());
       return res;
     }
-    if(!await authorized(req,env))return reply({},403);
     if(route==="admin"&&req.method==="GET"){
+      const project=env.FIREBASE_PROJECT_ID;
+      const apiKey=env.FIREBASE_WEB_API_KEY;
+      if(!adminHost(req,env)||!apiKey||!project||!env.ADMIN_UID||!env.ADMIN_EMAIL||
+        !/^[a-z0-9-]+$/.test(project)||!/^[A-Za-z0-9_-]+$/.test(apiKey))return reply({},403);
       const nonce=crypto.randomUUID();
-      return new Response(dashboard.replaceAll("NONCE",nonce),{headers:{...headers,"Content-Type":"text/html;charset=UTF-8",
-        "Content-Security-Policy":"default-src 'none'; script-src 'nonce-"+nonce+"'; style-src 'nonce-"+nonce+"'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
+      const domain=project+".firebaseapp.com";
+      const config=JSON.stringify({apiKey,projectId:project,authDomain:domain});
+      return new Response(dashboard.replaceAll("NONCE",nonce).replace("/*FIREBASE*/null",config),{
+        headers:{...headers,"Content-Type":"text/html;charset=UTF-8","Cross-Origin-Opener-Policy":"same-origin-allow-popups",
+        "Content-Security-Policy":"default-src 'none'; script-src 'nonce-"+nonce+"' https://www.gstatic.com/firebasejs/ https://apis.google.com; style-src 'nonce-"+nonce+"'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://"+domain+" https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
     }
+    if(!await authorized(req,env))return reply({},403);
     const db=client();
     if(route==="admin/config" && req.method==="GET"){
       const current=plan((await db.getDoc(path)).data());

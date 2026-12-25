@@ -17,8 +17,9 @@ label{display:block;margin-bottom:14px;font-weight:600}input,select,textarea{dis
 #note{margin:12px 0;color:#842745}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f1f4fb;padding:14px;border-radius:14px}
 a{color:inherit}button:focus-visible{outline:3px solid #e39113}
 </style>
-<header><strong>Potato Math　 /　 Operations</strong><a href="/cdn-cgi/access/logout">Sign out</a></header>
-<main><nav></nav><div id="note" role="status"></div><h1>Loading…</h1><p id="hint"></p><section></section></main>
+<header><strong>Potato Math　 /　 Operations</strong><button hidden id="logout" class="primary">Sign out</button></header>
+<main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Use your approved Google account. For security, sessions end after 30 minutes.</p><button id="google" class="primary" disabled>Continue with Google</button><p role="status" id="message">Preparing secure sign-in…</p></article></main>
+<main hidden id="workspace"><nav></nav><div id="note" role="status"></div><h1>Loading…</h1><p id="hint"></p><section></section></main>
 <dialog><form><h2></h2><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Review</button></div></form></dialog>
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
@@ -28,12 +29,21 @@ let data,tab=0,busy=false;
 function add(parent,tag,label,cls=''){const el=document.createElement(tag);el.textContent=label;el.className=cls;parent.append(el);return el}
 function button(parent,label,fn,cls){const el=add(parent,'button',label,cls);el.type='button';el.onclick=fn;return el}
 async function request(path,body){
- const r=await fetch('/admin/'+path,body?{method:'POST',headers:{'Content-Type':'application/json','X-Publish':'reviewed'},body:JSON.stringify(body),redirect:'error'}:{redirect:'error'});
+ if(!auth?.currentUser)throw Error('Sign in again.');
+ const token=await auth.currentUser.getIdToken();
+ const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Publish':'reviewed'},body:JSON.stringify(body),redirect:'error'}:{redirect:'error'};
+ const r=await fetch('/admin/'+path,{...options,credentials:'omit',cache:'no-store',
+   headers:{...options.headers,Authorization:'Bearer '+token}});
+ if(r.status===403){await clearSession('Access denied or session expired. Sign in with the approved account.');throw Error('Access denied.');}
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
  return r.json()
 }
 async function load(){
- try{data=await request('config');render()}catch(e){$('#note').textContent=e.message}
+ try{
+  const result=await request('config');
+  if(!auth.currentUser)return;
+  data=result;render();$('#login').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false
+ }catch(e){if(auth.currentUser)await clearSession('Unable to load the dashboard. Try again.');}
 }
 function openForm(title,submit,ok='Review'){
  fields.replaceChildren();$('h2').textContent=title;$('#error').textContent='';$('#ok').textContent=ok;
@@ -117,5 +127,36 @@ function render(){
  for(const v of data.history){const a=add(grid,'article','');add(a,'h3','Revision '+v.version);add(a,'p',v.at?date(v.at):'Original defaults');button(a,'Review restore',()=>review(v.rows.map(summary).join('\\n')+'\\nReminder: '+(v.update?.title||'Firebase defaults'),{...v}))}
  }
 }
-load()
+let auth, timer;
+const config=/*FIREBASE*/null;
+async function clearSession(message){
+ clearTimeout(timer);data=null;tab=0;modal.close();fields.replaceChildren();form.onsubmit=null;
+ grid.replaceChildren();$('nav').replaceChildren();$('#note').textContent='';
+ $('#workspace').hidden=true;$('#logout').hidden=true;$('#login').hidden=false;
+ $('#message').textContent=message;
+ if(auth)await auth.signOut();
+}
+async function startLogin(){
+ const google=$('#google');
+ try{
+  const {initializeApp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
+  const sdk=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
+  auth=sdk.initializeAuth(initializeApp(config),{persistence:sdk.inMemoryPersistence,popupRedirectResolver:sdk.browserPopupRedirectResolver});
+  const provider=new sdk.GoogleAuthProvider();
+  provider.setCustomParameters({prompt:'select_account'});
+  $('#logout').onclick=()=>clearSession('Signed out.');
+  google.onclick=async()=>{
+   google.disabled=true;$('#message').textContent='Waiting for Google…';
+   try{
+    await sdk.signInWithPopup(auth,provider);
+    timer=setTimeout(()=>clearSession('Session expired. Sign in again.'),1800000);
+    await load();
+   }catch{await clearSession('Sign-in did not finish. Allow pop-ups and try again.')}
+   finally{google.disabled=false}
+  };
+  google.disabled=false;$('#message').textContent='';
+  addEventListener('pagehide',()=>clearSession('Sign in again.'));
+ }catch{$('#message').textContent='Sign-in unavailable. Check the Firebase web configuration and reload.'}
+}
+startLogin()
 </script></html>`

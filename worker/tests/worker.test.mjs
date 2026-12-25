@@ -3339,7 +3339,7 @@ test("admin browser shell loads and rejects a cross-origin publish", async()=>{
   for(const route of ["admin","admin/config","admin/offer"]){
     const r=await manager.manage(new Request("https://evil.example/"+route,{
       method:"POST",headers:{"Origin":"https://evil.example","Cf-Access-Jwt-Assertion":"bogus"}
-    }),{ADMIN_HOST:"ops.example",ADMIN_EMAIL:"owner@example.com",ACCESS_AUD:"123",ACCESS_TEAM:"team"},
+    }),{ADMIN_HOST:"ops.example",ADMIN_EMAIL:"owner@example.com",ADMIN_UID:"owner",FIREBASE_PROJECT_ID:"test"},
       route,()=>{read=true},async()=>({}));
     assert.equal(r.status,403);
   }
@@ -3381,7 +3381,9 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
   const {tmpdir}=await import("node:os");
   const dir=mkdtempSync(path.join(tmpdir(),"potato-dashboard-"));
   try{
-    const mock=dashboard.replace("load()\n</script>",`
+    const mock=dashboard.replace("startLogin()\n</script>",`
+      if(!$("#workspace").hidden)throw Error("initial access");
+      $("#workspace").hidden=false;$("#login").hidden=true;
       data={current:${JSON.stringify(manager.initial)},history:[],offers:[]};
       render();
       if(grid.children.length!==8)throw Error("roster");
@@ -3407,28 +3409,42 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
-test("Access signature, audience, email and POST origin are mandatory",async t=>{
-  const env={ADMIN_HOST:"ops.example.org",ACCESS_TEAM:"example",ACCESS_AUD:"admin-test",ADMIN_EMAIL:"owner@example.org"};
+test("Firebase Google sign-in, owner identity, recent authentication and POST origin are mandatory",async t=>{
+  const env={ADMIN_HOST:"ops.example.org",FIREBASE_PROJECT_ID:"example",ADMIN_UID:"owner",FIREBASE_WEB_API_KEY:"web-key",ADMIN_EMAIL:"owner@example.org"};
   const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
   const key=await crypto.subtle.exportKey("jwk",pair.publicKey);
   t.mock.method(globalThis,"fetch",async url=>{
-    assert.equal(url,"https://example.cloudflareaccess.com/cdn-cgi/access/certs");
+    assert.equal(url,"https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
     return Response.json({keys:[{...key,kid:"test"}]});
   });
   const encode=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
   const now=Math.floor(Date.now()/1000);
-  const input=encode({alg:"RS256",kid:"test"})+"."+encode({iss:"https://example.cloudflareaccess.com",email:env.ADMIN_EMAIL,sub:"owner",aud:[env.ACCESS_AUD],iat:now,exp:now+120});
-  const sig=Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,new TextEncoder().encode(input))).toString("base64url");
-  const headers={"Cf-Access-Jwt-Assertion":input+"."+sig,Origin:"https://other.example.org","Content-Type":"application/json","X-Publish":"reviewed"};
+  async function bearer(overrides={}){
+    const input=encode({alg:"RS256",kid:"test"})+"."+encode({iss:"https://securetoken.google.com/example",
+      email:env.ADMIN_EMAIL,email_verified:true,sub:"owner",aud:"example",iat:now,auth_time:now,
+      firebase:{sign_in_provider:"google.com"},exp:now+120,...overrides});
+    const sig=Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,new TextEncoder().encode(input))).toString("base64url");
+    return "Bearer "+input+"."+sig;
+  }
+  const headers={Authorization:await bearer(),Origin:"https://other.example.org","Content-Type":"application/json","X-Publish":"reviewed"};
   const request=new Request("https://ops.example.org/admin/config",{method:"POST",headers});
   assert.equal(await manager.authorized(request,env),true);
-  assert.equal(await manager.authorized(request,{...env,ACCESS_AUD:"other"}),false);
+  assert.equal(await manager.authorized(request,{...env,FIREBASE_PROJECT_ID:"other"}),false);
   assert.equal(await manager.authorized(request,{...env,ADMIN_EMAIL:"other@example.org"}),false);
   const db=memoryFirestore({});
   assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,405);
   assert.equal(db.docs.size,0);
   request.headers.set("Origin","https://ops.example.org");
   assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,200);
-  request.headers.set("Cf-Access-Jwt-Assertion",input+".AAAA");
+  for(const claims of [{email_verified:false},{sub:"other"},{email:"someone@example.org"},{auth_time:now-1801},
+    {firebase:{sign_in_provider:"password"}},{exp:now-1},{aud:"other"}]){
+    request.headers.set("Authorization",await bearer(claims));
+    assert.equal(await manager.authorized(request,env),false);
+  }
+  const login=await manager.manage(new Request("https://ops.example.org/admin"),env,"admin",()=>db,async()=>({}));
+  assert.equal(login.status,200);
+  const html=await login.text();
+  assert.ok(html.includes("Continue with Google")&&!html.includes(env.ADMIN_EMAIL));
+  request.headers.set("Authorization",headers.Authorization.slice(0,headers.Authorization.lastIndexOf("."))+".AAAA");
   assert.equal(await manager.authorized(request,env),false);
 });

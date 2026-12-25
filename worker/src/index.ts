@@ -54,8 +54,8 @@ declare const POTATO_WORKER_SOURCE: string | undefined;
 export interface Env {
   ADMIN_HOST?: string;
   ADMIN_EMAIL?: string;
-  ACCESS_TEAM?: string;
-  ACCESS_AUD?: string;
+  ADMIN_UID?: string;
+  FIREBASE_WEB_API_KEY?: string;
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
   RIVALS_REWARDS?: string;

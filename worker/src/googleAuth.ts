@@ -53,6 +53,8 @@ export interface VerifiedUser {
   uid: string;
   authTime: number;
   emailVerified: boolean;
+  email?: string;
+  provider?: string;
 }
 
 interface JwkCache {
@@ -218,6 +220,8 @@ export async function verifyFirebaseIdToken(
     iat?: number;
     auth_time?: number;
     email_verified?: boolean;
+    email?: string;
+    firebase?: { sign_in_provider?: string };
   };
   try {
     signature = base64UrlDecode(parts[2]);
@@ -278,5 +282,7 @@ export async function verifyFirebaseIdToken(
     uid: payload.sub,
     authTime: payload.auth_time,
     emailVerified: payload.email_verified === true,
+    email: payload.email,
+    provider: payload.firebase?.sign_in_provider,
   };
 }
