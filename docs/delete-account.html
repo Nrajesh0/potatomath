@@ -105,21 +105,26 @@
     <p class="lead">Applies to Potato Math (<strong>com.byrj.potato</strong> and <strong>com.byrj.potato.dev</strong>) by By Rj.</p>
 
     <section>
-      <h2>Option 1: Instant lock &amp; deletion inside the app</h2>
+      <h2>Delete in the app</h2>
       <p>If Potato Math is installed on your Android device:</p>
       <ol>
         <li>Open <strong>Potato Math</strong> and go to <strong>Settings</strong> &rarr; <strong>Account</strong>.</li>
         <li>Scroll down and tap <strong>Delete cloud account</strong>.</li>
         <li>Choose whether to keep or erase offline progress on your phone, then confirm <strong>Delete forever</strong>.</li>
       </ol>
-      <p>Once accepted, deletion locks your account. Cleanup runs in the background and may need several attempts, including a safety period of up to 65 minutes for existing sign-in tokens.</p>
+      <p>Once accepted, your request locks the account. Cloudflare Workers process deletion in the background. Cleanup includes a 65-minute safety period for sign-in tokens and may take longer during interruptions or retries.</p>
     </section>
 
     <section>
-      <h2>Option 2: Request deletion if you uninstalled the app</h2>
+      <h2>Request deletion by email</h2>
       <p>If you no longer have Potato Math installed or cannot sign in, send a deletion request from your <strong>registered email address</strong> to <a href="mailto:support@potatomath.net">support@potatomath.net</a> with the subject line <code>Delete Potato Math Account</code>.</p>
-      <p>We verify ownership from your registered address and complete deletion within <strong>7 days</strong>.</p>
+      <p>We verify ownership before deleting the account. If you lost access to your registered address, contact us to discuss verification. Never send a password or verification code.</p>
       <a class="btn" href="mailto:support@potatomath.net?subject=Delete%20Potato%20Math%20Account&body=Please%20permanently%20delete%20my%20Potato%20Math%20cloud%20account%20and%20associated%20cloud%20data%20for%20this%20email%20address.">Email Deletion Request</a>
+    </section>
+
+    <section>
+      <h2>If deletion fails or appears delayed</h2>
+      <p>If you see an error, cannot confirm a request or still see account data after seven days, email <a href="mailto:support@potatomath.net">support@potatomath.net</a> with the date of your request. We can check the status and follow up. You can contact us sooner. Applicable legal deadlines still apply.</p>
     </section>
 
     <section>
@@ -127,6 +132,7 @@
       <ul>
         <li>We remove your login, profile, cloud progress and backups, wallet history, device lock, leaderboard entries, League membership, Rivals relationships and matches, safety settings and reports under your account, and invitation registration.</li>
         <li>We remove account and order IDs from retained transaction records. We keep limited records including token hashes and settlement markers without a fixed expiry to prevent duplicate credits and check refunds. Google Play manages your order history separately.</li>
+        <li>We may keep specific records to meet a binding tax, security or preservation obligation or resolve a dispute. Retention depends on the applicable legal period or the duration of the claim. See our <a href="/privacy-policy">Privacy Policy</a> for details.</li>
         <li>Previously submitted reports and service logs expire separately. Firebase starts removing crash traces and associated identifiers after 90 days. Workers Logs retention is at most seven days. Firebase authentication data may take up to 180 days to leave live and backup systems. Installation IDs are managed separately from your account.</li>
         <li>To stop future crash reports, turn off Share crash reports and reopen the app. This cannot recall queued uploads. To remove local data, clear storage or uninstall. Uninstalling alone does not delete a cloud account.</li>
       </ul>

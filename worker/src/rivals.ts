@@ -498,11 +498,24 @@ export async function pruneRivals(db:FirestoreRestClient) {
     await expired("devices","updated",now-30*day);
     await expired("invites","expires",now-120000);
     await expired("matches","end",now-30*day);
-    for (const doc of await tx.query("rivals_history",[],8)) {
-      const games=doc.data()?.games as Match[];
-      const keep=games.filter(g=>g.end>now-30*day);
-      if (!keep.length) tx.delete(doc.path);
-      else if (keep.length!==games.length) tx.set(doc.path,{games:keep});
-    }
   });
+  // Fresh histories must not shield later pairs. Keep the cursor in memory
+  // only and commit each page with its own transactional read.
+  let after: string | undefined;
+  for (let page=0;page<8;page++) {
+    const cursor: string | undefined = after;
+    after = await db.runTransaction(async tx => {
+      const rows = await tx.query("rivals_history",[],8,[],cursor);
+      for (const doc of rows) {
+        const games=doc.data()?.games as Match[];
+        const keep=games.filter(g=>g.end>Date.now()-30*day);
+        if (!keep.length) tx.delete(doc.path);
+        else if (keep.length!==games.length) tx.set(doc.path,{games:keep});
+      }
+      return rows.length===8 ? rows[7].id : undefined;
+    });
+    if (!after) return;
+  }
+  // Five invite slots allow ten pairs. Surface unexpected volume for review.
+  throw new Error("Rivals history sweep reached the page limit");
 }

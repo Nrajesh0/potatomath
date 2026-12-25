@@ -25,6 +25,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -53,14 +55,14 @@ private val privacyPolicySections = listOf(
     LegalSection(
         number = "01",
         mascotId = "mascot_pip",
-        title = "What you can use offline",
-        body = "By Rj provides Potato Math for Android (com.byrj.potato and com.byrj.potato.dev). You can practise maths, play offline games and track progress without an account. Cloud backup, ranked play, private duels, purchases and crash reporting are optional.\n\nWhen connected, even without signing in, the app can check feature availability and update settings through Firebase Remote Config. Firebase Installations uses an installation ID. Google and Cloudflare may process IP addresses, device and app information to deliver and secure their services. These checks do not need your practice answers."
+        title = "Your choices",
+        body = "By Rj, based in India, provides Potato Math for Android (com.byrj.potato and com.byrj.potato.dev). You can practise maths, play offline games and track progress without signing in. Cloud backup, competitive play, purchases and crash reporting are optional. Availability varies by version, region and invitation.\n\nEven as a guest, an online device can check features through Firebase Remote Config and fetch this notice when you open it. Firebase Installations uses an installation ID. Google and Cloudflare may process IP addresses, device and app information to deliver and secure these requests. Policy checks do not send your practice history or account details."
     ),
     LegalSection(
         number = "02",
         mascotId = "mascot_kibo",
         title = "Progress on this device",
-        body = "Potato Math stores your nickname, preferences, scores, accuracy, speed, saved mistakes, fact mastery, training sessions, missions, quests, streaks, balances and unlocks in app storage. Clear app storage in Android Settings or uninstall to remove local progress. This does not delete your cloud account. Other people using the same installation may see local progress and settings."
+        body = "Potato Math stores your nickname, preferences, scores, accuracy, speed, saved mistakes, fact mastery, training sessions, missions, quests, streaks, balances, companion bonds and unlocks in app storage. Clear app storage in Android Settings or uninstall to remove local progress. This does not delete your cloud account. Other people using the same installation may see local progress and settings."
     ),
     LegalSection(
         number = "03",
@@ -71,14 +73,14 @@ private val privacyPolicySections = listOf(
     LegalSection(
         number = "04",
         mascotId = "mascot_mochi",
-        title = "League and private Rivals",
-        body = "Ranked sprints use question IDs, answers and response times. The weekly leaderboard shows an alias, division, XP and pace. If you join Potato League, group members can see your league nickname, companion, score, pace and champion status. Verified practice can count toward weekly XP. Test groups may include simulated competitors. Leaving removes your current entry. We keep tier, streak and up to 12 recent results until account deletion. Weekly leaderboard archives are pruned after 30 days.\n\nIn invitation-only Rivals, we use account links, friend codes, requests, nicknames, block and mute settings, activity, game settings, answers, timing and scores to run matches. Accepted friends can see your profile first name, friend code, companion, approximate online status, scores and answer counts. Individual answers are private. You can review up to 12 recent duels within 30 days. Removing or blocking a friend clears shared match history. Expired records are removed periodically. Report and block sends the current visible name or a request marker, mode and time to our moderation team under the reported account. We keep one unresolved item per mode for review. Moderators can hide names across both modes. League blocks use random references and hide names both ways. We clear reports on review or account deletion. Block settings last until you unblock or delete your account."
+        title = "Weekly dashboards, League and Private Rivals",
+        body = "Your personal practice statistics are separate from shared rankings. Ranked sprints use question IDs, answers and response times. The weekly leaderboard shows an alias, division, XP and pace. If you join Potato League, group members can see your league nickname, companion, score, pace and champion status. Verified practice can count toward weekly XP. Test groups may include simulated competitors. Leaving removes your current entry. We keep tier, streak and up to 12 recent results until account deletion. Weekly leaderboard archives are pruned after 30 days.\n\nIn Private Rivals, we use account links, friend codes, requests, nicknames, block and mute settings, activity, game settings, answers, timing and scores to run matches. Accepted friends can see your profile first name, friend code, companion, approximate online status, scores and answer counts. Individual answers are private. You can review up to 12 recent duels within 30 days. Removing or blocking a friend clears shared match history. Expired records are removed periodically.\n\nOnly add people you know. Choosing Report and block sends the current visible name or a request marker, mode and time to our moderation team under the reported account. We keep one unresolved item per mode for review. Moderators can hide names across both modes. League blocks use random references and hide names both ways. We clear reports on review or account deletion. Block settings last until you unblock or delete your account."
     ),
     LegalSection(
         number = "05",
         mascotId = "mascot_bloop",
-        title = "Purchases and refunds",
-        body = "Coin and gem packs require sign-in. Google Play processes payments. We do not receive card or bank details. We send Play a hashed account identifier for new orders. Older orders may use a Firebase ID. Our server verifies product, quantity, purchase token, order ID, account and payment status with Play to deliver purchases, prevent fraud and apply refunds.\n\nWe keep raw tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We retain those limited records and settlement markers for duplicate prevention and refund checks without a fixed expiry."
+        title = "Store, purchases and refunds",
+        body = "The Store uses balances and owned items to show what you can unlock. Signed-in purchases and redemptions can update your cloud wallet and inventory. Paid coin and gem packs require sign-in. Google Play processes payments. We do not receive card or bank details. We send Play a hashed account identifier for new orders. Older orders may use a Firebase ID. Our server verifies product, quantity, purchase token, order ID, account and payment status with Play to deliver purchases, prevent fraud and apply refunds.\n\nWe keep raw purchase tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We retain those limited records and settlement markers for duplicate prevention and refund checks without a fixed expiry."
     ),
     LegalSection(
         number = "06",
@@ -95,20 +97,26 @@ private val privacyPolicySections = listOf(
     LegalSection(
         number = "08",
         mascotId = "mascot_astro",
-        title = "Security and account deletion",
-        body = "We use encrypted network connections and access controls. We do not sell personal information or use third-party advertising networks. Google Firebase, Google Play and Cloudflare process data for the services described above.\n\nUse Delete cloud account in the app, or email support@potatomath.net from your registered address. See https://potatomath.net/delete-account for instructions. We verify ownership and complete email deletion requests within seven days. Once accepted, in-app deletion locks the account. Background cleanup removes the login, cloud profile, backups, device lock, leaderboard entries, league membership, Rivals data, invitation registration and linked wallet records. Cleanup can take multiple attempts and includes a safety period of up to 65 minutes for existing sign-in tokens.\n\nAccount deletion does not erase copies you shared, Google Play order history, the limited records in section 5 or previously submitted diagnostics and operational logs in section 7. Provider backups and installation identifiers have separate lifecycles. Firebase may take up to 180 days to remove deleted authentication records from live and backup systems."
+        title = "Deleting your account",
+        body = "Choose Settings → Account → Delete cloud account, or email support@potatomath.net from your registered address, even if you uninstalled the app. We verify ownership before acting. See https://potatomath.net/delete-account for instructions.\n\nOnce the service accepts deletion, it locks your account. Cloudflare Workers remove your sign-in, cloud progress, backups, wallet history, device lock, leaderboard entries, League membership, Rivals relationships and matches, reports under your account and invitation registration. Cleanup includes a 65-minute safety period for sign-in tokens. It can take longer if a service is unavailable or a step needs to be retried.\n\nIf you see an error, cannot confirm your request or still see account data after seven days, email support@potatomath.net with the request date. We can check the status and follow up. Never send a password or verification code. Applicable legal deadlines still apply.\n\nDeletion does not remove local copies you keep, results shared elsewhere, Google Play’s order history or the limited records described in sections 5 and 7. Installation IDs have a separate lifecycle. Firebase may take up to 180 days to remove deleted authentication records from live and backup systems."
     ),
     LegalSection(
         number = "09",
         mascotId = "mascot_bloop",
-        title = "Children and families",
-        body = "Families can use core practice offline without creating an account. Parents and guardians should supervise online features, friend requests and purchases. Use a nickname that does not reveal personal details. Google Play purchase authentication and Family Link can help restrict spending. If a child has shared information without permission, contact support@potatomath.net so we can review the request and arrange deletion."
+        title = "Teenagers and families",
+        body = "Potato Math is intended for teenagers aged 13 and older and adults. Local rules may require a parent or guardian’s permission for some features. If you need permission, ask before signing up, sharing information or buying anything. Use a nickname that does not identify you. Keep contact details out of your profile.\n\nParents can use Google Play purchase controls and Family Link. If you believe a child shared personal information without the required permission, email support@potatomath.net so we can investigate and arrange removal where appropriate."
     ),
     LegalSection(
         number = "10",
         mascotId = "mascot_mochi",
-        title = "Contact and updates",
-        body = "By Rj is responsible for Potato Math and its handling of personal data. Email support@potatomath.net for privacy, deletion or purchase questions. We publish revisions at https://potatomath.net/privacy-policy and update the date above. Provider information is available at https://firebase.google.com/support/privacy, https://policies.google.com/privacy and https://www.cloudflare.com/privacypolicy/."
+        title = "How we use and protect data",
+        body = "By Rj is responsible for the processing described here. We use data to provide the services you request, fulfil orders, meet legal obligations and pursue legitimate interests such as service reliability, fair play, security and fraud prevention where permitted. We rely on consent where required, including for optional crash reporting. You can withdraw it in Settings without affecting earlier lawful processing.\n\nWe use encrypted connections and access controls. We do not sell personal information or use third-party advertising networks. Google Firebase, Google Play and Cloudflare process information for the services described above. Data may be processed in India and other countries where these providers operate. International transfers are subject to applicable safeguards. Contact us for information about safeguards that apply to you.\n\nWe may disclose limited information when legally required. We may retain specific records for a binding tax, security or preservation obligation, or where necessary to resolve a dispute. The applicable legal period or the duration of the claim determines how long this takes. This does not require keeping a complete player profile."
+    ),
+    LegalSection(
+        number = "11",
+        mascotId = "mascot_pip",
+        title = "Your rights and updates",
+        body = "Email support@potatomath.net for help with privacy, deletion, purchases or a complaint. Depending on your location, you may request access, a portable copy, correction or deletion, object to processing, ask us to restrict it or complain to your local data protection authority. We may need to verify your identity. We use your message and related records to handle your request and keep them as needed to resolve it and meet legal obligations.\n\nWe publish dated revisions at https://potatomath.net/privacy-policy. Compatible versions check for updates when you open this policy and keep a copy for offline reading. Older versions may show the policy supplied with the app. A policy update does not grant consent. Where required, we will give additional notice or ask permission before a change takes effect."
     )
 )
 
@@ -123,7 +131,7 @@ private val termsOfServiceSections = listOf(
         number = "02",
         mascotId = "mascot_kibo",
         title = "License & acceptable use",
-        body = "By Rj grants you a personal, non-exclusive, non-transferable, revocable license to use Potato Math for non-commercial mental math practice and gameplay. You agree not to reverse engineer or tamper with the app, Firestore rules, or API endpoints; automate or forge gameplay sessions, currency events, purchase tokens, or leaderboard scores; or use offensive or misleading names on the Weekly Global League."
+        body = "By Rj grants you a personal, non-exclusive, non-transferable, revocable license to use Potato Math for non-commercial mental math practice and gameplay. You agree not to reverse engineer or tamper with the app, Firestore rules, or API endpoints; automate or forge gameplay sessions, currency events, purchase tokens, or leaderboard scores; or use offensive or misleading names. Do not impersonate others, harass or threaten players, use hateful or sexual names, disclose private contact details, abuse invitations or interfere with fair play. We may hide names or restrict access for abuse. Use in-app reporting where available or email support@potatomath.net for help or an appeal."
     ),
     LegalSection(
         number = "03",
@@ -153,7 +161,7 @@ private val termsOfServiceSections = listOf(
         number = "07",
         mascotId = "mascot_kibo",
         title = "Availability & account deletion",
-        body = "You may stop using Potato Math at any time, or permanently delete your cloud account and associated cloud data using Delete cloud account inside the app, at https://potatomath.net/delete-account.html, or by emailing support@potatomath.net. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates."
+        body = "To request deletion, choose Delete cloud account in Settings or email support@potatomath.net. Account access is locked on acceptance. Cleanup can require retries. If you see an error or need help, contact us. See https://potatomath.net/delete-account for instructions and the Privacy Policy for retention exceptions. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates."
     ),
     LegalSection(
         number = "08",
@@ -178,7 +186,23 @@ fun LegalDocumentFullScreenPage(
 ) {
     val palette = LocalNumSparkPalette.current
     val isPrivacy = kind == LegalDocumentKind.PRIVACY_POLICY
-    val sections = if (isPrivacy) privacyPolicySections else termsOfServiceSections
+    val context = LocalContext.current.applicationContext
+    val notice = if (isPrivacy) produceState<Pair<PolicyCopy?, String>>(
+        null to "Included with the app · Checking for updates", context
+    ) {
+        val local = PolicyUpdates.cached(context)
+        if (local != null) value = local to "Saved copy · Checking for updates"
+        val remote = PolicyUpdates.refresh(context)
+        value = when {
+            remote != null -> remote to "Checked online"
+            local != null -> local to "Saved copy · Unable to check for updates"
+            else -> null to "Included with the app · Unable to check for updates"
+        }
+    }.value else null
+    val sections = if (isPrivacy) notice?.first?.entries?.mapIndexed { i, entry ->
+        LegalSection((i + 1).toString().padStart(2, '0'),
+            privacyPolicySections[i % privacyPolicySections.size].mascotId, entry.first, entry.second)
+    } ?: privacyPolicySections else termsOfServiceSections
     val pageTag = if (isPrivacy) "privacy_policy_page" else "terms_of_service_page"
     val backTag = if (isPrivacy) "privacy_back_button" else "terms_back_button"
     val itemPrefix = if (isPrivacy) "privacy_pledge_" else "terms_section_"
@@ -257,7 +281,7 @@ fun LegalDocumentFullScreenPage(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (isPrivacy) "Last updated December 19, 2026" else "Last updated December 13, 2026",
+                            text = if (isPrivacy) "Last updated ${notice?.first?.date ?: "December 25, 2026"}\n${notice?.second}" else "Last updated December 25, 2026",
                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
