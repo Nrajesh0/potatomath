@@ -3519,6 +3519,11 @@ test("Chrome virtual passkey enrollment, login, step-up, replay and lockdown", {
     sessionId=(await call("Target.attachToTarget",{targetId,flatten:true})).sessionId;
     await call("Fetch.enable");
     await call("Page.navigate",{url:"https://ops.example.org/admin"});
+    for(let i=0;i<50;i++){
+      const page=await call("Runtime.evaluate",{expression:"document.title"}).catch(()=>null);
+      if(page?.result.value==="Local fixture")break;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
     await call("WebAuthn.enable");
     await call("WebAuthn.addVirtualAuthenticator",{options:{protocol:"ctap2",transport:"internal",hasResidentKey:true,
       hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
@@ -3555,8 +3560,16 @@ test("Chrome virtual passkey enrollment, login, step-up, replay and lockdown", {
     await assert.rejects(securityModule.sessionInfo(db,env,session));
   }finally{
     clearTimeout(timeout);
-    if(chrome.exitCode===null&&!chrome.signalCode)await new Promise(resolve=>{chrome.once("exit",resolve);chrome.kill()});
-    rmSync(dir,{recursive:true,force:true,maxRetries:3});
+    if(chrome.exitCode===null&&!chrome.signalCode){
+      const closed=new Promise(resolve=>chrome.once("close",resolve));
+      sessionId=undefined;
+      const kill=setTimeout(()=>chrome.kill(),3000);
+      void call("Browser.close").catch(()=>{});
+      await closed;
+      clearTimeout(kill);
+    }
+    const {rm}=await import("node:fs/promises");
+    await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});
   }
 });
 
