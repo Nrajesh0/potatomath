@@ -345,7 +345,7 @@ class StoreAndStreakUiTest {
     }
 
     @Test
-    fun journalOnlyBrowsesOwnedCompanions() {
+    fun studioPreviewsRioAndOpensOwnedProfilesWithoutEquipping() {
         var writes = 0
         val xp = mutableStateOf(0)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -364,14 +364,17 @@ class StoreAndStreakUiTest {
                     }
                 }
             }
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("studio_journal"))
-            compose.onNodeWithTag("studio_journal").performClick()
+            fun openCard(tag: String) {
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+            }
+            openCard("rio_upcoming")
+            compose.onNodeWithTag("rio_close").performClick()
+            openCard("companion_card_mascot_mochi")
             fun tap(tag: String) {
                 compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(tag))
                 compose.onNodeWithTag(tag).performClick()
             }
-            compose.onNodeWithTag("journal_pick_mascot_mochi").performClick()
-            compose.onNodeWithTag("journal_pick_mascot_kibo").assertDoesNotExist()
             compose.onNodeWithTag("journal_pin_label").assertTextEquals(" Cloud puff")
             tap("journal_play")
             compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("journal_chapter_1"))
@@ -380,8 +383,7 @@ class StoreAndStreakUiTest {
             tap("journal_chapter_1")
             tap("journal_pin")
             tap("journal_back")
-            compose.onNodeWithTag("studio_journal").performClick()
-            compose.onNodeWithTag("journal_pick_mascot_mochi").performClick()
+            openCard("companion_card_mascot_mochi")
             compose.onNodeWithTag("journal_pin_label").assertTextEquals(" Rain bell")
             assertEquals(0, writes)
         }

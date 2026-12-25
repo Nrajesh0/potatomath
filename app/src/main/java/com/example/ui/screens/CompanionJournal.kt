@@ -9,8 +9,6 @@ import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -33,28 +31,9 @@ import com.example.ui.components.*
 import com.example.ui.theme.LocalNumSparkPalette
 
 @Composable
-internal fun JournalEntry(count: Int, level: Int, open: () -> Unit) {
-    CleanCard(
-        modifier = Modifier.fillMaxWidth().testTag("studio_journal"),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-        onClick = open
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.AutoMirrored.Rounded.MenuBook, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f)) {
-                Text("Companion journal", style = MaterialTheme.typography.titleMedium)
-                Text("$count " + (if (count == 1) "companion" else "companions") + " · Bond Lv $level",
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, null)
-        }
-    }
-}
-
-@Composable
 internal fun CompanionJournal(
     profile: UserProfileEntity,
-    roster: List<MascotDefinition>,
+    mascot: MascotDefinition,
     account: String,
     modifier: Modifier = Modifier,
     close: () -> Unit
@@ -62,8 +41,6 @@ internal fun CompanionJournal(
     BackHandler(onBack = close)
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("companion_journal", 0) }
-    var selection by rememberSaveable(account) { mutableStateOf(profile.equippedMascotId) }
-    val mascot = roster.firstOrNull { it.id == selection } ?: roster.first()
     val id = mascot.id
     val accent = Color(mascot.accentHex)
     val equipped = profile.equippedMascotId == id
@@ -79,7 +56,6 @@ internal fun CompanionJournal(
     var trick by remember(id) { mutableIntStateOf(0) }
     val palette = LocalNumSparkPalette.current
     val list = rememberLazyListState()
-    val strip = rememberLazyListState(initialFirstVisibleItemIndex = roster.indexOf(mascot))
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     AtmosphericScreenCanvas(scrollState = list, modifier = modifier, auraColor = accent) {
@@ -93,46 +69,34 @@ internal fun CompanionJournal(
                     IconButton(onClick = close, modifier = Modifier.testTag("journal_back")) {
                         Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back to Studio")
                     }
-                    Text("Companion journal", style = type.titleLarge)
-                }
-            }
-            item {
-                LazyRow(state = strip, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.testTag("journal_roster")) {
-                    items(roster, key = { it.id }) { friend ->
-                        FilterChip(
-                            selected = id == friend.id, onClick = { selection = friend.id },
-                            modifier = Modifier.testTag("journal_pick_" + friend.id),
-                            leadingIcon = {
-                                if (id == friend.id) Icon(Icons.Rounded.Check, null, Modifier.size(18.dp))
-                                else MascotAvatar2D(mascotId = friend.id, size = 32.dp, animated = false)
-                            }, label = { Text(friend.name) }
-                        )
-                    }
+                    Text("Companion profile", style = type.titleLarge)
                 }
             }
             item {
                 ObsidianHeroCard(glowColor = accent, contentPadding = PaddingValues(16.dp)) {
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(mascot.name, style = type.headlineSmall, color = palette.heroInk)
-                        Text(mascot.speciesLabel, style = type.bodyMedium, color = palette.heroMutedInk)
-                        Surface(
-                            shape = CircleShape, color = if (framed) accent.copy(alpha = .12f) else Color.Transparent,
-                            border = if (framed) BorderStroke(2.dp, accent.copy(alpha = .8f)) else null,
-                            modifier = Modifier.testTag("journal_play").clickable(role = Role.Button, onClickLabel = "Play") {
-                                trick++
-                                SoundEffectEngine.playMascotJoy(trick, id)
-                            }.semantics { contentDescription = "Play with " + mascot.name }
-                        ) {
-                            key(id) {
-                                MascotAvatar2D(mascotId = id, size = 158.dp, animated = motion,
-                                    hatId = if (equipped) profile.equippedHatId else "hat_none",
-                                    colorId = if (equipped) profile.equippedColorId else "color_default",
-                                    fxId = if (equipped) profile.equippedFxId else "fx_none",
-                                    trickNonce = if (motion) trick else 0)
+                        Box(Modifier.fillMaxWidth().height(210.dp), contentAlignment = Alignment.Center) {
+                            if (framed) OrbitArt(companionClock(list, motion), accent, Modifier.matchParentSize())
+                            Surface(
+                                shape = CircleShape, color = if (framed) accent.copy(alpha = .12f) else Color.Transparent,
+                                border = if (framed) BorderStroke(2.dp, accent.copy(alpha = .8f)) else null,
+                                modifier = Modifier.testTag("journal_play").clickable(role = Role.Button, onClickLabel = "Play") {
+                                    trick++
+                                    SoundEffectEngine.playMascotJoy(trick, id)
+                                }.semantics { contentDescription = "Play with " + mascot.name }
+                            ) {
+                                key(id) {
+                                    MascotAvatar2D(mascotId = id, size = 158.dp, animated = motion,
+                                        hatId = if (equipped) profile.equippedHatId else "hat_none",
+                                        colorId = if (equipped) profile.equippedColorId else "color_default",
+                                        fxId = if (equipped) profile.equippedFxId else "fx_none",
+                                        trickNonce = if (motion) trick else 0)
+                                }
                             }
                         }
+                        Text(mascot.name, style = type.headlineSmall, color = palette.heroInk)
+                        Text(mascot.speciesLabel, style = type.bodyMedium, color = palette.heroMutedInk)
                         Text(if (trick == 0) mascot.personality else CompanionVoice.playfulReply(
                             mascotId = id, userName = profile.displayName, nonce = trick),
                             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -187,7 +151,7 @@ internal fun CompanionJournal(
                     FilterChip(selected = framed, onClick = {
                         framed = !framed
                         prefs.edit().putBoolean("$key:frame", framed).apply()
-                    }, label = { Text(if (framed) "✓ Accent frame" else "Accent frame") })
+                    }, label = { Text(if (framed) "✓ Orbit frame" else "Orbit frame") })
                     FilterChip(selected = motion, onClick = {
                         motion = !motion
                         prefs.edit().putBoolean("$key:motion", motion).apply()
