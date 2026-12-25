@@ -380,7 +380,7 @@ fun VaultProfileScreen(
                     secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
                     contentPadding = PaddingValues(0.dp), animateStoryArt = false
                 ) {
-                    Box(Modifier.fillMaxWidth().testTag("studio_living_landscape")) {
+                    Box(Modifier.fillMaxWidth().background(Color(0xff10152d)).testTag("studio_living_landscape")) {
                         CompanionLandscape(activeMascot.id, companionClock(listState), banner = false)
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),

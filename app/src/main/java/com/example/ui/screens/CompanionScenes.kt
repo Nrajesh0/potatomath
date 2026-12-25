@@ -15,7 +15,6 @@ import androidx.compose.ui.unit.dp
 import com.example.data.model.GameCatalog
 import com.example.ui.components.LocalBatterySaver
 import com.example.ui.components.rememberIsLifecycleStarted
-import kotlinx.coroutines.flow.collectLatest
 import kotlin.math.*
 
 private const val TURN = 6.2831855f
@@ -23,21 +22,15 @@ private const val TURN = 6.2831855f
 // Share one clock between the banner and badge. Drawing reads the phase directly.
 @Composable
 internal fun companionClock(list: LazyListState, enabled: Boolean = true): State<Float> {
-    val phase = remember { Animatable(0f) }
-    val active = rememberIsLifecycleStarted() && !LocalBatterySaver.current && enabled
-    LaunchedEffect(active, list) {
-        if (!active) return@LaunchedEffect
-        val scale = coroutineContext[androidx.compose.ui.MotionDurationScale]
-        snapshotFlow { list.isScrollInProgress || scale?.scaleFactor == 0f }.collectLatest { paused ->
-            if (paused) return@collectLatest
-            while (true) {
-                phase.animateTo(1f, tween(((1-phase.value)*12000).toInt().coerceAtLeast(1), easing = LinearEasing))
-                phase.snapTo(0f)
-                kotlinx.coroutines.yield()
-            }
-        }
-    }
-    return phase.asState()
+    val active = rememberIsLifecycleStarted() && !LocalBatterySaver.current && enabled &&
+        !list.isScrollInProgress
+    if (!active) return remember { mutableFloatStateOf(0f) }
+    val clock = rememberInfiniteTransition(label = "Companion sky")
+    return clock.animateFloat(
+        initialValue = 0f, targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(12000, easing = LinearEasing)),
+        label = "Orbital phase"
+    )
 }
 
 private data class Sky(val top: Color, val glow: Color, val light: Color, val peaks: Boolean)
