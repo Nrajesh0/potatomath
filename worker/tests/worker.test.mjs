@@ -3391,6 +3391,13 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     const mock=dashboard.replace("startLogin()\n</script>",`
       window.onerror=(message,src,line)=>{document.body.dataset.failure=String(message)+" at "+line+" on tab "+tab+" / "+$("#error").textContent};
       if(!$("#workspace").hidden)throw Error("initial access");
+      $("#factor").hidden=false;
+      showFactor(true);
+      if(!$("#secret").getClientRects().length||$("#secret").disabled)throw Error("missing enrollment input");
+      $("#secret").value="test-only";
+      showFactor(false);
+      if($("#secret").getClientRects().length||!$("#secret").disabled||$("#secret").value||
+         $("#key").textContent!=="Verify passkey")throw Error("setup field exposed during verification");
       $("#workspace").hidden=false;$("#login").hidden=true;
       data={current:${JSON.stringify(manager.initial)},labels:{mascot_rio:"Rio"},history:[],offers:[],keys:[],activity:[]};
       render();

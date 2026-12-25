@@ -1,7 +1,7 @@
 export const dashboard = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Potato Math · Operations</title>
 <style nonce="NONCE">
-*{box-sizing:border-box}body{background:#f4f6fa;color:#1a2741;font:16px/1.5 system-ui;margin:0}
+[hidden]{display:none!important}*{box-sizing:border-box}body{background:#f4f6fa;color:#1a2741;font:16px/1.5 system-ui;margin:0}
 header{background:#172441;color:white;padding:20px 5%;display:flex;justify-content:space-between;flex-wrap:wrap}
 main{max-width:1090px;margin:auto;padding:24px}nav,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 button,input,select,textarea{font:inherit;color:inherit;padding:11px 15px;border:1px solid #cad2dd;border-radius:12px;background:white}
@@ -328,6 +328,13 @@ for(const type of ['pointerdown','keydown','scroll'])addEventListener(type,e=>{
  resetIdle();
  if(Date.now()-lastTouch>60000){lastTouch=Date.now();request('security',{op:'touch'}).catch(()=>{})}
 },{passive:true});
+function showFactor(enrollFirst){
+ first=enrollFirst;
+ $('#seed').hidden=!first;
+ $('#secret').disabled=!first;
+ $('#secret').value='';
+ $('#key').textContent=first?'Create administrator passkey':'Verify passkey';
+}
 $('#key').onclick=async()=>{
  $('#key').disabled=true;
  try{
@@ -335,7 +342,7 @@ $('#key').onclick=async()=>{
    const secret=$('#secret').value;$('#secret').value='';
    const result=await request('security',{op:'begin',action:'enroll',secret});
    await enroll(result.options,secret);
-   first=false;$('#seed').hidden=true;$('#key').textContent='Verify passkey';
+   showFactor(false);
    $('#message').textContent='Passkey registered. Verify it to open the dashboard.';
   }else{
    const result=await approve('login');
@@ -346,7 +353,7 @@ $('#key').onclick=async()=>{
 };
 const config=/*FIREBASE*/null;
 async function clearSession(message){
- session='';clearTimeout(idleTimer);$('#secret').value='';$('#factor').hidden=true;$('#google').hidden=false;
+ session='';clearTimeout(idleTimer);showFactor(false);$('#factor').hidden=true;$('#google').hidden=false;
  clearTimeout(timer);data=null;tab=0;modal.close();fields.replaceChildren();form.onsubmit=null;
  grid.replaceChildren();$('nav').replaceChildren();$('#note').textContent='';
  $('#workspace').hidden=true;$('#logout').hidden=true;$('#login').hidden=false;
@@ -374,7 +381,7 @@ async function startLogin(){
     timer=setTimeout(()=>clearSession('Session expired. Sign in again.'),1800000);
     const status=await request('security',{op:'status'});
     first=status.first;$('#google').hidden=true;$('#factor').hidden=false;$('#logout').hidden=false;
-    $('#seed').hidden=!first;$('#key').textContent=first?'Create administrator passkey':'Verify passkey';
+    showFactor(first);
     $('#message').textContent=first?'Enter the one-time setup secret from your password manager.':'Use your device lock or security key.';
    }catch(e){
     const message=e?.adminFailure?e.message:
