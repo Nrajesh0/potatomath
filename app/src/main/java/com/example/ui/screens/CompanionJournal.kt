@@ -112,41 +112,7 @@ internal fun CompanionJournal(
                 }
             }
             item {
-                ObsidianHeroCard(glowColor = accent, contentPadding = PaddingValues(16.dp)) {
-                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(mascot.name, style = type.headlineSmall, color = palette.heroInk)
-                        Text(mascot.speciesLabel, style = type.bodyMedium, color = palette.heroMutedInk)
-                        Surface(
-                            shape = CircleShape, color = if (framed) accent.copy(alpha = .12f) else Color.Transparent,
-                            border = if (framed) BorderStroke(2.dp, accent.copy(alpha = .8f)) else null,
-                            modifier = Modifier.testTag("journal_play").clickable(role = Role.Button, onClickLabel = "Play") {
-                                trick++
-                                SoundEffectEngine.playMascotJoy(trick, id)
-                            }.semantics { contentDescription = "Play with " + mascot.name }
-                        ) {
-                            key(id) {
-                                MascotAvatar2D(mascotId = id, size = 158.dp, animated = motion,
-                                    hatId = if (equipped) profile.equippedHatId else "hat_none",
-                                    colorId = if (equipped) profile.equippedColorId else "color_default",
-                                    fxId = if (equipped) profile.equippedFxId else "fx_none",
-                                    trickNonce = if (motion) trick else 0)
-                            }
-                        }
-                        Text(if (trick == 0) mascot.personality else CompanionVoice.playfulReply(
-                            mascotId = id, userName = profile.displayName, nonce = trick),
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            color = palette.heroInk, style = type.bodyMedium)
-                        Text(mascot.perkLabel, style = type.labelLarge, color = palette.heroAccent)
-                        if (earned != null) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Star, null, Modifier.size(18.dp), tint = palette.heroAccent)
-                                Text(" " + earned.keepsake, color = palette.heroInk, style = type.labelLarge,
-                                    modifier = Modifier.testTag("journal_pin_label"))
-                            }
-                        }
-                    }
-                }
+                DesignHero(mascot, earned?.keepsake.orEmpty())
             }
             item {
                 CleanCard {
