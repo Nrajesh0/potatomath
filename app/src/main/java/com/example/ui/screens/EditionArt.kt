@@ -7,13 +7,19 @@ import com.example.data.model.GameCatalog
 import kotlin.math.*
 
 /** Fixed illustration coordinates. Only the portrait animates, so scenery need not run a frame clock. */
-internal fun DrawScope.drawEdition(id: String, dawn: Boolean, art: BannerLook) {
+internal fun DrawScope.drawEdition(id: String, dawn: Boolean, art: BannerLook, poster: Boolean = false) {
     val w = size.width
     val h = size.height
     drawRect(Brush.linearGradient(listOf(art.base, art.sky), Offset(w*.28f, 0f), Offset(w, h)))
     withTransform({
-        if (art.portraitFirst) { translate(w, 0f); scale(-1f, 1f, Offset.Zero) }
-        scale(w / 360f, h / 180f, Offset.Zero)
+        if (poster) {
+            val zoom = maxOf(w / 188f, h / 180f)
+            translate(w / 2 - 266f * zoom, h / 2 - 90f * zoom)
+            scale(zoom, zoom, Offset.Zero)
+        } else {
+            if (art.portraitFirst) { translate(w, 0f); scale(-1f, 1f, Offset.Zero) }
+            scale(w / 360f, h / 180f, Offset.Zero)
+        }
     }) {
         drawRect(Brush.linearGradient(listOf(art.base, art.sky), Offset(90f, 24f), Offset(340f, 172f)),
             size = Size(360f, 180f))
@@ -30,7 +36,7 @@ internal fun DrawScope.drawEdition(id: String, dawn: Boolean, art: BannerLook) {
             else -> stars(50, Color.White)
         }
         // Keep the type area quiet without a hard boundary through the illustration.
-        drawRect(Brush.horizontalGradient(0f to art.base, .28f to art.base.copy(alpha = .97f),
+        if (!poster) drawRect(Brush.horizontalGradient(0f to art.base, .28f to art.base.copy(alpha = .97f),
             .43f to art.base.copy(alpha = .85f), .61f to Color.Transparent, endX = 360f),
             size = Size(360f, 180f))
         if (id != GameCatalog.VESPA_MASCOT_ID) {

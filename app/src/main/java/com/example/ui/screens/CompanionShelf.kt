@@ -66,6 +66,7 @@ internal fun RioTeaserDialog(close: () -> Unit) {
         Column {
             RioArtwork(Modifier.fillMaxWidth().height(210.dp))
             Text("Coming soon to Studio. Look out for Rio’s skates and Cap’s neon trail.")
+            Text("Once unlocked, Rio stays yours. You can unlock gear after the event ends.")
         }
     }, confirmButton = { TextButton(onClick = close, modifier = Modifier.testTag("rio_close")) { Text("Close") } })
 }
@@ -78,7 +79,7 @@ internal fun LockedCompanionPreview(mascot: MascotDefinition, close: () -> Unit)
             MascotAvatar2D(mascotId = mascot.id, size = 168.dp, animated = true)
             Text(mascot.personality)
             Text(mascot.perkLabel, style = MaterialTheme.typography.titleSmall)
-            Text("Unlock this companion to see their story and keepsakes.")
+            Text("Unlock this companion to choose a profile title.")
         }
     }, confirmButton = { TextButton(onClick = close) { Text("Close") } })
 }

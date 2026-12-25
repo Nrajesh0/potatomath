@@ -719,7 +719,7 @@ fun LimitedFrostPromoDialog(
                                 Spacer(Modifier.height(10.dp))
 
                                 Text(
-                                    text = "Includes Aurora Night UI Theme · Keep Freya forever!",
+                                    text = "Aurora Night UI included. Keep Freya forever and unlock her gear even after the event ends.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color(0xFF7DD3FC).copy(alpha = 0.78f),
                                     textAlign = TextAlign.Center

@@ -336,6 +336,10 @@ fun VaultProfileScreen(
         return
     }
     val upcoming = GameCatalog.RIO_MASCOT_ID !in unlockedRewardIds
+    var launchMascot by remember { mutableStateOf<MascotDefinition?>(null) }
+    launchMascot?.let {
+        LimitedLaunchDialog(it, dawn = !palette.isDark, preview = false, close = { launchMascot = null })
+    }
     if (showRio && upcoming) RioTeaserDialog { showRio = false }
     if (selected != null) LockedCompanionPreview(selected) { profileId = null }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = rawMascotAccent) {
@@ -670,6 +674,9 @@ fun VaultProfileScreen(
                                 onBuyOrEquipMascot(mascot)
                             }
                         )
+                        TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                            Text("View launch banner · Keep forever, unlock gear later")
+                        }
                     }
                 }
 
@@ -697,6 +704,9 @@ fun VaultProfileScreen(
                             onBuyOrEquipMascot(mascot)
                         }
                     )
+                    TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                        Text("View launch banner · Keep forever, unlock gear later")
+                    }
                 }
 
                 if (GameCatalog.isCinderellaEventActive) {
@@ -718,6 +728,9 @@ fun VaultProfileScreen(
                                 onBuyOrEquipMascot(mascot)
                             }
                         )
+                        TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                            Text("View launch banner · Keep forever, unlock gear later")
+                        }
                     }
                 }
 
@@ -740,6 +753,9 @@ fun VaultProfileScreen(
                                 onBuyOrEquipMascot(mascot)
                             }
                         )
+                        TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                            Text("View launch banner · Keep forever, unlock gear later")
+                        }
                     }
                 }
 

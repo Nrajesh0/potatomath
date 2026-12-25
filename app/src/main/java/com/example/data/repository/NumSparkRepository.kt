@@ -336,9 +336,7 @@ class NumSparkRepository(
 
     private fun UserProfileEntity.withAvailableEquipment(owned: Set<String>): UserProfileEntity {
         fun available(id: String) = GameCatalog.isMascotEnabled(id) &&
-            (!id.startsWith("mascot_dev_") || id in owned) &&
-            (id != GameCatalog.RIO_MASCOT_ID || (GameCatalog.UNHIDE_LIMITED_6_MARKER in owned && id in owned)) &&
-            (id != GameCatalog.AKARI_MASCOT_ID || (GameCatalog.UNHIDE_LIMITED_5_MARKER in owned && id in owned))
+            (id == GameCatalog.FROST_QUEEN_MASCOT_ID || id in owned)
         fun rewardId(id: String, category: RewardCategory, fallback: String): String =
             id.takeIf { it == fallback || it in owned && GameCatalog.rewards.any { reward ->
                 reward.id == id && reward.category == category &&
@@ -388,8 +386,8 @@ class NumSparkRepository(
             GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in rawSet
             GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in rawSet
             GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in rawSet
-            GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in rawSet
-            GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in rawSet
+            GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in rawSet || GameCatalog.RIO_MASCOT_ID in rawSet
+            GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in rawSet || GameCatalog.AKARI_MASCOT_ID in rawSet
             rawSet + setOf(
                 "mascot_pip",
                 "title_spark",
@@ -438,8 +436,8 @@ class NumSparkRepository(
         GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in owned
         GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in owned
         GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in owned
-        GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in owned
-        GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in owned
+        GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in owned || GameCatalog.RIO_MASCOT_ID in owned
+        GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in owned || GameCatalog.AKARI_MASCOT_ID in owned
         val saved = dao.getProfileOnce()
         val existing = saved?.withAvailableEquipment(owned + starterRewards)
         if (existing != null && existing != saved) dao.upsertLocalProfileMutation(existing)
@@ -452,109 +450,9 @@ class NumSparkRepository(
                 )
             )
         } else {
-            val removedMascots = buildSet {
-                add("mascot_nyx")
-                add("mascot_shen")
-                add("mascot_kuro")
-                add("mascot_solenne")
-                add("mascot_lyra")
-                add("mascot_seraphina")
-                add("mascot_pebble")
-                if (!GameCatalog.isAureliaEventActive) add(GameCatalog.AURELIA_MASCOT_ID)
-                if (!GameCatalog.isCinderellaEventActive) add(GameCatalog.CINDERELLA_MASCOT_ID)
-                if (!GameCatalog.isWukongEventActive) add(GameCatalog.WUKONG_MASCOT_ID)
-            }
-            val removedHats = buildSet {
-                add("hat_nyx_eclipse")
-                add("hat_shen_celestial")
-                add("hat_kuro_kitsune")
-                add("hat_pebble_chef")
-                if (!GameCatalog.isAureliaEventActive) {
-                    add("hat_sun_diadem")
-                    add("hat_floral_braid_crown")
-                    add("hat_pascal_pal")
-                }
-                if (!GameCatalog.isCinderellaEventActive) {
-                    add("hat_glass_tiara")
-                    add("hat_bibbidi_fascinator")
-                }
-                if (!GameCatalog.isWukongEventActive) {
-                    add("hat_phoenix_crown")
-                    add("hat_sage_headband")
-                }
-            }
-            val removedThemes = buildSet {
-                if (!GameCatalog.isAureliaEventActive) {
-                    add("fx_sky_lanterns")
-                    add("fx_sundrop_bloom")
-                }
-                if (!GameCatalog.isCinderellaEventActive) {
-                    add(GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID)
-                    add(GameCatalog.CINDERELLA_THEME_GLASS_SLIPPER_ID)
-                }
-                if (!GameCatalog.isWukongEventActive) {
-                    add(GameCatalog.WUKONG_THEME_HEAVEN_HAVOC_ID)
-                    add(GameCatalog.WUKONG_THEME_HUAGUOSHAN_ID)
-                }
-            }
-            val removedFx = buildSet {
-                if (!GameCatalog.isAureliaEventActive) {
-                    add("fx_lantern_flotilla")
-                    add("fx_sundrop_petals")
-                }
-                if (!GameCatalog.isCinderellaEventActive) {
-                    add("fx_fairy_godmother")
-                    add("fx_midnight_chime")
-                }
-                if (!GameCatalog.isWukongEventActive) {
-                    add("fx_jindouyun_cloud")
-                    add("fx_ruyi_orbit")
-                }
-            }
-            val removedTitles = buildSet {
-                if (!GameCatalog.isAureliaEventActive) {
-                    add("title_sundrop_luminary")
-                }
-                if (!GameCatalog.isCinderellaEventActive) {
-                    add("title_midnight_royalty")
-                }
-                if (!GameCatalog.isWukongEventActive) {
-                    add("title_great_sage")
-                }
-            }
-            val removedColors = buildSet {
-                if (!GameCatalog.isAureliaEventActive) {
-                    add("color_sundrop_silk")
-                    add("color_twilight_lagoon")
-                    add("color_aurelia_celestial_gold")
-                }
-                if (!GameCatalog.isCinderellaEventActive) {
-                    add("color_midnight_waltz")
-                    add("color_pink_blossom_gown")
-                    add("color_ella_diamond_gala")
-                }
-                if (!GameCatalog.isWukongEventActive) {
-                    add("color_sage_armor")
-                    add("color_jade_pilgrim")
-                    add("color_wukong_celestial_ember")
-                }
-            }
-            val cleanMascot = if (existing.equippedMascotId in removedMascots) "mascot_pip" else existing.equippedMascotId
-            val cleanHat = if (existing.equippedHatId in removedHats) "hat_none" else existing.equippedHatId
-            val cleanColor = if (existing.equippedColorId in removedColors) "color_default" else existing.equippedColorId
-            val cleanTitle = if (existing.equippedTitleId in removedTitles) "title_spark" else existing.equippedTitleId
-            val rawMigratedTheme = if (existing.equippedFxId in GameCatalog.fullAppThemeRewardIds) {
-                existing.equippedFxId
-            } else {
-                existing.equippedThemeId.ifBlank { GameCatalog.DEFAULT_THEME_ID }
-            }
-            val cleanTheme = if (rawMigratedTheme in removedThemes) GameCatalog.DEFAULT_THEME_ID else rawMigratedTheme
-            val cleanFx = when {
-                existing.equippedFxId in GameCatalog.fullAppThemeRewardIds -> "fx_none"
-                existing.equippedFxId in removedThemes -> "fx_none"
-                existing.equippedFxId in removedFx -> "fx_none"
-                else -> existing.equippedFxId
-            }
+            // withAvailableEquipment has already checked the catalog and this save's
+            // actual inventory. Calendar and promotion switches must not reset gear.
+            val cleanTheme = existing.equippedThemeId
             val firstSeenFrost = if (existing.frostEventFirstSeenEpochDay <= 0L) today else existing.frostEventFirstSeenEpochDay
 
             val ownsFreya = GameCatalog.FROST_QUEEN_MASCOT_ID in owned
@@ -569,24 +467,12 @@ class NumSparkRepository(
                 existing.frostThemeTourEligible || ownsFreya
             }
 
-            if (cleanMascot != existing.equippedMascotId ||
-                cleanHat != existing.equippedHatId ||
-                cleanColor != existing.equippedColorId ||
-                cleanTitle != existing.equippedTitleId ||
-                cleanFx != existing.equippedFxId ||
-                cleanTheme != existing.equippedThemeId ||
-                firstSeenFrost != existing.frostEventFirstSeenEpochDay ||
+            if (firstSeenFrost != existing.frostEventFirstSeenEpochDay ||
                 nextUpgradeChecked != existing.frostThemeUpgradeChecked ||
                 nextTourEligible != existing.frostThemeTourEligible
             ) {
                 dao.upsertLocalProfileMutation(
                     existing.copy(
-                        equippedMascotId = cleanMascot,
-                        equippedHatId = cleanHat,
-                        equippedColorId = cleanColor,
-                        equippedTitleId = cleanTitle,
-                        equippedFxId = cleanFx,
-                        equippedThemeId = cleanTheme,
                         frostEventFirstSeenEpochDay = firstSeenFrost,
                         frostThemeUpgradeChecked = nextUpgradeChecked,
                         frostThemeTourEligible = nextTourEligible
@@ -1556,20 +1442,20 @@ class NumSparkRepository(
 
     suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean = walletMutation {
         if (mascot !in GameCatalog.mascots || !GameCatalog.isMascotEnabled(mascot.id)) return@walletMutation false
-        if (mascot.id == GameCatalog.RIO_MASCOT_ID &&
-            (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_6_MARKER) || !dao.isRewardUnlocked(mascot.id))) return@walletMutation false
-        if (mascot.id == GameCatalog.AKARI_MASCOT_ID &&
-            (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_5_MARKER) || !dao.isRewardUnlocked(mascot.id))) return@walletMutation false
-        // Visibility flags are shared by the UI. Only this save can authorize a hidden event.
-        if (mascot.id == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.SHOW_WUKONG_EVENT &&
-            !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)) return@walletMutation false
-        if (mascot.id == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.SHOW_CINDERELLA_EVENT &&
-            !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)) return@walletMutation false
-        if (!GameCatalog.isAureliaEventActive && mascot.id == GameCatalog.AURELIA_MASCOT_ID) return@walletMutation false
-        if (!GameCatalog.isCinderellaEventActive && mascot.id == GameCatalog.CINDERELLA_MASCOT_ID) return@walletMutation false
-        if (!GameCatalog.isWukongEventActive && mascot.id == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(mascot.id) || mascot.id == "mascot_pip"
+        if (!isOwnedInDb) {
+            if (GameCatalog.requiresKit(mascot.id)) return@walletMutation false
+            // A visibility override in another save cannot authorise a purchase.
+            if (mascot.id == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.SHOW_WUKONG_EVENT &&
+                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)) return@walletMutation false
+            if (mascot.id == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.SHOW_CINDERELLA_EVENT &&
+                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)) return@walletMutation false
+            if (mascot.id == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.SHOW_AURELIA_EVENT &&
+                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)) return@walletMutation false
+            if (!GameCatalog.isMascotVisibleInShop(mascot, false, profile.frostEventFirstSeenEpochDay,
+                    currentEpochDay())) return@walletMutation false
+        }
         if ((alreadyUnlocked || mascot.id.startsWith("mascot_dev_")) && !isOwnedInDb) return@walletMutation false
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
         val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
@@ -1593,18 +1479,6 @@ class NumSparkRepository(
         val encodedSavedCoats = encodeSavedCoats(savedCoats)
 
         if (!isOwnedInDb) {
-            if (mascot.isLimitedTime) {
-                val windowOpen = if (mascot.id == GameCatalog.AURELIA_MASCOT_ID) {
-                    GameCatalog.isAureliaBannerOpenNow()
-                } else {
-                    GameCatalog.limitedEventDaysRemaining(
-                        firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-                        todayEpochDay = currentEpochDay(),
-                        durationDays = mascot.limitedDurationDays
-                    ) > 0
-                }
-                if (!windowOpen) return@walletMutation false
-            }
             if (mascot.costCoins > 0 && (profile.pendingSpendConflict || profile.sparkCoins < mascot.costCoins)) return@walletMutation false
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(mascot.id))
             giftThemeIds.forEach { giftId ->
@@ -1663,16 +1537,11 @@ class NumSparkRepository(
 
     suspend fun purchaseOrEquipReward(item: RewardItem, alreadyUnlocked: Boolean): Boolean = walletMutation {
         if (item !in GameCatalog.rewards) return@walletMutation false
-        if (item.exclusiveMascotId == GameCatalog.RIO_MASCOT_ID &&
-            (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_6_MARKER) || !dao.isRewardUnlocked(item.id))) return@walletMutation false
-        if (item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID &&
-            (!dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_5_MARKER) || !dao.isRewardUnlocked(item.id))) return@walletMutation false
-        if (!GameCatalog.isAureliaEventActive && item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID) return@walletMutation false
-        if (!GameCatalog.isCinderellaEventActive && item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID) return@walletMutation false
-        if (!GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID) return@walletMutation false
+        if (item.exclusiveMascotId?.let(GameCatalog::isMascotEnabled) == false) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(item.id) || item.id in starterRewards
-        if ((alreadyUnlocked || GameCatalog.isDeveloperGear(item.id)) && !isOwnedInDb) return@walletMutation false
+        if ((alreadyUnlocked || GameCatalog.isDeveloperGear(item.id) ||
+                item.exclusiveMascotId?.let(GameCatalog::requiresKit) == true) && !isOwnedInDb) return@walletMutation false
         val requiredMascotId = item.exclusiveMascotId
         if (requiredMascotId != null && requiredMascotId != "mascot_pip") {
             val isUnlocked = dao.isRewardUnlocked(requiredMascotId)
