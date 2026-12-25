@@ -1,6 +1,6 @@
 # Potato Math privacy and Play review
 
-19 December 2026 · candidate 1.1.29 (40) · com.byrj.potato
+25 December 2026 · privacy review after 1.1.42 · com.byrj.potato
 
 This is a source review and draft declaration. Check every version still distributed under the Play package, including active testing tracks. The developer APK has its own package. No player records, live deletion, payments or Play Console submissions were used. The owner confirmed ages 13–17 and adults. The actual Data safety answers, country list, signed dependency manifest and store listing remain unverified.
 
@@ -30,7 +30,7 @@ Check IP-derived region use in Firebase, Cloudflare and active Remote Config con
 
 ## P2 · Notice parity
 
-The canonical English sections are in PRIVACY_POLICY.md, mirrored in LegalDocuments.kt and docs/privacy-policy.html. Public site source lives separately. Publish the matched privacy and deletion pages before releasing the AAB. Check both canonical URLs and legacy .html redirects in an anonymous browser, including mobile layout, correct developer name, accessible email and working deletion instructions. Confirm the mailbox can receive requests and the seven-day service commitment is staffed.
+The canonical English sections are in PRIVACY_POLICY.md, mirrored in LegalDocuments.kt and docs/privacy-policy.html. Public site source lives separately. Publish the matched privacy and deletion pages before releasing the AAB. Check both canonical URLs and legacy .html redirects in an anonymous browser, including mobile layout, correct developer name, accessible email and working deletion instructions. Confirm the mailbox can receive requests and staff can verify and follow up on delayed deletion. Seven days is a follow-up prompt, never a completion guarantee.
 
 ## P3 · Deletion, retention and consent
 

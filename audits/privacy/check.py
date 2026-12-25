@@ -10,7 +10,7 @@ kt = Path("app/src/main/java/com/example/ui/components/LegalDocuments.kt").read_
 web = Path("docs/privacy-policy.html").read_text()
 deletion = Path("docs/delete-account.html").read_text()
 date = re.search(r"Last updated [^*\n]+", md)[0]
-if date not in web or f'if (isPrivacy) "{date}"' not in kt:
+if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2026122501L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
     raise SystemExit("Privacy dates differ")
 expected = re.findall(r"^## (\d+)\. (.+?)\n\n([\s\S]+?)(?=\n\n## |\Z)", md.strip(), re.M)
 android = [(num, json.loads(title), json.loads(body)) for num, title, body in
@@ -20,10 +20,10 @@ def clean(value):
     return html.unescape(re.sub("<[^>]+>", "", value))
 pages = [(num, clean(title), "\n\n".join(map(clean, re.findall(r"<p>(.*?)</p>", body))))
          for num, title, body in re.findall(r"<h2><span>(\d+)</span> (.*?)</h2>(.*?)</section>", web, re.S)]
-if len(expected) != 10 or android != expected or pages != expected:
+if len(expected) != 11 or android != expected or pages != expected:
     raise SystemExit(f"Privacy text mismatch. Sections md={len(expected)} Android={len(android)} web={len(pages)}")
 for phrase in ("Rivals", "90 days", "180 days", "seven days", "support@potatomath.net",
-               "without a fixed expiry", "Delete cloud account"):
+               "cannot confirm", "without a fixed expiry", "Delete cloud account"):
     if phrase not in md or phrase not in clean(deletion):
         raise SystemExit("Check deletion disclosure for " + phrase)
 print("Privacy and retention disclosures agree")
