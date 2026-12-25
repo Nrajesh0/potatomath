@@ -12,8 +12,12 @@ internal data class Campaign(val mode: String, val price: Int, val start: Long, 
 internal data class CompanionFeed(
     val rows: Map<String, Campaign>,
     val update: UpdatePrompt? = null,
-    val fetched: Long = 0
+    val fetched: Long = 0,
+    val released: Set<String> = emptySet()
 ) {
+    fun allowsOwned(id: String, developer: Boolean): Boolean =
+        developer || id == "mascot_frost_queen" || id in released || mode(id) == "live"
+
     fun mode(id: String, now: Long = System.currentTimeMillis()): String {
         val row = rows[id] ?: return "hidden"
         if (row.mode == "live" && (now !in row.start until row.end || now - fetched !in 0L..180000L)) return "hidden"
@@ -44,10 +48,21 @@ internal data class CompanionFeed(
                 UpdatePrompt(it.getLong("targetCode"), it.getString("title").take(60),
                     it.getString("message").take(240), it.getLong("reminderHours"))
             }
-            return CompanionFeed(rows, update, now)
+            val released = buildSet<String> {
+                val ids = raw.optJSONArray("released")
+                if (ids != null) for (i in 0 until ids.length()) add(ids.getString(i))
+                rows.filterValues { it.mode == "live" }.keys.forEach { add(it) }
+            }
+            return CompanionFeed(rows, update, now, released)
         }
 
-        suspend fun refresh() {
+        fun restore(cache: android.content.SharedPreferences) {
+            val existing = current.value
+            val known = cache.getStringSet("released", emptySet()).orEmpty()
+            if (!existing.released.containsAll(known)) current.value = existing.copy(released = existing.released + known)
+        }
+
+        suspend fun refresh(cache: android.content.SharedPreferences) {
             val feed = withContext(Dispatchers.IO) {
                 val c = URL("https://potatomath-api.byrj-dev.workers.dev/companions").openConnection() as HttpURLConnection
                 try {
@@ -59,7 +74,11 @@ internal data class CompanionFeed(
                     parse(JSONObject(json), System.currentTimeMillis())
                 } catch (_: Exception) { null } finally { c.disconnect() }
             }
-            if (feed != null) current.value = feed
+            if (feed != null) {
+                val known = feed.released + current.value.released
+                if (known != current.value.released) cache.edit().putStringSet("released", known).apply()
+                current.value = feed.copy(released = known)
+            }
             else current.value = current.value.copy(rows = current.value.rows.filterValues { it.mode != "live" }, update = null)
         }
     }

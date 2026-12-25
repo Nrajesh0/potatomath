@@ -238,10 +238,35 @@ internal fun NumSparkApp(
     val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repository))
     val loadedProfile by appViewModel.loadedProfile.collectAsStateWithLifecycle()
     // Keep the branded window visible until the account's saved theme is known.
-    val profile = loadedProfile ?: return
+    val savedProfile = loadedProfile ?: return
+    val campaigns = CompanionFeed.current.value
+    val appContext = LocalContext.current.applicationContext
+    val releaseCache = remember(appContext) { appContext.getSharedPreferences("public_launches", 0) }
+    val developerBuild = com.example.BuildConfig.DEVELOPER_FEATURES
+    // Only project the visible inventory. Never strip synced ownership or rewrite the saved equipment.
+    val hiddenInventoryIds = remember(campaigns.released) {
+        val known = campaigns
+        (GameCatalog.mascots.map { it.id } + GameCatalog.rewards.map { it.id })
+            .filterNot { GameCatalog.isPublicInventory(it, known, developerBuild) }.toSet()
+    }
+    fun displayed(id: String, fallback: String) =
+        if (!developerBuild && (id in hiddenInventoryIds || id.startsWith("mascot_dev_") || GameCatalog.isDeveloperGear(id))) fallback else id
+    val profile = remember(savedProfile, hiddenInventoryIds) {
+        savedProfile.copy(
+            equippedMascotId = displayed(savedProfile.equippedMascotId, "mascot_pip"),
+            equippedHatId = displayed(savedProfile.equippedHatId, "hat_none"),
+            equippedFxId = displayed(savedProfile.equippedFxId, "fx_none"),
+            equippedColorId = displayed(savedProfile.equippedColorId, "color_default"),
+            equippedTitleId = displayed(savedProfile.equippedTitleId, "title_spark"),
+            equippedThemeId = displayed(savedProfile.equippedThemeId, GameCatalog.DEFAULT_THEME_ID)
+        )
+    }
     val modeRecords by appViewModel.modeRecords.collectAsStateWithLifecycle()
     val questProgress by appViewModel.questProgress.collectAsStateWithLifecycle()
-    val unlockedRewards by appViewModel.unlockedRewardIds.collectAsStateWithLifecycle()
+    val syncedRewards by appViewModel.unlockedRewardIds.collectAsStateWithLifecycle()
+    val unlockedRewards = remember(syncedRewards, hiddenInventoryIds) {
+        if (developerBuild) syncedRewards else syncedRewards.filterTo(mutableSetOf()) { displayed(it, "") != "" }
+    }
     // Never upload preview XP or feed it into gameplay calculations.
     val companionProfile = if (com.example.BuildConfig.DEVELOPER_FEATURES &&
         com.example.cloud.FULL_PREVIEW in unlockedRewards) {
@@ -407,12 +432,12 @@ internal fun NumSparkApp(
         rivalsNetwork = internetAvailable
     }
     val rivalsOnline = accountReady && (internetAvailable || rivalsNetwork)
-    val campaigns = CompanionFeed.current.value
     LaunchedEffect(lifecycleOwner, internetAvailable) {
+        if (!developerBuild) CompanionFeed.restore(releaseCache)
         if (!com.example.BuildConfig.DEVELOPER_FEATURES && internetAvailable) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 while (true) {
-                    CompanionFeed.refresh()
+                    CompanionFeed.refresh(releaseCache)
                     delay(90_000L)
                 }
             }

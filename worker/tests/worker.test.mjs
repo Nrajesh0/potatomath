@@ -3362,6 +3362,8 @@ test("Rio scheduled price, ownership after close and concurrent review",async()=
   await spend("mascot_rio",5200);
   assert.equal(db.docs.get("users/alice").sparkCoins,4900);
   assert.equal(await manager.save(db,{version:1,rows:manager.initial.rows}),true);
+  const savedPlan=manager.plan(db.docs.get(manager.path));
+  assert.deepEqual(manager.released(savedPlan,Date.now()),["mascot_frost_queen","mascot_rio"]);
   await spend("hat_rio_bolt",1400);
   assert.equal(db.docs.get("users/alice").sparkCoins,3500);
   assert.ok(db.docs.get("users/alice").unlockedRewardIds.includes("hat_rio_bolt"));
@@ -3624,4 +3626,12 @@ test("Firebase lookup uses a Workers-compatible mode and never follows redirects
   assert.equal(ok,false);
   assert.deepEqual(calls,[["https://identitytoolkit.googleapis.com/v1/projects/example/accounts:lookup","manual"]]);
   assert.deepEqual(failures,[["firebase_lookup",307]]);
+});
+
+test("future and retrospectively expired campaigns do not unlock previews",()=>{
+  const plan={...manager.initial,at:200,rows:manager.initial.rows.map(r=>
+    r.id==="mascot_rio"?{...r,mode:"scheduled",start:300,end:400}:
+    r.id==="mascot_aurelia"?{...r,mode:"scheduled",start:100,end:150}:r)};
+  assert.deepEqual(manager.released(plan,299),["mascot_frost_queen"]);
+  assert.deepEqual(manager.released(plan,401),["mascot_frost_queen","mascot_rio"]);
 });

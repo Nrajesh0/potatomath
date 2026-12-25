@@ -10,7 +10,7 @@ export const path = "live_config/companions";
 export const ids = ["mascot_frost_queen","mascot_rio","mascot_cinderella","mascot_aurelia","mascot_wukong","mascot_akari","mascot_rei","mascot_vespa"];
 type Row = {id:string; price:number; mode:string; start:number; end:number};
 type Prompt={targetCode:number;title:string;message:string;reminderHours:number};
-type Plan = {update?:Prompt;version:number; rows:Row[]; at:number};
+type Plan = {released?:string[];update?:Prompt;version:number; rows:Row[]; at:number};
 export const initial:Plan = {version:0, at:0, rows:ids.map((id,i)=>({id,price:MASCOT_COSTS[id],mode:i===0?"legacy":i===1?"soon":"hidden",start:0,end:0}))};
 export function validate(rows:Row[]):Row[] {
   if (!Array.isArray(rows)||rows.length!==ids.length) throw Error("Invalid roster");
@@ -26,9 +26,14 @@ export function validate(rows:Row[]):Row[] {
 export function status(r:Row,now:number){
   return r.mode!=="scheduled"?r.mode:now<r.start?"soon":now<r.end?"live":"hidden";
 }
+// A scheduled launch counts only if it actually opened while this plan was active.
+export function released(plan:Plan,now:number){
+  return ids.filter(id=>plan.released?.includes(id)||plan.rows.some(r=>r.id===id &&
+    (r.mode==="legacy" || (r.mode==="scheduled" && r.start<=now && plan.at<r.end))));
+}
 export function plan(data:any):Plan {
   if (!data) return initial;
-  return {...(data.update?{update:data.update}:{}),version:data.version,at:data.at,rows:validate(data.rows)};
+  return {...(data.update?{update:data.update}:{}),released:ids.filter(id=>Array.isArray(data.released)&&data.released.includes(id)),version:data.version,at:data.at,rows:validate(data.rows)};
 }
 
 function adminHost(req:Request,env:Partial<Env>) {
@@ -59,7 +64,8 @@ export async function save(db:FirestoreRestClient,body:any,existing?:FirestoreTx
   const apply=async(tx:FirestoreTx)=>{
     const current=plan((await tx.get(path)).data());
     if(current.version!==body.version)return false;
-    const next={...(update?{update:{title:update.title,message:update.message,targetCode:update.targetCode,reminderHours:update.reminderHours}}:{}),version:current.version+1,at:Date.now(),rows};
+    const at=Date.now();
+    const next={at,released:released(current,at),...(update?{update:{title:update.title,message:update.message,targetCode:update.targetCode,reminderHours:update.reminderHours}}:{}),version:current.version+1,rows};
     tx.create(path+"/history/"+current.version,{...current});
     tx.set(path,next);
     return true;
@@ -87,7 +93,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       if(hit)return hit;
       const current=plan((await client().getDoc(path)).data());
       const now=Date.now();
-      const res=Response.json({now,update:current.update,version:current.version,rows:current.rows.map(r=>({...r,mode:status(r,now)})).filter(r=>r.mode!=="hidden")},
+      const res=Response.json({now,released:released(current,now),update:current.update,version:current.version,rows:current.rows.map(r=>({...r,mode:status(r,now)})).filter(r=>r.mode!=="hidden")},
         {headers:{"Cache-Control":"public, max-age=30"}});
       await caches.default.put(cacheKey,res.clone());
       return res;

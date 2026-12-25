@@ -20,4 +20,24 @@ class CompanionFeedTest {
         raw.getJSONArray("rows").getJSONObject(0).put("price", 0)
         assertTrue(runCatching { CompanionFeed.parse(raw, 100) }.isFailure)
     }
+
+    @Test fun ownershipCannotPreviewACompanionBeforeItsPublicLaunch() {
+        val hidden = CompanionFeed(emptyMap())
+        val upcoming = CompanionFeed.parse(JSONObject("""{"rows":[{"id":"mascot_rio","mode":"soon","price":5500,"start":0,"end":0}]}"""),100)
+        for (id in listOf("mascot_cinderella", "mascot_aurelia", "mascot_rio", "mascot_akari", "mascot_rei", "mascot_vespa", "mascot_wukong")) {
+            assertFalse(hidden.allowsOwned(id, false))
+            assertTrue(hidden.allowsOwned(id, true))
+        }
+        assertFalse(upcoming.allowsOwned("mascot_rio", false))
+        assertTrue(hidden.allowsOwned("mascot_frost_queen", false))
+        val expired = CompanionFeed.parse(JSONObject("""{"rows":[],"released":["mascot_cinderella"]}"""),100)
+        assertEquals("hidden", expired.mode("mascot_cinderella"))
+        assertTrue(expired.allowsOwned("mascot_cinderella", false))
+        val catalog = com.example.data.model.GameCatalog
+        for (id in listOf("mascot_cinderella", "theme_midnight_ball", "title_midnight_royalty")) {
+            assertFalse(catalog.isPublicInventory(id, hidden, false))
+            assertTrue(catalog.isPublicInventory(id, expired, false))
+            assertTrue(catalog.isPublicInventory(id, hidden, true))
+        }
+    }
 }
