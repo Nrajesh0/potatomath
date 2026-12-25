@@ -345,6 +345,38 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun limitedShelfLetsPlayersBrowseWithoutOpeningStudio() {
+        var opened = 0
+        val roster = com.example.data.model.GameCatalog.mascots.filter { it.isLimitedTime }.take(2)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme { com.example.ui.screens.LimitedShelf(roster, dark = true) { opened++ } }
+                }
+            }
+            compose.onNodeWithTag("limited_next").performClick()
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(0, opened) }
+            compose.onNodeWithTag("limited_banner_" + roster[1].id).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(1, opened) }
+        }
+    }
+
+    @Test
+    fun eachLimitedCompanionHasTwoDistinctEditions() {
+        val roster = com.example.data.model.GameCatalog.mascots.filter { it.isLimitedTime }
+        val editions = roster.flatMap { mascot ->
+            listOf(true, false).map { dawn ->
+                val look = com.example.ui.screens.bannerLook(mascot.id, dawn)
+                org.junit.Assert.assertTrue(look.name.contains(mascot.name))
+                org.junit.Assert.assertTrue(look.edition != "Limited edition")
+                look.edition
+            }
+        }
+        assertEquals(editions.size, editions.distinct().size)
+    }
+
+    @Test
     fun developerBannerGalleryCyclesWithoutRedemption() {
         if (!com.example.BuildConfig.DEVELOPER_FEATURES) return
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -354,6 +386,8 @@ class StoreAndStreakUiTest {
                 }
             }
             compose.onNodeWithTag("rio_upcoming").assertExists()
+            compose.onNodeWithTag("limited_banner_mascot_rio").performClick()
+            compose.onNodeWithText("Sunrise Boardwalk").assertExists()
             compose.onNodeWithTag("banner_next").performClick()
             compose.onNodeWithTag("rio_upcoming").assertDoesNotExist()
         }
@@ -383,6 +417,20 @@ class StoreAndStreakUiTest {
                 compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
                 compose.onNodeWithTag(tag).performClick()
             }
+            compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
+            compose.onNodeWithTag("studio_bond_rewards").performClick()
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("Locked · Lv 3")
+            compose.onNodeWithTag("bond_reward_10").assertTextEquals("Locked · Lv 10")
+            compose.onNodeWithTag("close_rewards").performClick()
+            compose.runOnIdle { xp.value = 160 }
+            compose.onNodeWithTag("studio_bond_rewards").performClick()
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("✓ Unlocked")
+            compose.onNodeWithTag("close_rewards").performClick()
+            compose.runOnIdle { xp.value = 719 }
+            compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
+            compose.runOnIdle { xp.value = 720 }
+            compose.onNodeWithTag("studio_living_landscape").assertExists()
+            compose.runOnIdle { xp.value = 0 }
             openCard("rio_upcoming")
             compose.onNodeWithTag("rio_close").performClick()
             openCard("companion_card_mascot_mochi")

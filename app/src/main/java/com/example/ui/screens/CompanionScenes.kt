@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.*
@@ -47,9 +49,9 @@ private fun skyFor(id: String): Sky = when (id) {
 }
 
 @Composable
-internal fun CompanionLandscape(id: String, phase: State<Float>, banner: Boolean) {
+internal fun CompanionLandscape(id: String, phase: State<Float>, banner: Boolean, blend: Boolean = false) {
     val sky = remember(id) { skyFor(id) }
-    Box(Modifier.fillMaxWidth().height(if (banner) 88.dp else 308.dp).clipToBounds()) {
+    Box(Modifier.fillMaxWidth().height(if (blend) 148.dp else if (banner) 88.dp else 308.dp).clipToBounds()) {
         // Keep the skyline geometry out of the animation loop.
         Spacer(Modifier.matchParentSize().drawWithCache {
             val w = size.width
@@ -124,10 +126,36 @@ internal fun CompanionLandscape(id: String, phase: State<Float>, banner: Boolean
             val pos = Offset(w*(.90f-.82f*f),h*(.02f+.34f*f))
             drawLine(Color.White.copy(alpha=.8f*sin(f*3.14159f)),pos,pos+Offset(.068f*w,-.03f*h),1.dp.toPx())
         }
+        if (blend) Spacer(Modifier.matchParentSize().background(
+            Brush.verticalGradient(0f to Color.Transparent, .34f to Color.Transparent, .72f to sky.top.copy(alpha = .92f), 1f to sky.top)
+        ))
     }
 }
 
-internal fun DrawScope.badgeSpark(t: Float) {
+@Composable
+internal fun HomeLandscape(id: String, phase: State<Float>, modifier: Modifier) {
+    val sky = skyFor(id)
+    Box(modifier.testTag("home_companion_banner").background(
+        Brush.verticalGradient(0f to sky.top, .45f to sky.top, 1f to lerp(sky.top, sky.glow, .22f))
+    )) {
+        CompanionLandscape(id, phase, banner = true, blend = true)
+    }
+}
+
+internal fun Modifier.signatureRing(id: String, accent: Color, phase: State<Float>): Modifier =
+    drawWithCache {
+        val sky = skyFor(id)
+        val brush = Brush.sweepGradient(listOf(accent, sky.light, Color.White, sky.glow, accent))
+        val width = 3.dp.toPx()
+        val radius = size.minDimension / 2 - width / 2
+        onDrawWithContent {
+            drawContent()
+            drawCircle(brush, radius, style = Stroke(width))
+            badgeSpark(phase.value)
+        }
+    }
+
+private fun DrawScope.badgeSpark(t: Float) {
     val p = center + Offset(cos(t*TURN),sin(t*TURN))*(size.minDimension/2-2.dp.toPx())
     drawCircle(Color.White,2.2.dp.toPx(),p)
     drawLine(Color.White,p-Offset(0f,6.dp.toPx()),p+Offset(0f,6.dp.toPx()),1.dp.toPx())

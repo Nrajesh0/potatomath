@@ -33,6 +33,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import com.example.ui.theme.readableInk
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -278,19 +281,23 @@ fun StatsRecentSessionsBlock(
         ) {
             items(StatsRunFilter.entries) { filter ->
                 val selected = selectedFilter == filter
+                val scheme = MaterialTheme.colorScheme
+                val surface = (if (selected) scheme.primary else scheme.surface).copy(alpha = 1f)
                 Surface(
                     onClick = {
                         SoundEffectEngine.playTap()
                         onSelectFilter(filter)
                     },
                     shape = RoundedCornerShape(50),
-                    color = if (selected) palette.dockSurface else MaterialTheme.colorScheme.surface,
+                    color = surface,
+                    border = if (selected) null else BorderStroke(1.dp, scheme.outline.copy(alpha = .35f)),
                     shadowElevation = if (selected || palette.isDark) 0.dp else 1.dp,
                     modifier = Modifier.testTag("runs_filter_${filter.name.lowercase()}")
+                        .semantics { this.selected = selectedFilter == filter }
                 ) {
                     Text(
                         text = filter.label,
-                        color = if (selected) palette.heroInk else MaterialTheme.colorScheme.onSurface,
+                        color = surface.readableInk(if (selected) scheme.onPrimary else scheme.onSurface),
                         style = MaterialTheme.typography.labelMedium.copy(
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
                         ),

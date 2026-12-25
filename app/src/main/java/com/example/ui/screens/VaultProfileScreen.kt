@@ -188,6 +188,10 @@ fun VaultProfileScreen(
     }
 
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
+    var showBondRewards by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp) {
+        showBondRewards = false
+    }
     val rawMascotAccent = Color(activeMascot.accentHex)
     val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     val equippedTitle = preview?.takeIf { it.category == RewardCategory.TITLE }?.name
@@ -378,10 +382,12 @@ fun VaultProfileScreen(
                 ObsidianHeroCard(
                     glowColor = rawMascotAccent,
                     secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
-                    contentPadding = PaddingValues(0.dp), animateStoryArt = false
+                    contentPadding = PaddingValues(0.dp), animateStoryArt = bondLevel < LANDSCAPE_LEVEL
                 ) {
-                    Box(Modifier.fillMaxWidth().background(Color(0xff10152d)).testTag("studio_living_landscape")) {
-                        CompanionLandscape(activeMascot.id, companionClock(listState), banner = false)
+                    val landscape = bondLevel >= LANDSCAPE_LEVEL
+                    Box(if (landscape) Modifier.fillMaxWidth().background(Color(0xff10152d))
+                        .testTag("studio_living_landscape") else Modifier.fillMaxWidth()) {
+                        if (landscape) CompanionLandscape(activeMascot.id, companionClock(listState), banner = false)
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -422,10 +428,12 @@ fun VaultProfileScreen(
                                 Surface(
                                     shape = RoundedCornerShape(50),
                                     color = palette.heroSurfaceElevated,
+                                    onClick = { showBondRewards = true },
+                                    modifier = Modifier.testTag("studio_bond_rewards"),
                                     border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.22f))
                                 ) {
                                     Text(
-                                        text = "BOND LV $bondLevel",
+                                        text = "BOND LV $bondLevel ›",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
                                             fontWeight = FontWeight.Bold,

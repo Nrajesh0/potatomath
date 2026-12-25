@@ -52,6 +52,8 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import com.example.ui.theme.readableInk
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -460,19 +462,24 @@ fun GamesHubScreen(
                     }
 
                     // Target 24 puzzle card
-                    CleanCard(
+                    val scheme = MaterialTheme.colorScheme
+                    val card = lerp(scheme.surface.copy(alpha = 1f), palette.amber.copy(alpha = 1f),
+                        if (palette.isDark) .12f else .09f)
+                    val badge = palette.amber.copy(alpha = 1f)
+                    Surface(
                         onClick = {
                             SoundEffectEngine.playTap()
                             onLaunchTarget24(selectedDifficulty)
                         },
-                        containerColor = palette.amberSoft.copy(alpha = if (palette.isDark) 0.22f else 0.55f),
-                        contentPadding = PaddingValues(18.dp),
+                        color = card,
+                        shape = RoundedCornerShape(26.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, badge.copy(alpha = .44f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("game_card_target_24")
                     ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
@@ -485,13 +492,13 @@ fun GamesHubScreen(
                                     modifier = Modifier
                                         .size(46.dp)
                                         .clip(RoundedCornerShape(15.dp))
-                                        .background(MaterialTheme.colorScheme.surface),
+                                        .background(badge),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         Icons.Rounded.Extension,
                                         contentDescription = null,
-                                        tint = palette.amberDeep,
+                                        tint = badge.readableInk(palette.onAmber),
                                         modifier = Modifier.size(22.dp)
                                     )
                                 }
@@ -502,13 +509,13 @@ fun GamesHubScreen(
                                             fontFamily = BricolageFontFamily,
                                             fontSize = 17.sp
                                         ),
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = card.readableInk(scheme.onSurface)
                                     )
                                     Text(
-                                        text = "Combine 4 numbers with + − × ÷ to hit the target",
+                                        text = "Use all four numbers to make 24",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
+                                        color = card.readableInk(scheme.onSurfaceVariant),
+                                        maxLines = 3,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -516,7 +523,7 @@ fun GamesHubScreen(
                             Spacer(Modifier.width(8.dp))
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = MaterialTheme.colorScheme.surface
+                                color = badge
                             ) {
                                 Text(
                                     text = "= 24",
@@ -524,7 +531,7 @@ fun GamesHubScreen(
                                         fontFamily = JetBrainsMonoFontFamily,
                                         fontWeight = FontWeight.ExtraBold
                                     ),
-                                    color = palette.amberDeep,
+                                    color = badge.readableInk(palette.onAmber),
                                     modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
                                 )
                             }

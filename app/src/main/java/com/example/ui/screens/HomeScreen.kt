@@ -65,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -93,7 +92,6 @@ import com.example.ui.components.AppTabHeader
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
-import com.example.ui.components.drawLunarSky
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
@@ -164,6 +162,10 @@ fun HomeScreen(
     val (bondLevel, bondProgress) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     val equippedTitle = GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
+    var showBondRewards by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp) {
+        showBondRewards = false
+    }
     val rawMascotAccent = Color(activeMascot.accentHex)
     val dailyGiftReady = profile.lastMascotGiftDay != todayEpochDay
 
@@ -289,286 +291,293 @@ fun HomeScreen(
                 ObsidianHeroCard(
                     glowColor = rawMascotAccent,
                     secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
-                    contentPadding = PaddingValues(0.dp), animateStoryArt = false
+                    contentPadding = PaddingValues(0.dp), animateStoryArt = bondLevel < LANDSCAPE_LEVEL
                 ) {
-                    val bannerClock = companionClock(listState)
-                    Box(Modifier.fillMaxWidth().testTag("home_companion_banner")) {
-                        CompanionLandscape(activeMascot.id, bannerClock, banner = true)
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 37.dp),
-                            verticalAlignment = Alignment.Top
-                        ) {
-                            Box(
-                                modifier = Modifier.size(108.dp)
-                                    .background(Brush.sweepGradient(listOf(rawMascotAccent, Color(0xFFC08BFF), Color.White, rawMascotAccent)), RoundedCornerShape(50))
-                                    .testTag("home_mascot_avatar")
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null
-                                    ) { triggerCompanionReaction() },
-                                contentAlignment = Alignment.Center
+                    val landscape = bondLevel >= LANDSCAPE_LEVEL
+                    val ring = bondLevel >= RING_LEVEL
+                    val bannerClock = companionClock(listState, ring)
+                    Box(Modifier.fillMaxWidth()) {
+                        if (landscape) HomeLandscape(activeMascot.id, bannerClock, Modifier.matchParentSize())
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = if (landscape) 38.dp else 18.dp),
+                                verticalAlignment = if (landscape) Alignment.Top else Alignment.CenterVertically
                             ) {
                                 Box(
-                                    Modifier.size(102.dp).background(palette.heroSurface, RoundedCornerShape(50)),
+                                    modifier = Modifier.size(if (ring) 104.dp else 86.dp)
+                                        .then(if (ring) Modifier.signatureRing(activeMascot.id, rawMascotAccent, bannerClock)
+                                            else Modifier.clip(RoundedCornerShape(24.dp)).background(palette.heroSurfaceElevated)
+                                                .background(Brush.radialGradient(listOf(rawMascotAccent.copy(alpha = .35f), Color.Transparent))))
+                                        .testTag("home_mascot_avatar")
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null
+                                        ) { triggerCompanionReaction() },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    MascotAvatar2D(
-                                        mascotId = profile.equippedMascotId,
-                                        mood = PipMood.IDLE,
-                                        hatId = profile.equippedHatId,
-                                        colorId = profile.equippedColorId,
-                                        fxId = profile.equippedFxId,
-                                        size = 98.dp,
-                                        trickNonce = trickNonce
-                                    )
+                                    Box(
+                                        if (ring) Modifier.size(100.dp).background(palette.heroSurface, RoundedCornerShape(50)) else Modifier.size(86.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        MascotAvatar2D(
+                                            mascotId = profile.equippedMascotId,
+                                            mood = PipMood.IDLE,
+                                            hatId = profile.equippedHatId,
+                                            colorId = profile.equippedColorId,
+                                            fxId = profile.equippedFxId,
+                                            size = if (ring) 96.dp else 78.dp,
+                                            trickNonce = trickNonce
+                                        )
+                                    }
                                 }
-                                androidx.compose.foundation.Canvas(Modifier.matchParentSize()) { badgeSpark(bannerClock.value) }
+
+                                Spacer(Modifier.width(10.dp))
+
+                                Column(
+                                    modifier = Modifier.weight(1f).padding(top = if (landscape) 58.dp else 0.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = activeMascot.name,
+                                            style = MaterialTheme.typography.titleLarge.copy(
+                                                fontFamily = BricolageFontFamily
+                                            ),
+                                            color = palette.heroInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Surface(
+                                            onClick = {
+                                                triggerCompanionReaction()
+                                                onHighFiveMascot()
+                                            },
+                                            shape = RoundedCornerShape(50),
+                                            color = if (dailyGiftReady) palette.amber else palette.heroSurfaceElevated,
+                                            modifier = Modifier.testTag("companion_high_five_btn")
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.WavingHand,
+                                                    contentDescription = "High-five mascot",
+                                                    tint = if (dailyGiftReady) Color(0xFF1F1503) else palette.heroInk,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                                Text(
+                                                    text = if (dailyGiftReady) "+25" else "Cheer",
+                                                    color = if (dailyGiftReady) Color(0xFF1F1503) else palette.heroInk,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = if (dailyGiftReady) JetBrainsMonoFontFamily else MaterialTheme.typography.labelSmall.fontFamily,
+                                                        fontWeight = FontWeight.Bold
+                                                    ),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    AnimatedContent(
+                                        targetState = speechLine,
+                                        transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                                        label = "speech_anim"
+                                    ) { line ->
+                                        Text(
+                                            text = "“$line”",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.heroMutedInk,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().testTag("home_bond_rewards")
+                                            .clickable(onClickLabel = "View bond rewards") { showBondRewards = true }
+                                            .padding(vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        LinearProgressIndicator(
+                                            progress = { bondProgress },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .height(5.dp)
+                                                .clip(RoundedCornerShape(50)),
+                                            color = palette.heroAccent,
+                                            trackColor = Color.White.copy(alpha = 0.14f),
+                                            strokeCap = StrokeCap.Round,
+                                            gapSize = 0.dp,
+                                            drawStopIndicator = {}
+                                        )
+                                        Text(
+                                            text = "Bond $bondLevel ›",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = JetBrainsMonoFontFamily
+                                            ),
+                                            color = palette.heroMutedInk
+                                        )
+                                    }
+                                }
                             }
 
-                            Spacer(Modifier.width(10.dp))
+                            Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
+                                Spacer(Modifier.height(16.dp))
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                                Spacer(Modifier.height(14.dp))
 
-                            Column(
-                                modifier = Modifier.weight(1f).padding(top = 52.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                                // Live Speed Sprint Control Deck inside Hero
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        text = activeMascot.name,
-                                        style = MaterialTheme.typography.titleLarge.copy(
-                                            fontFamily = BricolageFontFamily
-                                        ),
-                                        color = palette.heroInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f, fill = false)
-                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        DarkGlassChip(
+                                            text = "${quickConfig.durationSeconds / 60} min",
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                showSprintSetupSheet = true
+                                            }
+                                        )
+                                        DarkGlassChip(
+                                            text = quickConfig.difficulty.label,
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                showSprintSetupSheet = true
+                                            }
+                                        )
+                                        DarkGlassChip(
+                                            text = quickConfig.operation.label,
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                showSprintSetupSheet = true
+                                            }
+                                        )
+                                    }
                                     Spacer(Modifier.width(8.dp))
                                     Surface(
                                         onClick = {
-                                            triggerCompanionReaction()
-                                            onHighFiveMascot()
+                                            SoundEffectEngine.playTap()
+                                            showSprintSetupSheet = true
                                         },
-                                        shape = RoundedCornerShape(50),
-                                        color = if (dailyGiftReady) palette.amber else palette.heroSurfaceElevated,
-                                        modifier = Modifier.testTag("companion_high_five_btn")
+                                        shape = CircleShape,
+                                        color = palette.heroSurfaceElevated,
+                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .testTag("customize_sprint_btn")
                                     ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
+                                        Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Rounded.WavingHand,
-                                                contentDescription = "High-five mascot",
-                                                tint = if (dailyGiftReady) Color(0xFF1F1503) else palette.heroInk,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Text(
-                                                text = if (dailyGiftReady) "+25" else "Cheer",
-                                                color = if (dailyGiftReady) Color(0xFF1F1503) else palette.heroInk,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = if (dailyGiftReady) JetBrainsMonoFontFamily else MaterialTheme.typography.labelSmall.fontFamily,
-                                                    fontWeight = FontWeight.Bold
-                                                ),
-                                                maxLines = 1
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = "Customize sprint",
+                                                tint = palette.heroInk,
+                                                modifier = Modifier.size(18.dp)
                                             )
                                         }
                                     }
                                 }
 
-                                AnimatedContent(
-                                    targetState = speechLine,
-                                    transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                                    label = "speech_anim"
-                                ) { line ->
-                                    Text(
-                                        text = "“$line”",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.heroMutedInk,
-                                        maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
+                                Spacer(Modifier.height(14.dp))
 
+                                ChunkyButton(
+                                    text = "Start Speed Sprint",
+                                    leadingIcon = Icons.Rounded.PlayArrow,
+                                    containerColor = palette.heroAccent,
+                                    contentColor = palette.onHeroAccent,
+                                    height = 52.dp,
+                                    onClick = {
+                                        SoundEffectEngine.playTap()
+                                        onStartSpeedDrill()
+                                    },
+                                    testTag = "start_speed_drill_button",
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(Modifier.height(10.dp))
+
+                                // Sleek secondary dark-glass row: One-Tap 3-Min Warm-Up + Quick Reference Sheet
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    LinearProgressIndicator(
-                                        progress = { bondProgress },
+                                    Surface(
+                                        onClick = {
+                                            SoundEffectEngine.playTap()
+                                            onStartDailyWarmup()
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = palette.heroSurfaceElevated,
+                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
                                         modifier = Modifier
                                             .weight(1f)
-                                            .height(5.dp)
-                                            .clip(RoundedCornerShape(50)),
-                                        color = palette.heroAccent,
-                                        trackColor = Color.White.copy(alpha = 0.14f),
-                                        strokeCap = StrokeCap.Round,
-                                        gapSize = 0.dp,
-                                        drawStopIndicator = {}
-                                    )
-                                    Text(
-                                        text = "Bond $bondLevel",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily
-                                        ),
-                                        color = palette.heroMutedInk
-                                    )
-                                }
-                            }
-                        }
-
-                    }
-                    Column(Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 18.dp)) {
-                        Spacer(Modifier.height(16.dp))
-                        HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
-                        Spacer(Modifier.height(14.dp))
-
-                        // Live Speed Sprint Control Deck inside Hero
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                DarkGlassChip(
-                                    text = "${quickConfig.durationSeconds / 60} min",
-                                    onClick = {
-                                        SoundEffectEngine.playTap()
-                                        showSprintSetupSheet = true
+                                            .testTag("start_daily_warmup_pill")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Rounded.Bolt,
+                                                contentDescription = null,
+                                                tint = palette.amber,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "3-Min Warm-Up",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = palette.heroInk,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
-                                )
-                                DarkGlassChip(
-                                    text = quickConfig.difficulty.label,
-                                    onClick = {
-                                        SoundEffectEngine.playTap()
-                                        showSprintSetupSheet = true
+
+                                    Surface(
+                                        onClick = {
+                                            SoundEffectEngine.playTap()
+                                            showQuickRefSheet = true
+                                        },
+                                        shape = RoundedCornerShape(50),
+                                        color = palette.heroSurfaceElevated,
+                                        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
+                                        modifier = Modifier.testTag("home_quick_sheet_btn")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center
+                                        ) {
+                                            Icon(
+                                                Icons.AutoMirrored.Rounded.MenuBook,
+                                                contentDescription = "Quick reference sheet",
+                                                tint = palette.heroAccent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Cheat Sheet",
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                                color = palette.heroInk,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
-                                )
-                                DarkGlassChip(
-                                    text = quickConfig.operation.label,
-                                    onClick = {
-                                        SoundEffectEngine.playTap()
-                                        showSprintSetupSheet = true
-                                    }
-                                )
-                            }
-                            Spacer(Modifier.width(8.dp))
-                            Surface(
-                                onClick = {
-                                    SoundEffectEngine.playTap()
-                                    showSprintSetupSheet = true
-                                },
-                                shape = CircleShape,
-                                color = palette.heroSurfaceElevated,
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.14f)),
-                                modifier = Modifier
-                                    .size(38.dp)
-                                    .testTag("customize_sprint_btn")
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = "Customize sprint",
-                                        tint = palette.heroInk,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(14.dp))
-
-                        ChunkyButton(
-                            text = "Start Speed Sprint",
-                            leadingIcon = Icons.Rounded.PlayArrow,
-                            containerColor = palette.heroAccent,
-                            contentColor = palette.onHeroAccent,
-                            height = 52.dp,
-                            onClick = {
-                                SoundEffectEngine.playTap()
-                                onStartSpeedDrill()
-                            },
-                            testTag = "start_speed_drill_button",
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        // Sleek secondary dark-glass row: One-Tap 3-Min Warm-Up + Quick Reference Sheet
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Surface(
-                                onClick = {
-                                    SoundEffectEngine.playTap()
-                                    onStartDailyWarmup()
-                                },
-                                shape = RoundedCornerShape(50),
-                                color = palette.heroSurfaceElevated,
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("start_daily_warmup_pill")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Bolt,
-                                        contentDescription = null,
-                                        tint = palette.amber,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "3-Min Warm-Up",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = palette.heroInk,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            Surface(
-                                onClick = {
-                                    SoundEffectEngine.playTap()
-                                    showQuickRefSheet = true
-                                },
-                                shape = RoundedCornerShape(50),
-                                color = palette.heroSurfaceElevated,
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f)),
-                                modifier = Modifier.testTag("home_quick_sheet_btn")
-                            ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.Center
-                                ) {
-                                    Icon(
-                                        Icons.AutoMirrored.Rounded.MenuBook,
-                                        contentDescription = "Quick reference sheet",
-                                        tint = palette.heroAccent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = "Cheat Sheet",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = palette.heroInk,
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }
@@ -584,124 +593,13 @@ fun HomeScreen(
             )
             if (!frostOwned && frostDaysLeft > 0) {
                 item(key = "home_limited_frost_event") {
-                    Surface(
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            onOpenStudioTab()
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF07162A),
-                        border = BorderStroke(1.dp, Color(0xFF67E8F9).copy(alpha = 0.52f)),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_limited_frost_banner")
+                    LimitedBanner(
+                        id = GameCatalog.FROST_QUEEN_MASCOT_ID, dawn = !palette.isDark,
+                        action = "Open Studio", offer = "6,000 coins · ${frostDaysLeft}d left",
+                        modifier = Modifier.testTag("home_limited_frost_banner")
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .drawWithCache {
-                                    val bg = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xFF090A30),
-                                            Color(0xFF252358),
-                                            Color(0xFF143B62)
-                                        )
-                                    )
-                                    val glow = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFF38BDF8).copy(alpha = 0.28f),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(size.width * 0.14f, size.height * 0.5f),
-                                        radius = size.width * 0.36f
-                                    )
-                                    onDrawBehind {
-                                        drawRect(brush = bg)
-                                        drawRect(brush = glow)
-                                        drawLunarSky(0.22f, night = true, banner = true)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(86.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                MascotAvatar2D(
-                                    mascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
-                                    mood = PipMood.IDLE,
-                                    hatId = "hat_none",
-                                    colorId = "color_default",
-                                    fxId = "fx_none",
-                                    size = 86.dp,
-                                    animated = true
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = Color(0xFF67E8F9),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = "LIMITED · ${frostDaysLeft}D LEFT",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.5.sp
-                                        ),
-                                        color = Color(0xFF67E8F9),
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = "Freya · Lunar Rider",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = BricolageFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "6,000c · Meet Orbit in Studio",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFBAE6FD).copy(alpha = 0.86f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF143C5E),
-                                border = BorderStroke(0.8.dp, Color(0xFF67E8F9).copy(alpha = 0.4f)),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "Preview Freya in Studio",
-                                        tint = Color(0xFFE0F2FE),
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                            }
-                        }
+                        SoundEffectEngine.playTap()
+                        onOpenStudioTab()
                     }
                 }
             }
@@ -712,134 +610,15 @@ fun HomeScreen(
             val aureliaDaysLeft = GameCatalog.aureliaBannerDaysRemaining(aureliaMonth, aureliaDay, aureliaHour)
             if (GameCatalog.isAureliaBannerOpenNow(aureliaMonth, aureliaDay, aureliaHour) && !aureliaOwned) {
                 item(key = "home_limited_aurelia") {
-                    Surface(
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            onOpenStudioTab()
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF1F1135),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            brush = Brush.linearGradient(
-                                listOf(Color(0xFFFDE68A).copy(alpha = 0.72f), Color(0xFFC084FC).copy(alpha = 0.65f))
-                            )
-                        ),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_limited_aurelia_banner")
+                    val dates = if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
+                        "${aureliaDaysLeft}d left" else GameCatalog.AURELIA_EVENT_DATE_LABEL
+                    LimitedBanner(
+                        id = GameCatalog.AURELIA_MASCOT_ID, dawn = !palette.isDark,
+                        action = "Open Studio", offer = "5,500 coins · $dates",
+                        modifier = Modifier.testTag("home_limited_aurelia_banner")
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .drawWithCache {
-                                    val bg = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xFF1A0E2E),
-                                            Color(0xFF2D164D),
-                                            Color(0xFF3A1D42)
-                                        )
-                                    )
-                                    val glow = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFFF59E0B).copy(alpha = 0.28f),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(size.width * 0.14f, size.height * 0.5f),
-                                        radius = size.width * 0.36f
-                                    )
-                                    onDrawBehind {
-                                        drawRect(brush = bg)
-                                        drawRect(brush = glow)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF140A24)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                MascotAvatar2D(
-                                    mascotId = GameCatalog.AURELIA_MASCOT_ID,
-                                    mood = PipMood.IDLE,
-                                    hatId = "hat_sun_diadem",
-                                    colorId = "color_default",
-                                    fxId = GameCatalog.AURELIA_THEME_LANTERN_NIGHT_ID,
-                                    size = 52.dp,
-                                    animated = true
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFDE047),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES) {
-                                            "LIMITED EVENT · ${aureliaDaysLeft}D LEFT"
-                                        } else {
-                                            "LIMITED EVENT · ${GameCatalog.AURELIA_EVENT_DATE_LABEL}"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.5.sp
-                                        ),
-                                        color = Color(0xFFFDE68A),
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = "Aurelia · Solstice Blossom",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = BricolageFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "5,500 Coins · +25% Rewards + 2 Exclusive UI Themes",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFE9D5FF).copy(alpha = 0.90f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF4C1D95),
-                                border = BorderStroke(0.8.dp, Color(0xFFFDE68A).copy(alpha = 0.55f)),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "Try Aurelia free in Studio",
-                                        tint = Color(0xFFFFFBEB),
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                            }
-                        }
+                        SoundEffectEngine.playTap()
+                        onOpenStudioTab()
                     }
                 }
             }

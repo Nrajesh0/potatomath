@@ -46,6 +46,9 @@ internal fun CompanionJournal(
     val equipped = profile.equippedMascotId == id
     val pages = remember(id) { journalPages(id) }
     val (level, progress) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
+    var showRewards by rememberSaveable { mutableStateOf(false) }
+    if (showRewards) BondRewardsDialog(id, mascot.name, profile.mascotBondXp) { showRewards = false }
+    val nextGift = bondGifts(id).firstOrNull { it.level > level }
     val key = "$account:$id"
     var pinned by remember(key) { mutableIntStateOf(prefs.getInt("$key:pin", 0)) }
     var framed by remember(key) { mutableStateOf(prefs.getBoolean("$key:frame", true)) }
@@ -77,11 +80,14 @@ internal fun CompanionJournal(
                     Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Box(Modifier.fillMaxWidth().height(210.dp), contentAlignment = Alignment.Center) {
-                            if (framed) OrbitArt(companionClock(list, motion), accent, Modifier.matchParentSize())
+                            val clock = companionClock(list, motion && (framed || level >= RING_LEVEL))
+                            if (framed) OrbitArt(clock, accent, Modifier.matchParentSize())
                             Surface(
                                 shape = CircleShape, color = if (framed) accent.copy(alpha = .12f) else Color.Transparent,
-                                border = if (framed) BorderStroke(2.dp, accent.copy(alpha = .8f)) else null,
-                                modifier = Modifier.testTag("journal_play").clickable(role = Role.Button, onClickLabel = "Play") {
+                                border = if (framed && level < RING_LEVEL) BorderStroke(2.dp, accent.copy(alpha = .8f)) else null,
+                                modifier = Modifier.testTag("journal_play")
+                                    .then(if (level >= RING_LEVEL) Modifier.signatureRing(id, accent, clock) else Modifier)
+                                    .clickable(role = Role.Button, onClickLabel = "Play") {
                                     trick++
                                     SoundEffectEngine.playMascotJoy(trick, id)
                                 }.semantics { contentDescription = "Play with " + mascot.name }
@@ -115,12 +121,17 @@ internal fun CompanionJournal(
             item {
                 CleanCard {
                     Text("Shared bond · Lv $level", style = type.titleMedium)
+                    Text(nextGift?.let { "Next reward · ${it.title} at Lv ${it.level}" } ?: "All rewards unlocked",
+                        style = type.bodyMedium)
                     Spacer(Modifier.height(8.dp))
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(6.dp))
                     Text(if (level == 10) "Maximum bond reached" else
                         "Practice with any companion to grow your bond. ${80 - profile.mascotBondXp.coerceAtLeast(0) % 80} XP to Lv ${level + 1}.",
                         style = type.bodySmall, color = colors.onSurfaceVariant)
+                    TextButton(onClick = { showRewards = true }, modifier = Modifier.testTag("profile_bond_rewards")) {
+                        Text("View bond rewards ›")
+                    }
                 }
             }
             if (current != null) item {
