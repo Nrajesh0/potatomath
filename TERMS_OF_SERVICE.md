@@ -1,6 +1,6 @@
 # Potato Math Terms of Service
 
-**Last updated December 13, 2026**
+**Last updated December 25, 2026**
 
 Clear rules for offline practice, cloud accounts, and Play Store purchases.
 
@@ -14,7 +14,7 @@ By Rj grants you a personal, non-exclusive, non-transferable, revocable license 
 
 - Reverse engineer, decompile, or tamper with the app, Firestore rules, or API endpoints;
 - Automate, script, or forge gameplay sessions, currency events, purchase tokens, or leaderboard scores;
-- Impersonate other players or interfere with fair ranking.
+- Do not impersonate others, harass or threaten players, use hateful or sexual names, disclose private contact details, abuse invitations or interfere with fair play. We may hide names or restrict access for abuse. Use in-app reporting where available or email support@potatomath.net for help or an appeal.
 
 ## 03. Optional cloud accounts
 
@@ -34,7 +34,7 @@ To keep cloud sync and Weekly Global League leaderboards fair for everyone, rank
 
 ## 07. Availability & account deletion
 
-You may stop using Potato Math at any time, or permanently delete your cloud account and associated cloud data using **Delete Cloud Account & Data** inside the app or by emailing [support@potatomath.net](mailto:support@potatomath.net). While offline features continue to work without internet, optional online features (Cloud Backup, leaderboard, and purchase verification) rely on Google Firebase, Cloudflare Workers, and Google Play, and may experience maintenance, rate limits, or updates without prior notice.
+To request deletion, choose Delete cloud account in Settings or email support@potatomath.net. Account access is locked on acceptance. Cleanup can require retries. If you see an error or need help, contact us. See https://potatomath.net/delete-account for instructions and the Privacy Policy for retention exceptions. While offline features continue to work without internet, optional online features (Cloud Backup, leaderboard, and purchase verification) rely on Google Firebase, Cloudflare Workers, and Google Play, and may experience maintenance, rate limits, or updates without prior notice.
 
 ## 08. Disclaimer & limitation of liability
 
