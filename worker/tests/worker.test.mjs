@@ -3389,6 +3389,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
   const dir=mkdtempSync(path.join(tmpdir(),"potato-dashboard-"));
   try{
     const mock=dashboard.replace("startLogin()\n</script>",`
+      window.onerror=(message,src,line)=>{document.body.dataset.failure=String(message)+" at "+line+" on tab "+tab+" / "+$("#error").textContent};
       if(!$("#workspace").hidden)throw Error("initial access");
       $("#workspace").hidden=false;$("#login").hidden=true;
       data={current:${JSON.stringify(manager.initial)},labels:{mascot_rio:"Rio"},history:[],offers:[],keys:[],activity:[]};
@@ -3420,7 +3421,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     for(const width of [390,1280]){
       const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
         "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
-      assert.ok(result.includes('data-checked="passed"'));
+      assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
