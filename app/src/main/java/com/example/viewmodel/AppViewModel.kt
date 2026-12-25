@@ -688,7 +688,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             when (val result = repository.redeemCode(code)) {
                 com.example.data.repository.RedeemCodeResult.AllMascotsGranted -> {
                     SoundEffectEngine.playUnlockFanfare()
-                    _toastMessage.value = "All built-in mascots and their gear are available in Studio."
+                    _toastMessage.value = "Current and future built-ins unlocked. Approved tester companions appear after sync."
                 }
                 is com.example.data.repository.RedeemCodeResult.CoinsGranted -> {
                     SoundEffectEngine.playUnlockFanfare()

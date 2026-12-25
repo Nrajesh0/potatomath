@@ -427,6 +427,13 @@ class NumSparkRepository(
     suspend fun ensureInitialized(): Unit = walletMutation {
         val today = currentEpochDay()
         val owned = dao.getAllUnlockedRewardsOnce().mapTo(mutableSetOf()) { it.rewardId }
+        if (BuildConfig.DEVELOPER_FEATURES && com.example.cloud.ALL_MASCOTS_CODE_GRANT in owned) {
+            val additions = com.example.cloud.builtInCompanionInventory() - owned
+            if (additions.isNotEmpty()) {
+                dao.insertMissingRewards(additions.map { UnlockedRewardEntity(it) })
+                owned.addAll(additions)
+            }
+        }
         val grants = starterRewards.toMutableSet()
         GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in owned
         GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in owned
@@ -2083,17 +2090,9 @@ class NumSparkRepository(
         val p = dao.getProfileOnce() ?: UserProfileEntity()
         val result = when (normalized) {
             "GETALLMASCOTS" -> {
-                // Explicit built-ins only. Firebase-managed characters require server approval.
-                val builtIns = setOf("mascot_pip", "mascot_mochi", "mascot_kibo", "mascot_astro",
-                    "mascot_bloop", GameCatalog.FROST_QUEEN_MASCOT_ID, GameCatalog.AURELIA_MASCOT_ID,
-                    GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.WUKONG_MASCOT_ID,
-                    GameCatalog.AKARI_MASCOT_ID, GameCatalog.RIO_MASCOT_ID)
-                val markers = setOf("dev_grant_freya", GameCatalog.UNHIDE_LIMITED_2_MARKER,
-                    GameCatalog.UNHIDE_LIMITED_3_MARKER, GameCatalog.UNHIDE_LIMITED_4_MARKER,
-                    GameCatalog.UNHIDE_LIMITED_5_MARKER, GameCatalog.UNHIDE_LIMITED_6_MARKER)
-                val gear = GameCatalog.rewards.filter { it.exclusiveMascotId in builtIns }.map { it.id }
+                val inventory = com.example.cloud.builtInCompanionInventory() + com.example.cloud.ALL_MASCOTS_CODE_GRANT
                 val owned = dao.getAllUnlockedRewardsOnce().mapTo(mutableSetOf()) { it.rewardId }
-                val missing = (builtIns + markers + gear) - owned
+                val missing = inventory - owned
                 if (missing.isNotEmpty()) {
                     dao.insertUnlockedRewards(missing.map { UnlockedRewardEntity(it) })
                     dao.upsertLocalProfileMutation(p)

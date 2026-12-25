@@ -930,7 +930,7 @@ export async function handleSyncCloudWallet(
     const kits = tester ? await activeKits(tx, profile, preview) : [];
     const rates = new Map(kits.map(k => [k.id, k.coinMultiplier]));
     const testIds = new Set<string>(Array.isArray(profile?.testerRewardIds) ? profile.testerRewardIds as string[] : []);
-    const testMarkers = new Set(["dev_grant_freya", "dev_grant_freya_extras",
+    const testMarkers = new Set(["dev_grant_all_mascots", "dev_grant_freya", "dev_grant_freya_extras",
       "secret_unhide_limited_2", "secret_unhide_limited_3", "secret_unhide_limited_4",
       // Akari is a tester grant only. No purchase prices exist in the Play catalog.
       "mascot_akari",

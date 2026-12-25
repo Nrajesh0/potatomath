@@ -29,13 +29,27 @@ internal fun permanentInventory(ids: Collection<String>): Set<String> {
     return ids.filterNot { it.startsWith(AUTO_PREFIX) || it in automatic }.toSet()
 }
 
-internal fun withDeveloperPreviews(owned: Set<String>, approved: Boolean): Set<String> {
-    if (!approved || !com.example.BuildConfig.DEVELOPER_FEATURES) return owned
+internal const val ALL_MASCOTS_CODE_GRANT = "dev_grant_all_mascots"
+
+// Re-evaluate the installed catalog at startup and restore. Managed kits always
+// come from the Worker, including kits added in later versions.
+internal fun builtInCompanionInventory(): Set<String> {
+    if (!com.example.BuildConfig.DEVELOPER_FEATURES) return emptySet()
     val builtIns = GameCatalog.mascots.map { it.id }.filterNot { it.startsWith("mascot_dev_") }.toSet()
     val gear = GameCatalog.rewards.filter { it.exclusiveMascotId in builtIns }.map { it.id }
     val markers = setOf("dev_grant_freya", GameCatalog.UNHIDE_LIMITED_2_MARKER,
         GameCatalog.UNHIDE_LIMITED_3_MARKER, GameCatalog.UNHIDE_LIMITED_4_MARKER,
         GameCatalog.UNHIDE_LIMITED_5_MARKER, GameCatalog.UNHIDE_LIMITED_6_MARKER)
-    val extras = (builtIns + gear + markers) - owned
+    return builtIns + gear + markers
+}
+
+internal fun withDeveloperPreviews(owned: Set<String>, approved: Boolean): Set<String> {
+    if (!com.example.BuildConfig.DEVELOPER_FEATURES) return owned - ALL_MASCOTS_CODE_GRANT
+    if (ALL_MASCOTS_CODE_GRANT in owned) {
+        val unlocked = owned + builtInCompanionInventory()
+        return if (approved) unlocked + FULL_PREVIEW else unlocked
+    }
+    if (!approved) return owned
+    val extras = builtInCompanionInventory() - owned
     return owned + extras + extras.map { AUTO_PREFIX + it } + FULL_PREVIEW
 }

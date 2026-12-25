@@ -1290,6 +1290,10 @@ fun SettingsScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 if (developer) {
+                                    Text(
+                                        "GETALLMASCOTS includes future built-ins and their gear as you update. Approved tester companions unlock on sync.",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
                                     FlowRow {
                                         TextButton(onClick = { codeDraft = "GETALLMASCOTS" }) {
                                             Text("All mascots · GETALLMASCOTS")
