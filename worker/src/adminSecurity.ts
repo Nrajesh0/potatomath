@@ -22,7 +22,9 @@ export async function firebaseActive(env:Env,authTime:number,access:()=>Promise<
     const token=await access();
     stage="lookup_transport";
     const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
-      method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+      // The pinned Workers runtime rejects redirect: "error" before sending.
+      // Never forward the bearer token. The response.ok check rejects all 3xx.
+      method:"POST",redirect:"manual",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
       body:JSON.stringify({localId:[env.ADMIN_UID]})
     });
     if(!response.ok)return fail("firebase_lookup",response.status);

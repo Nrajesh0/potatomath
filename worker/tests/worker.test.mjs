@@ -3608,3 +3608,20 @@ test("administrator diagnostics never copy Google response bodies or credential 
   assert.ok(dashboard.includes("auth/popup-blocked"));
   assert.ok(!dashboard.includes("Sign-in did not finish. Allow pop-ups"));
 });
+
+test("Firebase lookup uses a Workers-compatible mode and never follows redirects",async t=>{
+  const calls=[];
+  const failures=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    calls.push([url,options.redirect]);
+    return new Response(null,{status:307,headers:{Location:"https://example.invalid/other"}});
+  });
+  const env={FIREBASE_PROJECT_ID:"example",ADMIN_UID:"owner"};
+  const ok=await securityModule.firebaseActive(env,100,async()=>"fixture",(reason,status)=>{
+    failures.push([reason,status]);
+    return false;
+  });
+  assert.equal(ok,false);
+  assert.deepEqual(calls,[["https://identitytoolkit.googleapis.com/v1/projects/example/accounts:lookup","manual"]]);
+  assert.deepEqual(failures,[["firebase_lookup",307]]);
+});
