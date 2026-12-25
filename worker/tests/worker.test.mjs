@@ -3406,3 +3406,29 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("Access signature, audience, email and POST origin are mandatory",async t=>{
+  const env={ADMIN_HOST:"ops.example.org",ACCESS_TEAM:"example",ACCESS_AUD:"admin-test",ADMIN_EMAIL:"owner@example.org"};
+  const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+  const key=await crypto.subtle.exportKey("jwk",pair.publicKey);
+  t.mock.method(globalThis,"fetch",async url=>{
+    assert.equal(url,"https://example.cloudflareaccess.com/cdn-cgi/access/certs");
+    return Response.json({keys:[{...key,kid:"test"}]});
+  });
+  const encode=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
+  const now=Math.floor(Date.now()/1000);
+  const input=encode({alg:"RS256",kid:"test"})+"."+encode({iss:"https://example.cloudflareaccess.com",email:env.ADMIN_EMAIL,sub:"owner",aud:[env.ACCESS_AUD],iat:now,exp:now+120});
+  const sig=Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,new TextEncoder().encode(input))).toString("base64url");
+  const headers={"Cf-Access-Jwt-Assertion":input+"."+sig,Origin:"https://other.example.org","Content-Type":"application/json","X-Publish":"reviewed"};
+  const request=new Request("https://ops.example.org/admin/config",{method:"POST",headers});
+  assert.equal(await manager.authorized(request,env),true);
+  assert.equal(await manager.authorized(request,{...env,ACCESS_AUD:"other"}),false);
+  assert.equal(await manager.authorized(request,{...env,ADMIN_EMAIL:"other@example.org"}),false);
+  const db=memoryFirestore({});
+  assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,405);
+  assert.equal(db.docs.size,0);
+  request.headers.set("Origin","https://ops.example.org");
+  assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,200);
+  request.headers.set("Cf-Access-Jwt-Assertion",input+".AAAA");
+  assert.equal(await manager.authorized(request,env),false);
+});

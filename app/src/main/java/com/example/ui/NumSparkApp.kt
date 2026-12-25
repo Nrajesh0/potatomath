@@ -1958,11 +1958,38 @@ internal fun NumSparkApp(
                 onDismiss = appViewModel::dismissFrostPromoPopup
             )
 
+            val launchPrefs = remember { context.getSharedPreferences("limited_launches", 0) }
+            val launchAccount = currentUser?.uid ?: "guest"
+            var launchHandled by remember(launchAccount) { mutableStateOf(false) }
+            val nextLaunch = if (!launchHandled && currentRoute == ROUTE_HOME && internetAvailable &&
+                !giftsOpen && !showAppTour && profile.onboardingCompleted && !showFrostThemeTour &&
+                !frostPromoVisible && !aureliaPromoVisible && unlockEvent == null && pendingConflict == null &&
+                pendingAccountSwitch == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
+                heldCurrencyNotice == null && overspendConflict.isEmpty() &&
+                (campaigns.update ?: remoteFlags.updatePrompt)?.targetCode?.let { it > com.example.BuildConfig.VERSION_CODE } != true
+            ) GameCatalog.mascots.firstOrNull { candidate ->
+                val row = campaigns.rows[candidate.id]
+                row != null && campaigns.mode(candidate.id) == "live" && candidate.id !in unlockedRewards &&
+                    launchPrefs.getLong("$launchAccount:${candidate.id}", -1L) != row.start
+            } else null
+            if (nextLaunch != null) {
+                val dismiss: () -> Unit = {
+                    launchPrefs.edit().putLong("$launchAccount:${nextLaunch.id}",
+                        campaigns.rows.getValue(nextLaunch.id).start).apply()
+                    launchHandled = true
+                }
+                com.example.ui.screens.LimitedLaunchDialog(nextLaunch, dawn = !palette.isDark,
+                    preview = false, close = dismiss, openStudio = {
+                        dismiss()
+                        appViewModel.requestVaultCategory(RewardCategory.MASCOT)
+                        navigateTab(ROUTE_VAULT)
+                    })
+            }
             if (currentRoute != null) {
                 StartupUpdateDialog(
                     prompt = campaigns.update ?: remoteFlags.updatePrompt,
                     onHome = currentRoute == ROUTE_HOME,
-                    unobstructed = internetAvailable && profile.onboardingCompleted && !showAppTour &&
+                    unobstructed = nextLaunch == null && internetAvailable && profile.onboardingCompleted && !showAppTour &&
                         !aureliaPromoVisible && !frostPromoVisible && !showFrostThemeTour &&
                         unlockEvent == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
                         pendingConflict == null && pendingAccountSwitch == null &&
