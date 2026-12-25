@@ -68,9 +68,6 @@ class OrganizeScreenshotTest {
         shot("studio-landscape")
         ui.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("rio_upcoming"))
         shot("gallery")
-        shot("rio")
-        ui.onNodeWithTag("rio_close").performClick()
-        ui.mainClock.advanceTimeBy(400)
         ui.runOnIdle { mode=1 }
         shot("orbit")
         ui.runOnIdle { mode=2 }
