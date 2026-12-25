@@ -383,6 +383,20 @@ class StoreAndStreakUiTest {
                 compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
                 compose.onNodeWithTag(tag).performClick()
             }
+            compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
+            compose.onNodeWithTag("studio_bond_rewards").performClick()
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("Locked · Lv 3")
+            compose.onNodeWithTag("bond_reward_10").assertTextEquals("Locked · Lv 10")
+            compose.onNodeWithTag("close_rewards").performClick()
+            compose.runOnIdle { xp.value = 160 }
+            compose.onNodeWithTag("studio_bond_rewards").performClick()
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("✓ Unlocked")
+            compose.onNodeWithTag("close_rewards").performClick()
+            compose.runOnIdle { xp.value = 719 }
+            compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
+            compose.runOnIdle { xp.value = 720 }
+            compose.onNodeWithTag("studio_living_landscape").assertExists()
+            compose.runOnIdle { xp.value = 0 }
             openCard("rio_upcoming")
             compose.onNodeWithTag("rio_close").performClick()
             openCard("companion_card_mascot_mochi")
