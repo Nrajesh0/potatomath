@@ -99,7 +99,9 @@ internal fun LimitedBanner(
             art.accent.copy(alpha = .62f), art.accent.copy(alpha = .12f), art.accent.copy(alpha = .52f))))) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val cardWidth = maxWidth
-            val largeType = LocalDensity.current.fontScale > 1.3f
+            val fontScale = LocalDensity.current.fontScale
+            val narrow = cardWidth / fontScale < 272.dp
+            val largeType = fontScale > 1.3f || narrow
             val compact = offer != null
             val tall = id == GameCatalog.AURELIA_MASCOT_ID || id == GameCatalog.CINDERELLA_MASCOT_ID ||
                 id == GameCatalog.WUKONG_MASCOT_ID || id == GameCatalog.AKARI_MASCOT_ID
@@ -112,6 +114,7 @@ internal fun LimitedBanner(
             val avatar = (cardWidth * if (largeType) .39f else .46f).coerceAtMost(portraitLimit)
             val titleSize = when {
                 compact -> 22
+                narrow && art.name.length >= 9 -> 20
                 art.name.length > 9 -> 24
                 art.name.length > 7 -> 26
                 else -> 32
@@ -130,20 +133,22 @@ internal fun LimitedBanner(
                     .padding(horizontal = if (cardWidth < 330.dp) 12.dp else 18.dp, vertical = 16.dp),
                     horizontalAlignment = if (art.portraitFirst) Alignment.End else Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(art.edition, color = art.accent, fontFamily = JetBrainsMonoFontFamily,
+                    val alignment = if (art.portraitFirst) androidx.compose.ui.text.style.TextAlign.End
+                        else androidx.compose.ui.text.style.TextAlign.Start
+                    Text(art.edition, color = art.accent, textAlign = alignment, fontFamily = JetBrainsMonoFontFamily,
                         fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = .4.sp)
-                    Text(art.name, color = ink, fontSize = titleSize.sp, lineHeight = (titleSize + 3).sp,
+                    Text(art.name, textAlign = alignment, color = ink, fontSize = titleSize.sp, lineHeight = (titleSize + 3).sp,
                         fontFamily = if (classic) FontFamily.Serif else BricolageFontFamily,
                         fontStyle = if (racing) FontStyle.Italic else FontStyle.Normal,
                         fontWeight = FontWeight.ExtraBold, letterSpacing = (-.6).sp)
-                    if (offer != null) Text(offer, color = ink, fontSize = 12.sp, lineHeight = 16.sp,
+                    if (offer != null) Text(offer, textAlign = alignment, color = ink, fontSize = 12.sp, lineHeight = 16.sp,
                         fontWeight = FontWeight.Medium)
                     Spacer(Modifier.height(if (compact) 1.dp else 9.dp))
-                    Row(Modifier.background(art.accent, CircleShape).padding(horizontal = 13.dp, vertical = 8.dp),
+                    Row(Modifier.background(art.accent, CircleShape).padding(horizontal = if (narrow) 10.dp else 13.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(action, color = art.base, fontWeight = FontWeight.Bold, fontSize = 12.sp,
                             lineHeight = 15.sp, modifier = Modifier.weight(1f, fill = false))
-                        Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(15.dp), tint = art.base)
+                        if (!narrow) Icon(Icons.AutoMirrored.Rounded.ArrowForward, null, Modifier.size(15.dp), tint = art.base)
                     }
                 }
             }

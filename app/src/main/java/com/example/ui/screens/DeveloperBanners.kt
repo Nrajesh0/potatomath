@@ -53,6 +53,12 @@ internal fun DeveloperBanners(modifier: Modifier = Modifier, close: () -> Unit) 
                 }
                 LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 128.dp)) {
+                    if (!mascot.isLimitedTime) item(key = "skyline_$id") {
+                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)), contentAlignment = Alignment.CenterStart) {
+                            CompanionLandscape(id, companionClock(list), banner = true)
+                            key(id) { MascotAvatar2D(mascotId = id, size = 88.dp, animated = true) }
+                        }
+                    }
                     if (mascot.isLimitedTime) item(key = "edition_$id") {
                         LimitedBanner(id, dawn, if (dawn) "View night" else "View dawn") { dawn = !dawn }
                     }
