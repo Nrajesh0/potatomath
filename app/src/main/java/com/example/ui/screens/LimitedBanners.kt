@@ -98,9 +98,10 @@ internal fun LimitedBanner(
         border = BorderStroke(1.dp, Brush.linearGradient(listOf(
             art.accent.copy(alpha = .62f), art.accent.copy(alpha = .12f), art.accent.copy(alpha = .52f))))) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val cardWidth = maxWidth
             val largeType = LocalDensity.current.fontScale > 1.3f
             val compact = offer != null
-            val avatar = (maxWidth * if (largeType) .39f else .46f).coerceAtMost(if (compact) 143.dp else 176.dp)
+            val avatar = (cardWidth * if (largeType) .39f else .46f).coerceAtMost(if (compact) 143.dp else 176.dp)
             val titleSize = when {
                 compact -> 22
                 art.name.length > 9 -> 24
@@ -110,15 +111,15 @@ internal fun LimitedBanner(
             Box(Modifier.fillMaxWidth().heightIn(min = if (compact) 136.dp else 172.dp)) {
                 Spacer(Modifier.matchParentSize().drawBehind { drawEdition(id, dawn, art) })
                 Box(Modifier.align(if (art.portraitFirst) Alignment.CenterStart else Alignment.CenterEnd)
-                    .width(maxWidth * .49f), contentAlignment = Alignment.Center) {
+                    .width(cardWidth * .49f), contentAlignment = Alignment.Center) {
                     key(id) {
                         MascotAvatar2D(mascotId = id, size = avatar, animated = animated,
                             hatId = art.hat, colorId = art.coat, fxId = art.fx)
                     }
                 }
                 Column(Modifier.align(if (art.portraitFirst) Alignment.CenterEnd else Alignment.CenterStart)
-                    .width(maxWidth * if (largeType) .59f else .55f)
-                    .padding(horizontal =  if (maxWidth < 330.dp) 12.dp else 18.dp, vertical = 16.dp),
+                    .width(cardWidth * if (largeType) .59f else .55f)
+                    .padding(horizontal = if (cardWidth < 330.dp) 12.dp else 18.dp, vertical = 16.dp),
                     horizontalAlignment = if (art.portraitFirst) Alignment.End else Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(art.edition, color = art.accent, fontFamily = JetBrainsMonoFontFamily,
