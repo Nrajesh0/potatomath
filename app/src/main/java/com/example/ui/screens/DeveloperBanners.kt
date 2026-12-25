@@ -53,22 +53,14 @@ internal fun DeveloperBanners(modifier: Modifier = Modifier, close: () -> Unit) 
                 }
                 LazyColumn(state = list, verticalArrangement = Arrangement.spacedBy(12.dp),
                     contentPadding = PaddingValues(bottom = 128.dp)) {
-                    item {
-                        Text("Developer preview · Event dates are samples", style = MaterialTheme.typography.bodySmall)
-                        Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp)), contentAlignment = Alignment.CenterStart) {
-                            CompanionLandscape(id, companionClock(list), banner = true)
-                            key(id) { MascotAvatar2D(mascotId = id, size = 88.dp, animated = true) }
-                        }
+                    if (mascot.isLimitedTime) item(key = "edition_$id") {
+                        LimitedBanner(id, dawn, if (dawn) "View night" else "View dawn") { dawn = !dawn }
                     }
                     if (id == GameCatalog.RIO_MASCOT_ID) item { RioTeaser { teaser = true } }
-                    item(key = id) {
-                        val swap = { dawn = !dawn }
-                        val label = if (dawn) "View night" else "View dawn"
+                    if (!mascot.isLimitedTime || id in listOf(GameCatalog.FROST_QUEEN_MASCOT_ID,
+                        GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.AURELIA_MASCOT_ID, GameCatalog.WUKONG_MASCOT_ID)) item(key = id) {
+                        if (mascot.isLimitedTime) Text("Event preview · Sample dates", style = MaterialTheme.typography.labelMedium)
                         when (id) {
-                            GameCatalog.RIO_MASCOT_ID -> RioBanner(dawn, label, swap)
-                            GameCatalog.REI_MASCOT_ID -> ReiBanner(dawn, label, swap)
-                            GameCatalog.VESPA_MASCOT_ID -> VespaBanner(dawn, label, swap)
-                            GameCatalog.AKARI_MASCOT_ID -> AkariBanner(dawn, label, swap)
                             GameCatalog.FROST_QUEEN_MASCOT_ID ->
                                 LimitedFrostShowcaseCard(mascot, true, true, 30, 0, false) {}
                             GameCatalog.AURELIA_MASCOT_ID ->
@@ -77,7 +69,7 @@ internal fun DeveloperBanners(modifier: Modifier = Modifier, close: () -> Unit) 
                                 CinderellaShowcaseCard(mascot, true, true, 0, false) {}
                             GameCatalog.WUKONG_MASCOT_ID ->
                                 WukongShowcaseCard(mascot, true, true, 0, false) {}
-                            else -> Box(Modifier.clip(RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
+                            else -> if (!mascot.isLimitedTime) Box(Modifier.clip(RoundedCornerShape(24.dp)), contentAlignment = Alignment.Center) {
                                 CompanionLandscape(id, companionClock(list), banner = false)
                                 MascotAvatar2D(mascotId = id, size = 204.dp, animated = true)
                             }

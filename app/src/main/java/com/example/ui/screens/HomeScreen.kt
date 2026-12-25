@@ -65,7 +65,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -93,7 +92,6 @@ import com.example.ui.components.AppTabHeader
 import com.example.ui.components.AtmosphericScreenCanvas
 import com.example.ui.components.ChunkyButton
 import com.example.ui.components.CleanCard
-import com.example.ui.components.drawLunarSky
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.ObsidianHeroCard
 import com.example.ui.components.PipMood
@@ -595,124 +593,13 @@ fun HomeScreen(
             )
             if (!frostOwned && frostDaysLeft > 0) {
                 item(key = "home_limited_frost_event") {
-                    Surface(
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            onOpenStudioTab()
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF07162A),
-                        border = BorderStroke(1.dp, Color(0xFF67E8F9).copy(alpha = 0.52f)),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_limited_frost_banner")
+                    LimitedBanner(
+                        id = GameCatalog.FROST_QUEEN_MASCOT_ID, dawn = !palette.isDark,
+                        action = "Open Studio", offer = "6,000 coins · ${frostDaysLeft}d left",
+                        modifier = Modifier.testTag("home_limited_frost_banner")
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .drawWithCache {
-                                    val bg = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xFF090A30),
-                                            Color(0xFF252358),
-                                            Color(0xFF143B62)
-                                        )
-                                    )
-                                    val glow = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFF38BDF8).copy(alpha = 0.28f),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(size.width * 0.14f, size.height * 0.5f),
-                                        radius = size.width * 0.36f
-                                    )
-                                    onDrawBehind {
-                                        drawRect(brush = bg)
-                                        drawRect(brush = glow)
-                                        drawLunarSky(0.22f, night = true, banner = true)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(86.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                MascotAvatar2D(
-                                    mascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
-                                    mood = PipMood.IDLE,
-                                    hatId = "hat_none",
-                                    colorId = "color_default",
-                                    fxId = "fx_none",
-                                    size = 86.dp,
-                                    animated = true
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = Color(0xFF67E8F9),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = "LIMITED · ${frostDaysLeft}D LEFT",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.5.sp
-                                        ),
-                                        color = Color(0xFF67E8F9),
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = "Freya · Lunar Rider",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = BricolageFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "6,000c · Meet Orbit in Studio",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFBAE6FD).copy(alpha = 0.86f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF143C5E),
-                                border = BorderStroke(0.8.dp, Color(0xFF67E8F9).copy(alpha = 0.4f)),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "Preview Freya in Studio",
-                                        tint = Color(0xFFE0F2FE),
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                            }
-                        }
+                        SoundEffectEngine.playTap()
+                        onOpenStudioTab()
                     }
                 }
             }
@@ -723,134 +610,15 @@ fun HomeScreen(
             val aureliaDaysLeft = GameCatalog.aureliaBannerDaysRemaining(aureliaMonth, aureliaDay, aureliaHour)
             if (GameCatalog.isAureliaBannerOpenNow(aureliaMonth, aureliaDay, aureliaHour) && !aureliaOwned) {
                 item(key = "home_limited_aurelia") {
-                    Surface(
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            onOpenStudioTab()
-                        },
-                        shape = RoundedCornerShape(24.dp),
-                        color = Color(0xFF1F1135),
-                        border = BorderStroke(
-                            width = 1.dp,
-                            brush = Brush.linearGradient(
-                                listOf(Color(0xFFFDE68A).copy(alpha = 0.72f), Color(0xFFC084FC).copy(alpha = 0.65f))
-                            )
-                        ),
-                        shadowElevation = 4.dp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("home_limited_aurelia_banner")
+                    val dates = if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
+                        "${aureliaDaysLeft}d left" else GameCatalog.AURELIA_EVENT_DATE_LABEL
+                    LimitedBanner(
+                        id = GameCatalog.AURELIA_MASCOT_ID, dawn = !palette.isDark,
+                        action = "Open Studio", offer = "5,500 coins · $dates",
+                        modifier = Modifier.testTag("home_limited_aurelia_banner")
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .drawWithCache {
-                                    val bg = Brush.horizontalGradient(
-                                        colors = listOf(
-                                            Color(0xFF1A0E2E),
-                                            Color(0xFF2D164D),
-                                            Color(0xFF3A1D42)
-                                        )
-                                    )
-                                    val glow = Brush.radialGradient(
-                                        colors = listOf(
-                                            Color(0xFFF59E0B).copy(alpha = 0.28f),
-                                            Color.Transparent
-                                        ),
-                                        center = Offset(size.width * 0.14f, size.height * 0.5f),
-                                        radius = size.width * 0.36f
-                                    )
-                                    onDrawBehind {
-                                        drawRect(brush = bg)
-                                        drawRect(brush = glow)
-                                    }
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF140A24)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                MascotAvatar2D(
-                                    mascotId = GameCatalog.AURELIA_MASCOT_ID,
-                                    mood = PipMood.IDLE,
-                                    hatId = "hat_sun_diadem",
-                                    colorId = "color_default",
-                                    fxId = GameCatalog.AURELIA_THEME_LANTERN_NIGHT_ID,
-                                    size = 52.dp,
-                                    animated = true
-                                )
-                            }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = null,
-                                        tint = Color(0xFFFDE047),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES) {
-                                            "LIMITED EVENT · ${aureliaDaysLeft}D LEFT"
-                                        } else {
-                                            "LIMITED EVENT · ${GameCatalog.AURELIA_EVENT_DATE_LABEL}"
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold,
-                                            letterSpacing = 0.5.sp
-                                        ),
-                                        color = Color(0xFFFDE68A),
-                                        maxLines = 1
-                                    )
-                                }
-                                Text(
-                                    text = "Aurelia · Solstice Blossom",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = BricolageFontFamily,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "5,500 Coins · +25% Rewards + 2 Exclusive UI Themes",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFFE9D5FF).copy(alpha = 0.90f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            Surface(
-                                shape = CircleShape,
-                                color = Color(0xFF4C1D95),
-                                border = BorderStroke(0.8.dp, Color(0xFFFDE68A).copy(alpha = 0.55f)),
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "Try Aurelia free in Studio",
-                                        tint = Color(0xFFFFFBEB),
-                                        modifier = Modifier.size(17.dp)
-                                    )
-                                }
-                            }
-                        }
+                        SoundEffectEngine.playTap()
+                        onOpenStudioTab()
                     }
                 }
             }

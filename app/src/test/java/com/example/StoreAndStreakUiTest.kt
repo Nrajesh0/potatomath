@@ -345,6 +345,20 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun eachLimitedCompanionHasTwoDistinctEditions() {
+        val roster = com.example.data.model.GameCatalog.mascots.filter { it.isLimitedTime }
+        val editions = roster.flatMap { mascot ->
+            listOf(true, false).map { dawn ->
+                val look = com.example.ui.screens.bannerLook(mascot.id, dawn)
+                org.junit.Assert.assertTrue(look.name.contains(mascot.name))
+                org.junit.Assert.assertTrue(look.edition != "Limited edition")
+                look.edition
+            }
+        }
+        assertEquals(editions.size, editions.distinct().size)
+    }
+
+    @Test
     fun developerBannerGalleryCyclesWithoutRedemption() {
         if (!com.example.BuildConfig.DEVELOPER_FEATURES) return
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -354,6 +368,8 @@ class StoreAndStreakUiTest {
                 }
             }
             compose.onNodeWithTag("rio_upcoming").assertExists()
+            compose.onNodeWithTag("limited_banner_mascot_rio").performClick()
+            compose.onNodeWithText("Sunrise Boardwalk").assertExists()
             compose.onNodeWithTag("banner_next").performClick()
             compose.onNodeWithTag("rio_upcoming").assertDoesNotExist()
         }

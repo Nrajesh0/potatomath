@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,7 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -45,16 +44,19 @@ private fun RioArtwork(modifier: Modifier) {
 
 @Composable
 internal fun RioTeaser(open: () -> Unit) {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
-        .background(Brush.linearGradient(listOf(Color(0xFF064A66), Color(0xFF131936), Color(0xFF40245E))))
-        .testTag("rio_upcoming").clickable(onClickLabel = "Preview Rio", onClick = open)
-        .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        RioArtwork(Modifier.size(92.dp))
-        Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
-            Text("COMING SOON", color = Color(0xFF7CF6FC), style = MaterialTheme.typography.labelSmall)
-            Text("Rio & Cap", color = Color.White, style = MaterialTheme.typography.titleLarge)
+    val id = com.example.data.model.GameCatalog.RIO_MASCOT_ID
+    val art = remember { bannerLook(id, false) }
+    Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .testTag("rio_upcoming").clickable(onClickLabel = "Preview Rio", onClick = open)) {
+        Spacer(Modifier.matchParentSize().drawBehind { drawEdition(id, false, art) })
+        Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).padding(vertical = 12.dp)) {
+                Text("COMING SOON", color = art.accent, style = MaterialTheme.typography.labelSmall)
+                Text("Rio & Cap", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text("Preview ›", color = Color(0xFFFFCB87), style = MaterialTheme.typography.labelLarge)
+            }
+            RioArtwork(Modifier.size(105.dp))
         }
-        Text("Preview ›", color = Color(0xFFFFCB87), style = MaterialTheme.typography.labelLarge)
     }
 }
 

@@ -1,77 +1,63 @@
 package com.example.ui.screens
 
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.data.model.GameCatalog
-import com.example.ui.components.MascotAvatar2D
-import com.example.ui.components.RioBackdrop
+import androidx.compose.ui.geometry.*
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.*
+import kotlin.math.*
 
-@Composable
-internal fun RioBanner(dawn: Boolean, action: String, onClick: () -> Unit) {
-    val ink = if (dawn) Color(0xFF0A213C) else Color(0xFFF1FCFF)
-    val accent = if (dawn) Color(0xFF005469) else Color(0xFF62F8FF)
-    val stops =
-        if (dawn) listOf(Color(0xFFFFF4CB), Color(0xFF8DEAF4))
-        else listOf(Color(0xFF080E2C), Color(0xFF154589))
-    Box(
-        Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(stops))
-            .clickable(onClick = onClick)
-    ) {
-        RioBackdrop(!dawn, Modifier.matchParentSize())
-        Row(
-            Modifier.padding(start = 18.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    "NEON OVERPASS",
-                    color = accent,
-                    fontSize = 10.sp,
-                    letterSpacing = 1.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    if (dawn) "Sunrise Boardwalk" else "Rio",
-                    color = ink,
-                    fontSize = 23.sp,
-                    fontWeight = FontWeight.Black,
-                )
-                Text(
-                    if (dawn) "Switch from rooftop lights to sunrise by the sea."
-                    else "Rooftop Rider · Rio & Cap",
-                    color = ink,
-                    fontSize = 13.sp,
-                    lineHeight = 17.sp,
-                )
-                Text(
-                    action,
-                    color = stops.first(),
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier =
-                        Modifier.background(accent, RoundedCornerShape(50)).padding(12.dp, 5.dp),
-                )
-            }
-            MascotAvatar2D(
-                mascotId = GameCatalog.RIO_MASCOT_ID,
-                size = 136.dp,
-                hatId = if (dawn) "hat_rio_crown" else "hat_rio_bolt",
-                colorId = if (dawn) "color_rio_coral" else "color_default",
-                fxId = if (dawn) "fx_rio_comets" else "fx_rio_equalizer",
-            )
+internal fun DrawScope.boardwalk(day: Boolean) {
+    val aqua = if(day) Color(0xff008da5) else Color(0xff0afaff)
+    val ink = if(day) Color(0xff285570) else Color(0xff100f37)
+    val pop = if(day) Color(0xfff44835) else Color(0xffff3980)
+    glow(276f,68f,119f,pop)
+    val sun = Offset(280f,67f)
+    drawCircle(Brush.verticalGradient(listOf(Color(0xfffff3a4),Color(0xffff5282)),8f,129f),58f,sun)
+    for(i in 0..6) {
+        val y = 56f+i*8
+        val half = sqrt(58f*58f-(y-67f)*(y-67f))
+        drawLine(artSky(day),Offset(280f-half,y),Offset(280f+half,y),1f+i*.7f)
+    }
+    for (i in 0..15) {
+        val x=135f+i*15f
+        val y=if(day) 96f+(i*17%21) else 40f+(i*27%63)
+        drawRect(ink,Offset(x,y),Size(16f,145f-y))
+        if (i%3==0) drawLine(ink,Offset(x+8f,y-16f),Offset(x+8f,y),2f)
+        for(j in 0..7) if((j+i)%3!=0) {
+            drawRect(if(i%3==0) pop else aqua,Offset(x+2f,y+4f+j*6f),Size(3f,2f))
+            drawRect(Color(0xffffbf69),Offset(x+9f,y+4f+j*6f),Size(3f,2f))
         }
     }
+    if(day) {
+        drawRect(Color(0xff62e0e2),Offset(120f,117f),Size(250f,62f))
+        for (x in listOf(181f,343f)) {
+            val p=Offset(x,47f)
+            drawLine(ink,p,Offset(x-7f,133f),4f)
+            repeat(7) { i -> rotate(50f*i,p) {
+                val leaf=Path().apply {
+                    moveTo(x,47f);quadraticTo(x+19f,28f,x+34f,48f);quadraticTo(x+20f,43f,x,47f)
+                }
+                drawPath(leaf,ink)
+            } }
+        }
+    }
+    for(i in 0..8) {
+        val x=145f+27f*i
+        drawLine(aqua.copy(alpha=.65f),Offset(264f,112f),Offset(x,182f),1.3f)
+    }
+    val wave=Path().apply {
+        moveTo(77f,190f);cubicTo(200f,84f,252f,213f,387f,68f)
+    }
+    drawPath(wave,ink,style=Stroke(25f))
+    drawPath(wave,pop,style=Stroke(16f))
+    drawPath(wave,ink,style=Stroke(9f))
+    drawPath(wave,aqua,style=Stroke(4f))
+    repeat(28) { i ->
+        drawCircle(if(i%2==0) aqua else pop, .65f+i%4,Offset(147f+(i*49%218),126f+(i*19%54)))
+    }
+    for (i in 0..3) {
+        val x=167f+13f*i
+        drawLine(aqua,Offset(x,38f),Offset(x+17f,16f),4f,StrokeCap.Round)
+    }
 }
+
+private fun artSky(day: Boolean) = if (day) Color(0xffffa562) else Color(0xff992879)
