@@ -1140,7 +1140,7 @@ fun AuthScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     currentUser.email?.let { Text(it, fontWeight = FontWeight.Bold) }
-                    Text("This permanently deletes your account, cloud backup, practice history and ranking. You can’t undo it. Copies on other devices may remain.")
+                    Text("You can’t undo deletion. Once accepted, your account is locked while we remove cloud data. Cleanup may take several attempts. Local copies and limited records may remain as described in the Privacy Policy. If deletion fails or you need help, email support@potatomath.net.")
                     Text("Which progress should stay on this phone?", fontWeight = FontWeight.SemiBold)
                     Column(Modifier.selectableGroup()) {
                         for (keep in listOf(!hasSavedGuestProgress, hasSavedGuestProgress)) {
