@@ -3406,6 +3406,13 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
         if(tab===7&&grid.children.length!==2)throw Error("documents");
         if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
       }
+      tab=7;render();
+      editor("terms","Terms of Service",{live:{revision:2026122501,date:"December 25, 2026"},history:[]},[{title:"Contact",body:"support@potatomath.net"}]);
+      fields.querySelector("textarea").value="Updated support@potatomath.net";
+      fields.querySelector("textarea").oninput();
+      document.querySelector("#ok").click();
+      if(!fields.querySelector("pre")?.textContent.includes("Updated support@potatomath.net"))throw Error("document review");
+      modal.close();
       document.body.dataset.checked="passed";
     </script>`);
     const file=path.join(dir,"test.html");
@@ -3649,9 +3656,14 @@ test("private drafts, immutable publication snapshots, stale writes and safe leg
   const draft={base:source.revision,version:0,kind,sections:source.sections,operation:"draft"};
   await write(draft);
   assert.equal(db.docs.has("legal_live/"+kind),false);
+  assert.equal((await api.publicDocument(db,kind)).status,404);
   await assert.rejects(write(draft),/Conflict/);
   await write({...draft,version:1,operation:"publish"});
   assert.equal(db.docs.get("legal_live/"+kind).revision,2026122601);
+  const published=await (await api.publicDocument(db,kind)).json();
+  assert.equal(published.date,"December 26, 2026");
+  assert.deepEqual(published.sections,source.sections);
+  assert.equal(published.draft,undefined);
   assert.equal(db.docs.get("legal_live/"+kind+"/history/"+source.revision).revision,source.revision);
   assert.equal(db.docs.get("legal_drafts/"+kind).sections,undefined);
   assert.throws(()=>api.sectionsOf(kind,[...source.sections,{title:"Title",body:"<script>"}]));

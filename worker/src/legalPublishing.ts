@@ -119,7 +119,7 @@ export function sectionsOf(kind:Kind,rows:unknown){
 export async function readEditor(db:FirestoreRestClient,raw:unknown){
   const kind=kindOf(raw);
   const [live,draft,history]=await Promise.all([db.getDoc("legal_live/"+kind),db.getDoc("legal_drafts/"+kind),
-    db.queryCollection("legal_live/"+kind+"/history",5,undefined,["revision"])]);
+    db.queryCollection("legal_live/"+kind+"/history",[],5,undefined,["revision"])]);
   return {live:live.data()||original[kind],draft:draft.data()||null,history:history.map(x=>x.data())};
 }
 export async function writeDocument(tx:FirestoreTx,b:any,now=new Date()){
