@@ -34,6 +34,15 @@ async function request(path,body){
  const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Publish':'reviewed'},body:JSON.stringify(body),redirect:'error'}:{redirect:'error'};
  const r=await fetch('/admin/'+path,{...options,credentials:'omit',cache:'no-store',
    headers:{...options.headers,'X-Session':session,Authorization:'Bearer '+token}});
+ if(path==='security'&&!r.ok){
+   const ref=r.headers.get('X-Admin-Reference');
+   const detail=ref?' Reference '+ref+'.':'';
+   const step=body.op==='status'?'Google sign-in completed. Administrator check':'Passkey request';
+   const message=step+' failed (HTTP '+r.status+').'+detail+
+     (r.status===429?' Wait one minute before retrying.':ref?' Check the Worker live logs.':'');
+   if(r.status===403)await clearSession(message);
+   throw Object.assign(new Error(message),{adminFailure:true});
+ }
  if(r.status===403){await clearSession('Access denied or session expired. Sign in with the approved account.');throw Error('Access denied.');}
  if(r.status===429)throw Error("Too many requests. Wait one minute.");
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
@@ -198,7 +207,7 @@ $('#key').onclick=async()=>{
    const result=await approve('login');
    session=result.token;lastTouch=Date.now();resetIdle();await load()
   }
- }catch(e){if(auth.currentUser)$('#message').textContent='Verification did not finish. Try again with a registered key.'}
+ }catch(e){if(auth.currentUser)$('#message').textContent=e.adminFailure?e.message:'Verification did not finish. Try again with a registered key.'}
  finally{$('#key').disabled=false}
 };
 const config=/*FIREBASE*/null;
@@ -224,14 +233,26 @@ async function startLogin(){
   $('#logout').onclick=()=>leave('Signed out.');
   google.onclick=async()=>{
    google.disabled=true;$('#message').textContent='Waiting for Google…';
+   let signedIn=false;
    try{
     await sdk.signInWithPopup(auth,provider);
+    signedIn=true;
     timer=setTimeout(()=>clearSession('Session expired. Sign in again.'),1800000);
     const status=await request('security',{op:'status'});
     first=status.first;$('#google').hidden=true;$('#factor').hidden=false;$('#logout').hidden=false;
     $('#seed').hidden=!first;$('#key').textContent=first?'Create administrator passkey':'Verify passkey';
     $('#message').textContent=first?'Enter the one-time setup secret from your password manager.':'Use your device lock or security key.';
-   }catch{await clearSession('Sign-in did not finish. Allow pop-ups and try again.')}
+   }catch(e){
+    const message=e?.adminFailure?e.message:
+      signedIn?'Google sign-in completed. Could not finish the administrator check. Retry or check the network.':
+      e?.code==='auth/popup-blocked'?'Allow pop-ups for this dashboard and try again.':
+      e?.code==='auth/popup-closed-by-user'?'Google sign-in window closed. Try again.':
+      e?.code==='auth/unauthorized-domain'?'Check this hostname in Firebase Authentication authorized domains.':
+      e?.code==='auth/network-request-failed'?'Google sign-in could not reach Firebase. Check the connection.':
+      'Google sign-in failed. Check the Firebase sign-in settings.';
+    if(auth.currentUser)await clearSession(message);
+    else $('#message').textContent=message;
+   }
    finally{google.disabled=false}
   };
   google.disabled=false;$('#message').textContent='';
