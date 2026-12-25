@@ -61,7 +61,8 @@ function summary(r,i){return names[i]+' · '+r.price+' coins · '+(r.mode==='sch
 function edit(i,r){
  const c=data.current,old=c.rows[i];
  openForm(names[i]+' · Launch settings',()=>{
- const next={...r,mode:mode.value,price:+price.value,start:start.valueAsNumber+new Date(start.value).getTimezoneOffset()*60000,end:new Date(end.value).getTime()};
+ const next={...r,mode:mode.value,price:+price.value,start:new Date(start.value).getTime(),end:new Date(end.value).getTime()};
+ if(next.mode!=='scheduled'){next.start=0;next.end=0}
  if(next.mode==='scheduled'&&(!(next.end>next.start)||next.end-next.start>90*86400000))throw Error('Choose a window up to 90 days.');
  const rows=c.rows.slice();rows[i]=next;
  review('Before: '+summary(old,i)+'\\nAfter: '+summary(next,i)+'\\nOwners keep all wardrobe access.',{...c,rows},'config',()=>edit(i,next))
@@ -72,15 +73,15 @@ function edit(i,r){
  mode.onchange=()=>{for(const f of [start,end])f.parentNode.hidden=f.disabled=mode.value!=='scheduled'};mode.onchange();
  add(fields,'p','Scheduled launches show a teaser before the start, then open Studio, gear and Store themes. Hidden stops new unlocks. Legacy keeps Freya’s original window.')
 }
-function promotion(gift){
+function promotion(gift,draft={}){
  openForm(gift?'Gift for all synced accounts':'New redeem code',()=>{
  const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{title:title.value,message:message.value}:{maxClaims:+limit.value})};
  if(!body.coins&&!body.gems||body.expiresAt<=body.startsAt||body.expiresAt<=Date.now()||body.expiresAt-body.startsAt>90*86400000)throw Error('Set a reward and valid dates up to 90 days.');
- review(body.id+' · '+(gift?'All accounts, once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer')
+ review(body.id+' · '+(gift?'All accounts, once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
  });
- const id=input(gift?'Unique gift ID':'Code · 4–24 letters, digits or hyphens','');id.pattern='[a-zA-Z0-9-]{4,24}';
- const title=gift&&input('Title','','text',0,80),message=gift&&input('Message','','text',0,400),limit=!gift&&input('Total claim limit',100,'number',1,1000000);
- const coins=input('Coins',0,'number'),gems=input('Gems',0,'number',0,9999),start=input('Starts · local',iso(Date.now()),'datetime-local'),end=input('Expires · local',iso(Date.now()+7*86400000),'datetime-local')
+ const id=input(gift?'Unique gift ID':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9-]{4,24}';
+ const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=!gift&&input('Total claim limit',draft.maxClaims||100,'number',1,1000000);
+ const coins=input('Coins',draft.coins||0,'number'),gems=input('Gems',draft.gems||0,'number',0,9999),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
 }
 function render(){
  const c=data.current;grid.replaceChildren();$('nav').replaceChildren();
@@ -97,13 +98,13 @@ function render(){
  }
  if(!grid.children.length)add(grid,'article','No scheduled events. Choose Manage under Companions to schedule one.')
  }else if(tab===2){
- const a=add(grid,'article',''),u=c.update||{};
+ const a=add(grid,'article',''),u=c.update||{};add(a,'p','Supported from Play build 56 (1.1.45). Set a target only after it is available to all intended players.');
  add(a,'h3',u.title||'Using Firebase defaults');add(a,'p',u.message||'Show a dismissible Google Play reminder to older builds with dashboard support.');
- if(u.targetCode)add(a,'p','Below build '+u.targetCode+' · every '+u.reminderHours+' hours');
+ if(u.targetCode>1)add(a,'p','Below build '+u.targetCode+' · every '+u.reminderHours+' hours');
  button(a,'Set reminder',()=>{openForm('Play update reminder',()=>{
  const update={title:t.value,message:m.value,targetCode:+n.value,reminderHours:+h.value};
- review('Play builds below '+n.value+' · '+h.value+'h\\n'+t.value+'\\n'+m.value,{...c,update})});
- const n=input('Published Play version code',u.targetCode||'','number',1,2100000000),t=input('Title',u.title||'Update available','text',0,60),m=input('Message',u.message||'','text',0,240),h=input('Remind after hours',u.reminderHours||24,'number',1,720)},'primary');
+ review('Play builds 56 through '+(+n.value-1)+' · '+h.value+'h\\n'+t.value+'\\n'+m.value,{...c,update})});
+ const n=input('Published Play version code',u.targetCode>1?u.targetCode:'','number',57,2100000000),t=input('Title',u.title||'Update available','text',0,60),m=input('Message',u.message||'','text',0,240),h=input('Remind after hours',u.reminderHours||24,'number',24,720)},'primary');
  button(a,'Turn off',()=>review('Suppress the Play update reminder.',{...c,update:{targetCode:1,title:'Off',message:'Off',reminderHours:24}}))
  }else if(tab<=4){
  const gift=tab===4;button(grid,gift?'Create gift for everyone':'Create code',()=>promotion(gift),'primary');

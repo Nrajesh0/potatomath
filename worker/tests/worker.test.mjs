@@ -13,6 +13,7 @@ await esbuild.build({
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/mascotManager.ts"),
+    path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
     path.join(__dirname, "../src/league.ts"),
@@ -28,6 +29,7 @@ await esbuild.build({
   target: "es2022",
 });
 
+const {dashboard}=await import(path.join(outDir,"mascotDashboard.js"));
 const manager = await import(path.join(outDir,"mascotManager.js"));
 test("launch defaults, bounds and admin denial",async()=>{
   const {rows}=manager.initial;
@@ -3328,4 +3330,79 @@ test("deletion monitoring checks original age across retries, never prints user 
   for (const rows of [[job(24)],[job(48)],[{}],Array(51).fill(job(1))]) {
     await assert.rejects(check(rows),{message:"Account cleanup queue needs review"});
   }
+});
+
+test("admin browser shell loads and rejects a cross-origin publish", async()=>{
+  const {Script}=await import("node:vm");
+  new Script(dashboard.split('<script nonce="NONCE">')[1].split('</script>')[0]);
+  let read=false;
+  for(const route of ["admin","admin/config","admin/offer"]){
+    const r=await manager.manage(new Request("https://evil.example/"+route,{
+      method:"POST",headers:{"Origin":"https://evil.example","Cf-Access-Jwt-Assertion":"bogus"}
+    }),{ADMIN_HOST:"ops.example",ADMIN_EMAIL:"owner@example.com",ACCESS_AUD:"123",ACCESS_TEAM:"team"},
+      route,()=>{read=true},async()=>({}));
+    assert.equal(r.status,403);
+  }
+  assert.equal(read,false);
+});
+test("Rio scheduled price, ownership after close and concurrent review",async()=>{
+  const db=memoryFirestore({"users/alice":{syncVersion:1,earnedCoins:10000,sparkCoins:10100,unlockedRewardIds:["mascot_pip"]}});
+  const now=Date.now();
+  const launch={version:0,rows:manager.initial.rows.map(r=>r.id==="mascot_rio"?
+    {...r,start:now-10000,end:now+86400000,mode:"scheduled",price:5200}:r)};
+  assert.equal(await manager.save(db,launch),true);
+  assert.equal(await manager.save(db,launch),false);
+  const spend=async(sourceId,coinsDelta)=>workerMod.handleSyncCloudWallet(db,"alice",{
+    backupVersion:db.docs.get("users/alice").syncVersion,events:[{eventId:"buy_"+sourceId,direction:"SPEND",
+    sourceType:sourceId.startsWith("mascot_")?"MASCOT_PURCHASE":"REWARD_PURCHASE",sourceId,coinsDelta,gemsDelta:0,createdAtMillis:Date.now()}]});
+  await spend("mascot_rio",5200);
+  assert.equal(db.docs.get("users/alice").sparkCoins,4900);
+  assert.equal(await manager.save(db,{version:1,rows:manager.initial.rows}),true);
+  await spend("hat_rio_bolt",1400);
+  assert.equal(db.docs.get("users/alice").sparkCoins,3500);
+  assert.ok(db.docs.get("users/alice").unlockedRewardIds.includes("hat_rio_bolt"));
+});
+test("campaigns are immutable and can be stopped without resetting counters",async()=>{
+  const db=memoryFirestore({});
+  for(const kind of ["gift","code"]){
+    const offer={kind,id:"MATH-TEST",title:"Holiday",message:"Thanks",coins:100,gems:0,startsAt:Date.now()-10,expiresAt:Date.now()+100000,maxClaims:5};
+    await manager.offer(db,offer);
+    await assert.rejects(manager.offer(db,offer));
+    await manager.offer(db,{...offer,stop:true});
+    const path=(kind==="gift"?"global_gifts/":"redeem_codes/")+offer.id;
+    assert.equal(db.docs.get(path).enabled,false);
+    await assert.rejects(manager.offer(db,offer));
+  }
+});
+
+test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GITHUB_ACTIONS!=="true"}, async()=>{
+  const {execFileSync}=await import("node:child_process");
+  const {writeFileSync,mkdtempSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const dir=mkdtempSync(path.join(tmpdir(),"potato-dashboard-"));
+  try{
+    const mock=dashboard.replace("load()\n</script>",`
+      data={current:${JSON.stringify(manager.initial)},history:[],offers:[]};
+      render();
+      if(grid.children.length!==8)throw Error("roster");
+      grid.children[1].querySelector("button").click();
+      fields.querySelector("select").value="scheduled";
+      fields.querySelector("select").onchange();
+      document.querySelector("#ok").click();
+      if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
+      modal.close();
+      for(tab=0;tab<6;tab++){
+        render();
+        if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
+      }
+      document.body.dataset.checked="passed";
+    </script>`);
+    const file=path.join(dir,"test.html");
+    writeFileSync(file,mock);
+    for(const width of [390,1280]){
+      const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
+        "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
+      assert.ok(result.includes('data-checked="passed"'));
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });

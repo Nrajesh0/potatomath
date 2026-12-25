@@ -59,8 +59,8 @@ export async function authorized(req:Request,env:Partial<Env>) {
 export async function save(db:FirestoreRestClient,body:any){
   const rows=validate(body.rows);
   const update=body.update;
-  if(update && (!Number.isSafeInteger(update.targetCode)||update.targetCode<1||update.targetCode>2100000000||
-    !Number.isInteger(update.reminderHours)||update.reminderHours<1||update.reminderHours>720||
+  if(update && (!Number.isSafeInteger(update.targetCode)||(update.targetCode!==1&&update.targetCode<57)||update.targetCode>2100000000||
+    !Number.isInteger(update.reminderHours)||update.reminderHours<24||update.reminderHours>720||
     !validText(update.title,60)||!validText(update.message,240))) throw Error("Reminder");
   return db.runTransaction(async tx=>{
     const current=plan((await tx.get(path)).data());
@@ -76,13 +76,14 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
   const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
   try {
     if(route==="companions" && req.method==="GET"){
-      const hit=await caches.default.match(req);
+      const cacheKey = new Request(new URL("/companions",req.url).href);
+      const hit=await caches.default.match(cacheKey);
       if(hit)return hit;
       const current=plan((await client().getDoc(path)).data());
       const now=Date.now();
       const res=Response.json({now,update:current.update,version:current.version,rows:current.rows.map(r=>({...r,mode:status(r,now)})).filter(r=>r.mode!=="hidden")},
         {headers:{"Cache-Control":"public, max-age=30"}});
-      await caches.default.put(req,res.clone());
+      await caches.default.put(cacheKey,res.clone());
       return res;
     }
     if(!await authorized(req,env))return reply({},403);
@@ -95,7 +96,9 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(route==="admin/config" && req.method==="GET"){
       const current=plan((await db.getDoc(path)).data());
       const history=await Promise.all(Array.from({length:Math.min(10,current.version)},async (_,i)=>plan((await db.getDoc(path+"/history/"+(current.version-i-1))).data())));
-      const offers=(await db.queryCollection("admin_offers",[],40,undefined,["created"])).map(d=>d.data());
+      const recent=await db.queryCollection("admin_offers",[],40,undefined,["created"]);
+      const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
+      const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
       return reply({current,history,offers});
     }
     if((route==="admin/config"||route==="admin/offer") && req.method==="POST"&&req.headers.get("Origin")===new URL(req.url).origin&&
