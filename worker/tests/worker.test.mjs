@@ -13,6 +13,7 @@ await esbuild.build({
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/mascotManager.ts"),
+    path.join(__dirname, "../src/legalPublishing.ts"),
     path.join(__dirname, "../src/adminSecurity.ts"),
     path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
@@ -3390,7 +3391,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     const mock=dashboard.replace("startLogin()\n</script>",`
       if(!$("#workspace").hidden)throw Error("initial access");
       $("#workspace").hidden=false;$("#login").hidden=true;
-      data={current:${JSON.stringify(manager.initial)},history:[],offers:[],keys:[],activity:[]};
+      data={current:${JSON.stringify(manager.initial)},labels:{mascot_rio:"Rio"},history:[],offers:[],keys:[],activity:[]};
       render();
       if(grid.children.length!==8)throw Error("roster");
       grid.children[1].querySelector("button").click();
@@ -3399,8 +3400,10 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
       modal.close();
-      for(tab=0;tab<7;tab++){
+      for(tab=0;tab<8;tab++){
         render();
+        if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
+        if(tab===7&&grid.children.length!==2)throw Error("documents");
         if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
       }
       document.body.dataset.checked="passed";
@@ -3634,4 +3637,31 @@ test("future and retrospectively expired campaigns do not unlock previews",()=>{
     r.id==="mascot_aurelia"?{...r,mode:"scheduled",start:100,end:150}:r)};
   assert.deepEqual(manager.released(plan,299),["mascot_frost_queen"]);
   assert.deepEqual(manager.released(plan,401),["mascot_frost_queen","mascot_rio"]);
+});
+
+test("private drafts, immutable publication snapshots, stale writes and safe legal text",async()=>{
+ const api=await import(path.join(outDir,"legalPublishing.js"));
+ const db=memoryFirestore({});
+ const now=new Date("2026-12-26T12:00:00Z");
+ const write=body=>db.runTransaction(tx=>api.writeDocument(tx,body,now));
+ for(const kind of ["privacy","terms"]){
+  const source=api.original[kind];
+  const draft={base:source.revision,version:0,kind,sections:source.sections,operation:"draft"};
+  await write(draft);
+  assert.equal(db.docs.has("legal_live/"+kind),false);
+  await assert.rejects(write(draft),/Conflict/);
+  await write({...draft,version:1,operation:"publish"});
+  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122601);
+  assert.equal(db.docs.get("legal_live/"+kind+"/history/"+source.revision).revision,source.revision);
+  assert.equal(db.docs.get("legal_drafts/"+kind).sections,undefined);
+  assert.throws(()=>api.sectionsOf(kind,[...source.sections,{title:"Title",body:"<script>"}]));
+  assert.throws(()=>api.sectionsOf(kind,[]));
+ }
+});
+test("new server companions default hidden when loading an older saved plan",()=>{
+ const current=manager.initial;
+ const old={...current,rows:current.rows.slice(0,8)};
+ assert.equal(manager.plan(old).rows.length,manager.ids.length);
+ assert.ok(manager.plan(old).rows.slice(8).every(r=>r.mode==="hidden"));
+ assert.throws(()=>manager.validate(current.rows.slice(0,-1)));
 });

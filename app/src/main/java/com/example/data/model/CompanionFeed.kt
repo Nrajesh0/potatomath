@@ -32,7 +32,7 @@ internal data class CompanionFeed(
 
         fun parse(raw: JSONObject, now: Long): CompanionFeed {
             val list = raw.getJSONArray("rows")
-            require(list.length() <= 8)
+            require(list.length() <= 64)
             val rows = buildMap<String, Campaign> {
                 for (i in 0 until list.length()) {
                     val item = list.getJSONObject(i)
@@ -64,7 +64,7 @@ internal data class CompanionFeed(
 
         suspend fun refresh(cache: android.content.SharedPreferences) {
             val feed = withContext(Dispatchers.IO) {
-                val c = URL("https://potatomath-api.byrj-dev.workers.dev/companions").openConnection() as HttpURLConnection
+                val c = URL("https://potatomath-api.byrj-dev.workers.dev/companions?roster=2").openConnection() as HttpURLConnection
                 try {
                     c.instanceFollowRedirects = false
                     c.connectTimeout = 5000
