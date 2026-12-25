@@ -1,3 +1,5 @@
+import { Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
+import type { FirestoreTx } from "./firestoreRest";
 import { verifyFirebaseIdToken } from "./googleAuth";
 import { MASCOT_COSTS } from "./catalog";
 import type { FirestoreRestClient } from "./firestoreRest";
@@ -33,33 +35,34 @@ function adminHost(req:Request,env:Partial<Env>) {
   return !!env.ADMIN_HOST && new URL(req.url).origin==="https://"+env.ADMIN_HOST;
 }
 
-export async function authorized(req:Request,env:Partial<Env>) {
+export async function authorized(req:Request,env:Partial<Env>,access?:()=>Promise<string>) {
   const {ADMIN_EMAIL:email,ADMIN_UID:uid,FIREBASE_PROJECT_ID:project}=env;
   if(!adminHost(req,env)||!email||!uid||!project)return false;
   try {
     const user=await verifyFirebaseIdToken(req.headers.get("Authorization"),project);
     const age=Math.floor(Date.now()/1000)-user.authTime;
     return user.uid===uid && user.emailVerified && user.provider==="google.com" &&
-      user.email?.toLowerCase()===email.toLowerCase() && age>=-30 && age<1800;
+      user.email?.toLowerCase()===email.toLowerCase() && age>=-30 && age<1800 && (!access || await firebaseActive(env as Env,user.authTime,access));
   } catch {return false;}
 }
 
-export async function save(db:FirestoreRestClient,body:any){
+export async function save(db:FirestoreRestClient,body:any,existing?:FirestoreTx){
   const rows=validate(body.rows);
   const update=body.update;
   if(update && (!Number.isSafeInteger(update.targetCode)||(update.targetCode!==1&&update.targetCode<57)||update.targetCode>2100000000||
     !Number.isInteger(update.reminderHours)||update.reminderHours<24||update.reminderHours>720||
     !validText(update.title,60)||!validText(update.message,240))) throw Error("Reminder");
-  return db.runTransaction(async tx=>{
+  const apply=async(tx:FirestoreTx)=>{
     const current=plan((await tx.get(path)).data());
     if(current.version!==body.version)return false;
     const next={...(update?{update:{title:update.title,message:update.message,targetCode:update.targetCode,reminderHours:update.reminderHours}}:{}),version:current.version+1,at:Date.now(),rows};
     tx.create(path+"/history/"+current.version,{...current});
     tx.set(path,next);
     return true;
-  });
+  };
+  return existing?apply(existing):db.runTransaction(apply);
 }
-export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>){
+export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>){
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
   try {
@@ -86,33 +89,46 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         headers:{...headers,"Content-Type":"text/html;charset=UTF-8","Cross-Origin-Opener-Policy":"same-origin-allow-popups",
         "Content-Security-Policy":"default-src 'none'; script-src 'nonce-"+nonce+"' https://www.gstatic.com/firebasejs/ https://apis.google.com; style-src 'nonce-"+nonce+"'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://"+domain+" https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
     }
-    if(!await authorized(req,env))return reply({},403);
+    if(!adminHost(req,env)||env.ADMIN_LOCKDOWN==="true")return reply({},403);
+    if(limited(req.headers.get("CF-Connecting-IP")||"unknown"))return reply({},429);
+    if(req.method==="POST"&&(req.headers.get("Origin")!==new URL(req.url).origin||
+      req.headers.get("Content-Type")!=="application/json"||req.headers.get("X-Publish")!=="reviewed"))return reply({},405);
+    if(!access||!await authorized(req,env,access))return reply({},403);
     const db=client();
     if(route==="admin/config" && req.method==="GET"){
+      const info=await sessionInfo(db,env,await sessionHash(req));
+      const activity=(await db.queryCollection("admin_activity",[],30,undefined,["at"])).map(d=>d.data());
       const current=plan((await db.getDoc(path)).data());
       const history=await Promise.all(Array.from({length:Math.min(10,current.version)},async (_,i)=>plan((await db.getDoc(path+"/history/"+(current.version-i-1))).data())));
       const recent=await db.queryCollection("admin_offers",[],40,undefined,["created"]);
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
-      return reply({current,history,offers});
+      return reply({current,history,offers,...info,activity});
     }
-    if((route==="admin/config"||route==="admin/offer") && req.method==="POST"&&req.headers.get("Origin")===new URL(req.url).origin&&
-       req.headers.get("Content-Type")==="application/json"&&req.headers.get("X-Publish")==="reviewed"){
-      if(route==="admin/offer")return reply(await offer(db,await read()));
-      return await save(db,await read())?reply({ok:true}):reply({},409);
+    if(req.method==="POST"){
+      const b=await read() as any;
+      if(route==="admin/security")return reply(await security(db,env,req,b));
+      if((route==="admin/config"||route==="admin/offer")&&b.op==="finish"&&b.action===route){
+        const result=await security(db,env,req,b,async tx=>{
+          if(route==="admin/offer")return offer(db,b.body,tx);
+          if(!await save(db,b.body,tx))throw new Error("Conflict");
+          return {ok:true};
+        });
+        return reply(result);
+      }
     }
     return reply({},405);
-  }catch{return reply({},503);}
+  }catch(e){return reply({},e instanceof Denied?403:e instanceof Error&&e.message==="Conflict"?409:503);}
 }
 
 const validText=(s:unknown,n:number)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;
-export async function offer(db:FirestoreRestClient,b:any){
+export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx){
   const {kind,id,coins,gems,startsAt,expiresAt,title,message,maxClaims}=b;
   if(!["gift","code"].includes(kind)||typeof id!=="string"||!/^[A-Z0-9-]{4,24}$/.test(id)||
     /^(DEV-|GETLIMITED|TESTGEMS|FRENCHFRIES|GETALLMASCOTS|GETFREYA)/.test(id))throw Error("ID");
   const target=(kind==="gift"?"global_gifts/":"redeem_codes/")+id;
   const log="admin_offers/"+kind+"_"+id;
-  return db.runTransaction(async tx=>{
+  const apply=async(tx:FirestoreTx)=>{
     const [prior,record]=await tx.getAll(target,log);
     if(b.stop===true&&prior.exists&&record.exists){
       tx.update(target,{enabled:false});
@@ -122,6 +138,14 @@ export async function offer(db:FirestoreRestClient,b:any){
     if(prior.exists||record.exists||![startsAt,expiresAt,coins,gems].every(Number.isSafeInteger)||
        coins<0||coins>99999||gems<0||gems>9999||coins+gems===0||startsAt<1||
        expiresAt<=startsAt||expiresAt<=Date.now()||expiresAt-startsAt>90*86400000)throw Error("Offer");
+    if(coins>5000||gems>250)throw Error("Per-account limit");
+    const day="admin_budgets/"+Math.floor(Date.now()/86400000);
+    const spent=(await tx.get(day)).data();
+    const grants=Number(spent?.grants||0)+1;
+    const weight=kind==="gift"?1:maxClaims;
+    const coinBudget=Number(spent?.coins||0)+coins*weight;
+    const gemBudget=Number(spent?.gems||0)+gems*weight;
+    if(grants>10||coinBudget>1000000||gemBudget>50000)throw Error("Daily limit");
     const common={enabled:true,coins,gems,startsAt,expiresAt};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
@@ -132,7 +156,9 @@ export async function offer(db:FirestoreRestClient,b:any){
       if(!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000)throw Error("Limit");
       tx.create(target,{...common,maxClaims,claimedCount:0});
     }
+    tx.set(day,{grants,coins:coinBudget,gems:gemBudget});
     tx.create(log,{...common,kind,id,created:Date.now(),...(kind==="gift"?{title,message}:{maxClaims})});
     return {ok:true};
-  });
+  };
+  return existing?apply(existing):db.runTransaction(apply);
 }

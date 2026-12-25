@@ -13,6 +13,7 @@ await esbuild.build({
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/mascotManager.ts"),
+    path.join(__dirname, "../src/adminSecurity.ts"),
     path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
@@ -30,6 +31,7 @@ await esbuild.build({
 });
 
 const {dashboard}=await import(path.join(outDir,"mascotDashboard.js"));
+const securityModule=await import(path.join(outDir,"adminSecurity.js"));
 const manager = await import(path.join(outDir,"mascotManager.js"));
 test("launch defaults, bounds and admin denial",async()=>{
   const {rows}=manager.initial;
@@ -3435,7 +3437,7 @@ test("Firebase Google sign-in, owner identity, recent authentication and POST or
   assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,405);
   assert.equal(db.docs.size,0);
   request.headers.set("Origin","https://ops.example.org");
-  assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,200);
+  assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,403);
   for(const claims of [{email_verified:false},{sub:"other"},{email:"someone@example.org"},{auth_time:now-1801},
     {firebase:{sign_in_provider:"password"}},{exp:now-1},{aud:"other"}]){
     request.headers.set("Authorization",await bearer(claims));
@@ -3447,4 +3449,36 @@ test("Firebase Google sign-in, owner identity, recent authentication and POST or
   assert.ok(html.includes("Continue with Google")&&!html.includes(env.ADMIN_EMAIL));
   request.headers.set("Authorization",headers.Authorization.slice(0,headers.Authorization.lastIndexOf("."))+".AAAA");
   assert.equal(await manager.authorized(request,env),false);
+});
+
+test("enrollment needs the bootstrap secret and a real authenticator",async()=>{
+ const db=memoryFirestore({});
+ const env={ADMIN_UID:"owner",ADMIN_HOST:"ops.example.org",ADMIN_SETUP_SECRET:"s".repeat(40)};
+ const req=new Request("https://ops.example.org/admin/security",{headers:{Authorization:"Bearer test"}});
+ const call=b=>securityModule.security(db,env,req,b);
+ await assert.rejects(call({op:"begin",action:"enroll"}));
+ const {options}=await call({op:"begin",action:"enroll",secret:env.ADMIN_SETUP_SECRET});
+ assert.equal(options.rp.id,env.ADMIN_HOST);
+ assert.equal(options.authenticatorSelection.userVerification,"required");
+ await assert.rejects(call({op:"finish",action:"enroll",secret:env.ADMIN_SETUP_SECRET,response:{}}));
+ await assert.rejects(securityModule.sessionInfo(db,env,"invented"));
+ assert.equal(db.docs.get("admin_security/owner").keys.length,0);
+});
+test("inactivity, lockdown, logout and reward limits are enforced",async()=>{
+ const env={ADMIN_UID:"owner"};
+ const req=new Request("https://ops.example.org/admin/security",{headers:{"X-Session":"session"}});
+ const session=await securityModule.sessionHash(req);
+ const path="admin_security/owner";
+ const state={uid:"owner",keys:[],session,last:Date.now()-901000};
+ const db=memoryFirestore({[path]:state});
+ await assert.rejects(securityModule.sessionInfo(db,env,session));
+ db.docs.set(path,{...state,last:Date.now()});
+ await assert.rejects(securityModule.sessionInfo(db,{...env,ADMIN_LOCKDOWN:"true"},session));
+ await securityModule.security(db,env,req,{op:"logout"});
+ await assert.rejects(securityModule.sessionInfo(db,env,session));
+ for(let i=0;i<60;i++)assert.equal(securityModule.limited("test",1000),false);
+ assert.equal(securityModule.limited("test",1001),true);
+ const offer={id:"TEST1",kind:"code",maxClaims:1000,startsAt:1,expiresAt:Date.now()+1000,coins:5001,gems:0};
+ await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now()}));
+ await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now(),coins:2000}));
 });

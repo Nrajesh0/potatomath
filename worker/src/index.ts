@@ -55,6 +55,8 @@ export interface Env {
   ADMIN_HOST?: string;
   ADMIN_EMAIL?: string;
   ADMIN_UID?: string;
+  ADMIN_SETUP_SECRET?: string;
+  ADMIN_LOCKDOWN?: string;
   FIREBASE_WEB_API_KEY?: string;
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
@@ -2389,8 +2391,8 @@ const handlers = {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
-    if(route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
-      return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,4096));
+    if(route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
+      return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,32768),()=>createClients(env).getToken());
     }
     return observeRequest(route, () => handlers.fetch(request, env, route, ctx));
   },

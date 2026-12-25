@@ -172,13 +172,6 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: worker/package-lock.json
-      - name: Resolve WebAuthn lockfile for review
-        run: |
-          mkdir "$RUNNER_TEMP/webauthn"
-          cd "$RUNNER_TEMP/webauthn"
-          npm init -y >/dev/null
-          npm install --ignore-scripts --package-lock-only --save-exact @simplewebauthn/server@latest
-          node -e 'for (const [k,v] of Object.entries(require("./package-lock.json").packages)) console.log("LOCKENTRY "+JSON.stringify([k,v]))'
       - run: npm ci
       - run: npm run build
       - run: npm test
