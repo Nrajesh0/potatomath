@@ -386,8 +386,8 @@ class NumSparkRepository(
             GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in rawSet
             GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in rawSet
             GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in rawSet
-            GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in rawSet
-            GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in rawSet
+            GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in rawSet || GameCatalog.RIO_MASCOT_ID in rawSet
+            GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in rawSet || GameCatalog.AKARI_MASCOT_ID in rawSet
             rawSet + setOf(
                 "mascot_pip",
                 "title_spark",
@@ -436,8 +436,8 @@ class NumSparkRepository(
         GameCatalog.aureliaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_2_MARKER in owned
         GameCatalog.cinderellaUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_3_MARKER in owned
         GameCatalog.wukongUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_4_MARKER in owned
-        GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in owned
-        GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in owned
+        GameCatalog.rioUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_6_MARKER in owned || GameCatalog.RIO_MASCOT_ID in owned
+        GameCatalog.akariUnhiddenByCode = GameCatalog.UNHIDE_LIMITED_5_MARKER in owned || GameCatalog.AKARI_MASCOT_ID in owned
         val saved = dao.getProfileOnce()
         val existing = saved?.withAvailableEquipment(owned + starterRewards)
         if (existing != null && existing != saved) dao.upsertLocalProfileMutation(existing)

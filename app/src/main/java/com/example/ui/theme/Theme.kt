@@ -40,12 +40,12 @@ enum class AppThemeAtmosphere(val label: String) {
         fun fromThemeId(themeId: String): AppThemeAtmosphere = when (themeId) {
             GameCatalog.REI_NIGHT -> if (GameCatalog.unreleasedCompanionsEnabled) REI_NIGHT else NONE
             GameCatalog.VESPA_NIGHT -> if (GameCatalog.unreleasedCompanionsEnabled) VESPA_NIGHT else NONE
-            GameCatalog.RIO_NIGHT -> if (GameCatalog.isMascotEnabled(GameCatalog.RIO_MASCOT_ID)) RIO_NIGHT else NONE
-            GameCatalog.AKARI_NIGHT -> if (GameCatalog.isMascotEnabled(GameCatalog.AKARI_MASCOT_ID)) AKARI_NIGHT else NONE
+            GameCatalog.RIO_NIGHT -> if (GameCatalog.isRioEventActive) RIO_NIGHT else NONE
+            GameCatalog.AKARI_NIGHT -> if (GameCatalog.isAkariEventActive) AKARI_NIGHT else NONE
             GameCatalog.REI_DAWN -> if (GameCatalog.unreleasedCompanionsEnabled) REI_DAWN else NONE
             GameCatalog.VESPA_DAWN -> if (GameCatalog.unreleasedCompanionsEnabled) VESPA_DAWN else NONE
-            GameCatalog.RIO_DAWN -> if (GameCatalog.isMascotEnabled(GameCatalog.RIO_MASCOT_ID)) RIO_DAWN else NONE
-            GameCatalog.AKARI_DAWN -> if (GameCatalog.isMascotEnabled(GameCatalog.AKARI_MASCOT_ID)) AKARI_DAWN else NONE
+            GameCatalog.RIO_DAWN -> if (GameCatalog.isRioEventActive) RIO_DAWN else NONE
+            GameCatalog.AKARI_DAWN -> if (GameCatalog.isAkariEventActive) AKARI_DAWN else NONE
             GameCatalog.FROST_THEME_BOREALIS_ID -> FREYA_BOREALIS_NIGHT
             GameCatalog.FROST_THEME_GLACIER_ID -> FREYA_GLACIER_PALACE
             GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID -> if (GameCatalog.isMascotEnabled(GameCatalog.CINDERELLA_MASCOT_ID)) CINDERELLA_MIDNIGHT_BALL else NONE
