@@ -12,6 +12,7 @@ await esbuild.build({
   entryPoints: [
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
+    path.join(__dirname, "../src/mascotManager.ts"),
     path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
     path.join(__dirname, "../src/league.ts"),
@@ -27,6 +28,16 @@ await esbuild.build({
   target: "es2022",
 });
 
+const manager = await import(path.join(outDir,"mascotManager.js"));
+test("launch defaults, bounds and admin denial",async()=>{
+  const {rows}=manager.initial;
+  assert.deepEqual(rows.map(r=>manager.status(r,0)),["legacy","soon",...Array(6).fill("hidden")]);
+  const scheduled={...rows[1],mode:"scheduled",start:10,end:20};
+  assert.deepEqual([9,10,19,20].map(n=>manager.status(scheduled,n)),["soon","live","live","hidden"]);
+  assert.throws(()=>manager.validate(rows.slice(1)));
+  assert.throws(()=>manager.validate(rows.map(r=>({...r,price:0}))));
+  assert.equal(await manager.authorized(new Request("https://example.org/admin"),{}),false);
+});
 const workerMod = await import(path.join(outDir, "index.js"));
 const catalog = await import(path.join(outDir, "catalog.js"));
 const firestoreMod = await import(path.join(outDir, "firestoreRest.js"));

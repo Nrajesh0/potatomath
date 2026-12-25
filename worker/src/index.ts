@@ -1,3 +1,5 @@
+import * as campaigns from "./mascotManager";
+import { wardrobe } from "./catalog";
 import { testerAccess, activeKits, developerCode } from "./developers";
 import { giftInbox } from "./giftInbox";
 import { redeemPublicCode } from "./redeem";
@@ -50,6 +52,10 @@ import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeli
 declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
+  ADMIN_HOST?: string;
+  ADMIN_EMAIL?: string;
+  ACCESS_TEAM?: string;
+  ACCESS_AUD?: string;
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
   RIVALS_REWARDS?: string;
@@ -970,6 +976,8 @@ export async function handleSyncCloudWallet(
     if (tester) for (const id of testIds) eligible.add(id);
     for (const id of previewMascots) eligible.add(id);
     for (const id of rates.keys()) eligible.add(id);
+    const launches = orderedEvents.some(ev=>ev.sourceType==="MASCOT_PURCHASE" && campaigns.ids.includes(ev.sourceId))
+      ? campaigns.plan((await tx.get(campaigns.path)).data()).rows : [];
     const evaluatedList = orderedEvents.map((ev) => {
       if (ev.sourceType === "TESTER_COINS") {
         const authorized = access?.coins === true;
@@ -980,7 +988,13 @@ export async function handleSyncCloudWallet(
           : { valid: false, serverCoins: 0, serverGems: 0, heldReason: "Test coins require an approved tester account." };
         return { ev: { ...ev, claimKey: null }, evalRes };
       }
-      const price = evaluateIncomingEvent(ev, rates.get(String(ev.metadata.mascotId ?? "").trim()));
+      const launch=ev.sourceType==="MASCOT_PURCHASE" && launches.find(row=>row.id===ev.sourceId);
+      const allowed=launch && ["live","legacy"].includes(campaigns.status(launch,Date.now()));
+      const owner=ev.sourceType==="REWARD_PURCHASE" && Object.hasOwn(wardrobe,ev.sourceId) ? wardrobe[ev.sourceId] : undefined;
+      const price = launch && (!allowed || ev.coinsDelta!==launch.price || ev.gemsDelta!==0)
+        ? { valid:false, serverCoins:0, serverGems:0, heldReason:"This event is closed.", extraClaimKey:undefined }
+        : evaluateIncomingEvent(ev, rates.get(String(ev.metadata.mascotId ?? "").trim()), Boolean(allowed || owner && eligible.has(owner)));
+      if(launch && price.valid)price.serverCoins=launch.price;
       // A session can follow a purchase in the same offline batch. Check actual
       // ownership again after processing the earlier spend, before paying out.
       if (price.valid && ev.direction === "SPEND" && ev.sourceType === "MASCOT_PURCHASE") {
@@ -1213,7 +1227,9 @@ export async function handleSyncCloudWallet(
       const mascot = String(ev.metadata.mascotId ?? "mascot_pip").trim();
       const missingMascot = ev.sourceType === "SESSION" && mascot !== "mascot_pip" &&
         !unlockedSet.has(mascot) && !(tester && testIds.has(mascot)) && !rates.has(mascot) && !previewMascots.has(mascot);
-      if (!evalRes.valid || missingMascot) {
+      const needsOwner = ev.sourceType==="REWARD_PURCHASE" && Object.hasOwn(wardrobe,ev.sourceId) &&
+        !unlockedSet.has(wardrobe[ev.sourceId]);
+      if (!evalRes.valid || missingMascot || needsOwner) {
         if (ev.direction === "EARN") {
           diagnostics.add("held");
           heldCoins += Math.max(0, ev.coinsDelta);
@@ -2373,6 +2389,9 @@ const handlers = {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
+    if(route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
+      return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,4096));
+    }
     return observeRequest(route, () => handlers.fetch(request, env, route, ctx));
   },
 
