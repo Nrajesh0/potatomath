@@ -11,7 +11,20 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.drawscope.rotate
+import kotlin.math.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -38,7 +51,7 @@ internal fun GiftBanner(count: Int, open: () -> Unit) {
         animateStoryArt = false, onClick = open
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Rounded.CardGiftcard, null, Modifier.size(32.dp), tint = palette.amber)
+            Parcel(Modifier.size(46.dp))
             Column(Modifier.weight(1f)) {
                 Text(when (count) {
                     0 -> "A gift just arrived!"
@@ -63,6 +76,7 @@ internal fun GiftInboxSheet(
     onClaim: (InboxGift) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val ready = gifts.count { it.claimable }
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface
@@ -77,6 +91,11 @@ internal fun GiftInboxSheet(
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Close inbox") }
             }
             Text(account, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (ready > 0) Text(
+                if (ready == 1) "1 gift ready" else "$ready gifts ready",
+                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.padding(top = 6.dp)
+            )
             Spacer(Modifier.height(12.dp))
             if (inbox.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             val info = availability ?: inbox.error ?: inbox.notice
@@ -86,7 +105,7 @@ internal fun GiftInboxSheet(
             }
             if (gifts.isEmpty() && !inbox.loading && info == null) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 36.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(Icons.Rounded.CardGiftcard, null, Modifier.size(50.dp), tint = MaterialTheme.colorScheme.primary)
+                    Parcel(Modifier.size(92.dp))
                     Text("No gifts right now", Modifier.padding(top = 12.dp), fontWeight = FontWeight.Bold)
                     Text("Check back for new rewards.", style = MaterialTheme.typography.bodyMedium)
                 }
@@ -105,35 +124,113 @@ internal fun GiftInboxSheet(
 private fun GiftCard(gift: InboxGift, enabled: Boolean, claiming: Boolean, onClaim: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val received = gift.status == "claimed"
-    Surface(shape = RoundedCornerShape(22.dp),
-        color = if (gift.claimable) colors.primaryContainer else colors.surfaceContainerHigh,
-        contentColor = if (gift.claimable) colors.onPrimaryContainer else colors.onSurface) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(if (received) Icons.Rounded.CheckCircle else Icons.Rounded.CardGiftcard, null)
-                Text(gift.title, fontFamily = NunitoFontFamily, fontWeight = FontWeight.ExtraBold,
-                    style = MaterialTheme.typography.titleLarge)
+    // Only celebrate a confirmed transition on this card, never a historical receipt.
+    val progress = remember(gift.id) { Animatable(if (received) 1f else 0f) }
+    var pending by remember(gift.id) { mutableStateOf(false) }
+    LaunchedEffect(claiming, received, enabled) {
+        if (claiming) pending = true
+        if (received) {
+            if (pending) {
+                pending = false
+                progress.animateTo(1f, tween(1100, easing = LinearEasing))
+            } else progress.snapTo(1f)
+        } else if (!claiming && enabled) pending = false
+    }
+    Surface(shape = RoundedCornerShape(26.dp), color = colors.surfaceContainerHigh,
+        contentColor = colors.onSurface, modifier = Modifier.fillMaxWidth()) {
+        Column {
+            Row(Modifier.fillMaxWidth().background(Brush.linearGradient(
+                if (received) listOf(Color(0xFF103B40), Color(0xFF205753))
+                else listOf(Color(0xFF211C4D), Color(0xFF503794))
+            )).padding(horizontal = 14.dp, vertical = 16.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Parcel(Modifier.size(82.dp)) { progress.value }
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Text(if (received) "COLLECTED" else "POTATO MATH", color = Color(0xFFFFE5A5),
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                    Text(gift.title, fontFamily = NunitoFontFamily, fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.titleMedium, color = Color.White)
+                }
             }
-            if (gift.message.isNotBlank()) Text(gift.message, style = MaterialTheme.typography.bodyMedium)
-            val rewards = buildList {
-                if (gift.coins > 0) add(if (gift.coins == 1) "1 coin" else "${gift.coins} coins")
-                if (gift.gems > 0) add(if (gift.gems == 1) "1 gem" else "${gift.gems} gems")
-                if (gift.itemId.isNotEmpty()) add(gift.itemName)
+            Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (gift.message.isNotBlank()) Text(gift.message, style = MaterialTheme.typography.bodyMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.graphicsLayer {
+                    val t = ((progress.value - .22f) / .62f).coerceIn(0f, 1f)
+                    val bounce = sin(t * Math.PI).toFloat()
+                    translationY = -8.dp.toPx() * bounce
+                    scaleX = 1f + .04f * bounce
+                    scaleY = scaleX
+                }) {
+                    if (gift.coins > 0) RewardTile(gift.coins, if (gift.coins == 1) "coin" else "coins", true)
+                    if (gift.gems > 0) RewardTile(gift.gems, if (gift.gems == 1) "gem" else "gems", false)
+                }
+                if (gift.itemId.isNotEmpty()) Text(gift.itemName, fontWeight = FontWeight.Bold)
+                Text(when {
+                    received && gift.automatic -> "Added automatically"
+                    received -> "Claimed"
+                    gift.status == "owned" -> "Already in your collection"
+                    gift.status == "blocked" -> "Check your wallet and sync to receive this gift."
+                    else -> "Ends " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
+                        .format(Date(gift.expiresAt))
+                }, Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                    color = colors.onSurfaceVariant, style = MaterialTheme.typography.labelLarge)
+                if (gift.claimable) ChunkyButton(text = if (claiming) "Claiming…" else "Claim gift",
+                    onClick = { pending = true; onClaim() }, enabled = enabled && !claiming,
+                    testTag = "claim_${gift.id}", modifier = Modifier.fillMaxWidth())
             }
-            Surface(color = colors.surface, contentColor = colors.onSurface, shape = RoundedCornerShape(14.dp)) {
-                Text(rewards.joinToString("   +   "), Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun RowScope.RewardTile(amount: Number, unit: String, gold: Boolean) {
+    Surface(Modifier.weight(1f), shape = RoundedCornerShape(16.dp),
+        color = if (gold) Color(0xFFFFEDBE) else Color(0xFFE5DFFF),
+        contentColor = if (gold) Color(0xFF62400B) else Color(0xFF392777)) {
+        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(amount.toString(), style = MaterialTheme.typography.titleLarge,
+                fontFamily = NunitoFontFamily, fontWeight = FontWeight.ExtraBold)
+            Text(unit, style = MaterialTheme.typography.labelMedium)
+        }
+    }
+}
+
+@Composable
+private fun Parcel(modifier: Modifier, fraction: () -> Float = { 0f }) {
+    Canvas(modifier) {
+        val u = size.minDimension / 100f
+        val t = fraction()
+        val lift = ((t - .14f) * 4f).coerceIn(0f, 1f)
+        val burst = ((t - .21f) / .79f).coerceIn(0f, 1f)
+        val gold = Color(0xFFFFD36A)
+        val coral = Color(0xFFFF667E)
+        fun box(x: Float, y: Float, w: Float, h: Float, color: Color) =
+            drawRoundRect(color, Offset(x*u,y*u), Size(w*u,h*u), CornerRadius(4*u))
+        drawCircle(gold.copy(alpha = .13f), 42*u)
+        repeat(14) { i ->
+            val angle = 2 * Math.PI * i / 14
+            val radius = 23 + 24 * burst
+            val point = center + Offset(cos(angle).toFloat(), sin(angle).toFloat()) * (radius*u)
+            val alpha = if (i % 3 == 0) .85f else sin(Math.PI * burst).toFloat().coerceIn(0f,1f)
+            rotate(45f + burst * 135f, point) {
+                drawRect((if (i%2==0) gold else Color.White).copy(alpha = alpha),
+                    point - Offset(2*u,2*u), Size(4*u,4*u))
             }
-            Text(when {
-                received && gift.automatic -> "Added automatically"
-                received -> "Claimed"
-                gift.status == "owned" -> "Already in your collection"
-                gift.status == "blocked" -> "Check your wallet and sync to receive this gift."
-                else -> "Ends " + DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT)
-                    .format(Date(gift.expiresAt))
-            }, style = MaterialTheme.typography.labelLarge)
-            if (gift.claimable) ChunkyButton(text = if (claiming) "Claiming…" else "Claim gift",
-                onClick = onClaim, enabled = enabled, testTag = "claim_${gift.id}", modifier = Modifier.fillMaxWidth())
+        }
+        box(23f,46f,54f,36f,Color(0xFFBF385F))
+        box(23f,44f,50f,35f,coral)
+        box(44f,45f,12f,37f,gold)
+        rotate(-14f*lift + if (t < .14f) 5f*sin(t*90f) else 0f,center) {
+            val y = 36f - 15f*lift
+            box(18f,y,64f,14f,Color(0xFFFF93A0))
+            box(43f,y,14f,14f,gold)
+            for (x in listOf(41f,59f)) drawCircle(gold,8*u,Offset(x*u,(y-4)*u))
+            drawCircle(Color(0xFFFFAD39),5*u,Offset(50*u,y*u))
+        }
+        if (lift > 0f) {
+            val ink = Color.White.copy(alpha = lift)
+            drawLine(ink,Offset(39*u,42*u),Offset(47*u,49*u),4*u)
+            drawLine(ink,Offset(47*u,49*u),Offset(62*u,34*u),4*u)
         }
     }
 }

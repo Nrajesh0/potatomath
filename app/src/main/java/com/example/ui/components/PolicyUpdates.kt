@@ -18,16 +18,19 @@ internal data class PolicyCopy(
     val entries: List<Pair<String, String>>
 )
 
-internal object PolicyUpdates {
-    const val BUNDLED = 2026122501L
-    private const val LIMIT = 65536
-    private const val ENDPOINT = "https://potatomath.net/privacy-v1.json"
+internal object PolicyUpdates : LegalReader("privacy", 11)
+internal object TermsUpdates : LegalReader("terms", 1)
+
+internal open class LegalReader(private val kind: String, private val minimum: Int) {
+    val BUNDLED = 2026122501L
+    private val LIMIT = 65536
+    private val ENDPOINT = "https://potatomath.net/${kind}-v1.json"
     private val lock = Mutex()
 
     internal fun parse(bytes: ByteArray): PolicyCopy? = runCatching {
         require(bytes.size in 1..LIMIT)
         val json = JSONObject(bytes.decodeToString(throwOnInvalidSequence = true))
-        require(json.getString("document") == "potato-math-privacy-v1")
+        require(json.getString("document") == "potato-math-${kind}-v1")
         val version = json.getLong("revision")
         require(version in BUNDLED..2999123199L)
         val date = json.getString("date")
@@ -39,7 +42,7 @@ internal object PolicyUpdates {
         format.applyPattern("yyyyMMdd")
         require(format.format(day).toLong() == version / 100)
         val rows = json.getJSONArray("sections")
-        require(rows.length() in 11..40)
+        require(rows.length() in minimum..40)
         val entries = List(rows.length()) { index ->
             val row = rows.getJSONObject(index)
             val title = row.get("title") as String
@@ -49,12 +52,13 @@ internal object PolicyUpdates {
             title to body
         }
         val content = entries.joinToString("\n") { it.second }
-        require(listOf("support@potatomath.net", "Delete cloud account", "Rivals", "Google Play",
+        require("support@potatomath.net" in content)
+        if (kind == "privacy") require(listOf( "Delete cloud account", "Rivals", "Google Play",
             "https://potatomath.net/delete-account", "https://potatomath.net/privacy-policy").all { it in content })
         PolicyCopy(version, date, entries)
     }.getOrNull()
 
-    private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "privacy-v1.json"))
+    private fun file(context: Context) = AtomicFile(File(context.noBackupFilesDir, "${kind}-v1.json"))
 
     internal fun bounded(stream: InputStream): ByteArray {
         val buffer = ByteArray(LIMIT + 1)

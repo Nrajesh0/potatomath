@@ -13,6 +13,7 @@ await esbuild.build({
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/mascotManager.ts"),
+    path.join(__dirname, "../src/legalPublishing.ts"),
     path.join(__dirname, "../src/adminSecurity.ts"),
     path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
@@ -3362,6 +3363,8 @@ test("Rio scheduled price, ownership after close and concurrent review",async()=
   await spend("mascot_rio",5200);
   assert.equal(db.docs.get("users/alice").sparkCoins,4900);
   assert.equal(await manager.save(db,{version:1,rows:manager.initial.rows}),true);
+  const savedPlan=manager.plan(db.docs.get(manager.path));
+  assert.deepEqual(manager.released(savedPlan,Date.now()),["mascot_frost_queen","mascot_rio"]);
   await spend("hat_rio_bolt",1400);
   assert.equal(db.docs.get("users/alice").sparkCoins,3500);
   assert.ok(db.docs.get("users/alice").unlockedRewardIds.includes("hat_rio_bolt"));
@@ -3386,9 +3389,17 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
   const dir=mkdtempSync(path.join(tmpdir(),"potato-dashboard-"));
   try{
     const mock=dashboard.replace("startLogin()\n</script>",`
+      window.onerror=(message,src,line)=>{document.body.dataset.failure=String(message)+" at "+line+" on tab "+tab+" / "+$("#error").textContent};
       if(!$("#workspace").hidden)throw Error("initial access");
+      $("#factor").hidden=false;
+      showFactor(true);
+      if(!$("#secret").getClientRects().length||$("#secret").disabled)throw Error("missing enrollment input");
+      $("#secret").value="test-only";
+      showFactor(false);
+      if($("#secret").getClientRects().length||!$("#secret").disabled||$("#secret").value||
+         $("#key").textContent!=="Verify passkey")throw Error("setup field exposed during verification");
       $("#workspace").hidden=false;$("#login").hidden=true;
-      data={current:${JSON.stringify(manager.initial)},history:[],offers:[],keys:[],activity:[]};
+      data={current:${JSON.stringify(manager.initial)},labels:{mascot_rio:"Rio"},history:[],offers:[],keys:[],activity:[]};
       render();
       if(grid.children.length!==8)throw Error("roster");
       grid.children[1].querySelector("button").click();
@@ -3397,10 +3408,19 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
       modal.close();
-      for(tab=0;tab<7;tab++){
+      for(tab=0;tab<8;tab++){
         render();
+        if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
+        if(tab===7&&grid.children.length!==2)throw Error("documents");
         if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
       }
+      tab=7;render();
+      editor("terms","Terms of Service",{live:{revision:2026122501,date:"December 25, 2026",sections:[{title:"Contact",body:"support@potatomath.net"}]},history:[]},[{title:"Contact",body:"support@potatomath.net"}]);
+      fields.querySelector("textarea").value="Updated support@potatomath.net";
+      fields.querySelector("textarea").oninput();
+      document.querySelector("#ok").click();
+      if(!fields.querySelector("pre")?.textContent.includes("Updated support@potatomath.net"))throw Error("document review");
+      modal.close();
       document.body.dataset.checked="passed";
     </script>`);
     const file=path.join(dir,"test.html");
@@ -3408,7 +3428,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     for(const width of [390,1280]){
       const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
         "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
-      assert.ok(result.includes('data-checked="passed"'));
+      assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
@@ -3624,4 +3644,44 @@ test("Firebase lookup uses a Workers-compatible mode and never follows redirects
   assert.equal(ok,false);
   assert.deepEqual(calls,[["https://identitytoolkit.googleapis.com/v1/projects/example/accounts:lookup","manual"]]);
   assert.deepEqual(failures,[["firebase_lookup",307]]);
+});
+
+test("future and retrospectively expired campaigns do not unlock previews",()=>{
+  const plan={...manager.initial,at:200,rows:manager.initial.rows.map(r=>
+    r.id==="mascot_rio"?{...r,mode:"scheduled",start:300,end:400}:
+    r.id==="mascot_aurelia"?{...r,mode:"scheduled",start:100,end:150}:r)};
+  assert.deepEqual(manager.released(plan,299),["mascot_frost_queen"]);
+  assert.deepEqual(manager.released(plan,401),["mascot_frost_queen","mascot_rio"]);
+});
+
+test("private drafts, immutable publication snapshots, stale writes and safe legal text",async()=>{
+ const api=await import(path.join(outDir,"legalPublishing.js"));
+ const db=memoryFirestore({});
+ const now=new Date("2026-12-26T12:00:00Z");
+ const write=body=>db.runTransaction(tx=>api.writeDocument(tx,body,now));
+ for(const kind of ["privacy","terms"]){
+  const source=api.original[kind];
+  const draft={base:source.revision,version:0,kind,sections:source.sections,operation:"draft"};
+  await write(draft);
+  assert.equal(db.docs.has("legal_live/"+kind),false);
+  assert.equal((await api.publicDocument(db,kind)).status,404);
+  await assert.rejects(write(draft),/Conflict/);
+  await write({...draft,version:1,operation:"publish"});
+  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122601);
+  const published=await (await api.publicDocument(db,kind)).json();
+  assert.equal(published.date,"December 26, 2026");
+  assert.deepEqual(published.sections,source.sections);
+  assert.equal(published.draft,undefined);
+  assert.equal(db.docs.get("legal_live/"+kind+"/history/"+source.revision).revision,source.revision);
+  assert.equal(db.docs.get("legal_drafts/"+kind).sections,undefined);
+  assert.throws(()=>api.sectionsOf(kind,[...source.sections,{title:"Title",body:"<script>"}]));
+  assert.throws(()=>api.sectionsOf(kind,[]));
+ }
+});
+test("new server companions default hidden when loading an older saved plan",()=>{
+ const current=manager.initial;
+ const old={...current,rows:current.rows.slice(0,8)};
+ assert.equal(manager.plan(old).rows.length,manager.ids.length);
+ assert.ok(manager.plan(old).rows.slice(8).every(r=>r.mode==="hidden"));
+ assert.throws(()=>manager.validate(current.rows.slice(0,-1)));
 });

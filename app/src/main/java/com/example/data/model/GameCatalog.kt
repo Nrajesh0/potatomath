@@ -719,6 +719,14 @@ object GameCatalog {
      * Limited-time mascots remain permanently available if unlocked, and remain purchasable
      * while their limited event window is open. After the window ends, unowned limited mascots leave the shop.
      */
+    internal fun isPublicInventory(id: String, feed: CompanionFeed, developer: Boolean): Boolean {
+        if (developer) return true
+        if (id.startsWith("mascot_dev_") || isDeveloperGear(id)) return false
+        val owner = if (id.startsWith("mascot_")) id
+            else rewards.firstOrNull { it.id == id }?.exclusiveMascotId ?: return true
+        return installed.none { it.id == owner && it.isLimitedTime } || feed.allowsOwned(owner, false)
+    }
+
     fun isMascotVisibleInShop(
         mascot: MascotDefinition,
         isOwned: Boolean,
@@ -727,7 +735,8 @@ object GameCatalog {
     ): Boolean {
         if (!isMascotEnabled(mascot.id)) return false
         // The event gates first acquisition only. Managed kits still require a live grant.
-        if (isOwned || !mascot.isLimitedTime) return true
+        if (!mascot.isLimitedTime) return true
+        if (isOwned) return CompanionFeed.current.value.allowsOwned(mascot.id, unreleasedCompanionsEnabled)
         if (!BuildConfig.DEVELOPER_FEATURES) {
             return when (CompanionFeed.current.value.mode(mascot.id)) {
                 "legacy" -> limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay, mascot.limitedDurationDays) > 0
@@ -754,6 +763,7 @@ object GameCatalog {
     ): Boolean {
         val id = item.exclusiveMascotId ?: return !isDeveloperGear(item.id)
         if (!isMascotEnabled(id)) return false
+        if (!isPublicInventory(id, CompanionFeed.current.value, unreleasedCompanionsEnabled)) return false
         if (requiresKit(id) || isDeveloperGear(item.id)) {
             return id in unlockedRewardIds && item.id in unlockedRewardIds
         }

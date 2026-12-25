@@ -1,7 +1,7 @@
 export const dashboard = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Potato Math · Operations</title>
 <style nonce="NONCE">
-*{box-sizing:border-box}body{background:#f4f6fa;color:#1a2741;font:16px/1.5 system-ui;margin:0}
+[hidden]{display:none!important}*{box-sizing:border-box}body{background:#f4f6fa;color:#1a2741;font:16px/1.5 system-ui;margin:0}
 header{background:#172441;color:white;padding:20px 5%;display:flex;justify-content:space-between;flex-wrap:wrap}
 main{max-width:1090px;margin:auto;padding:24px}nav,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 button,input,select,textarea{font:inherit;color:inherit;padding:11px 15px;border:1px solid #cad2dd;border-radius:12px;background:white}
@@ -16,14 +16,29 @@ dialog{width:min(510px,95vw);max-height:90dvh;color:inherit}dialog::backdrop{bac
 label{display:block;margin-bottom:14px;font-weight:600}input,select,textarea{display:block;width:100%;margin-top:5px;font-weight:400}
 #note{margin:12px 0;color:#842745}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f1f4fb;padding:14px;border-radius:14px}
 a{color:inherit}button:focus-visible{outline:3px solid #e39113}
+body{background:#f6f7fb}header{align-items:center;background:linear-gradient(115deg,#142343,#34297c)}
+main{max-width:1210px}#login{max-width:620px;margin-top:6vh}nav{padding:8px;background:white;border:1px solid #dfe3ee;border-radius:18px;gap:4px}
+nav button{border-color:transparent;font-size:.92rem;flex:auto}#note{color:#275440;font-weight:600}
+h1{letter-spacing:-.035em}article{min-width:0;overflow-wrap:anywhere}article>a{display:block;margin-top:14px;color:#413aba}
+button{min-height:44px}button:enabled:hover{box-shadow:0 3px 10px #27246420}
+:focus-visible{outline:3px solid #1e57b7;outline-offset:3px}dialog{width:min(680px,95vw);padding:clamp(14px,3vw,28px)}
+dialog::backdrop{background:#0d1632a8}form>.row{position:sticky;bottom:0;padding:10px 0;background:white}
+fieldset{min-width:0;border:1px solid #d1d7e7;border-radius:14px;margin:16px 0;padding:14px}legend,summary{font-weight:700}
+details{margin:14px 0}summary{cursor:pointer;padding:8px}textarea{resize:vertical}.wide{grid-column:1/-1}
+.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:18px 0;text-align:center}
+.days button{position:relative;padding:8px 0;min-width:0}.days .marked:after{content:"";background:currentColor;position:absolute;bottom:3px;left:48%;border-radius:50%;width:5px;height:5px}
+.days [aria-current]{border:2px solid #8679e0}.agenda{border-top:1px solid #dae0ed;margin-top:14px;padding-top:14px}
+.row h3{margin:0 auto}section>button{align-self:start}#error{color:#9e1638}
+@media(max-width:600px){main{padding:12px}article{padding:14px}.days{gap:3px}.days small{font-size:12px}.row{gap:6px}button{padding:10px}nav button{flex:1 0 40%}dialog{max-width:96vw}}
 </style>
 <header><strong>Potato Math　 /　 Operations</strong><button hidden id="logout" class="primary">Sign out</button></header>
 <main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Sign in with Google, then verify your administrator passkey. Sessions close after 15 minutes of inactivity or 30 minutes total.</p><button id="google" class="primary" disabled>Continue with Google</button><div id="factor" hidden><label id="seed" hidden>First-time setup secret<input id="secret" type="password" autocomplete="off"></label><button id="key" class="primary">Verify passkey</button></div><p role="status" id="message">Preparing secure sign-in…</p></article></main>
-<main hidden id="workspace"><nav></nav><div id="note" role="status"></div><h1>Loading…</h1><p id="hint"></p><section></section></main>
-<dialog><form><h2></h2><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Review</button></div></form></dialog>
+<main hidden id="workspace"><nav aria-label="Operations"></nav><div id="note" role="status"></div><h1 tabindex="-1">Loading…</h1><p id="hint"></p><section></section></main>
+<dialog aria-labelledby="dialogTitle"><form><h2 id="dialogTitle"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Review</button></div></form></dialog>
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
-const names=['Freya','Rio','Ella','Aurelia','Wukong','Akari','Rei','Vespa'],tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security'];
+let names=[];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents'];
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
 function add(parent,tag,label,cls=''){const el=document.createElement(tag);el.textContent=label;el.className=cls;parent.append(el);return el}
@@ -58,7 +73,7 @@ async function load(){
 function openForm(title,submit,ok='Review'){
  fields.replaceChildren();$('h2').textContent=title;$('#error').textContent='';$('#ok').textContent=ok;
  form.onsubmit=async e=>{e.preventDefault();if(busy)return;try{await submit()}catch(e){$('#error').textContent=e.message}};
- if(!modal.open)modal.showModal();modal.scrollTop=0
+ if(!modal.open)modal.showModal();modal.scrollTop=0;$('h2').tabIndex=-1;$('h2').focus()
 }
 $('#cancel').onclick=()=>modal.close();
 function input(label,value,type='text',min=0,max=99999){
@@ -71,9 +86,9 @@ function review(summary,body,path='config',back){
  if(path==='config')body.version=data.current.version;
  openForm('Review changes',async()=>{
  busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
- try{await approve('admin/'+path,body);modal.close();$('#note').textContent='Saved. Online apps refresh shortly.';await load()}
+ try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
  finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
- },'Verify passkey and publish');
+ },path==='legal'&&body.operation!=='publish'?'Verify passkey and '+(body.operation==='draft'?'save draft':'discard draft'):'Verify passkey and publish');
  add(fields,'pre',summary);if(back)button(fields,'Edit draft',back)
 }
 modal.oncancel=e=>{if(busy)e.preventDefault()};
@@ -96,27 +111,146 @@ function edit(i,r){
 function promotion(gift,draft={}){
  openForm(gift?'Gift for all synced accounts':'New redeem code',()=>{
  const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{title:title.value,message:message.value}:{maxClaims:+limit.value})};
+ if(!/^[A-Z0-9-]{4,24}$/.test(body.id)||/^(DEV-|GETLIMITED|TESTGEMS|FRENCHFRIES|GETALLMASCOTS|GETFREYA)/.test(body.id))throw Error('Use a non-reserved ID with 4–24 letters, numbers or hyphens.');
+ if(data.offers.some(o=>o.id===body.id&&o.kind===body.kind))throw Error('That ID has already been used.');
  if(!body.coins&&!body.gems||body.expiresAt<=body.startsAt||body.expiresAt<=Date.now()||body.expiresAt-body.startsAt>90*86400000)throw Error('Set a reward and valid dates up to 90 days.');
  review(body.id+' · '+(gift?'All accounts, once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
  });
- const id=input(gift?'Unique gift ID':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9-]{4,24}';
+ const id=input(gift?'Gift ID · 4–24 letters, digits or hyphens':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9\\\\-]{4,24}';id.title='4–24 letters, numbers or hyphens. No spaces.';
  const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=!gift&&input('Total claim limit',draft.maxClaims||100,'number',1,1000000);
  const coins=input('Coins · up to 5,000',draft.coins||0,'number',0,5000),gems=input('Gems · up to 250',draft.gems||0,'number',0,250),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
 }
+
+function calendar(){
+ const pane=add(grid,'article','','wide');
+ const top=add(pane,'div','','row');
+ const month=new Date(selectedDay.getFullYear(),selectedDay.getMonth(),1);
+ const shift=n=>{selectedDay=new Date(month.getFullYear(),month.getMonth()+n,1);render();$('#month').focus()};
+ button(top,'‹ Previous',()=>shift(-1));
+ const heading=add(top,'h3',month.toLocaleDateString(undefined,{month:'long',year:'numeric'}));
+ heading.id='month';heading.tabIndex=-1;
+ button(top,'Next ›',()=>shift(1));button(top,'Today',()=>{selectedDay=new Date();render();$('#month').focus()});
+ const events=[];
+ data.current.rows.forEach((r,i)=>{if(r.mode==='scheduled')events.push({name:names[i],start:r.start,end:r.end,edit:()=>edit(i,r)})});
+ for(const o of data.offers.filter(x=>x.enabled))events.push({name:(o.kind==='gift'?'Gift · ':'Code · ')+o.id,start:o.startsAt,end:o.expiresAt,
+ edit:()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),offer:true});
+ const days=add(pane,'div','','days');
+ for(const day of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])add(days,'small',day);
+ for(let i=0;i<(month.getDay()+6)%7;i++)add(days,'span','');
+ const onDay=d=>events.filter(e=>e.start<new Date(d.getFullYear(),d.getMonth(),d.getDate()+1).getTime()&&e.end>d.getTime());
+ for(let i=1;i<=new Date(month.getFullYear(),month.getMonth()+1,0).getDate();i++){
+  const day=new Date(month.getFullYear(),month.getMonth(),i),count=onDay(day).length;
+  const b=button(days,String(i),()=>{selectedDay=day;render();$('#day'+i).focus()},count?'marked':'');
+  b.id='day'+i;b.setAttribute('aria-label',day.toDateString()+', '+count+' events');
+  b.setAttribute('aria-pressed',String(i===selectedDay.getDate()));
+  if(day.toDateString()===new Date().toDateString())b.setAttribute('aria-current','date');
+ }
+ add(pane,'p','Dots mark scheduled launches and enabled campaigns. Times use '+Intl.DateTimeFormat().resolvedOptions().timeZone+'.');
+ const day=new Date(selectedDay.getFullYear(),selectedDay.getMonth(),selectedDay.getDate());
+ const start=Math.max(day.getTime(),Date.now());
+ add(pane,'h3',day.toLocaleDateString(undefined,{dateStyle:'full'}));
+ const actions=add(pane,'div','','row');
+ if(start<day.getTime()+86400000){
+  button(actions,'Schedule launch',()=>{
+    openForm('Choose companion',()=>{
+      const i=names.indexOf(which.value);
+      edit(i,{...data.current.rows[i],mode:'scheduled',start,end:start+30*86400000})
+    },'Set dates');
+    const which=input('Companion',names,'select');add(fields,'p','Scheduling replaces the chosen companion’s current window after review.');
+  },'primary');
+  for(const gift of [true,false])button(actions,gift?'Schedule gift':'Schedule code',()=>promotion(gift,{startsAt:start,expiresAt:start+7*86400000}))
+ }
+ const agenda=onDay(day).sort((a,b)=>a.start-b.start);
+ if(!agenda.length)add(pane,'p','No campaigns on this day.');
+ for(const e of agenda){
+  const row=add(pane,'div','','agenda');add(row,'strong',e.name);add(row,'p',date(e.start)+' → '+date(e.end));
+  button(row,e.offer?'Stop campaign':'Edit schedule',e.edit,e.offer?'danger':'primary')
+ }
+}
+let selectedDay=new Date();
+function legalPanel(){
+ for(const kind of ['privacy','terms']){
+  const a=add(grid,'article',''),title=kind==='terms'?'Terms of Service':'Privacy Policy';
+  add(a,'b','PUBLIC DOCUMENT');add(a,'h3',title);
+  add(a,'p','Edit sections, preview a revision or restore an earlier copy. Drafts stay private.');
+  const open=button(a,'Open editor',async()=>{
+   open.disabled=true;
+   try{
+    const doc=await request('legal?kind='+kind);
+    if(!session||tab!==7)return;
+    editor(kind,title,doc,doc.draft?.sections||doc.live.sections)
+   }catch(e){if(session)$('#note').textContent=e.message}finally{open.disabled=false}
+  },'primary');
+  const link=add(a,'a','View public page');link.href='https://potatomath.net/'+(kind==='privacy'?'privacy-policy':'terms');link.target='_blank';link.rel='noopener noreferrer';
+ }
+}
+function editor(kind,title,doc,source){
+ const rows=source.map(x=>({...x})),base=doc.live.revision,version=doc.draft?.version||0;
+ const back=()=>editor(kind,title,doc,rows);
+ function prepare(operation){
+  const body={kind,base,version,operation};
+  if(operation==='discard')return review('Discard the saved draft? The public copy stays unchanged.',body,'legal',back);
+  body.sections=rows;
+  if(rows.length<(kind==='privacy'?11:1)||rows.length>40||rows.some(r=>!r.title.trim()||!r.body.trim()||/[<>]/.test(r.title+r.body)))throw Error('Use plain text, complete every section and keep the required section count.');
+  if(new TextEncoder().encode(JSON.stringify(rows)).length>64000)throw Error('Document exceeds the 64 KB limit.');
+  const text=rows.map(r=>r.body).join('\\n');
+  const required=['support@potatomath.net'];
+  if(kind==='privacy')required.push('Delete cloud account','Rivals','Google Play','https://potatomath.net/delete-account','https://potatomath.net/privacy-policy');
+  for(const term of required)if(!text.includes(term))throw Error('Keep this required reference in the body: '+term);
+  const publishing=operation==='publish';
+  if(publishing&&JSON.stringify(rows)===JSON.stringify(doc.live.sections))throw Error('No changes from the current publication.');
+  const changes=rows.filter((r,i)=>JSON.stringify(r)!==JSON.stringify(doc.live.sections[i])).map(r=>r.title);
+  review((publishing?'Publish ':'Save private draft of ')+title+' · current revision '+base+'\\nChanged sections: '+changes.join(', ')+'\\n'+
+    (publishing?'This updates the public feed. Check any notice or consent obligations before publishing.\\n':'')+
+    rows.map((r,i)=>'\\n'+(i+1)+'. '+r.title+'\\n'+r.body).join('\\n'),body,'legal',back)
+ }
+ openForm(title,()=>prepare('publish'),'Preview publication');
+ add(fields,'p','Current revision '+base+' · '+doc.live.date+(doc.draft?.sections?' · Draft saved '+date(doc.draft.at):''));
+ add(fields,'p','Plain text only. '+(kind==='privacy'?'11':'1')+'–40 sections. Up to 140 characters per heading and 8,000 per body.');
+ const tools=add(fields,'div','','row');
+ button(tools,'Save draft',()=>{try{prepare('draft')}catch(e){$('#error').textContent=e.message}});
+ if(doc.draft?.sections)button(tools,'Discard saved draft',()=>prepare('discard'),'danger');
+ const history=add(fields,'details','');add(history,'summary','Published versions');
+ for(const copy of [doc.live,...doc.history])button(history,'Load '+copy.revision+' for editing',()=>{
+  if(confirm('Replace unsaved edits with this version?'))editor(kind,title,doc,copy.sections)
+ });
+ const list=add(fields,'div','');
+ function draw(focus){
+  list.replaceChildren();
+  rows.forEach((r,i)=>{
+   const area=add(list,'fieldset','');add(area,'legend','Section '+(i+1));
+   for(const key of ['title','body']){
+    const label=add(area,'label',key==='title'?'Heading':'Body');
+    const el=add(label,key==='title'?'input':'textarea','');el.value=r[key];el.required=true;
+    el.maxLength=key==='title'?140:8000;if(key==='body')el.rows=6;
+    el.oninput=()=>{r[key]=el.value};
+   }
+   const controls=add(area,'div','','row');
+   for(const n of [-1,1])button(controls,n<0?'Move up':'Move down',()=>{
+    rows.splice(i,1);rows.splice(i+n,0,r);draw(i+n)
+   }).disabled=!rows[i+n];
+   button(controls,'Remove',()=>{if(confirm('Remove this section from the draft?')){rows.splice(i,1);draw(Math.max(0,i-1))}},'danger').disabled=rows.length<=(kind==='privacy'?11:1);
+  });
+  if(focus!==undefined)list.children[focus]?.querySelector('input').focus()
+ }
+ draw();
+ button(fields,'Add section',()=>{if(rows.length<40){rows.push({title:'',body:''});draw(rows.length-1)}})
+}
+
 function render(){
- const c=data.current;grid.replaceChildren();$('nav').replaceChildren();
- tabs.forEach((t,i)=>button($('nav'),t,()=>{tab=i;render()}).setAttribute('aria-pressed',String(i===tab)));
- $('h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(tab<=1){
- const list=c.rows.map((r,i)=>({r,i}));if(tab)list.sort((a,b)=>a.r.start-b.r.start);
+ const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
+ tabs.forEach((t,i)=>button($('nav'),t,()=>{tab=i;$('#note').textContent='';render();$('#workspace h1').focus()}).setAttribute('aria-pressed',String(i===tab)));
+ $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
+ if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
- if(tab&&r.mode!=='scheduled')continue;
+
  const a=add(grid,'article',''),state=r.mode==='scheduled'?Date.now()<r.start?'soon':Date.now()<r.end?'live':'ended':r.mode==='legacy'?'live':r.mode;
  add(a,'b',state.toUpperCase(),state);add(a,'h3',names[i]);add(a,'p',summary(r,i).split(' · ').slice(1).join(' · '));
  const row=add(a,'div','','row');button(row,'Manage',()=>edit(i,r),'primary');
  if(state==='live'||state==='soon')button(row,'Hide now',()=>review('Stop new unlocks for '+names[i]+'? Existing owners keep access.',{...c,rows:c.rows.map(x=>x===r?{...r,mode:'hidden'}:x)}),'danger')
  }
- if(!grid.children.length)add(grid,'article','No scheduled events. Choose Manage under Companions to schedule one.')
+
  }else if(tab===2){
  const a=add(grid,'article',''),u=c.update||{};add(a,'p','Supported from Play build 56 (1.1.45). Set a target only after it is available to all intended players.');
  add(a,'h3',u.title||'Using Firebase defaults');add(a,'p',u.message||'Show a dismissible Google Play reminder to older builds with dashboard support.');
@@ -130,7 +264,7 @@ function render(){
  const gift=tab===4;button(grid,gift?'Create gift for everyone':'Create code',()=>promotion(gift),'primary');
  for(const o of data.offers.filter(o=>o.kind===(gift?'gift':'code'))){
  const a=add(grid,'article','');add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems · '+(o.title||o.maxClaims+' claims'));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
- if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
+ button(a,"Duplicate",()=>promotion(gift,{...o,id:"",startsAt:Date.now(),expiresAt:Date.now()+7*86400000}));if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
  }
  }else if(tab===6){
  const keys=add(grid,'article','');add(keys,'h3','Administrator passkeys');
@@ -194,6 +328,13 @@ for(const type of ['pointerdown','keydown','scroll'])addEventListener(type,e=>{
  resetIdle();
  if(Date.now()-lastTouch>60000){lastTouch=Date.now();request('security',{op:'touch'}).catch(()=>{})}
 },{passive:true});
+function showFactor(enrollFirst){
+ first=enrollFirst;
+ $('#seed').hidden=!first;
+ $('#secret').disabled=!first;
+ $('#secret').value='';
+ $('#key').textContent=first?'Create administrator passkey':'Verify passkey';
+}
 $('#key').onclick=async()=>{
  $('#key').disabled=true;
  try{
@@ -201,7 +342,7 @@ $('#key').onclick=async()=>{
    const secret=$('#secret').value;$('#secret').value='';
    const result=await request('security',{op:'begin',action:'enroll',secret});
    await enroll(result.options,secret);
-   first=false;$('#seed').hidden=true;$('#key').textContent='Verify passkey';
+   showFactor(false);
    $('#message').textContent='Passkey registered. Verify it to open the dashboard.';
   }else{
    const result=await approve('login');
@@ -212,7 +353,7 @@ $('#key').onclick=async()=>{
 };
 const config=/*FIREBASE*/null;
 async function clearSession(message){
- session='';clearTimeout(idleTimer);$('#secret').value='';$('#factor').hidden=true;$('#google').hidden=false;
+ session='';clearTimeout(idleTimer);showFactor(false);$('#factor').hidden=true;$('#google').hidden=false;
  clearTimeout(timer);data=null;tab=0;modal.close();fields.replaceChildren();form.onsubmit=null;
  grid.replaceChildren();$('nav').replaceChildren();$('#note').textContent='';
  $('#workspace').hidden=true;$('#logout').hidden=true;$('#login').hidden=false;
@@ -240,7 +381,7 @@ async function startLogin(){
     timer=setTimeout(()=>clearSession('Session expired. Sign in again.'),1800000);
     const status=await request('security',{op:'status'});
     first=status.first;$('#google').hidden=true;$('#factor').hidden=false;$('#logout').hidden=false;
-    $('#seed').hidden=!first;$('#key').textContent=first?'Create administrator passkey':'Verify passkey';
+    showFactor(first);
     $('#message').textContent=first?'Enter the one-time setup secret from your password manager.':'Use your device lock or security key.';
    }catch(e){
     const message=e?.adminFailure?e.message:

@@ -635,30 +635,7 @@ fun SettingsScreen(
 
                 item {
                     Spacer(Modifier.height(18.dp))
-                    SettingsSectionHeading("APP")
-                }
-
-                if (!BuildConfig.DEBUG) {
-                    item(key = "device_diagnostics") {
-                        var sharing by remember { mutableStateOf(com.example.CrashPreference.enabled(context)) }
-                        SettingsToggleRow(
-                            icon = Icons.Rounded.Backup,
-                            title = "Share crash reports",
-                            checked = sharing,
-                            onCheckedChange = {
-                                com.example.CrashPreference.set(context, it)
-                                sharing = it
-                            },
-                            testTag = "setting_crash_reports"
-                        )
-                        Text(
-                            "Send saved crash and freeze reports, save and account recovery errors, Rivals connection problems, device details and installation IDs to Google Firebase. Applies to everyone on this device starting next launch.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = 12.dp)
-                        )
-                        HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
-                    }
+                    SettingsSectionHeading("ACCOUNT & REWARDS")
                 }
 
                 item {
@@ -751,6 +728,11 @@ fun SettingsScreen(
                 }
 
                 item {
+                    Spacer(Modifier.height(18.dp))
+                    SettingsSectionHeading("HELP & SETUP")
+                }
+
+                item {
                     SettingsValueRow(
                         icon = Icons.Rounded.AutoAwesome,
                         title = "App Walkthrough",
@@ -776,6 +758,43 @@ fun SettingsScreen(
                         testTag = "setting_replay_tour"
                     )
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                }
+
+                item {
+                    Spacer(Modifier.height(18.dp))
+                    SettingsSectionHeading("PRIVACY & LEGAL")
+                }
+
+                if (!BuildConfig.DEBUG) {
+                    item(key = "device_diagnostics") {
+                        var sharing by remember { mutableStateOf(com.example.CrashPreference.enabled(context)) }
+                        SettingsToggleRow(
+                            icon = Icons.Rounded.Backup,
+                            title = "Share crash reports",
+                            checked = sharing,
+                            onCheckedChange = {
+                                com.example.CrashPreference.set(context, it)
+                                sharing = it
+                            },
+                            testTag = "setting_crash_reports"
+                        )
+                        var details by remember { mutableStateOf(false) }
+                        Text(
+                            "Share diagnostics with Firebase for all users on this device from next launch.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        TextButton(onClick = { details = !details }) {
+                            Text(if (details) "Hide details" else "What’s shared?")
+                        }
+                        if (details) Text(
+                            "Google Firebase receives saved crash and freeze reports, save and account recovery errors, Rivals connection issues, device details and installation IDs.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(bottom = 12.dp)
+                        )
+                        HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                    }
                 }
 
                 item {

@@ -2391,8 +2391,8 @@ const handlers = {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
-    if(route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
-      return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,32768),()=>createClients(env).getToken());
+    if(route==="admin/legal"||route==="legal/privacy"||route==="legal/terms"||route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
+      return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,route==="admin/legal"||route==="admin/security"?98304:32768),()=>createClients(env).getToken());
     }
     return observeRequest(route, () => handlers.fetch(request, env, route, ctx));
   },
