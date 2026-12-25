@@ -1,4 +1,6 @@
 package com.example.ui.screens
+import androidx.compose.foundation.background
+import androidx.compose.ui.draw.clip
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -13,7 +15,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -68,7 +69,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
@@ -360,13 +360,12 @@ fun VaultProfileScreen(
 
             // Companion stage card
             item {
-                ObsidianHeroCard(
-                    glowColor = rawMascotAccent,
-                    secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
-                    contentPadding = PaddingValues(20.dp)
-                ) {
+                Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp)).background(Color(0xFF13142B)).testTag("actual_stage")) {
+                    Canvas(Modifier.matchParentSize()) {
+                        sky(profile.equippedMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID || profile.equippedMascotId == "mascot_kibo", 2, PortraitSample.phase)
+                    }
                     Column(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal=18.dp,vertical=12.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         // Top metadata row: Editable Name Pill + Bond Badge
@@ -419,7 +418,7 @@ fun VaultProfileScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(2.dp))
 
                         // Radial Spotlight Stage for Mascot
                         Box(
