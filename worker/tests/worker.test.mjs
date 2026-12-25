@@ -3408,7 +3408,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
         if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
       }
       tab=7;render();
-      editor("terms","Terms of Service",{live:{revision:2026122501,date:"December 25, 2026"},history:[]},[{title:"Contact",body:"support@potatomath.net"}]);
+      editor("terms","Terms of Service",{live:{revision:2026122501,date:"December 25, 2026",sections:[{title:"Contact",body:"support@potatomath.net"}]},history:[]},[{title:"Contact",body:"support@potatomath.net"}]);
       fields.querySelector("textarea").value="Updated support@potatomath.net";
       fields.querySelector("textarea").oninput();
       document.querySelector("#ok").click();
