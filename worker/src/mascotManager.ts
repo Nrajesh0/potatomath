@@ -35,15 +35,19 @@ function adminHost(req:Request,env:Partial<Env>) {
   return !!env.ADMIN_HOST && new URL(req.url).origin==="https://"+env.ADMIN_HOST;
 }
 
-export async function authorized(req:Request,env:Partial<Env>,access?:()=>Promise<string>) {
+export async function authorized(req:Request,env:Partial<Env>,access?:()=>Promise<string>, fail:(reason:string,status?:number)=>false=()=>false) {
   const {ADMIN_EMAIL:email,ADMIN_UID:uid,FIREBASE_PROJECT_ID:project}=env;
-  if(!adminHost(req,env)||!email||!uid||!project)return false;
+  if(!adminHost(req,env)||!email||!uid||!project)return fail("configuration");
   try {
     const user=await verifyFirebaseIdToken(req.headers.get("Authorization"),project);
     const age=Math.floor(Date.now()/1000)-user.authTime;
-    return user.uid===uid && user.emailVerified && user.provider==="google.com" &&
-      user.email?.toLowerCase()===email.toLowerCase() && age>=-30 && age<1800 && (!access || await firebaseActive(env as Env,user.authTime,access));
-  } catch {return false;}
+    if(user.uid!==uid)return fail("uid_mismatch");
+    if(!user.emailVerified)return fail("unverified_email");
+    if(user.provider!=="google.com")return fail("provider");
+    if(user.email?.toLowerCase()!==email.toLowerCase())return fail("email_mismatch");
+    if(!(age>=-30 && age<1800))return fail("login_age");
+    return !access || await firebaseActive(env as Env,user.authTime,access,fail);
+  } catch {return fail("firebase_token");}
 }
 
 export async function save(db:FirestoreRestClient,body:any,existing?:FirestoreTx){
@@ -64,7 +68,18 @@ export async function save(db:FirestoreRestClient,body:any,existing?:FirestoreTx
 }
 export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>){
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
-  const reply=(data:unknown,status=200)=>Response.json(data,{status,headers});
+  // Only server-selected stages and numeric status codes may reach live logs.
+  let stage="request";
+  let upstream:number|undefined;
+  const fail=(reason:string,status?:number):false=>{stage=reason;upstream=status;return false;};
+  const reply=(data:unknown,status=200,reason=stage)=>{
+    if(status>=400 && route==="admin/security"){
+      const reference=crypto.randomUUID();
+      console.warn(JSON.stringify({event:"admin_security_failure",reference,status,reason,upstream}));
+      return Response.json(data,{status,headers:{...headers,"X-Admin-Reference":reference}});
+    }
+    return Response.json(data,{status,headers});
+  };
   try {
     if(route==="companions" && req.method==="GET"){
       const cacheKey = new Request(new URL("/companions",req.url).href);
@@ -89,11 +104,14 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         headers:{...headers,"Content-Type":"text/html;charset=UTF-8","Cross-Origin-Opener-Policy":"same-origin-allow-popups",
         "Content-Security-Policy":"default-src 'none'; script-src 'nonce-"+nonce+"' https://www.gstatic.com/firebasejs/ https://apis.google.com; style-src 'nonce-"+nonce+"'; connect-src 'self' https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://"+domain+" https://accounts.google.com; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}});
     }
-    if(!adminHost(req,env)||env.ADMIN_LOCKDOWN==="true")return reply({},403);
+    if(!adminHost(req,env))return reply({},403,"host");
+    if(env.ADMIN_LOCKDOWN==="true")return reply({},403,"lockdown");
     if(limited(req.headers.get("CF-Connecting-IP")||"unknown"))return reply({},429);
     if(req.method==="POST"&&(req.headers.get("Origin")!==new URL(req.url).origin||
       req.headers.get("Content-Type")!=="application/json"||req.headers.get("X-Publish")!=="reviewed"))return reply({},405);
-    if(!access||!await authorized(req,env,access))return reply({},403);
+    if(!access)return reply({},403,"service_binding");
+    if(!await authorized(req,env,access,fail))return reply({},403);
+    stage="request_body";
     const db=client();
     if(route==="admin/config" && req.method==="GET"){
       const info=await sessionInfo(db,env,await sessionHash(req));
@@ -107,7 +125,10 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     }
     if(req.method==="POST"){
       const b=await read() as any;
-      if(route==="admin/security")return reply(await security(db,env,req,b));
+      if(route==="admin/security"){
+        stage=b.op==="status"?"status_storage":"passkey_operation";
+        return reply(await security(db,env,req,b));
+      }
       if((route==="admin/config"||route==="admin/offer")&&b.op==="finish"&&b.action===route){
         const result=await security(db,env,req,b,async tx=>{
           if(route==="admin/offer")return offer(db,b.body,tx);
@@ -118,7 +139,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       }
     }
     return reply({},405);
-  }catch(e){return reply({},e instanceof Denied?403:e instanceof Error&&e.message==="Conflict"?409:503);}
+  }catch(e){if(e instanceof Denied)return reply({},403,e.reason);
+    return reply({},e instanceof Error&&e.message==="Conflict"?409:503);}
 }
 
 const validText=(s:unknown,n:number)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;

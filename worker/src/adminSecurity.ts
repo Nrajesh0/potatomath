@@ -8,21 +8,34 @@ const idle=900000;
 type Key={id:string;publicKey:string;counter:number;created:number};
 type State={uid:string;keys:Key[];session?:string;last?:number;locked?:boolean;
   issued?:{challenge:string;scope:string;expires:number};window?:number;attempts?:number};
-export class Denied extends Error {}
+export class Denied extends Error {
+  constructor(readonly reason:"owner_changed"|"locked"|"security_check"="security_check"){super();}
+}
 function check(ok:unknown):asserts ok { if(!ok)throw new Denied(); }
 function encode(bytes:Uint8Array){return btoa(String.fromCharCode(...bytes));}
 async function hash(value:string){
   return encode(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(value))));
 }
-export async function firebaseActive(env:Env,authTime:number,access:()=>Promise<string>){
-  const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
-    method:"POST",redirect:"error",headers:{Authorization:"Bearer "+await access(),"Content-Type":"application/json"},
-    body:JSON.stringify({localId:[env.ADMIN_UID]})
-  });
-  if(!response.ok)return false;
-  const user=(await response.json<{users?:{disabled?:boolean;localId:string;validSince:string;email:string;emailVerified:boolean}[]}>()).users?.[0];
-  return !!user && !user.disabled && user.localId===env.ADMIN_UID && user.emailVerified===true &&
-    user.email?.toLowerCase()===env.ADMIN_EMAIL?.toLowerCase() && Number(user.validSince)<=authTime;
+export async function firebaseActive(env:Env,authTime:number,access:()=>Promise<string>,fail:(reason:string,status?:number)=>false=()=>false){
+  let stage="service_token";
+  try {
+    const token=await access();
+    stage="lookup_transport";
+    const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
+      method:"POST",redirect:"error",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+      body:JSON.stringify({localId:[env.ADMIN_UID]})
+    });
+    if(!response.ok)return fail("firebase_lookup",response.status);
+    stage="lookup_response";
+    const user=(await response.json<{users?:{disabled?:boolean;localId:string;validSince:string;email:string;emailVerified:boolean}[]}>()).users?.[0];
+    if(!user)return fail("user_missing");
+    if(user.disabled)return fail("user_disabled");
+    if(user.localId!==env.ADMIN_UID)return fail("lookup_uid");
+    if(user.emailVerified!==true)return fail("lookup_unverified");
+    if(user.email?.toLowerCase()!==env.ADMIN_EMAIL?.toLowerCase())return fail("lookup_email");
+    if(!(Number(user.validSince)<=authTime))return fail("revoked_or_missing_timestamp");
+    return true;
+  }catch{return fail(stage);}
 }
 
 const bucket=new Map<string,{at:number;count:number}>();
@@ -43,7 +56,8 @@ function active(s:State,session:string){
 async function state(tx:FirestoreTx,env:Env):Promise<State>{
   const doc=(await tx.get(securityPath)).data();
   const s=doc?doc as State:{uid:env.ADMIN_UID!,keys:[]};
-  check(s.uid===env.ADMIN_UID && !s.locked && env.ADMIN_LOCKDOWN!=="true");
+  if(s.uid!==env.ADMIN_UID)throw new Denied("owner_changed");
+  if(s.locked||env.ADMIN_LOCKDOWN==="true")throw new Denied("locked");
   return s;
 }
 export async function sessionHash(req:Request){

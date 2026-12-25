@@ -3440,6 +3440,15 @@ test("Firebase Google sign-in, owner identity, recent authentication and POST or
   assert.equal(db.docs.size,0);
   request.headers.set("Origin","https://ops.example.org");
   assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,403);
+  const logs=[];
+  t.mock.method(console,"warn",line=>logs.push(JSON.parse(line)));
+  const denied=await manager.manage(request,{...env,ADMIN_UID:"wrong"},"admin/security",()=>db,async()=>({op:"status"}),async()=>"unused");
+  assert.equal(denied.status,403);
+  assert.deepEqual(await denied.json(),{});
+  const reference=denied.headers.get("X-Admin-Reference");
+  assert.match(reference,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(logs,[{event:"admin_security_failure",reference,status:403,reason:"uid_mismatch"}]);
+  assert.equal(db.docs.size,0);
   for(const claims of [{email_verified:false},{sub:"other"},{email:"someone@example.org"},{auth_time:now-1801},
     {firebase:{sign_in_provider:"password"}},{exp:now-1},{aud:"other"}]){
     request.headers.set("Authorization",await bearer(claims));
@@ -3586,4 +3595,16 @@ test("Firebase disabled, revoked and missing users fail closed",async t=>{
  user.disabled=true;assert.equal(await active(),false);
  user.disabled=false;user.validSince="101";assert.equal(await active(),false);
  user=null;assert.equal(await active(),false);
+});
+
+test("administrator diagnostics never copy Google response bodies or credential errors",async t=>{
+  const diagnostics=[];
+  const fail=(...args)=>{diagnostics.push(args);return false;};
+  t.mock.method(globalThis,"fetch",async()=>new Response("private upstream detail",{status:403}));
+  assert.equal(await securityModule.firebaseActive({},100,async()=>"secret",fail),false);
+  assert.equal(await securityModule.firebaseActive({},100,async()=>{throw Error("private key");},fail),false);
+  assert.deepEqual(diagnostics,[["firebase_lookup",403],["service_token"]]);
+  assert.ok(dashboard.includes("X-Admin-Reference"));
+  assert.ok(dashboard.includes("auth/popup-blocked"));
+  assert.ok(!dashboard.includes("Sign-in did not finish. Allow pop-ups"));
 });

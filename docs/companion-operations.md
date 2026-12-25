@@ -26,3 +26,13 @@
 - **Redeem codes** require a unique code and a total claim limit. **Gifts** are claimable once by each eligible synced account, including accounts joining during the window. Both use the existing wallet ledger. Stop expired campaigns to leave room for future ones. Stopping cannot take back rewards. At most 50 gifts may be enabled simultaneously.
 
 [Firebase Google sign-in](https://firebase.google.com/docs/auth/web/google-signin) · [Verify Firebase ID tokens](https://firebase.google.com/docs/auth/admin/verify-id-tokens)
+
+## Troubleshooting administrator sign-in
+
+Open the production potatomath-api Worker’s live log stream before retrying sign-in. Match the dashboard reference to an admin_security_failure event. Only share the reason, numeric status and upstream status. Never copy request headers, keys, tokens or setup secrets.
+
+- uid_mismatch or email_mismatch means the signed-in identity differs from the configured owner. Verify the selected account and the Firebase Authentication user in the configured project.
+- service_token means the Worker could not obtain its Google access token. Check the service account binding. For firebase_lookup with upstream 403, check the actual service account's firebaseauth.users.get permission and Identity Toolkit API access.
+- owner_changed or locked means the stored security record prevented access. Follow the recovery procedure above. Do not delete the record or disable verification.
+- status_storage means the account check passed and the security state operation failed. Check the named Firestore database and its access.
+- A missing reference can indicate a failure before the Worker handled the request. Check the HTTP status and active Worker deployment.
