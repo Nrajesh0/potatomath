@@ -3282,3 +3282,39 @@ test("developer gallery previews require current character access and never rede
   db.docs.set("dev_testers/alice",{enabled:true,allowTestCoins:true});
   assert.deepEqual((await restore()).kits, []);
 });
+
+test("history retention reaches later pairs without retaining the cursor or deleting current games", async () => {
+  const db = memoryFirestore({});
+  const fresh = {id:"fresh",end:Date.now()};
+  const old = {id:"old",end:Date.now()-31*86400000};
+  for (let i=0;i<8;i++) db.docs.set("rivals_history/"+i,{games:[fresh]});
+  db.docs.set("rivals_history/8",{games:[old]});
+  db.docs.set("rivals_history/9",{games:[fresh,old]});
+  const original = db.queryCollection;
+  const seen = [];
+  db.queryCollection = async (name,filters,limit,order,after) => {
+    if (name !== "rivals_history") return original(name,filters,limit,order);
+    seen.push(after);
+    return (await original(name,filters,100)).filter(r=>!after||r.id>after).slice(0,limit);
+  };
+  await pruneRivals(db);
+  assert.deepEqual(seen,[undefined,"7"]);
+  assert.equal(db.docs.size,9);
+  assert.equal(db.docs.has("rivals_history/8"),false);
+  assert.deepEqual(db.docs.get("rivals_history/9").games,[fresh]);
+});
+
+test("deletion monitoring checks original age across retries, never prints user data or changes jobs",async()=>{
+  const now=Date.UTC(2026,11,25);
+  const job=hours=>({id:"private-user",createTime:new Date(now-hours*3600000).toISOString()});
+  const check=rows=>workerMod.checkDeletionBacklog({queryCollection:async(name,filters,limit)=>{
+    assert.equal(name,"account_deletion_jobs");
+    assert.equal(limit,51);
+    return rows;
+  }},now);
+  await check([]);
+  await check([job(2),job(23)]);
+  for (const rows of [[job(24)],[job(48)],[{}],Array(51).fill(job(1))]) {
+    await assert.rejects(check(rows),{message:"Account cleanup queue needs review"});
+  }
+});

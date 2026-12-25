@@ -1849,6 +1849,16 @@ async function cleanDeletedAccountData(
   }
 }
 
+// Firestore createTime survives retries and the final token grace period.
+// No new user fields, persistent audit copies or per-user monitoring labels.
+export async function checkDeletionBacklog(db: FirestoreRestClient, now = Date.now()) {
+  const jobs = await db.queryCollection(ACCOUNT_DELETION_JOBS, [], 51);
+  if (jobs.length > 50 || jobs.some(job => {
+    const created = Date.parse(job.createTime ?? "");
+    return !Number.isFinite(created) || created <= now - 24 * 60 * 60_000;
+  })) throw new Error("Account cleanup queue needs review");
+}
+
 async function runAccountDeletionJobs(env: Env, db: FirestoreRestClient, getToken: () => Promise<string>) {
   const jobs = await db.queryCollection(ACCOUNT_DELETION_JOBS, [
     { field: "nextAttemptMillis", op: "LESS_THAN_OR_EQUAL", value: Date.now() },
@@ -2143,7 +2153,7 @@ export function finishingClosedWeek(env:Partial<Env>,now:number) {
 type Job = "voided_purchases" | "refund_retries" | "pending_purchases" |
   "play_notifications" | "maintenance" | "play_delivery" | "league_settlement" |
   "archive" | "payment_fallback" | "league_groups" | "dispatch" |
-  "rival_notification" | "account_cleanup";
+  "rival_notification" | "account_cleanup" | "deletion_backlog";
 
 function emit(level: "info" | "warn" | "error", fields: Record<string, string | number | boolean>) {
   try {
@@ -2345,6 +2355,7 @@ const handlers = {
     if (controller.cron === "55 23 * * SUN") {
       track("archive", runArchiveWeeklyLeaderboard(db));
     } else if (controller.cron === "0 */6 * * *") {
+      track("deletion_backlog", checkDeletionBacklog(db));
       if (leagueRunning) track("league_settlement", settlePreviousWeek(db));
     } else if (controller.cron === "*/10 * * * *") {
       track("payment_fallback", Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
