@@ -3484,3 +3484,93 @@ test("inactivity, lockdown, logout and reward limits are enforced",async()=>{
  await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now()}));
  await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now(),coins:2000}));
 });
+
+test("Chrome virtual passkey enrollment, login, step-up, replay and lockdown", {skip:process.env.GITHUB_ACTIONS!=="true",timeout:60000},async()=>{
+  const {spawn}=await import("node:child_process");
+  const {mkdtempSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const dir=mkdtempSync(path.join(tmpdir(),"potato-passkey-"));
+  const chrome=spawn("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
+    "--user-data-dir="+dir,"--remote-debugging-pipe","about:blank"],{stdio:["ignore","ignore","ignore","pipe","pipe"]});
+  let id=0,buffer="",sessionId;
+  const pending=new Map();
+  const call=(method,params={})=>new Promise((resolve,reject)=>{
+    const n=++id;pending.set(n,{resolve,reject});
+    chrome.stdio[3].write(JSON.stringify({id:n,sessionId,method,params})+"\0");
+  });
+  chrome.stdio[4].setEncoding("utf8");
+  chrome.stdio[4].on("data",chunk=>{
+    buffer+=chunk;
+    while(buffer.includes("\0")){
+      const pos=buffer.indexOf("\0");
+      const msg=JSON.parse(buffer.slice(0,pos));buffer=buffer.slice(pos+1);
+      if(msg.method==="Fetch.requestPaused"){
+        void call("Fetch.fulfillRequest",{requestId:msg.params.requestId,responseCode:200,
+          responseHeaders:[{name:"Content-Type",value:"text/html"}],body:Buffer.from("<title>Local fixture</title>").toString("base64")});
+      }
+      const job=pending.get(msg.id);
+      if(job){pending.delete(msg.id);if(msg.error)job.reject(Error(msg.error.message));else job.resolve(msg.result)}
+    }
+  });
+  const timeout=setTimeout(()=>chrome.kill(),45000);
+  chrome.on("exit",()=>{for(const p of pending.values())p.reject(Error("Chrome exited"))});
+  try{
+    const {targetId}=await call("Target.createTarget",{url:"about:blank"});
+    sessionId=(await call("Target.attachToTarget",{targetId,flatten:true})).sessionId;
+    await call("Fetch.enable");
+    await call("Page.navigate",{url:"https://ops.example.org/admin"});
+    await call("WebAuthn.enable");
+    await call("WebAuthn.addVirtualAuthenticator",{options:{protocol:"ctap2",transport:"internal",hasResidentKey:true,
+      hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+    async function use(options,create=false){
+      const expr="navigator.credentials."+(create?"create":"get")+"({publicKey:PublicKeyCredential."+
+        (create?"parseCreationOptionsFromJSON":"parseRequestOptionsFromJSON")+"("+JSON.stringify(options)+")}).then(c=>c.toJSON())";
+      const run=await call("Runtime.evaluate",{expression:expr,awaitPromise:true,returnByValue:true,userGesture:true});
+      assert.ok(!run.exceptionDetails,run.exceptionDetails?.exception?.description);
+      return run.result.value;
+    }
+    const db=memoryFirestore({});
+    const env={ADMIN_UID:"owner",ADMIN_HOST:"ops.example.org",ADMIN_SETUP_SECRET:"s".repeat(40)};
+    const req=new Request("https://ops.example.org/admin/security",{headers:{Authorization:"Bearer test"}});
+    const op=(b,fn)=>securityModule.security(db,env,req,b,fn);
+    const proof=async(action,body)=>{
+      const start={action,body,...(action==="enroll"?{secret:env.ADMIN_SETUP_SECRET}:{})};
+      const {options}=await op({...start,op:"begin"});
+      return {...start,op:"finish",response:await use(options,action==="enroll")};
+    };
+    await op(await proof("enroll"));
+    await assert.rejects(op({op:"begin",action:"enroll",secret:env.ADMIN_SETUP_SECRET}));
+    const login=await op(await proof("login"));
+    req.headers.set("X-Session",login.token);
+    const session=await securityModule.sessionHash(req);
+    assert.equal((await securityModule.sessionInfo(db,env,session)).keys.length,1);
+    const body={...manager.initial,version:0};
+    const approval=await proof("admin/config",body);
+    const save=tx=>manager.save(db,body,tx);
+    await assert.rejects(op({...approval,body:{...body,version:3}},save));
+    assert.equal(await op(approval,save),true);
+    await assert.rejects(op(approval,save));
+    assert.equal(db.docs.get(manager.path).version,1);
+    await op(await proof("lock"));
+    await assert.rejects(securityModule.sessionInfo(db,env,session));
+  }finally{
+    clearTimeout(timeout);
+    if(chrome.exitCode===null&&!chrome.signalCode)await new Promise(resolve=>{chrome.once("exit",resolve);chrome.kill()});
+    rmSync(dir,{recursive:true,force:true,maxRetries:3});
+  }
+});
+
+test("Firebase disabled, revoked and missing users fail closed",async t=>{
+ const env={ADMIN_UID:"owner",ADMIN_EMAIL:"admin@example.org",FIREBASE_PROJECT_ID:"example"};
+ let user={localId:"owner",email:"admin@example.org",emailVerified:true,validSince:"99"};
+ t.mock.method(globalThis,"fetch",async(url,opts)=>{
+   assert.equal(url,"https://identitytoolkit.googleapis.com/v1/projects/example/accounts:lookup");
+   assert.deepEqual(JSON.parse(opts.body),{localId:["owner"]});
+   return Response.json({users:user?[user]:[]});
+ });
+ const active=()=>securityModule.firebaseActive(env,100,async()=>"fixture");
+ assert.equal(await active(),true);
+ user.disabled=true;assert.equal(await active(),false);
+ user.disabled=false;user.validSince="101";assert.equal(await active(),false);
+ user=null;assert.equal(await active(),false);
+});
