@@ -101,7 +101,15 @@ internal fun LimitedBanner(
             val cardWidth = maxWidth
             val largeType = LocalDensity.current.fontScale > 1.3f
             val compact = offer != null
-            val avatar = (cardWidth * if (largeType) .39f else .46f).coerceAtMost(if (compact) 143.dp else 176.dp)
+            val tall = id == GameCatalog.AURELIA_MASCOT_ID || id == GameCatalog.CINDERELLA_MASCOT_ID ||
+                id == GameCatalog.WUKONG_MASCOT_ID || id == GameCatalog.AKARI_MASCOT_ID
+            val portraitLimit = when {
+                compact && tall -> 116.dp
+                compact -> 136.dp
+                tall -> 144.dp
+                else -> 162.dp
+            }
+            val avatar = (cardWidth * if (largeType) .39f else .46f).coerceAtMost(portraitLimit)
             val titleSize = when {
                 compact -> 22
                 art.name.length > 9 -> 24
@@ -146,6 +154,10 @@ internal fun LimitedBanner(
 @Composable
 internal fun LimitedShelf(roster: List<MascotDefinition>, dark: Boolean, open: () -> Unit) {
     if (roster.isEmpty()) return
+    if (roster.size == 1) {
+        LimitedBanner(roster.first().id, dawn = !dark, action = "Open Studio", onClick = open)
+        return
+    }
     val state = rememberPagerState { roster.size }
     val scope = rememberCoroutineScope()
     Column {
@@ -155,7 +167,7 @@ internal fun LimitedShelf(roster: List<MascotDefinition>, dark: Boolean, open: (
             LimitedBanner(id, dawn = !dark, action = "Open Studio",
                 animated = page == state.currentPage && !state.isScrollInProgress, onClick = open)
         }
-        if (roster.size > 1) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center) {
             IconButton(onClick = { scope.launch {
                 state.animateScrollToPage((state.currentPage + roster.size - 1) % roster.size)

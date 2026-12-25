@@ -345,6 +345,24 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun limitedShelfLetsPlayersBrowseWithoutOpeningStudio() {
+        var opened = 0
+        val roster = com.example.data.model.GameCatalog.mascots.filter { it.isLimitedTime }.take(2)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme { com.example.ui.screens.LimitedShelf(roster, dark = true) { opened++ } }
+                }
+            }
+            compose.onNodeWithTag("limited_next").performClick()
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(0, opened) }
+            compose.onNodeWithTag("limited_banner_" + roster[1].id).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(1, opened) }
+        }
+    }
+
+    @Test
     fun eachLimitedCompanionHasTwoDistinctEditions() {
         val roster = com.example.data.model.GameCatalog.mascots.filter { it.isLimitedTime }
         val editions = roster.flatMap { mascot ->
