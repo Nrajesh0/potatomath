@@ -1095,6 +1095,10 @@ class NumSparkRepositoryTest {
             assertEquals(equipped.equippedHatId, restored.equippedHatId)
             assertEquals(equipped.equippedColorId, restored.equippedColorId)
             assertEquals(equipped.equippedThemeId, restored.equippedThemeId)
+            for (theme in GameCatalog.themeIdsForMascot(id)) {
+                assertTrue(theme, com.example.ui.theme.AppThemeAtmosphere.fromThemeId(theme) !=
+                    com.example.ui.theme.AppThemeAtmosphere.NONE)
+            }
             assertEquals(equipped.equippedFxId, restored.equippedFxId)
             assertEquals(equipped.equippedTitleId, restored.equippedTitleId)
             assertTrue(repo.buyOrEquipMascot(GameCatalog.getMascotById("mascot_pip"), true))

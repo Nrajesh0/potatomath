@@ -377,6 +377,34 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun allLimitedPostersExplainPermanentAccessInBothPalettes() {
+        val catalog = com.example.data.model.GameCatalog
+        val roster = catalog.mascots.filter { it.isLimitedTime && catalog.isMascotEnabled(it.id) }
+        if (BuildConfig.DEVELOPER_FEATURES) assertEquals(8, roster.size)
+        val selection = mutableStateOf(roster.first() to false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        val (mascot, dawn) = selection.value
+                        com.example.ui.screens.LimitedLaunchDialog(mascot, dawn, preview = true, close = {})
+                    }
+                }
+            }
+            for (mascot in roster) for (dawn in listOf(false, true)) {
+                compose.runOnIdle { selection.value = mascot to dawn }
+                compose.onNodeWithTag("launch_" + mascot.id).assertIsDisplayed()
+                val look = com.example.ui.screens.bannerLook(mascot.id, dawn)
+                compose.onNodeWithText(look.edition).assertExists()
+                compose.onNodeWithText(look.name).assertExists()
+                compose.onNodeWithText("Unlock once. Keep forever.").assertExists()
+                compose.onNodeWithText("exclusive gear", substring = true).assertExists()
+                compose.onNodeWithTag("launch_close").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
     fun developerBannerGalleryCyclesWithoutRedemption() {
         if (!com.example.BuildConfig.DEVELOPER_FEATURES) return
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
