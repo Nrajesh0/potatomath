@@ -860,3 +860,86 @@ private fun LiveAnimatedDropThumbnail(
         }
     }
 }
+
+@Composable
+internal fun CaptureTargetCard() {
+    val palette = LocalNumSparkPalette.current
+    val selectedDifficulty = Difficulty.EASY
+    val onLaunchTarget24: (Difficulty) -> Unit = {}
+                    // Target 24 puzzle card
+                    val scheme = MaterialTheme.colorScheme
+                    val card = lerp(scheme.surface.copy(alpha = 1f), palette.amber.copy(alpha = 1f),
+                        if (palette.isDark) .12f else .09f)
+                    val badge = palette.amber.copy(alpha = 1f)
+                    Surface(
+                        onClick = {
+                            SoundEffectEngine.playTap()
+                            onLaunchTarget24(selectedDifficulty)
+                        },
+                        color = card,
+                        shape = RoundedCornerShape(26.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, badge.copy(alpha = .44f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("game_card_target_24")
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(badge),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Extension,
+                                        contentDescription = null,
+                                        tint = badge.readableInk(palette.onAmber),
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = "Target 24",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = BricolageFontFamily,
+                                            fontSize = 17.sp
+                                        ),
+                                        color = card.readableInk(scheme.onSurface)
+                                    )
+                                    Text(
+                                        text = "Use all four numbers to make 24",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = card.readableInk(scheme.onSurfaceVariant),
+                                        maxLines = 3,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = badge
+                            ) {
+                                Text(
+                                    text = "= 24",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        fontWeight = FontWeight.ExtraBold
+                                    ),
+                                    color = badge.readableInk(palette.onAmber),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+}
