@@ -123,6 +123,18 @@ const previewGear = new Set([
   "color_sundrop_silk", "color_twilight_lagoon", "color_aurelia_celestial_gold", "title_sundrop_luminary",
 ]);
 
+// Append limited companions here after adding costs and Android artwork.
+export const LIMITED_COMPANIONS: Record<string,string> = {
+  "mascot_frost_queen": "Freya",
+  "mascot_rio": "Rio",
+  "mascot_cinderella": "Ella",
+  "mascot_aurelia": "Aurelia",
+  "mascot_wukong": "Wukong",
+  "mascot_akari": "Akari",
+  "mascot_rei": "Rei",
+  "mascot_vespa": "Vespa"
+};
+
 export const MASCOT_COSTS: Record<string, number> = {
   mascot_pip: 0,
   mascot_mochi: 500,

@@ -187,22 +187,24 @@ fun LegalDocumentFullScreenPage(
     val palette = LocalNumSparkPalette.current
     val isPrivacy = kind == LegalDocumentKind.PRIVACY_POLICY
     val context = LocalContext.current.applicationContext
-    val notice = if (isPrivacy) produceState<Pair<PolicyCopy?, String>>(
-        null to "Included with the app · Checking for updates", context
+    val reader = if (isPrivacy) PolicyUpdates else TermsUpdates
+    val notice = produceState<Pair<PolicyCopy?, String>>(
+        null to "Included with the app · Checking for updates", context, kind
     ) {
-        val local = PolicyUpdates.cached(context)
+        val local = reader.cached(context)
         if (local != null) value = local to "Saved copy · Checking for updates"
-        val remote = PolicyUpdates.refresh(context)
+        val remote = reader.refresh(context)
         value = when {
             remote != null -> remote to "Checked online"
             local != null -> local to "Saved copy · Unable to check for updates"
             else -> null to "Included with the app · Unable to check for updates"
         }
-    }.value else null
-    val sections = if (isPrivacy) notice?.first?.entries?.mapIndexed { i, entry ->
+    }.value
+    val fallback = if (isPrivacy) privacyPolicySections else termsOfServiceSections
+    val sections = notice.first?.entries?.mapIndexed { i, entry ->
         LegalSection((i + 1).toString().padStart(2, '0'),
-            privacyPolicySections[i % privacyPolicySections.size].mascotId, entry.first, entry.second)
-    } ?: privacyPolicySections else termsOfServiceSections
+            fallback[i % fallback.size].mascotId, entry.first, entry.second)
+    } ?: fallback
     val pageTag = if (isPrivacy) "privacy_policy_page" else "terms_of_service_page"
     val backTag = if (isPrivacy) "privacy_back_button" else "terms_back_button"
     val itemPrefix = if (isPrivacy) "privacy_pledge_" else "terms_section_"
@@ -281,7 +283,7 @@ fun LegalDocumentFullScreenPage(
                         )
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = if (isPrivacy) "Last updated ${notice?.first?.date ?: "December 25, 2026"}\n${notice?.second}" else "Last updated December 25, 2026",
+                            text = "Last updated ${notice.first?.date ?: "December 25, 2026"}\n${notice.second}",
                             style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
