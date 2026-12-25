@@ -63,6 +63,10 @@ internal fun DeveloperBanners(modifier: Modifier = Modifier, close: () -> Unit) 
                         LimitedBanner(id, dawn, if (dawn) "View night" else "View dawn") { dawn = !dawn }
                     }
                     if (id == GameCatalog.RIO_MASCOT_ID) item { RioTeaser { teaser = true } }
+                    if (mascot.isLimitedTime) item {
+                        OutlinedButton(onClick = { launch = true }, modifier = Modifier.fillMaxWidth()
+                            .testTag("preview_launch_$id")) { Text("Preview launch popup") }
+                    }
                     if (!mascot.isLimitedTime || id in listOf(GameCatalog.FROST_QUEEN_MASCOT_ID,
                         GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.AURELIA_MASCOT_ID, GameCatalog.WUKONG_MASCOT_ID)) item(key = id) {
                         if (mascot.isLimitedTime) Text("Event preview · Sample dates", style = MaterialTheme.typography.labelMedium)
@@ -81,20 +85,20 @@ internal fun DeveloperBanners(modifier: Modifier = Modifier, close: () -> Unit) 
                             }
                         }
                     }
-                    if (id == GameCatalog.FROST_QUEEN_MASCOT_ID || id == GameCatalog.AURELIA_MASCOT_ID) {
-                        item { OutlinedButton(onClick = { launch = true }) { Text("Preview launch popup") } }
-                    }
+
                 }
             }
         }
     }
     if (teaser) RioTeaserDialog { teaser = false }
-    if (launch) {
+    if (launch) CompositionLocalProvider(com.example.ui.components.LocalDeveloperBannerPreview provides true) {
         val dismiss = { launch = false }
         if (id == GameCatalog.FROST_QUEEN_MASCOT_ID) {
             LimitedFrostPromoDialog(visible = true, daysLeft = 30, hapticsEnabled = false, onOpenStudio = dismiss, onDismiss = dismiss)
-        } else {
+        } else if (id == GameCatalog.AURELIA_MASCOT_ID) {
             LimitedAureliaPromoDialog(visible = true, daysLeft = 30, hapticsEnabled = false, onOpenStudio = dismiss, onDismiss = dismiss)
+        } else {
+            LimitedLaunchDialog(mascot, dawn, preview = true, close = dismiss)
         }
     }
 }

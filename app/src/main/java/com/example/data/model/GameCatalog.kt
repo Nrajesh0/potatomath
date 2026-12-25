@@ -25,6 +25,10 @@ object GameCatalog {
     fun isPreviewMascot(id: String): Boolean =
         id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID || id == RIO_MASCOT_ID
 
+    // Zero-priced preview inventory must never become a public offer.
+    internal fun requiresKit(id: String) =
+        id.startsWith("mascot_dev_") || id == RIO_MASCOT_ID || id == AKARI_MASCOT_ID
+
     fun isMascotEnabled(id: String): Boolean =
         unreleasedCompanionsEnabled || !isDeveloperMascot(id)
 
@@ -707,18 +711,13 @@ object GameCatalog {
         firstSeenEpochDay: Long,
         todayEpochDay: Long
     ): Boolean {
-        if (mascot.id.startsWith("mascot_dev_")) return BuildConfig.DEVELOPER_FEATURES && isOwned
-        if (mascot.id == AURELIA_MASCOT_ID) {
-            if (!isAureliaEventActive) return false
-            if (isOwned) return true
-            return isAureliaBannerOpenNow()
-        }
-        if (!isCinderellaEventActive && mascot.id == CINDERELLA_MASCOT_ID) return false
-        if (mascot.id == RIO_MASCOT_ID) return isRioEventActive && isOwned
-        if (mascot.id == AKARI_MASCOT_ID) return isAkariEventActive && isOwned
-        if (!isWukongEventActive && mascot.id == WUKONG_MASCOT_ID) return false
-        if (!mascot.isLimitedTime) return true
-        if (isOwned) return true
+        if (!isMascotEnabled(mascot.id)) return false
+        // The event gates first acquisition only. Managed kits still require a live grant.
+        if (isOwned || !mascot.isLimitedTime) return true
+        if (requiresKit(mascot.id)) return false
+        if (mascot.id == AURELIA_MASCOT_ID) return isAureliaBannerOpenNow()
+        if (mascot.id == CINDERELLA_MASCOT_ID && !isCinderellaEventActive) return false
+        if (mascot.id == WUKONG_MASCOT_ID && !isWukongEventActive) return false
         return limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay, mascot.limitedDurationDays) > 0
     }
 
@@ -732,20 +731,13 @@ object GameCatalog {
         firstSeenEpochDay: Long,
         todayEpochDay: Long
     ): Boolean {
-        if (isDeveloperGear(item.id)) return BuildConfig.DEVELOPER_FEATURES && item.id in unlockedRewardIds &&
-            (item.exclusiveMascotId == null || item.exclusiveMascotId in unlockedRewardIds)
-        val requiredMascotId = item.exclusiveMascotId ?: return true
-        if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
-        if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
-        if (requiredMascotId == RIO_MASCOT_ID) return isRioEventActive &&
-            UNHIDE_LIMITED_6_MARKER in unlockedRewardIds && RIO_MASCOT_ID in unlockedRewardIds && item.id in unlockedRewardIds
-        if (requiredMascotId == AKARI_MASCOT_ID) return isAkariEventActive &&
-            UNHIDE_LIMITED_5_MARKER in unlockedRewardIds && AKARI_MASCOT_ID in unlockedRewardIds && item.id in unlockedRewardIds
-        if (!isWukongEventActive && requiredMascotId == WUKONG_MASCOT_ID) return false
-        if (unlockedRewardIds.contains(item.id)) return true
-        val mascot = mascots.firstOrNull { it.id == requiredMascotId } ?: return true
-        val ownsMascot = unlockedRewardIds.contains(requiredMascotId)
-        return isMascotVisibleInShop(mascot, ownsMascot, firstSeenEpochDay, todayEpochDay)
+        val id = item.exclusiveMascotId ?: return !isDeveloperGear(item.id)
+        if (!isMascotEnabled(id)) return false
+        if (requiresKit(id) || isDeveloperGear(item.id)) {
+            return id in unlockedRewardIds && item.id in unlockedRewardIds
+        }
+        val mascot = mascots.firstOrNull { it.id == id } ?: return false
+        return isMascotVisibleInShop(mascot, id in unlockedRewardIds, firstSeenEpochDay, todayEpochDay)
     }
 
     /**

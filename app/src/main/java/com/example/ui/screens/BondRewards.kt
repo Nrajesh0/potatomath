@@ -18,8 +18,8 @@ internal const val LANDSCAPE_LEVEL = 10
 internal data class BondGift(val level: Int, val title: String, val detail: String)
 
 internal fun bondGifts(id: String): List<BondGift> = buildList {
-    journalPages(id).forEachIndexed { index, chapter ->
-        add(BondGift(chapter.level, chapter.keepsake, "Story ${index + 1} · Pin this keepsake to the profile"))
+    companionTitles(id).forEach { title ->
+        add(BondGift(title.level, title.name, "Companion title · Show it below their name"))
     }
     add(BondGift(RING_LEVEL, "Signature ring", "A custom portrait ring on Home and this profile"))
     add(BondGift(LANDSCAPE_LEVEL, "Living landscape", "An animated background for Home and Studio"))

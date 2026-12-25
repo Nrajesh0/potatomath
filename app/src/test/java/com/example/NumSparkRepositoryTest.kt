@@ -1056,6 +1056,54 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun ownedLimitedCompanionsKeepTheirWardrobesWithoutEventFlags() = runBlocking {
+        repo.ensureInitialized()
+        val today = repo.currentEpochDay()
+        val start = today - 90
+        dao.upsertProfile(dao.currentProfile().copy(frostEventFirstSeenEpochDay = start,
+            sparkCoins = 500000, sparkGems = 100000))
+        for (mascot in GameCatalog.mascots.filter { it.isLimitedTime && GameCatalog.isMascotEnabled(it.id) }) {
+            val id = mascot.id
+            GameCatalog.resetHiddenEventOverridesForTesting()
+            assertFalse(GameCatalog.isMascotVisibleInShop(mascot, false, start, today))
+            assertFalse(repo.buyOrEquipMascot(mascot, false))
+            val gear = GameCatalog.rewards.filter { it.exclusiveMascotId == id }
+            assertTrue(id, gear.isNotEmpty())
+            // Restore just ownership, without a promo marker or a running event.
+            dao.insertUnlockedReward(UnlockedRewardEntity(id))
+            assertTrue(GameCatalog.isMascotVisibleInShop(mascot, true, start, today))
+            assertTrue(repo.buyOrEquipMascot(mascot, true))
+            if (GameCatalog.requiresKit(id)) {
+                assertFalse(repo.purchaseOrEquipReward(gear.first(), false))
+                dao.insertUnlockedRewards(gear.map { UnlockedRewardEntity(it.id) })
+            }
+            for (item in gear) {
+                val owned = repo.unlockedRewardIds.first()
+                assertTrue(item.id, GameCatalog.isRewardVisibleInShop(item, owned, start, today))
+                val before = dao.currentProfile()
+                val paid = item.id !in owned
+                assertTrue(item.id, repo.purchaseOrEquipReward(item, !paid))
+                assertTrue(item.id, repo.purchaseOrEquipReward(item, true))
+                val after = dao.currentProfile()
+                assertEquals(before.sparkCoins - (if (paid) item.costCoins else 0), after.sparkCoins)
+                assertEquals(before.sparkGems - (if (paid) item.costGems else 0), after.sparkGems)
+            }
+            val equipped = dao.currentProfile()
+            repo.ensureInitialized()
+            val restored = dao.currentProfile()
+            assertEquals(id, restored.equippedMascotId)
+            assertEquals(equipped.equippedHatId, restored.equippedHatId)
+            assertEquals(equipped.equippedColorId, restored.equippedColorId)
+            assertEquals(equipped.equippedThemeId, restored.equippedThemeId)
+            assertEquals(equipped.equippedFxId, restored.equippedFxId)
+            assertEquals(equipped.equippedTitleId, restored.equippedTitleId)
+            assertTrue(repo.buyOrEquipMascot(GameCatalog.getMascotById("mascot_pip"), true))
+            assertTrue(repo.buyOrEquipMascot(mascot, true))
+            assertEquals(restored.sparkCoins, dao.currentProfile().sparkCoins)
+        }
+    }
+
+    @Test
     fun onlyFreyaIsPublicAndTesterCodesWorkAfterTheEvent() = runBlocking {
         repo.ensureInitialized()
         val today = repo.currentEpochDay()
