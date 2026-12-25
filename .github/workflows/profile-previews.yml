@@ -49,7 +49,7 @@ jobs:
       - name: Render Profile with Compose and native Android graphics
         env:
           JOURNAL_PREVIEWS: "true"
-        run: bash ./gradlew :app:testDebugUnitTest --tests com.example.ui.components.ProfileScreenshotTest --no-daemon --stacktrace
+        run: bash ./gradlew :app:testDebugUnitTest --tests com.example.ui.components.ProfileScreenshotTest.banner --no-daemon --stacktrace
       - name: Encode silent profile previews
         run: |
           if ! command -v ffmpeg; then
@@ -61,7 +61,7 @@ jobs:
             out="app/build/profile-previews/$(basename "$dir")"
             cp "$dir/9.png" "$out.png"
             ffmpeg -loglevel error -framerate 18 -i "$dir/%d.png" -an -c:v libvpx-vp9 -threads 3 -row-mt 1 -speed 4 -crf 21 -b:v 0 -pix_fmt yuv420p "$out.webm"
-            ffmpeg -loglevel error -framerate 18 -i "$dir/%d.png" -vf scale=522:1044 -an -c:v libvpx-vp9 -threads 3 -row-mt 1 -speed 3 -crf 29 -b:v 0 -pix_fmt yuv420p "$out-small.webm"
+            ffmpeg -loglevel error -framerate 18 -i "$dir/%d.png" -vf scale=484:968:flags=lanczos,fps=15 -an -c:v libvpx-vp9 -threads 3 -row-mt 1 -speed 3 -crf 36 -b:v 0 -pix_fmt yuv420p "$out-small.webm"
           done
           du -h app/build/profile-previews/*
       - name: Upload Profile screens

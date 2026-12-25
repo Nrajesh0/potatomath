@@ -170,7 +170,7 @@ internal fun DesignHero(mascot: MascotDefinition, keepsake: String) {
     val type=MaterialTheme.typography
     val panel=Modifier.fillMaxWidth().height(310.dp).clip(RoundedCornerShape(28.dp)).background(night)
     Box(panel) {
-        Canvas(Modifier.fillMaxWidth().height(if(style==0) 126.dp else 310.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(if(style==0) 126.dp else 310.dp).clip(RectangleShape)) {
             sky(ice,style,PortraitSample.phase)
         }
         @Composable fun badge(){
