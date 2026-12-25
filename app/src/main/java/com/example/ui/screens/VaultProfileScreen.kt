@@ -196,7 +196,8 @@ fun VaultProfileScreen(
     val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     val equippedTitle = preview?.takeIf { it.category == RewardCategory.TITLE }?.name
         ?: GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
-    val available = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay,
+    val feed = com.example.data.model.CompanionFeed.current.value
+    val available = remember(feed, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay,
         GameCatalog.isRioEventActive, GameCatalog.isAkariEventActive) {
         GameCatalog.mascots.filter { mascot ->
             GameCatalog.isMascotVisibleInShop(
@@ -217,30 +218,31 @@ fun VaultProfileScreen(
     }
     val aureliaShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
-            it.id == GameCatalog.AURELIA_MASCOT_ID &&
+            com.example.BuildConfig.DEVELOPER_FEATURES && it.id == GameCatalog.AURELIA_MASCOT_ID &&
                 !owned(it.id)
         }
     }
     val promoLimitedMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
             it.isLimitedTime && !it.isTrial &&
+                (!com.example.BuildConfig.DEVELOPER_FEATURES || (
                 it.id != GameCatalog.AURELIA_MASCOT_ID &&
                 it.id != GameCatalog.CINDERELLA_MASCOT_ID &&
-                it.id != GameCatalog.WUKONG_MASCOT_ID &&
+                it.id != GameCatalog.WUKONG_MASCOT_ID)) &&
                 !unlockedRewardIds.contains(it.id)
         }
     }
     val cinderellaShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
             !it.isTrial &&
-                it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
+                com.example.BuildConfig.DEVELOPER_FEATURES && it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
                 !unlockedRewardIds.contains(it.id)
         }
     }
     val wukongShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
             !it.isTrial &&
-                it.id == GameCatalog.WUKONG_MASCOT_ID &&
+                com.example.BuildConfig.DEVELOPER_FEATURES && it.id == GameCatalog.WUKONG_MASCOT_ID &&
                 !unlockedRewardIds.contains(it.id)
         }
     }
@@ -256,7 +258,7 @@ fun VaultProfileScreen(
             .toSet()
         visibleMascots.filterNot { it.id in showcaseMascotIds }.chunked(2)
     }
-    val filteredRewards = remember(
+    val filteredRewards = remember(feed,
         ownedOnly,
         selectedCategory,
         profile.equippedMascotId,
@@ -335,7 +337,7 @@ fun VaultProfileScreen(
         CompanionJournal(profile, selected, journalAccount, modifier) { profileId = null }
         return
     }
-    val upcoming = GameCatalog.RIO_MASCOT_ID !in unlockedRewardIds
+    val upcoming = GameCatalog.RIO_MASCOT_ID !in unlockedRewardIds && feed.mode(GameCatalog.RIO_MASCOT_ID) == "soon"
     var launchMascot by remember { mutableStateOf<MascotDefinition?>(null) }
     launchMascot?.let {
         LimitedLaunchDialog(it, dawn = !palette.isDark, preview = false, close = { launchMascot = null })
@@ -648,6 +650,14 @@ fun VaultProfileScreen(
                 if (upcoming && !ownedOnly) {
                     item(key = "rio_coming_soon") { RioTeaser { showRio = true } }
                 }
+                if (!ownedOnly) {
+                    items(GameCatalog.mascots.filter { it.isLimitedTime && it.id != GameCatalog.RIO_MASCOT_ID &&
+                        !owned(it.id) && feed.mode(it.id) == "soon" }, key = { "soon_" + it.id }) { mascot ->
+                        LimitedBanner(mascot.id, !palette.isDark, "Preview", offer = "Coming soon") {
+                            launchMascot = mascot
+                        }
+                    }
+                }
                 if (visibleMascots.isEmpty()) item {
                     Text(if (lockedOnly) "All available companions unlocked." else "No companions in this view.")
                 }
@@ -688,6 +698,18 @@ fun VaultProfileScreen(
                         todayEpochDay = todayEpochDay,
                         durationDays = mascot.limitedDurationDays
                     )
+                    if (feed.mode(mascot.id) == "live") {
+                        val end = feed.rows.getValue(mascot.id).end
+                        val remaining = ((end - System.currentTimeMillis()).coerceAtLeast(0L) + 86399999L) / 86400000L
+                        LimitedBanner(mascot.id, !palette.isDark, "View launch banner",
+                            offer = "$remaining days left · ${mascot.costCoins} coins") { launchMascot = mascot }
+                        androidx.compose.material3.Button(onClick = { onBuyOrEquipMascot(mascot) },
+                            modifier = Modifier.fillMaxWidth().testTag("unlock_" + mascot.id)) {
+                            Text("Unlock ${mascot.name} · ${mascot.costCoins} coins")
+                        }
+                        Text("Keep forever. Unlock gear after the event ends.", style = MaterialTheme.typography.bodySmall)
+                        return@items
+                    }
                     LimitedFrostShowcaseCard(
                         mascot = mascot,
                         unlocked = unlocked,

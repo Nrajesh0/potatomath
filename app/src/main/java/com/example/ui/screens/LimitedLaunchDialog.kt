@@ -39,7 +39,8 @@ private fun launchLine(id: String) = when (id) {
 
 @Composable
 internal fun LimitedLaunchDialog(
-    mascot: MascotDefinition, dawn: Boolean, preview: Boolean, close: () -> Unit
+    mascot: MascotDefinition, dawn: Boolean, preview: Boolean, close: () -> Unit,
+    openStudio: (() -> Unit)? = null
 ) {
     val id = mascot.id
     val art = remember(id, dawn) { bannerLook(id, dawn) }
@@ -88,9 +89,9 @@ internal fun LimitedLaunchDialog(
                                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                             }
                         }
-                        Button(onClick = close, modifier = Modifier.fillMaxWidth(),
+                        Button(onClick = openStudio ?: close, modifier = Modifier.fillMaxWidth(),
                             colors = ButtonDefaults.buttonColors(containerColor = art.accent, contentColor = art.base)) {
-                            Text(if (preview) "Close preview" else "Back to Studio")
+                            Text(if (openStudio != null) "Open Studio" else if (preview) "Close preview" else "Back to Studio")
                         }
                     }
                 }

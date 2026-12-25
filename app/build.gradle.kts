@@ -15,8 +15,8 @@ android {
     buildConfigField("boolean", "DEVELOPER_FEATURES", "false")
     minSdk = 24
     targetSdk = 36
-    versionCode = 55
-    versionName = "1.1.44"
+    versionCode = 56
+    versionName = "1.1.45"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
@@ -66,6 +66,10 @@ android {
     }
   }
   listOf("debug", "developer").forEach { sourceSets.getByName(it).kotlin.directories += "src/preview/java" }
+  sourceSets.getByName("release").apply {
+    java.setSrcDirs(emptyList<String>())
+    kotlin.setSrcDirs(listOf("src/preview/java"))
+  }
   sourceSets.getByName("developer").res.srcDir("src/debug/res")
   listOf("release", "developer").forEach {
     sourceSets.getByName(it).kotlin.directories += "src/monitored/java"

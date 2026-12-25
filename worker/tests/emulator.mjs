@@ -12,7 +12,8 @@ const { outputFiles } = await build({
     contents: 'export { developerCode } from "./developers"; export { leagueBoard, creditPractice, creditSprint, settleGroup, sweepGroups, eraseLeague } from "./potatoLeague"; export { rivals, settleDueDuels, pruneRivals, eraseRival } from "./rivals"; export { readStandings } from "./league"; export { claimDevice, deviceGuard } from "./deviceSession"; export { FirestoreRestClient } from "./firestoreRest"; export { pollPending } from "./playNotifications"; export { handleGiftInbox, handleRedeemCode, handleVerifyPlayPurchase, handleReconcilePlayPurchases, handleSyncCloudWallet, handleDeleteUserAccountData, advanceAccountDeletion } from "./index";',
     resolveDir: fileURLToPath(new URL("../src/", import.meta.url)),
   },
-  platform: "neutral", bundle: true, format: "esm", write: false,
+  platform: "neutral", mainFields: ["module", "main"], conditions: ["browser", "import", "default"],
+  bundle: true, format: "esm", write: false,
 });
 const worker = await import("data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64"));
 const actualFetch = globalThis.fetch;

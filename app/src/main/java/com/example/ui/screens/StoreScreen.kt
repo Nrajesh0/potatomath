@@ -133,7 +133,7 @@ fun StoreScreen(
     }
 
     // Show only released/active Limited Character Full-App UI Themes in the Store
-    val allLimitedThemes = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+    val allLimitedThemes = remember(com.example.data.model.CompanionFeed.current.value, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
         GameCatalog.rewards.filter { reward ->
             reward.category == RewardCategory.THEME &&
                 reward.id != GameCatalog.DEFAULT_THEME_ID &&
@@ -147,7 +147,7 @@ fun StoreScreen(
     }
 
     // Collector Coats moved out of Featured into the dedicated Coats tab (excluding unreleased mascots)
-    val allCollectorCoats = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+    val allCollectorCoats = remember(com.example.data.model.CompanionFeed.current.value, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
         GameCatalog.rewards.filter { reward ->
             reward.category == RewardCategory.COLOR &&
                 reward.id != "color_default" &&
