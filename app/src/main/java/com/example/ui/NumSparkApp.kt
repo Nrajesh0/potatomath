@@ -1374,6 +1374,7 @@ internal fun NumSparkApp(
                             val canLaunchThemeGuide = profile.frostThemeTourEligible ||
                                 unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID)
                             VaultProfileScreen(
+                                journalAccount = currentUser?.uid?.let { "account:$it" } ?: "guest",
                                 profile = profile,
                                 unlockedRewardIds = unlockedRewards,
                                 todayEpochDay = today,

@@ -345,6 +345,49 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun journalOnlyBrowsesOwnedCompanions() {
+        var writes = 0
+        val xp = mutableStateOf(0)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.VaultProfileScreen(
+                            profile = UserProfileEntity(mascotBondXp = xp.value),
+                            unlockedRewardIds = setOf("mascot_pip", "mascot_mochi"),
+                            onBuyOrEquipMascot = { writes++ },
+                            onBuyOrEquipReward = { writes++ },
+                            onBuyStreakFreeze = { writes++ },
+                            onBuyPrestigeStar = { writes++ },
+                            onUpdateDisplayName = {}, onOpenSettings = {}
+                        )
+                    }
+                }
+            }
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("studio_journal"))
+            compose.onNodeWithTag("studio_journal").performClick()
+            fun tap(tag: String) {
+                compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+            }
+            compose.onNodeWithTag("journal_pick_mascot_mochi").performClick()
+            compose.onNodeWithTag("journal_pick_mascot_kibo").assertDoesNotExist()
+            compose.onNodeWithTag("journal_pin_label").assertTextEquals(" Cloud puff")
+            tap("journal_play")
+            compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("journal_chapter_1"))
+            compose.onNodeWithTag("journal_chapter_1").assertIsNotEnabled()
+            compose.runOnIdle { xp.value = 240 }
+            tap("journal_chapter_1")
+            tap("journal_pin")
+            tap("journal_back")
+            compose.onNodeWithTag("studio_journal").performClick()
+            compose.onNodeWithTag("journal_pick_mascot_mochi").performClick()
+            compose.onNodeWithTag("journal_pin_label").assertTextEquals(" Rain bell")
+            assertEquals(0, writes)
+        }
+    }
+
+    @Test
     fun studioGearPreviewIsReversibleAndNeverPurchases() {
         var writes = 0
         val request = mutableStateOf<com.example.data.model.RewardCategory?>(null)

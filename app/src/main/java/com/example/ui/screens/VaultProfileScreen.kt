@@ -122,6 +122,7 @@ fun VaultProfileScreen(
     canLaunchThemeGuide: Boolean = false,
     onOpenThemeGuide: () -> Unit = {},
     onOpenAureliaBannerPreview: () -> Unit = {},
+    journalAccount: String = "guest",
     onBuyOrEquipMascot: (MascotDefinition) -> Unit,
     onBuyOrEquipReward: (RewardItem) -> Unit,
     onBuyStreakFreeze: () -> Unit,
@@ -139,10 +140,12 @@ fun VaultProfileScreen(
     var preview by remember(selectedCategory, ownedOnly, profile.equippedMascotId) {
         mutableStateOf<RewardItem?>(null)
     }
+    var journalOpen by rememberSaveable(journalAccount) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(requestedCategory) {
         if (requestedCategory != null) {
+            journalOpen = false
             ownedOnly = false
             preview = null
             if (requestedCategory in gearSlots) gearSlot = requestedCategory
@@ -311,6 +314,11 @@ fun VaultProfileScreen(
     }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val journalRoster = visibleMascots.filter { it.id in unlockedRewardIds || it.id == "mascot_pip" }
+    if (journalOpen && journalRoster.isNotEmpty()) {
+        CompanionJournal(profile, journalRoster, journalAccount, modifier) { journalOpen = false }
+        return
+    }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = rawMascotAccent) {
         LazyColumn(
             state = listState,
@@ -559,6 +567,10 @@ fun VaultProfileScreen(
                         }
                     }
                 }
+            }
+
+            if (journalRoster.isNotEmpty()) item(key = "studio_journal_entry") {
+                JournalEntry(journalRoster.size, bondLevel) { journalOpen = true }
             }
 
             item(key = "studio_gallery") {
