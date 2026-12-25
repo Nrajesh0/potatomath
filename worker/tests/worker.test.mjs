@@ -27,6 +27,8 @@ await esbuild.build({
   bundle: true,
   format: "esm",
   platform: "neutral",
+  mainFields: ["module","main"],
+  conditions: ["browser","import","default"],
   target: "es2022",
 });
 
@@ -3386,7 +3388,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     const mock=dashboard.replace("startLogin()\n</script>",`
       if(!$("#workspace").hidden)throw Error("initial access");
       $("#workspace").hidden=false;$("#login").hidden=true;
-      data={current:${JSON.stringify(manager.initial)},history:[],offers:[]};
+      data={current:${JSON.stringify(manager.initial)},history:[],offers:[],keys:[],activity:[]};
       render();
       if(grid.children.length!==8)throw Error("roster");
       grid.children[1].querySelector("button").click();
@@ -3395,7 +3397,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
       modal.close();
-      for(tab=0;tab<6;tab++){
+      for(tab=0;tab<7;tab++){
         render();
         if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
       }

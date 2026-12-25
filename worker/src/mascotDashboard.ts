@@ -18,12 +18,12 @@ label{display:block;margin-bottom:14px;font-weight:600}input,select,textarea{dis
 a{color:inherit}button:focus-visible{outline:3px solid #e39113}
 </style>
 <header><strong>Potato Math　 /　 Operations</strong><button hidden id="logout" class="primary">Sign out</button></header>
-<main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Use your approved Google account. For security, sessions end after 30 minutes.</p><button id="google" class="primary" disabled>Continue with Google</button><p role="status" id="message">Preparing secure sign-in…</p></article></main>
+<main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Sign in with Google, then verify your administrator passkey. Sessions close after 15 minutes of inactivity or 30 minutes total.</p><button id="google" class="primary" disabled>Continue with Google</button><div id="factor" hidden><label id="seed" hidden>First-time setup secret<input id="secret" type="password" autocomplete="off"></label><button id="key" class="primary">Verify passkey</button></div><p role="status" id="message">Preparing secure sign-in…</p></article></main>
 <main hidden id="workspace"><nav></nav><div id="note" role="status"></div><h1>Loading…</h1><p id="hint"></p><section></section></main>
 <dialog><form><h2></h2><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Review</button></div></form></dialog>
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
-const names=['Freya','Rio','Ella','Aurelia','Wukong','Akari','Rei','Vespa'],tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History'];
+const names=['Freya','Rio','Ella','Aurelia','Wukong','Akari','Rei','Vespa'],tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security'];
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
 function add(parent,tag,label,cls=''){const el=document.createElement(tag);el.textContent=label;el.className=cls;parent.append(el);return el}
@@ -33,8 +33,9 @@ async function request(path,body){
  const token=await auth.currentUser.getIdToken();
  const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Publish':'reviewed'},body:JSON.stringify(body),redirect:'error'}:{redirect:'error'};
  const r=await fetch('/admin/'+path,{...options,credentials:'omit',cache:'no-store',
-   headers:{...options.headers,Authorization:'Bearer '+token}});
+   headers:{...options.headers,'X-Session':session,Authorization:'Bearer '+token}});
  if(r.status===403){await clearSession('Access denied or session expired. Sign in with the approved account.');throw Error('Access denied.');}
+ if(r.status===429)throw Error("Too many requests. Wait one minute.");
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
  return r.json()
 }
@@ -61,9 +62,9 @@ function review(summary,body,path='config',back){
  if(path==='config')body.version=data.current.version;
  openForm('Review changes',async()=>{
  busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
- try{await request(path,body);modal.close();$('#note').textContent='Saved. Online apps refresh shortly.';await load()}
+ try{await approve('admin/'+path,body);modal.close();$('#note').textContent='Saved. Online apps refresh shortly.';await load()}
  finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
- },'Confirm and publish');
+ },'Verify passkey and publish');
  add(fields,'pre',summary);if(back)button(fields,'Edit draft',back)
 }
 modal.oncancel=e=>{if(busy)e.preventDefault()};
@@ -91,7 +92,7 @@ function promotion(gift,draft={}){
  });
  const id=input(gift?'Unique gift ID':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9-]{4,24}';
  const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=!gift&&input('Total claim limit',draft.maxClaims||100,'number',1,1000000);
- const coins=input('Coins',draft.coins||0,'number'),gems=input('Gems',draft.gems||0,'number',0,9999),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
+ const coins=input('Coins · up to 5,000',draft.coins||0,'number',0,5000),gems=input('Gems · up to 250',draft.gems||0,'number',0,250),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
 }
 function render(){
  const c=data.current;grid.replaceChildren();$('nav').replaceChildren();
@@ -122,14 +123,87 @@ function render(){
  const a=add(grid,'article','');add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems · '+(o.title||o.maxClaims+' claims'));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
  if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
  }
+ }else if(tab===6){
+ const keys=add(grid,'article','');add(keys,'h3','Administrator passkeys');
+ add(keys,'p','Keep a second key on a separate device or hardware security key. Use a different key to remove one.');
+ for(const key of data.keys){
+  add(keys,'p','Key …'+key.id.slice(-8)+' · '+date(key.created));
+  if(data.keys.length>1)button(keys,'Remove …'+key.id.slice(-8),()=>control('remove','Remove key …'+key.id.slice(-8)+'? Verify with a different key.',{id:key.id}),'danger')
+ }
+ if(data.keys.length<5)button(keys,'Add backup passkey',()=>control('add','Verify an existing key, then create a backup on a different authenticator.'),'primary');
+ const access=add(grid,'article','');add(access,'h3','Session controls');add(access,'p','Only one session can be active. Signing in again replaces it.');
+ button(access,'Revoke session',()=>control('revoke','End the active session now?'));
+ button(access,'Lock dashboard',()=>control('lock','Block all dashboard access until you unlock it in the Firestore console. Player services will continue.'),'danger');
+ const log=add(grid,'article','');add(log,'h3','Recent activity');
+ for(const entry of data.activity)add(log,'p',date(entry.at)+' · '+entry.action+(entry.key?' · …'+entry.key:''));
  }else{
  add(grid,'article','Last ten configurations. Restoring changes schedules, prices and update prompts only. Gifts and codes are separate.');
  for(const v of data.history){const a=add(grid,'article','');add(a,'h3','Revision '+v.version);add(a,'p',v.at?date(v.at):'Original defaults');button(a,'Review restore',()=>review(v.rows.map(summary).join('\\n')+'\\nReminder: '+(v.update?.title||'Firebase defaults'),{...v}))}
  }
 }
-let auth, timer;
+let auth,timer,idleTimer,session='',first=false,lastTouch=0;
+function resetIdle(){
+ clearTimeout(idleTimer);
+ idleTimer=setTimeout(()=>leave('Idle session closed.'),900000);
+}
+async function leave(message){
+ try{if(session)await request('security',{op:'logout'})}
+ catch{message='Signed out locally. Server logout could not be confirmed.'}
+ await clearSession(message)
+}
+async function pass(options,create){
+ const credential=create?
+   await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(options)}):
+   await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(options)});
+ return credential.toJSON()
+}
+async function approve(action,body){
+ const start={op:'begin',action,body};
+ const {options}=await request('security',start);
+ const response=await pass(options,false);
+ return request(action.startsWith('admin/')?action.slice(6):'security',{...start,op:'finish',response});
+}
+async function enroll(options,secret){
+ const response=await pass(options,true);
+ await request('security',{op:'finish',action:'enroll',response,secret});
+}
+function control(action,summary,body){
+ openForm('Security confirmation',async()=>{
+  busy=true;$('#ok').disabled=true;
+  try{
+   const result=await approve(action,body);
+   if(action==='add')await enroll(result.options);
+   modal.close();
+   if(action==='lock'||action==='revoke')await clearSession('Dashboard session closed.');
+   else await load()
+  }finally{busy=false;$('#ok').disabled=false}
+ },'Verify passkey');
+ add(fields,'pre',summary)
+}
+for(const type of ['pointerdown','keydown','scroll'])addEventListener(type,e=>{
+ if(!session||!e.isTrusted)return;
+ resetIdle();
+ if(Date.now()-lastTouch>60000){lastTouch=Date.now();request('security',{op:'touch'}).catch(()=>{})}
+},{passive:true});
+$('#key').onclick=async()=>{
+ $('#key').disabled=true;
+ try{
+  if(first){
+   const secret=$('#secret').value;$('#secret').value='';
+   const result=await request('security',{op:'begin',action:'enroll',secret});
+   await enroll(result.options,secret);
+   first=false;$('#seed').hidden=true;$('#key').textContent='Verify passkey';
+   $('#message').textContent='Passkey registered. Verify it to open the dashboard.';
+  }else{
+   const result=await approve('login');
+   session=result.token;lastTouch=Date.now();resetIdle();await load()
+  }
+ }catch(e){if(auth.currentUser)$('#message').textContent='Verification did not finish. Try again with a registered key.'}
+ finally{$('#key').disabled=false}
+};
 const config=/*FIREBASE*/null;
 async function clearSession(message){
+ session='';clearTimeout(idleTimer);$('#secret').value='';$('#factor').hidden=true;$('#google').hidden=false;
  clearTimeout(timer);data=null;tab=0;modal.close();fields.replaceChildren();form.onsubmit=null;
  grid.replaceChildren();$('nav').replaceChildren();$('#note').textContent='';
  $('#workspace').hidden=true;$('#logout').hidden=true;$('#login').hidden=false;
@@ -139,18 +213,24 @@ async function clearSession(message){
 async function startLogin(){
  const google=$('#google');
  try{
+  if(!window.PublicKeyCredential?.parseCreationOptionsFromJSON||!PublicKeyCredential.prototype.toJSON){
+   $('#message').textContent='Use an updated browser with passkey support.';return
+  }
   const {initializeApp}=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js');
   const sdk=await import('https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js');
   auth=sdk.initializeAuth(initializeApp(config),{persistence:sdk.inMemoryPersistence,popupRedirectResolver:sdk.browserPopupRedirectResolver});
   const provider=new sdk.GoogleAuthProvider();
   provider.setCustomParameters({prompt:'select_account'});
-  $('#logout').onclick=()=>clearSession('Signed out.');
+  $('#logout').onclick=()=>leave('Signed out.');
   google.onclick=async()=>{
    google.disabled=true;$('#message').textContent='Waiting for Google…';
    try{
     await sdk.signInWithPopup(auth,provider);
     timer=setTimeout(()=>clearSession('Session expired. Sign in again.'),1800000);
-    await load();
+    const status=await request('security',{op:'status'});
+    first=status.first;$('#google').hidden=true;$('#factor').hidden=false;$('#logout').hidden=false;
+    $('#seed').hidden=!first;$('#key').textContent=first?'Create administrator passkey':'Verify passkey';
+    $('#message').textContent=first?'Enter the one-time setup secret from your password manager.':'Use your device lock or security key.';
    }catch{await clearSession('Sign-in did not finish. Allow pop-ups and try again.')}
    finally{google.disabled=false}
   };

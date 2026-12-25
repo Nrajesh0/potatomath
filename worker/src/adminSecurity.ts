@@ -65,6 +65,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
   const session=await sessionHash(req);
   const rpID=env.ADMIN_HOST!;
   const origin="https://"+rpID;
+  if(b.op==="touch")return sessionInfo(db,env,session);
   if(b.op==="logout")return db.runTransaction(async tx=>{
     const s=await state(tx,env);
     check(session && session===s.session);
