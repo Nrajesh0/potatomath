@@ -217,7 +217,11 @@ class CloudAccountViewModel(
         val res = if (inspection.version > 0L) {
             syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH, inspection.version)
         } else {
-            syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
+            val first = syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
+            if (first.isSuccess && com.example.BuildConfig.DEVELOPER_FEATURES) {
+                // The Worker can verify an account only after its first saved profile exists.
+                syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+            } else first
         }
         initialCheckDone = res.isSuccess
         if (res.isSuccess) _firstSaveChecked.value = true

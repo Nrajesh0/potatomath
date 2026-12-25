@@ -1080,6 +1080,19 @@ class NumSparkRepositoryTest {
                 assertFalse(GameCatalog.isMascotVisibleInShop(mascot, false, today, today))
                 assertFalse(GameCatalog.rewards.any { it.exclusiveMascotId == mascot.id && it.id in ids })
             }
+            // Simulate a newer catalog on the next startup, with no second redemption.
+            val marker = com.example.cloud.ALL_MASCOTS_CODE_GRANT
+            assertTrue(dao.isRewardUnlocked(marker))
+            dao.deleteUnlockedReward(GameCatalog.RIO_MASCOT_ID)
+            dao.deleteUnlockedReward("hat_rio_bolt")
+            dao.deleteUnlockedReward(GameCatalog.UNHIDE_LIMITED_6_MARKER)
+            repo.ensureInitialized()
+            assertTrue(dao.isRewardUnlocked(GameCatalog.RIO_MASCOT_ID))
+            assertTrue(dao.isRewardUnlocked("hat_rio_bolt"))
+            assertTrue(GameCatalog.isRioEventActive)
+            val restored = com.example.cloud.withDeveloperPreviews(setOf(marker), approved = true)
+            assertTrue(builtIns.all { it.id in restored })
+            assertTrue(managed.none { it.id in restored })
             assertEquals(result, repo.redeemCode("GETALLMASCOTS"))
         } else {
             assertTrue(result is RedeemCodeResult.Failed)

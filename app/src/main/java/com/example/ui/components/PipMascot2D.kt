@@ -126,6 +126,9 @@ fun mascotCoatFor(mascotId: String, colorId: String): MascotCoatColors {
     }
 }
 
+// Scoped to the Settings artwork viewer. Never changes global event or inventory state.
+internal val LocalDeveloperBannerPreview = androidx.compose.runtime.staticCompositionLocalOf { false }
+
 /**
  * Animated 2D mascot canvas supporting all mascots, moods, hats, coats, and FX layers.
  */
@@ -154,11 +157,12 @@ fun MascotAvatar2D(
         VespaAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
-    if (mascotId == GameCatalog.RIO_MASCOT_ID && GameCatalog.isRioEventActive) {
+    val bannerPreview = GameCatalog.unreleasedCompanionsEnabled && LocalDeveloperBannerPreview.current
+    if (mascotId == GameCatalog.RIO_MASCOT_ID && (GameCatalog.isRioEventActive || bannerPreview)) {
         RioAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
-    if (mascotId == GameCatalog.AKARI_MASCOT_ID && GameCatalog.isAkariEventActive) {
+    if (mascotId == GameCatalog.AKARI_MASCOT_ID && (GameCatalog.isAkariEventActive || bannerPreview)) {
         AkariAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
