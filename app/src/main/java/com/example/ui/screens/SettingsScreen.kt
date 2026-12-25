@@ -189,6 +189,11 @@ fun SettingsScreen(
         GameCatalog.getMascotById(profile.equippedMascotId)
     }
 
+    var showBanners by remember(currentUser?.uid) { mutableStateOf(false) }
+    if (BuildConfig.DEVELOPER_FEATURES && showBanners) {
+        DeveloperBanners(modifier) { showBanners = false }
+        return
+    }
     var activeSheet by remember(currentUser?.uid) { mutableStateOf<SettingsSheet?>(null) }
     var activeLegalDoc by remember { mutableStateOf<LegalDocumentKind?>(null) }
     var codeDraft by remember(currentUser?.uid, activeSheet) { mutableStateOf("") }
@@ -720,6 +725,16 @@ fun SettingsScreen(
                 }
 
                 if (BuildConfig.DEVELOPER_FEATURES) {
+                    item {
+                        SettingsValueRow(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Banner gallery",
+                            value = "Preview",
+                            onClick = { showBanners = true },
+                            testTag = "developer_banners"
+                        )
+                        HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                    }
                     item {
                         SettingsValueRow(
                             icon = Icons.Rounded.CardGiftcard,

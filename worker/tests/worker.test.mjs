@@ -3269,3 +3269,16 @@ test("Rei example grants exactly the ten Android kit items to approved testers",
   db.docs.set("dev_characters/" + id, {...kit, enabled: false});
   assert.deepEqual((await restore()).kits, []);
 });
+
+test("developer gallery previews require current character access and never redeem a kit", async () => {
+  const db = memoryFirestore({"users/alice":{syncVersion:1},"dev_characters/mascot_dev_luna":luna,
+    "dev_characters/mascot_dev_disabled":{...luna,enabled:false}});
+  const restore = () => developerCode(db,"alice",{action:"restore",previewCompanions:[
+    "mascot_dev_luna","mascot_dev_disabled","mascot_dev_luna","invalid",null]},"");
+  assert.deepEqual((await restore()).kits, []);
+  db.docs.set("dev_testers/alice",{enabled:true,allowDevCharacters:true});
+  assert.deepEqual((await restore()).kits.map(k=>k.id), ["mascot_dev_luna"]);
+  assert.equal(db.docs.get("users/alice").devCharacterIds, undefined);
+  db.docs.set("dev_testers/alice",{enabled:true,allowTestCoins:true});
+  assert.deepEqual((await restore()).kits, []);
+});

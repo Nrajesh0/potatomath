@@ -31,8 +31,12 @@ function owned(profile?: DocData): string[] {
   return Array.isArray(ids) ? ids.filter(id => typeof id === "string" && mascot.test(id)).slice(0, 30) : [];
 }
 
-export async function activeKits(tx: FirestoreTx, profile?: DocData) {
-  const ids = owned(profile);
+// Only call after testerAccess confirms character access. Validate every
+// requested preview against the same live configuration as an individual code.
+export async function activeKits(tx: FirestoreTx, profile?: DocData, previews?: unknown) {
+  const requested = Array.isArray(previews) ? previews.slice(0, 30)
+    .filter((id): id is string => typeof id === "string" && mascot.test(id)) : [];
+  const ids = [...new Set([...owned(profile), ...requested])].slice(0, 30);
   if (!ids.length) return [];
   const configs = await tx.getAll(...ids.map(id => "dev_characters/" + id));
   return configs.flatMap(doc => kit(doc.id, doc.data()) ?? []);
@@ -46,7 +50,7 @@ export async function developerCode(db: FirestoreRestClient, uid: string, data: 
       throw new ApiError("failed-precondition", "Finish syncing this account.");
     const access = await testerAccess(tx, uid, legacy);
     if (data.action === "restore") {
-      return { kits: access.characters ? await activeKits(tx, profile) : [], characters: access.characters };
+      return { kits: access.characters ? await activeKits(tx, profile, data.previewCompanions) : [], characters: access.characters };
     }
     const invalid = { status: "invalid" };
     const code = data.code;

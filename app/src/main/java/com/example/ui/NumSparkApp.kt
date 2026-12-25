@@ -241,6 +241,11 @@ internal fun NumSparkApp(
     val modeRecords by appViewModel.modeRecords.collectAsStateWithLifecycle()
     val questProgress by appViewModel.questProgress.collectAsStateWithLifecycle()
     val unlockedRewards by appViewModel.unlockedRewardIds.collectAsStateWithLifecycle()
+    // Never upload preview XP or feed it into gameplay calculations.
+    val companionProfile = if (com.example.BuildConfig.DEVELOPER_FEATURES &&
+        com.example.cloud.FULL_PREVIEW in unlockedRewards) {
+        profile.copy(mascotBondXp = maxOf(720, profile.mascotBondXp))
+    } else profile
     val claimedChests by appViewModel.claimedChestIds.collectAsStateWithLifecycle()
     val quickConfig by appViewModel.quickConfig.collectAsStateWithLifecycle()
     val toastMessage by appViewModel.toastMessage.collectAsStateWithLifecycle()
@@ -1005,7 +1010,7 @@ internal fun NumSparkApp(
                                 leagueShortcut = if (remoteFlags.potatoLeague) {
                                     { com.example.league.LeagueShortcut(league,openLeague) }
                                 } else null,
-                                profile = profile,
+                                profile = companionProfile,
                                 quickConfig = quickConfig,
                                 dailyMissions = dailyMissions,
                                 weeklyMissions = weeklyMissions,
@@ -1375,7 +1380,7 @@ internal fun NumSparkApp(
                                 unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID)
                             VaultProfileScreen(
                                 journalAccount = currentUser?.uid?.let { "account:$it" } ?: "guest",
-                                profile = profile,
+                                profile = companionProfile,
                                 unlockedRewardIds = unlockedRewards,
                                 todayEpochDay = today,
                                 requestedCategory = requestedVaultCategory,

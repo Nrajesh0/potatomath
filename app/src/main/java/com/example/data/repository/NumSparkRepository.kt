@@ -297,6 +297,7 @@ class NumSparkRepository(
         GameCatalog.rewards.filter { it.exclusiveMascotId?.let(GameCatalog::isMascotEnabled) != false }
             .map { it.id } + starterRewards +
         if (BuildConfig.DEVELOPER_FEATURES) setOf(
+            com.example.cloud.FULL_PREVIEW,
             GameCatalog.UNHIDE_LIMITED_2_MARKER,
             GameCatalog.UNHIDE_LIMITED_3_MARKER,
             GameCatalog.UNHIDE_LIMITED_4_MARKER,

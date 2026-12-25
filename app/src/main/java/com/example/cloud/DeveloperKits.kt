@@ -19,3 +19,23 @@ internal fun developerInventory(kits: List<*>, installed: Set<String>): Set<Stri
 
 internal fun managedDeveloperItem(id: String) =
     id.startsWith("devrate:") || id.startsWith("mascot_dev_") || GameCatalog.isDeveloperGear(id)
+
+// Temporary preview inventory stays out of normal backup and manual tester grants.
+internal const val FULL_PREVIEW = "dev_auto:full"
+private const val AUTO_PREFIX = "dev_auto:"
+
+internal fun permanentInventory(ids: Collection<String>): Set<String> {
+    val automatic = ids.filter { it.startsWith(AUTO_PREFIX) }.map { it.removePrefix(AUTO_PREFIX) }.toSet()
+    return ids.filterNot { it.startsWith(AUTO_PREFIX) || it in automatic }.toSet()
+}
+
+internal fun withDeveloperPreviews(owned: Set<String>, approved: Boolean): Set<String> {
+    if (!approved || !com.example.BuildConfig.DEVELOPER_FEATURES) return owned
+    val builtIns = GameCatalog.mascots.map { it.id }.filterNot { it.startsWith("mascot_dev_") }.toSet()
+    val gear = GameCatalog.rewards.filter { it.exclusiveMascotId in builtIns }.map { it.id }
+    val markers = setOf("dev_grant_freya", GameCatalog.UNHIDE_LIMITED_2_MARKER,
+        GameCatalog.UNHIDE_LIMITED_3_MARKER, GameCatalog.UNHIDE_LIMITED_4_MARKER,
+        GameCatalog.UNHIDE_LIMITED_5_MARKER, GameCatalog.UNHIDE_LIMITED_6_MARKER)
+    val extras = (builtIns + gear + markers) - owned
+    return owned + extras + extras.map { AUTO_PREFIX + it } + FULL_PREVIEW
+}

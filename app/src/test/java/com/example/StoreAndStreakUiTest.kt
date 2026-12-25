@@ -345,6 +345,21 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun developerBannerGalleryCyclesWithoutRedemption() {
+        if (!com.example.BuildConfig.DEVELOPER_FEATURES) return
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme { com.example.ui.screens.DeveloperBanners {} }
+                }
+            }
+            compose.onNodeWithTag("rio_upcoming").assertExists()
+            compose.onNodeWithTag("banner_next").performClick()
+            compose.onNodeWithTag("rio_upcoming").assertDoesNotExist()
+        }
+    }
+
+    @Test
     fun studioPreviewsRioAndOpensOwnedProfilesWithoutEquipping() {
         var writes = 0
         val xp = mutableStateOf(0)

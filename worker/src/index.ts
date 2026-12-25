@@ -921,12 +921,13 @@ export async function handleSyncCloudWallet(
     const claimPaths = new Set<string>();
 
     // Tester grants never enter the Play inventory. Authorization is server-side.
-    const needsTester = !!profile?.testerRewardIds || !!profile?.devCharacterIds ||
+    const preview: unknown[] = Array.isArray(data.previewCompanions) ? data.previewCompanions.slice(0, 30) : [];
+    const needsTester = preview.length > 0 || !!profile?.testerRewardIds || !!profile?.devCharacterIds ||
       (Array.isArray(data.testerRewardIds) && data.testerRewardIds.length > 0) ||
       orderedEvents.some(ev => ev.sourceType === "TESTER_COINS");
     const access = needsTester ? await testerAccess(tx, uid, testerCoinUids) : undefined;
     const tester = access?.characters === true;
-    const kits = tester ? await activeKits(tx, profile) : [];
+    const kits = tester ? await activeKits(tx, profile, preview) : [];
     const rates = new Map(kits.map(k => [k.id, k.coinMultiplier]));
     const testIds = new Set<string>(Array.isArray(profile?.testerRewardIds) ? profile.testerRewardIds as string[] : []);
     const testMarkers = new Set(["dev_grant_freya", "dev_grant_freya_extras",
@@ -962,8 +963,12 @@ export async function handleSyncCloudWallet(
             Object.hasOwn(REWARD_COSTS,id))) testIds.add(id);
       }
     }
+    // Session eligibility only. Automatic previews must never become durable grants.
+    const previewMascots = new Set(tester ? preview.filter((id): id is string => typeof id === "string" &&
+      id.startsWith("mascot_") && (testMarkers.has(id) || Object.hasOwn(MASCOT_COSTS, id))) : []);
     const eligible = new Set(Array.isArray(profile?.unlockedRewardIds) ? profile.unlockedRewardIds : []);
     if (tester) for (const id of testIds) eligible.add(id);
+    for (const id of previewMascots) eligible.add(id);
     for (const id of rates.keys()) eligible.add(id);
     const evaluatedList = orderedEvents.map((ev) => {
       if (ev.sourceType === "TESTER_COINS") {
@@ -1207,7 +1212,7 @@ export async function handleSyncCloudWallet(
 
       const mascot = String(ev.metadata.mascotId ?? "mascot_pip").trim();
       const missingMascot = ev.sourceType === "SESSION" && mascot !== "mascot_pip" &&
-        !unlockedSet.has(mascot) && !(tester && testIds.has(mascot)) && !rates.has(mascot);
+        !unlockedSet.has(mascot) && !(tester && testIds.has(mascot)) && !rates.has(mascot) && !previewMascots.has(mascot);
       if (!evalRes.valid || missingMascot) {
         if (ev.direction === "EARN") {
           diagnostics.add("held");

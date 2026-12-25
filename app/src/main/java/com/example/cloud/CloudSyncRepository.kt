@@ -602,7 +602,7 @@ class CloudSyncRepository(
 
             val userDocRef = db.collection("users").document(uid)
             path = userDocRef.path
-            val payload = profile.toCloudBackup(uid = uid, unlockedIds = unlocked, chestIds = chests)
+            val payload = profile.toCloudBackup(uid = uid, unlockedIds = permanentInventory(unlocked).filterNot(::managedDeveloperItem), chestIds = chests)
             requireUserId()
             // A merge just verified this root. Use it only for preparing the diff.
             // The transaction below re-reads it before any change can go live.
@@ -1045,7 +1045,7 @@ class CloudSyncRepository(
             val localProfile = requireNotNull(localDao.getProfileOnce())
             check(localProfile.ownerUid == uid)
             if (selectedDevice != null && localProfile != selectedDevice) throw CloudSyncVersionConflictException()
-            val localUnlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
+            val localUnlocked = permanentInventory(localDao.getAllUnlockedRewardsOnce().map { it.rewardId })
             val localChests = localDao.getAllClaimedChestsOnce().map { it.chestId }.toSet()
             val localQuests = localDao.getAllQuestProgressOnce().associateBy { it.nodeId }
             val localSessions = localDao.getAllSessionsOnce()
@@ -1085,16 +1085,18 @@ class CloudSyncRepository(
             }
 
             val developer = com.example.BuildConfig.DEVELOPER_FEATURES
-            val managed = if (developer && cloudSnap.contains("devCharacterIds")) {
-                val reply = WorkerApiClient.callFunction(baseUrl = workerBaseUrl, functionName = "developerCode",
-                    payload = mapOf("action" to "restore"), auth = auth, expectedUid = uid)
-                requireUserId()
-                developerInventory(reply["kits"] as List<*>,
-                    (GameCatalog.mascots.map { it.id } + GameCatalog.rewards.map { it.id }).toSet())
-            } else emptySet()
-            val testerItems = if (developer) cloud.testerRewardIds + managed else emptyList()
+            val access = if (developer) {
+                WorkerApiClient.callFunction(baseUrl = workerBaseUrl, functionName = "developerCode",
+                    payload = mapOf("action" to "restore", "previewCompanions" to
+                        GameCatalog.mascots.map { it.id }.filter { it.startsWith("mascot_dev_") }),
+                    auth = auth, expectedUid = uid).also { requireUserId() }
+            } else null
+            val approved = access?.get("characters") == true
+            val managed = if (approved) developerInventory(access?.get("kits") as List<*>,
+                (GameCatalog.mascots.map { it.id } + GameCatalog.rewards.map { it.id }).toSet()) else emptySet()
+            val testerItems = if (approved) cloud.testerRewardIds + managed else emptyList()
             val removedUnlocks = revokedPurchaseItems(cloudEvents, unconfirmedEvents, testerItems)
-            val cloudInventory = cloud.unlockedRewardIds.toSet() + testerItems
+            val cloudInventory = permanentInventory(cloud.unlockedRewardIds).filterNot(::managedDeveloperItem).toSet() + testerItems
             val mergedUnlockedIds = (if (strategy == CloudRestoreStrategy.USE_CLOUD) {
                 cloudInventory
             } else {
@@ -1305,7 +1307,7 @@ class CloudSyncRepository(
                 profile = effectiveMergedProfile.copy(id = 1, ownerUid = uid, onboardingCompleted = true),
                 sessions = mergedSessions.sortedByDescending { it.timestampMillis },
                 questProgress = mergedQuestsMap.values.toList(),
-                unlockedRewards = mergedUnlockedIds.map { UnlockedRewardEntity(it) },
+                unlockedRewards = withDeveloperPreviews(mergedUnlockedIds, approved).map { UnlockedRewardEntity(it) },
                 claimedChests = mergedChestIds.map { ClaimedChestEntity(it) },
                 dailyMissions = missionsMap.values.toList(),
                 operationStats = opStatsMap.values.toList(),
@@ -1787,9 +1789,12 @@ class CloudSyncRepository(
         expectedRevision: Long? = null,
         inventory: List<String> = emptyList()
     ): WalletUploadOutcome {
+        val permanent = permanentInventory(inventory)
+        val previews = if (com.example.BuildConfig.DEVELOPER_FEATURES && FULL_PREVIEW in inventory)
+            inventory.filter { it.startsWith("mascot_") }.take(30) else emptyList()
         val testInventory = if (com.example.BuildConfig.DEVELOPER_FEATURES &&
-            inventory.any { it.startsWith("dev_grant_") || it.startsWith("secret_unhide_") }) {
-            inventory.take(300)
+            permanent.any { it.startsWith("dev_grant_") || it.startsWith("secret_unhide_") }) {
+            permanent.take(300)
         } else emptyList()
         // Older sessions lack timestamps and need a separate server query per day.
         val legacySources = setOf("SESSION", "QUEST_FIRST_CLEAR", "QUEST_REPLAY", "BOT_DAILY_WIN",
@@ -1829,7 +1834,7 @@ class CloudSyncRepository(
             val map = WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
                 functionName = "syncCloudWallet",
-                payload = hashMapOf("events" to serializedEvents, "backupVersion" to backupVersion, "testerRewardIds" to testInventory),
+                payload = hashMapOf("events" to serializedEvents, "backupVersion" to backupVersion, "testerRewardIds" to testInventory, "previewCompanions" to previews),
                 auth = auth,
                 expectedUid = accountUid
             )
