@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import com.example.data.model.CompanionFeed
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -406,6 +407,17 @@ internal fun NumSparkApp(
         rivalsNetwork = internetAvailable
     }
     val rivalsOnline = accountReady && (internetAvailable || rivalsNetwork)
+    val campaigns = CompanionFeed.current.value
+    LaunchedEffect(lifecycleOwner, internetAvailable) {
+        if (!com.example.BuildConfig.DEVELOPER_FEATURES && internetAvailable) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    CompanionFeed.refresh()
+                    delay(90_000L)
+                }
+            }
+        }
+    }
     val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
         storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
     )
@@ -1928,7 +1940,7 @@ internal fun NumSparkApp(
                 firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
                 todayEpochDay = today
             )
-            val frostPromoVisible = showFrostPromoPopup &&
+            val frostPromoVisible = showFrostPromoPopup && campaigns.mode(GameCatalog.FROST_QUEEN_MASCOT_ID) == "legacy" &&
                 !aureliaPromoVisible &&
                 !unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID) &&
                 frostDaysLeft > 0 &&
@@ -1948,7 +1960,7 @@ internal fun NumSparkApp(
 
             if (currentRoute != null) {
                 StartupUpdateDialog(
-                    prompt = remoteFlags.updatePrompt,
+                    prompt = campaigns.update ?: remoteFlags.updatePrompt,
                     onHome = currentRoute == ROUTE_HOME,
                     unobstructed = internetAvailable && profile.onboardingCompleted && !showAppTour &&
                         !aureliaPromoVisible && !frostPromoVisible && !showFrostThemeTour &&

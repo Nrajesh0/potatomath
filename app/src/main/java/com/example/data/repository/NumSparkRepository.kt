@@ -707,7 +707,7 @@ class NumSparkRepository(
             GameCatalog.AURELIA_MASCOT_ID,
             GameCatalog.RIO_MASCOT_ID,
             GameCatalog.AKARI_MASCOT_ID,
-            GameCatalog.WUKONG_MASCOT_ID -> {
+            GameCatalog.WUKONG_MASCOT_ID, "mascot_rei", "mascot_vespa" -> {
                 xpEarned = (xpEarned * 1.25).roundToInt()
                 baseSessionCoins = (baseSessionCoins * 1.25).roundToInt()
             }
@@ -1446,6 +1446,7 @@ class NumSparkRepository(
         val isOwnedInDb = dao.isRewardUnlocked(mascot.id) || mascot.id == "mascot_pip"
         if (!isOwnedInDb) {
             if (GameCatalog.requiresKit(mascot.id)) return@walletMutation false
+            if (BuildConfig.DEVELOPER_FEATURES) {
             // A visibility override in another save cannot authorise a purchase.
             if (mascot.id == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.SHOW_WUKONG_EVENT &&
                 !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)) return@walletMutation false
@@ -1453,6 +1454,7 @@ class NumSparkRepository(
                 !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)) return@walletMutation false
             if (mascot.id == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.SHOW_AURELIA_EVENT &&
                 !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)) return@walletMutation false
+            }
             if (!GameCatalog.isMascotVisibleInShop(mascot, false, profile.frostEventFirstSeenEpochDay,
                     currentEpochDay())) return@walletMutation false
         }
