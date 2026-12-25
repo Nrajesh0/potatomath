@@ -29,28 +29,33 @@ import org.robolectric.annotation.GraphicsMode
 class JournalScreenshotTest {
     @get:Rule val ui = createComposeRule()
     @Test fun studio() = render("studio", false)
-    @Test fun dark() = render("akari", true)
+    @Test fun dark() = render("freya", true)
     @Test @Config(sdk=[34], qualifiers="w320dp-h680dp-port-xhdpi")
     fun compact() = render("rook", false)
     private fun render(name:String, dark:Boolean) {
         lateinit var host: View
-        val ids = setOf("mascot_pip", "mascot_mochi", "mascot_kibo", GameCatalog.AKARI_MASCOT_ID)
+        val ids = setOf("mascot_pip", "mascot_mochi", "mascot_kibo", GameCatalog.FROST_QUEEN_MASCOT_ID)
         val profile = UserProfileEntity(displayName = "Rajesh", mascotBondXp = 543, soundEnabled = false,
-            equippedMascotId = if (dark) GameCatalog.AKARI_MASCOT_ID else "mascot_pip")
+            equippedMascotId = if (dark) GameCatalog.FROST_QUEEN_MASCOT_ID else "mascot_pip")
         ui.mainClock.autoAdvance = false
         ui.setContent {
             host = LocalView.current
             NumSparkTheme(surfaceThemeId = SurfaceThemePreset.entries.first { it.isDark == dark }.id) {
                 Surface(Modifier.fillMaxSize()) {
-                    if (name == "studio") VaultProfileScreen(
+                    VaultProfileScreen(
                         profile = profile, unlockedRewardIds = ids, onBuyOrEquipMascot = {},
                         onBuyOrEquipReward = {}, onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
                         onUpdateDisplayName = {}, onOpenSettings = {})
-                    else CompanionJournal(profile, GameCatalog.mascots.filter { it.id in ids }, "demo") {}
                 }
             }
         }
         ui.mainClock.advanceTimeBy(1000)
+        if (name != "studio") {
+            ui.onNodeWithTag("studio_journal").performClick()
+            ui.mainClock.advanceTimeBy(1200)
+            ui.onNodeWithTag("journal_list").assertIsDisplayed()
+            ui.onNodeWithTag("journal_pick_" + profile.equippedMascotId).assertIsDisplayed()
+        }
         ui.runOnIdle {
             val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))
