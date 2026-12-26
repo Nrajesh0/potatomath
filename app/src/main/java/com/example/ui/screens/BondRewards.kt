@@ -22,7 +22,7 @@ internal fun bondGifts(id: String): List<BondGift> = buildList {
         add(BondGift(title.level, title.name, "Companion title · Show it below their name"))
     }
     add(BondGift(RING_LEVEL, "Signature ring", "A custom portrait ring on Home and this profile"))
-    add(BondGift(LANDSCAPE_LEVEL, "Living landscape", "An animated background for Home and Studio"))
+    add(BondGift(LANDSCAPE_LEVEL, "Living landscape", "${skyFor(id).title} · Animated background for Home and Studio"))
 }.sortedBy { it.level }
 
 @Composable
