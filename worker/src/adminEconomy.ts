@@ -20,9 +20,9 @@ const daily=(day:number)=>"admin_budgets/"+day;
 
 async function limits(tx:FirestoreTx){
   const data=(await tx.get(path)).data();
-  if(!data)return {revision:0,day:caps,month:monthly};
+  if(!data)return {revision:0,perAccount:true,day:caps,month:monthly};
   if(!Number.isSafeInteger(data.revision)||Number(data.revision)<1)throw Error("Daily limit");
-  return {revision:Number(data.revision),day:values(data.day,caps),month:values(data.month,monthly)};
+  return {revision:Number(data.revision),perAccount:data.perAccount===true,day:values(data.day,caps),month:values(data.month,monthly)};
 }
 
 async function totals(tx:FirestoreTx,day:number){
@@ -35,11 +35,16 @@ async function totals(tx:FirestoreTx,day:number){
 
 // Every creation also reads today's record. Concurrent approvals contend on it.
 // Reuse historical daily records so a mid-month cap cannot ignore prior spending.
-export async function reserve(tx:FirestoreTx,day:number,coins:number,gems:number,grants=1){
-  const delta=values({grants,coins,gems},caps);
+export async function reserve(tx:FirestoreTx,day:number,coins:number,gems:number,grants=1,standardOffer=false){
   const policy=await limits(tx);
+  // Only the validated gift/code handler opts in. Never take this flag from
+  // a campaign request. Every campaign still consumes one approval slot.
+  const individual=standardOffer && policy.perAccount;
+  const delta=values(individual?{grants,coins:0,gems:0}:{grants,coins,gems},caps);
   const today=values((await tx.get(daily(day))).data()??empty,caps);
-  const next=values(plus(today,delta),policy.day);
+  // Prior reservations can exceed a subsequently lowered currency cap.
+  // A per-account offer adds no currency reservation, only an approval.
+  const next=values(plus(today,delta),individual?{...caps,grants:policy.day.grants}:policy.day);
   if(policy.revision>0){
     const usage=await totals(tx,day);
     if(keys.some(k=>delta[k]>0&&usage.month[k]+delta[k]>policy.month[k]))throw Error("Monthly limit");
@@ -80,7 +85,8 @@ export async function economyAction(tx:FirestoreTx,b:any){
   if(b?.action==="read")return {at,day,spent,current,caps,monthly};
   if(b?.action!=="save"||current.revision!==b.revision||day!==b.date||
     typeof b.operation!=="string"||!/^[a-f0-9-]{36}$/.test(b.operation))throw Error("Conflict");
-  const next={revision:current.revision+1,day:values(b.day,caps),month:values(b.month,monthly)};
+  if(b.perAccount!==undefined && typeof b.perAccount!=="boolean")throw Error("Conflict");
+  const next={revision:current.revision+1,perAccount:b.perAccount??false,day:values(b.day,caps),month:values(b.month,monthly)};
   tx.set(path,next);
   tx.create("admin_issuance_log/"+b.operation,{at,before:current,after:next,spent});
   return {ok:true};

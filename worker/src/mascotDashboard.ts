@@ -34,7 +34,7 @@ async function request(path,body){
  if(r.status===429)throw Error("Too many requests. Wait one minute.");
  if((r.status===422||r.status===409)&&path==='offer'){
   const code=(await r.json()).problem;
-  const hints={companion:'Choose a live companion and end the code by the launch closing time.',recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily budget exceeded. Check your limits or reduce the campaign.',month:'Monthly budget exceeded. Check limits before creating another campaign.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
+  const hints={companion:'Choose a live companion and end the code by the launch closing time.',recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily limit reached. Check approval slots and shared budgets in Issuance limits. Resets at 00:00 UTC.',month:'Monthly budget exceeded. Check limits before creating another campaign.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
   throw Error(hints[code]||'Review your changes and refresh.')
  }
  if(path==='queue'&&!r.ok)throw Error('Refresh the queue. Check eligibility, account status and whether this job has changed.');
@@ -148,7 +148,7 @@ function promotion(gift,draft={}){
  }
  if(gift){for(const [key,label] of Object.entries(audiences))audience.add(new Option(label,key));audience.value=draft.audience||'all'}
  const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=input('Total claim limit',draft.maxClaims??100,'number',1,1000000);
- const coins=input('Coins · up to 5,000',draft.coins||0,'number',0,5000),gems=input('Gems · up to 250',draft.gems||0,'number',0,250),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
+ const coins=input('Coins per account · up to 5,000',draft.coins||0,'number',0,5000),gems=input('Gems per account · up to 250',draft.gems||0,'number',0,250),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
  const recipients=gift&&add(fields,'label','Verified account emails · up to 10, one per line');
  const entries=gift&&add(recipients,'textarea','');
  function addresses(){return entries.value.split(/[\\s,;]+/).filter(Boolean).map(x=>x.toLowerCase())}
@@ -477,7 +477,7 @@ function eventPanel(){
  }
 }
 function economyPanel(){
- const card=panel('Issuance limits','Shared by gifts, codes and direct grants. Totals reserve the maximum payout at creation. Stopping a campaign does not restore the budget. Legacy uncapped offers can exceed recorded totals.');
+ const card=panel('Issuance limits','Each gift or code allows one claim per account, up to 5,000 coins and 250 gems. Direct grants and events always reserve their full payout. All campaigns count toward approval limits.');
  const note=add(card,'p','');note.setAttribute('role','status');
  const list=add(grid,'div','','wide results');
  async function inspect(kind,after){
@@ -504,7 +504,7 @@ function economyPanel(){
    try{
      const r=await approve('admin/economy',{action:'read'});
      if(!card.isConnected||!session)return;
-     note.textContent='Checked '+date(r.at)+' · Resets follow UTC.';
+     note.textContent='Checked '+date(r.at)+' · Resets follow UTC. '+(r.current.perAccount?'Gifts and codes use per-account limits only.':'Gifts and codes also reserve their full payout.');
      const keys=['grants','coins','gems'],periods=['day','month'];
      for(const period of periods){
        const a=add(list,'article',''),spent=period==='day'?r.spent.today:r.spent.month;
@@ -517,9 +517,12 @@ function economyPanel(){
      if(data.keys.length<2){add(list,'p','Add a second passkey to edit limits.');return}
      button(list,'Change limits',()=>{
        const fieldsByPeriod={day:{},month:{}};
+       let mode;
        openForm('Edit issuance limits',()=>{
          const body={action:'save',operation:crypto.randomUUID(),revision:r.current.revision,date:r.day,day:{},month:{}};
+         body.perAccount=mode.value==='Per account';
          const lines=[];
+         if(body.perAccount!==Boolean(r.current.perAccount))lines.push('Gifts and codes · '+mode.value);
          for(const period of periods)for(const key of keys){
            const v=+fieldsByPeriod[period][key].value;
            body[period][key]=v;
@@ -528,6 +531,8 @@ function economyPanel(){
          if(!lines.length)throw Error('Change at least one limit.');
          review(lines.join('\\n')+'\\nApplies to new approvals immediately. Existing campaign claims remain valid.',body,'economy')
        });
+       mode=input('Gift and code limits',['Per account','Per account plus shared budget'],'select');
+       mode.value=r.current.perAccount?'Per account':'Per account plus shared budget';
        add(fields,'small','Set the number of daily or monthly grants to zero to suspend new approvals. Each campaign or direct grant counts once.');
        for(const period of periods)for(const key of keys)fieldsByPeriod[period][key]=input(period+' · '+key,r.current[period][key],'number',0,(period==='day'?r.caps:r.monthly)[key])
      },'primary')
@@ -1055,7 +1060,7 @@ async function operationsPanel(){
    const reserve=add(grid,'article','','wide'),b=value.reserved;
    add(reserve,'h3','Campaign reservations · UTC day');
    add(reserve,'p',(b.grants??'—')+' / 10 campaigns · '+(b.coins??'—')+' / 1,000,000 coins · '+(b.gems??'—')+' / 50,000 gems');
-   add(reserve,'small','Reserved on creation. Stopping a campaign does not restore this budget. Older uncapped gifts may pay out beyond their recorded reservation.');
+   add(reserve,'small','Per-account gifts and codes use a campaign slot only. Currency totals include earlier reservations, direct grants, events and shared-budget offers.');
    const audit=add(grid,'article','','wide');add(audit,'h3','Recent admin activity');
    for(const e of data.activity)add(audit,'p',date(e.at)+' · '+e.action);
    if(!data.activity.length)add(audit,'p','No activity recorded.')
