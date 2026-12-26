@@ -1245,10 +1245,27 @@ test("Phase A hardening blocks training/replay farming, non-canonical milestone 
     ],
   });
 
-  assert.deepEqual(res.acceptedEventIds, ["ev_train_ok", "ev_exam_1", "ev_exam_2"]);
+  assert.deepEqual(res.acceptedEventIds.sort(), ["ev_train_ok", "ev_exam_1", "ev_exam_2", "ev_sess_bad_mascot"].sort());
+  assert.equal(db.docs.get("users/alice/currency_events/ev_sess_bad_mascot").serverCoinsDelta, 12);
   assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").syncStatus, "DUPLICATE_IGNORED");
   assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").coinsDelta, 0);
-  assert.deepEqual(res.heldEventIds.sort(), ["ev_ms_bad", "ev_sess_bad_mascot", "ev_train_exceed_total", "ev_train_over"].sort());
+  assert.deepEqual(res.heldEventIds.sort(), ["ev_ms_bad", "ev_train_exceed_total", "ev_train_over"].sort());
+});
+
+test("player coin notices start at 10,000 pending coins without changing the ledger", () => {
+  const wallet = Object.freeze({heldCoins:9999, heldGems:0, heldReason:"review",
+    heldEventIds:["pending"], earnedCoins:42});
+  const notice = workerMod.playerWalletNotice;
+  assert.deepEqual(notice(wallet), {...wallet,heldCoins:0,heldReason:""});
+  for (const heldCoins of [10000,10001]) {
+    const above = {...wallet,heldCoins};
+    assert.deepEqual(notice(above),above);
+  }
+  assert.deepEqual(notice({...wallet,heldGems:2}), {...wallet,heldCoins:0,heldGems:2});
+  const refund = {...wallet,heldCoins:10004,refundDebtCoins:5};
+  assert.deepEqual(notice(refund),{...refund,heldCoins:5});
+  assert.equal(notice({...wallet,pendingSpendConflict:true}).heldReason,"review");
+  assert.equal(wallet.heldCoins,9999);
 });
 
 test("expired Play page restarts the same window without advancing the watermark", async t => {
