@@ -415,9 +415,9 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                 }
                 !alreadyUnlocked -> {
                     val isFrostGear = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
-                    val isCinderellaGear = GameCatalog.isCinderellaEventActive && item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
-                    val isAureliaGear = GameCatalog.isAureliaEventActive && item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
-                    val isWukongGear = GameCatalog.isWukongEventActive && item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
+                    val isCinderellaGear = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
+                    val isAureliaGear = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+                    val isWukongGear = item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
                     when {
                         isFrostGear -> SoundEffectEngine.playMascotUnlockFanfare(GameCatalog.FROST_QUEEN_MASCOT_ID)
                         isCinderellaGear -> SoundEffectEngine.playMascotUnlockFanfare(GameCatalog.CINDERELLA_MASCOT_ID)
@@ -453,14 +453,11 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                 else -> {
                     val isFrostEquip = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID ||
                         profile.equippedMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
-                    val isCinderellaEquip = GameCatalog.isCinderellaEventActive &&
-                        (item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID ||
+                    val isCinderellaEquip = (item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID ||
                             profile.equippedMascotId == GameCatalog.CINDERELLA_MASCOT_ID)
-                    val isAureliaEquip = GameCatalog.isAureliaEventActive &&
-                        (item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID ||
+                    val isAureliaEquip = (item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID ||
                             profile.equippedMascotId == GameCatalog.AURELIA_MASCOT_ID)
-                    val isWukongEquip = GameCatalog.isWukongEventActive &&
-                        (item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID ||
+                    val isWukongEquip = (item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID ||
                             profile.equippedMascotId == GameCatalog.WUKONG_MASCOT_ID)
                     when {
                         isFrostEquip -> SoundEffectEngine.playMascotJoy(
@@ -688,7 +685,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
             when (val result = repository.redeemCode(code)) {
                 com.example.data.repository.RedeemCodeResult.AllMascotsGranted -> {
                     SoundEffectEngine.playUnlockFanfare()
-                    _toastMessage.value = "All built-in mascots and their gear are available in Studio."
+                    _toastMessage.value = "Current and future built-ins unlocked. Approved tester companions appear after sync."
                 }
                 is com.example.data.repository.RedeemCodeResult.CoinsGranted -> {
                     SoundEffectEngine.playUnlockFanfare()

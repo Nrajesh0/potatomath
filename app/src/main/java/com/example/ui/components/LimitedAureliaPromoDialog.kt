@@ -892,7 +892,12 @@ fun LimitedAureliaPromoDialog(
 
                                 Spacer(Modifier.height(6.dp))
 
-                                // Unboxed low-key dismiss link (zero visual clutter)
+                                Text(
+                                    "Once unlocked, Aurelia stays yours. You can unlock her gear even after the event ends.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                )
                                 Box(
                                     modifier = Modifier
                                         .height(48.dp)

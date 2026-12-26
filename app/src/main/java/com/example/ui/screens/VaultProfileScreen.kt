@@ -44,6 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AcUnit
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CardGiftcard
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -122,6 +123,7 @@ fun VaultProfileScreen(
     canLaunchThemeGuide: Boolean = false,
     onOpenThemeGuide: () -> Unit = {},
     onOpenAureliaBannerPreview: () -> Unit = {},
+    journalAccount: String = "guest",
     onBuyOrEquipMascot: (MascotDefinition) -> Unit,
     onBuyOrEquipReward: (RewardItem) -> Unit,
     onBuyStreakFreeze: () -> Unit,
@@ -139,10 +141,16 @@ fun VaultProfileScreen(
     var preview by remember(selectedCategory, ownedOnly, profile.equippedMascotId) {
         mutableStateOf<RewardItem?>(null)
     }
+    var profileId by rememberSaveable(journalAccount) { mutableStateOf<String?>(null) }
+    var lockedOnly by rememberSaveable { mutableStateOf(false) }
+    var showRio by rememberSaveable { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(requestedCategory) {
         if (requestedCategory != null) {
+            profileId = null
+            showRio = false
+            lockedOnly = false
             ownedOnly = false
             preview = null
             if (requestedCategory in gearSlots) gearSlot = requestedCategory
@@ -181,13 +189,18 @@ fun VaultProfileScreen(
     }
 
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
+    var showBondRewards by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp) {
+        showBondRewards = false
+    }
     val rawMascotAccent = Color(activeMascot.accentHex)
     val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     val equippedTitle = preview?.takeIf { it.category == RewardCategory.TITLE }?.name
         ?: GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
-    val visibleMascots = remember(ownedOnly, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+    val feed = com.example.data.model.CompanionFeed.current.value
+    val available = remember(feed, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay,
+        GameCatalog.isRioEventActive, GameCatalog.isAkariEventActive) {
         GameCatalog.mascots.filter { mascot ->
-            if (ownedOnly && mascot.id !in unlockedRewardIds) return@filter false
             GameCatalog.isMascotVisibleInShop(
                 mascot = mascot,
                 isOwned = unlockedRewardIds.contains(mascot.id),
@@ -196,32 +209,41 @@ fun VaultProfileScreen(
             )
         }
     }
+    fun owned(id: String) = id == "mascot_pip" || id in unlockedRewardIds
+    val visibleMascots = available.filter {
+        when {
+            ownedOnly -> owned(it.id)
+            lockedOnly -> !owned(it.id)
+            else -> true
+        }
+    }
     val aureliaShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
-            it.id == GameCatalog.AURELIA_MASCOT_ID &&
-                (!unlockedRewardIds.contains(it.id) || !GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
+            com.example.BuildConfig.DEVELOPER_FEATURES && it.id == GameCatalog.AURELIA_MASCOT_ID &&
+                !owned(it.id)
         }
     }
     val promoLimitedMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
             it.isLimitedTime && !it.isTrial &&
+                (!com.example.BuildConfig.DEVELOPER_FEATURES || (
                 it.id != GameCatalog.AURELIA_MASCOT_ID &&
                 it.id != GameCatalog.CINDERELLA_MASCOT_ID &&
-                it.id != GameCatalog.WUKONG_MASCOT_ID &&
+                it.id != GameCatalog.WUKONG_MASCOT_ID)) &&
                 !unlockedRewardIds.contains(it.id)
         }
     }
     val cinderellaShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
             !it.isTrial &&
-                it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
+                com.example.BuildConfig.DEVELOPER_FEATURES && it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
                 !unlockedRewardIds.contains(it.id)
         }
     }
     val wukongShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
         visibleMascots.filter {
             !it.isTrial &&
-                it.id == GameCatalog.WUKONG_MASCOT_ID &&
+                com.example.BuildConfig.DEVELOPER_FEATURES && it.id == GameCatalog.WUKONG_MASCOT_ID &&
                 !unlockedRewardIds.contains(it.id)
         }
     }
@@ -235,9 +257,9 @@ fun VaultProfileScreen(
         val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
             .map { it.id }
             .toSet()
-        visibleMascots.filterNot { it.id in showcaseMascotIds || it.id == GameCatalog.RUNE_MASCOT_ID || it.id == GameCatalog.REI_MASCOT_ID || it.id == GameCatalog.VESPA_MASCOT_ID || it.id == GameCatalog.RIO_MASCOT_ID || it.id == GameCatalog.AKARI_MASCOT_ID }.chunked(2)
+        visibleMascots.filterNot { it.id in showcaseMascotIds || it.id == GameCatalog.RUNE_MASCOT_ID }.chunked(2)
     }
-    val filteredRewards = remember(
+    val filteredRewards = remember(feed,
         ownedOnly,
         selectedCategory,
         profile.equippedMascotId,
@@ -311,6 +333,18 @@ fun VaultProfileScreen(
     }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val selected = available.firstOrNull { it.id == profileId }
+    if (selected != null && owned(selected.id)) {
+        CompanionJournal(profile, selected, journalAccount, modifier) { profileId = null }
+        return
+    }
+    val upcoming = GameCatalog.RIO_MASCOT_ID !in unlockedRewardIds && feed.mode(GameCatalog.RIO_MASCOT_ID) == "soon"
+    var launchMascot by remember { mutableStateOf<MascotDefinition?>(null) }
+    launchMascot?.let {
+        LimitedLaunchDialog(it, dawn = !palette.isDark, preview = false, close = { launchMascot = null })
+    }
+    if (showRio && upcoming) RioTeaserDialog { showRio = false }
+    if (selected != null) LockedCompanionPreview(selected) { profileId = null }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = rawMascotAccent) {
         LazyColumn(
             state = listState,
@@ -355,207 +389,215 @@ fun VaultProfileScreen(
                 ObsidianHeroCard(
                     glowColor = rawMascotAccent,
                     secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
-                    contentPadding = PaddingValues(20.dp)
+                    contentPadding = PaddingValues(0.dp), animateStoryArt = bondLevel < LANDSCAPE_LEVEL
                 ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        // Top metadata row: Editable Name Pill + Bond Badge
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                    val landscape = bondLevel >= LANDSCAPE_LEVEL
+                    Box(if (landscape) Modifier.fillMaxWidth().background(Color(0xff10152d))
+                        .testTag("studio_living_landscape") else Modifier.fillMaxWidth()) {
+                        if (landscape) CompanionLandscape(activeMascot.id, companionClock(listState), banner = false)
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            Surface(
-                                onClick = { showNameDialog = true },
-                                shape = RoundedCornerShape(50),
-                                color = palette.heroSurfaceElevated,
-                                border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f))
+                            // Top metadata row: Editable Name Pill + Bond Badge
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                Surface(
+                                    onClick = { showNameDialog = true },
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    shape = RoundedCornerShape(50),
+                                    color = palette.heroSurfaceElevated,
+                                    border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.12f))
                                 ) {
-                                    Text(
-                                        text = profile.displayName,
-                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                                        color = palette.heroInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Icon(
-                                        Icons.Rounded.Edit,
-                                        contentDescription = "Edit name",
-                                        tint = palette.heroMutedInk,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(50),
-                                color = palette.heroSurfaceElevated,
-                                border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.22f))
-                            ) {
-                                Text(
-                                    text = "BOND LV $bondLevel",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = JetBrainsMonoFontFamily,
-                                        fontWeight = FontWeight.Bold,
-                                        letterSpacing = 0.6.sp
-                                    ),
-                                    color = if (palette.isSpatialGlass) palette.heroAccent else Color(0xFFFDE047),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(14.dp))
-
-                        // Radial Spotlight Stage for Mascot
-                        Box(
-                            modifier = Modifier
-                                .size(212.dp)
-                                .drawWithCache {
-                                    val spotlightBrush = Brush.radialGradient(
-                                        colors = listOf(
-                                            rawMascotAccent.copy(alpha = 0.40f),
-                                            rawMascotAccent.copy(alpha = 0.10f),
-                                            Color.Transparent
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = profile.displayName,
+                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                                            color = palette.heroInk,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
-                                    )
-                                    onDrawBehind {
-                                        drawCircle(brush = spotlightBrush)
+                                        Icon(
+                                            Icons.Rounded.Edit,
+                                            contentDescription = "Edit name",
+                                            tint = palette.heroMutedInk,
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     }
                                 }
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = null
-                                ) {
-                                    trickNonce++
-                                    if (profile.hapticsEnabled) {
-                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    }
-                                    SoundEffectEngine.playMascotJoy(trickNonce, activeMascot.id)
-                                    studioSpeech = CompanionVoice.playfulReply(
-                                        mascotId = activeMascot.id,
-                                        userName = profile.displayName,
-                                        nonce = trickNonce
-                                    )
-                                }
-                                .testTag("studio_mascot_tap"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Canvas(modifier = Modifier.fillMaxSize()) {
-                                val sweep = equipSweep.value
-                                if (sweep < 0.99f) {
-                                    val cx = size.width * 0.5f
-                                    val cy = size.height * 0.54f
-                                    val fade = (1f - sweep).coerceIn(0f, 1f)
-                                    val r = size.minDimension * (0.24f + sweep * 0.25f)
-                                    drawCircle(
-                                        color = rawMascotAccent.copy(alpha = 0.72f * fade),
-                                        radius = r,
-                                        center = Offset(cx, cy),
-                                        style = Stroke(width = (3.dp.toPx() * fade).coerceAtLeast(1f))
-                                    )
-                                }
-                            }
-
-                            Box(
-                                modifier = Modifier.graphicsLayer {
-                                    val s = equipScale.value
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                            ) {
-                                MascotAvatar2D(
-                                    mascotId = profile.equippedMascotId,
-                                    mood = PipMood.IDLE,
-                                    hatId = preview?.takeIf { it.category == RewardCategory.HAT }?.id ?: profile.equippedHatId,
-                                    colorId = preview?.takeIf { it.category == RewardCategory.COLOR }?.id ?: profile.equippedColorId,
-                                    fxId = preview?.takeIf { it.category == RewardCategory.FX }?.id ?: profile.equippedFxId,
-                                    size = 204.dp,
-                                    reactionNonce = 0,
-                                    trickNonce = trickNonce
-                                )
-                            }
-                        }
-
-                        AnimatedContent(
-                            targetState = lastEquippedLabel,
-                            transitionSpec = {
-                                (fadeIn(tween(180)) + scaleIn(initialScale = 0.92f)) togetherWith
-                                    (fadeOut(tween(180)) + scaleOut(targetScale = 0.92f))
-                            },
-                            label = "studio_equipped_badge"
-                        ) { badge ->
-                            if (badge != null) {
                                 Surface(
                                     shape = RoundedCornerShape(50),
-                                    color = palette.heroAccent,
-                                    modifier = Modifier.padding(top = 8.dp)
+                                    color = palette.heroSurfaceElevated,
+                                    onClick = { showBondRewards = true },
+                                    modifier = Modifier.testTag("studio_bond_rewards"),
+                                    border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.22f))
                                 ) {
                                     Text(
-                                        text = "Equipped · $badge",
-                                        color = palette.onHeroAccent,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                        text = "BOND LV $bondLevel ›",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = JetBrainsMonoFontFamily,
+                                            fontWeight = FontWeight.Bold,
+                                            letterSpacing = 0.6.sp
+                                        ),
+                                        color = if (palette.isSpatialGlass) palette.heroAccent else Color(0xFFFDE047),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
-                            } else {
-                                Spacer(Modifier.height(8.dp))
                             }
-                        }
 
-                        Text(
-                            text = "${activeMascot.name} · $equippedTitle",
-                            style = MaterialTheme.typography.titleLarge.copy(fontFamily = BricolageFontFamily),
-                            color = palette.heroInk,
-                            textAlign = TextAlign.Center
-                        )
+                            Spacer(Modifier.height(4.dp))
 
-                        Spacer(Modifier.height(4.dp))
-
-                        val metaSummary = buildString {
-                            append(activeMascot.perkLabel)
-                            append(" · ")
-                            append("${profile.streakFreezes} Shields")
-                            if (profile.prestigeStars > 0) {
-                                append(" · ★${profile.prestigeStars}")
-                            }
-                        }
-                        Text(
-                            text = metaSummary,
-                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
-                            color = palette.heroAccent,
-                            textAlign = TextAlign.Center
-                        )
-
-                        Spacer(Modifier.height(10.dp))
-
-                        val trial = preview
-                        if (trial != null) {
-                            TextButton(
-                                onClick = { preview = null },
-                                modifier = Modifier.testTag("vault_undo_preview")
+                            // Radial Spotlight Stage for Mascot
+                            Box(
+                                modifier = Modifier
+                                    .size(212.dp)
+                                    .drawWithCache {
+                                        val spotlightBrush = Brush.radialGradient(
+                                            colors = listOf(
+                                                rawMascotAccent.copy(alpha = 0.40f),
+                                                rawMascotAccent.copy(alpha = 0.10f),
+                                                Color.Transparent
+                                            )
+                                        )
+                                        onDrawBehind {
+                                            drawCircle(brush = spotlightBrush)
+                                        }
+                                    }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null
+                                    ) {
+                                        trickNonce++
+                                        if (profile.hapticsEnabled) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                        SoundEffectEngine.playMascotJoy(trickNonce, activeMascot.id)
+                                        studioSpeech = CompanionVoice.playfulReply(
+                                            mascotId = activeMascot.id,
+                                            userName = profile.displayName,
+                                            nonce = trickNonce
+                                        )
+                                    }
+                                    .testTag("studio_mascot_tap"),
+                                contentAlignment = Alignment.Center
                             ) {
-                                Text("Trying ${trial.name} · Undo", color = palette.heroAccent)
+                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                    val sweep = equipSweep.value
+                                    if (sweep < 0.99f) {
+                                        val cx = size.width * 0.5f
+                                        val cy = size.height * 0.54f
+                                        val fade = (1f - sweep).coerceIn(0f, 1f)
+                                        val r = size.minDimension * (0.24f + sweep * 0.25f)
+                                        drawCircle(
+                                            color = rawMascotAccent.copy(alpha = 0.72f * fade),
+                                            radius = r,
+                                            center = Offset(cx, cy),
+                                            style = Stroke(width = (3.dp.toPx() * fade).coerceAtLeast(1f))
+                                        )
+                                    }
+                                }
+
+                                Box(
+                                    modifier = Modifier.graphicsLayer {
+                                        val s = equipScale.value
+                                        scaleX = s
+                                        scaleY = s
+                                    }
+                                ) {
+                                    MascotAvatar2D(
+                                        mascotId = profile.equippedMascotId,
+                                        mood = PipMood.IDLE,
+                                        hatId = preview?.takeIf { it.category == RewardCategory.HAT }?.id ?: profile.equippedHatId,
+                                        colorId = preview?.takeIf { it.category == RewardCategory.COLOR }?.id ?: profile.equippedColorId,
+                                        fxId = preview?.takeIf { it.category == RewardCategory.FX }?.id ?: profile.equippedFxId,
+                                        size = 204.dp,
+                                        reactionNonce = 0,
+                                        trickNonce = trickNonce
+                                    )
+                                }
                             }
-                        } else AnimatedContent(
-                            targetState = studioSpeech,
-                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
-                            label = "studio_speech_anim"
-                        ) { line ->
+
+                            AnimatedContent(
+                                targetState = lastEquippedLabel,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.92f)) togetherWith
+                                        (fadeOut(tween(180)) + scaleOut(targetScale = 0.92f))
+                                },
+                                label = "studio_equipped_badge"
+                            ) { badge ->
+                                if (badge != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(50),
+                                        color = palette.heroAccent,
+                                        modifier = Modifier.padding(top = 8.dp)
+                                    ) {
+                                        Text(
+                                            text = "Equipped · $badge",
+                                            color = palette.onHeroAccent,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                } else {
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                            }
+
                             Text(
-                                text = "“$line”",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = palette.heroMutedInk,
-                                textAlign = TextAlign.Center,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
+                                text = "${activeMascot.name} · $equippedTitle",
+                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = BricolageFontFamily),
+                                color = palette.heroInk,
+                                textAlign = TextAlign.Center
                             )
+
+                            Spacer(Modifier.height(4.dp))
+
+                            val metaSummary = buildString {
+                                append(activeMascot.perkLabel)
+                                append(" · ")
+                                append("${profile.streakFreezes} Shields")
+                                if (profile.prestigeStars > 0) {
+                                    append(" · ★${profile.prestigeStars}")
+                                }
+                            }
+                            Text(
+                                text = metaSummary,
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = JetBrainsMonoFontFamily),
+                                color = palette.heroAccent,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(Modifier.height(10.dp))
+
+                            val trial = preview
+                            if (trial != null) {
+                                TextButton(
+                                    onClick = { preview = null },
+                                    modifier = Modifier.testTag("vault_undo_preview")
+                                ) {
+                                    Text("Trying ${trial.name} · Undo", color = palette.heroAccent)
+                                }
+                            } else AnimatedContent(
+                                targetState = studioSpeech,
+                                transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(140)) },
+                                label = "studio_speech_anim"
+                            ) { line ->
+                                Text(
+                                    text = "“$line”",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.heroMutedInk,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -568,7 +610,12 @@ fun VaultProfileScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(Modifier.weight(1f)) { SectionHeader(title = "Gallery") }
-                        if (selectedCategory != RewardCategory.BOOST) {
+                        if (selectedCategory == RewardCategory.MASCOT) {
+                            CompanionFilter(ownedOnly, lockedOnly, available.count { owned(it.id) }, available.size) { filter ->
+                                ownedOnly = filter == 1
+                                lockedOnly = filter == 2
+                            }
+                        } else if (selectedCategory != RewardCategory.BOOST) {
                             FilterChip(
                                 selected = ownedOnly,
                                 onClick = { ownedOnly = !ownedOnly },
@@ -579,10 +626,13 @@ fun VaultProfileScreen(
                     }
                     val sections = listOf(RewardCategory.MASCOT, gearSlot, RewardCategory.THEME, RewardCategory.BOOST)
                     GalleryChips(
-                        labels = listOf("Mascots", "Gear", "Themes", "Boosts"),
+                        labels = listOf("Companions", "Gear", "Themes", "Boosts"),
                         tags = listOf("mascot", "gear", "theme", "boost"),
                         selectedIndex = sections.indexOf(selectedCategory)
-                    ) { selectedCategory = sections[it] }
+                    ) {
+                        lockedOnly = false
+                        selectedCategory = sections[it]
+                    }
                     if (selectedCategory in gearSlots) {
                         GalleryChips(
                             labels = gearSlots.map { it.label },
@@ -598,6 +648,20 @@ fun VaultProfileScreen(
 
             // FEATURED LIMITED-TIME SHOWCASES + 2-COLUMN VISUAL COLLECTIBLE GRID: MASCOTS
             if (selectedCategory == RewardCategory.MASCOT) {
+                if (upcoming && !ownedOnly) {
+                    item(key = "rio_coming_soon") { RioTeaser { showRio = true } }
+                }
+                if (!ownedOnly) {
+                    items(GameCatalog.mascots.filter { it.isLimitedTime && it.id != GameCatalog.RIO_MASCOT_ID &&
+                        !owned(it.id) && feed.mode(it.id) == "soon" }, key = { "soon_" + it.id }) { mascot ->
+                        LimitedBanner(mascot.id, !palette.isDark, "Preview", offer = "Coming soon") {
+                            launchMascot = mascot
+                        }
+                    }
+                }
+                if (visibleMascots.isEmpty()) item {
+                    Text(if (lockedOnly) "All available companions unlocked." else "No companions in this view.")
+                }
                 if (GameCatalog.isAureliaEventActive) {
                     val (calMonth, calDay, calHour) = GameCatalog.currentCalendarDateTime()
                     val aureliaDaysLeft = GameCatalog.aureliaBannerDaysRemaining(calMonth, calDay, calHour)
@@ -621,6 +685,9 @@ fun VaultProfileScreen(
                                 onBuyOrEquipMascot(mascot)
                             }
                         )
+                        TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                            Text("View launch banner · Keep forever, unlock gear later")
+                        }
                     }
                 }
 
@@ -632,6 +699,18 @@ fun VaultProfileScreen(
                         todayEpochDay = todayEpochDay,
                         durationDays = mascot.limitedDurationDays
                     )
+                    if (feed.mode(mascot.id) == "live") {
+                        val end = feed.rows.getValue(mascot.id).end
+                        val remaining = ((end - System.currentTimeMillis()).coerceAtLeast(0L) + 86399999L) / 86400000L
+                        LimitedBanner(mascot.id, !palette.isDark, "View launch banner",
+                            offer = "$remaining days left · ${mascot.costCoins} coins") { launchMascot = mascot }
+                        androidx.compose.material3.Button(onClick = { onBuyOrEquipMascot(mascot) },
+                            modifier = Modifier.fillMaxWidth().testTag("unlock_" + mascot.id)) {
+                            Text("Unlock ${mascot.name} · ${mascot.costCoins} coins")
+                        }
+                        Text("Keep forever. Unlock gear after the event ends.", style = MaterialTheme.typography.bodySmall)
+                        return@items
+                    }
                     LimitedFrostShowcaseCard(
                         mascot = mascot,
                         unlocked = unlocked,
@@ -648,6 +727,9 @@ fun VaultProfileScreen(
                             onBuyOrEquipMascot(mascot)
                         }
                     )
+                    TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                        Text("View launch banner · Keep forever, unlock gear later")
+                    }
                 }
 
                 if (GameCatalog.isCinderellaEventActive) {
@@ -669,6 +751,9 @@ fun VaultProfileScreen(
                                 onBuyOrEquipMascot(mascot)
                             }
                         )
+                        TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                            Text("View launch banner · Keep forever, unlock gear later")
+                        }
                     }
                 }
 
@@ -680,56 +765,6 @@ fun VaultProfileScreen(
                                 lastEquippedLabel = rune.name
                                 equipNonce++
                                 onBuyOrEquipMascot(rune)
-                            } else trickNonce++
-                        }
-                    }
-                }
-                visibleMascots.firstOrNull { it.id == GameCatalog.REI_MASCOT_ID }?.let { rei ->
-                    item(key = "rei_orbit") {
-                        val equipped = profile.equippedMascotId == rei.id
-                        ReiBanner(dawn = false, action = if (equipped) "Equipped" else "Equip Rei") {
-                            if (!equipped) {
-                                lastEquippedLabel = rei.name
-                                equipNonce++
-                                onBuyOrEquipMascot(rei)
-                            } else trickNonce++
-                        }
-                    }
-                }
-                visibleMascots.firstOrNull { it.id == GameCatalog.VESPA_MASCOT_ID }?.let { vespa ->
-                    item(key = "vespa_circuit") {
-                        val equipped = profile.equippedMascotId == vespa.id
-                        VespaBanner(dawn = false, action = if (equipped) "Equipped" else "Equip Vespa") {
-                            if (!equipped) {
-                                lastEquippedLabel = vespa.name
-                                equipNonce++
-                                onBuyOrEquipMascot(vespa)
-                            } else trickNonce++
-                        }
-                    }
-                }
-
-                visibleMascots.firstOrNull { it.id == GameCatalog.RIO_MASCOT_ID }?.let { rio ->
-                    item(key = "rio_overpass") {
-                        val equipped = profile.equippedMascotId == rio.id
-                        RioBanner(dawn = false, action = if (equipped) "Equipped" else "Equip Rio") {
-                            if (!equipped) {
-                                lastEquippedLabel = rio.name
-                                equipNonce++
-                                onBuyOrEquipMascot(rio)
-                            } else trickNonce++
-                        }
-                    }
-                }
-
-                visibleMascots.firstOrNull { it.id == GameCatalog.AKARI_MASCOT_ID }?.let { akari ->
-                    item(key = "akari_festival") {
-                        val equipped = profile.equippedMascotId == akari.id
-                        AkariBanner(dawn = false, action = if (equipped) "Equipped" else "Equip Akari") {
-                            if (!equipped) {
-                                lastEquippedLabel = akari.name
-                                equipNonce++
-                                onBuyOrEquipMascot(akari)
                             } else trickNonce++
                         }
                     }
@@ -754,6 +789,9 @@ fun VaultProfileScreen(
                                 onBuyOrEquipMascot(mascot)
                             }
                         )
+                        TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
+                            Text("View launch banner · Keep forever, unlock gear later")
+                        }
                     }
                 }
 
@@ -766,14 +804,15 @@ fun VaultProfileScreen(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         pair.forEach { mascot ->
-                            val unlocked = unlockedRewardIds.contains(mascot.id)
+                            val unlocked = owned(mascot.id)
                             val equipped = profile.equippedMascotId == mascot.id
                             val rawAccent = Color(mascot.accentHex)
 
                             CleanCard(
                                 borderColor = if (equipped) palette.emerald else Color.Unspecified,
                                 contentPadding = PaddingValues(15.dp),
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier.weight(1f).testTag("companion_card_" + mascot.id),
+                                onClick = { profileId = mascot.id }
                             ) {
                                 Column(
                                     modifier = Modifier.fillMaxWidth(),
@@ -826,10 +865,30 @@ fun VaultProfileScreen(
                                         )
                                     }
 
+                                    // The entire card opens details. Keep the action below independent.
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.09f))
+                                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                    ) {
+                                        Text(
+                                            if (unlocked) "View profile" else "Preview",
+                                            modifier = Modifier.weight(1f, fill = false),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                        Icon(Icons.Rounded.ChevronRight, null, Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.primary)
+                                    }
+
                                     when {
                                         equipped -> ActiveTag(modifier = Modifier.fillMaxWidth())
                                         unlocked -> ChunkyButton(
-                                            text = "Select",
+                                            text = "Equip",
                                             height = 38.dp,
                                             onClick = {
                                                 lastEquippedLabel = mascot.name
@@ -1512,7 +1571,7 @@ private fun GalleryChips(
     } else palette.heroInk
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth < (312 * fontScale).dp) 2 else 4
+        val columns = if (maxWidth < (320 * fontScale).dp) 2 else 4
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             labels.indices.chunked(columns).forEach { indices ->
                 Row(
@@ -1533,7 +1592,7 @@ private fun GalleryChips(
                                 else -> MaterialTheme.colorScheme.surface
                             },
                             border = if (active) null else BorderStroke(0.8.dp, palette.border.copy(alpha = 0.45f)),
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(if (tags.first() == "mascot" && columns == 4 && index == 0) 1.6f else 1f)
                                 .testTag("vault_cat_${tags[index]}")
                                 .semantics { selected = active }
                         ) {

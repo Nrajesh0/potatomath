@@ -217,7 +217,11 @@ class CloudAccountViewModel(
         val res = if (inspection.version > 0L) {
             syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH, inspection.version)
         } else {
-            syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
+            val first = syncRepository.pushBackupToCloud(expectedCloudVersion = 0L)
+            if (first.isSuccess && com.example.BuildConfig.DEVELOPER_FEATURES) {
+                // The Worker can verify an account only after its first saved profile exists.
+                syncRepository.syncWithStrategy(CloudRestoreStrategy.MERGE_BOTH)
+            } else first
         }
         initialCheckDone = res.isSuccess
         if (res.isSuccess) _firstSaveChecked.value = true
@@ -537,7 +541,7 @@ class CloudAccountViewModel(
                     val msg = if (err is com.example.cloud.WorkerApiException && err.code == "permission-denied") {
                         "This device is no longer active. Sign in again before deleting your account."
                     } else {
-                        "Unable to delete cloud account right now. Check your connection and try again."
+                        "Unable to confirm deletion. Check your connection and try again. For help, email support@potatomath.net."
                     }
                     onError(msg)
                 }

@@ -50,8 +50,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import com.example.ui.components.drawLunarSky
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
@@ -136,7 +134,7 @@ fun StoreScreen(
     }
 
     // Show only released/active Limited Character Full-App UI Themes in the Store
-    val allLimitedThemes = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+    val allLimitedThemes = remember(com.example.data.model.CompanionFeed.current.value, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
         GameCatalog.rewards.filter { reward ->
             reward.category == RewardCategory.THEME &&
                 reward.id != GameCatalog.DEFAULT_THEME_ID &&
@@ -150,7 +148,7 @@ fun StoreScreen(
     }
 
     // Collector Coats moved out of Featured into the dedicated Coats tab (excluding unreleased mascots)
-    val allCollectorCoats = remember(unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
+    val allCollectorCoats = remember(com.example.data.model.CompanionFeed.current.value, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
         GameCatalog.rewards.filter { reward ->
             reward.category == RewardCategory.COLOR &&
                 reward.id != "color_default" &&
@@ -298,35 +296,17 @@ fun StoreScreen(
 
             when (selectedTab) {
                 StoreTab.FEATURED -> {
-                    if (GameCatalog.FROST_QUEEN_MASCOT_ID in unlockedRewardIds) {
-                        item(key = "freya_flight_gear") {
-                            LunarRiderBanner(onOpenStudio)
-                        }
+                    val featured = GameCatalog.mascots.filter {
+                        it.isLimitedTime && it.id != GameCatalog.RUNE_MASCOT_ID && it.id in unlockedRewardIds &&
+                            GameCatalog.isMascotVisibleInShop(it, true, profile.frostEventFirstSeenEpochDay, todayEpochDay)
                     }
                     if (GameCatalog.unreleasedCompanionsEnabled && GameCatalog.RUNE_MASCOT_ID in unlockedRewardIds) {
                         item(key = "rune_themes") {
                             RuneBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
                         }
                     }
-                    if (GameCatalog.unreleasedCompanionsEnabled && GameCatalog.REI_MASCOT_ID in unlockedRewardIds) {
-                        item(key = "rei_themes") {
-                            ReiBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
-                        }
-                    }
-                    if (GameCatalog.unreleasedCompanionsEnabled && GameCatalog.VESPA_MASCOT_ID in unlockedRewardIds) {
-                        item(key = "vespa_themes") {
-                            VespaBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
-                        }
-                    }
-                    if (GameCatalog.isRioEventActive && GameCatalog.RIO_MASCOT_ID in unlockedRewardIds) {
-                        item(key = "rio_themes") {
-                            RioBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
-                        }
-                    }
-                    if (GameCatalog.isAkariEventActive && GameCatalog.AKARI_MASCOT_ID in unlockedRewardIds) {
-                        item(key = "akari_themes") {
-                            AkariBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
-                        }
+                    if (featured.isNotEmpty()) item(key = "limited_companions") {
+                        LimitedShelf(featured, dark = palette.isDark, open = onOpenStudio)
                     }
                     item {
                         SectionHeader(
@@ -1356,40 +1336,6 @@ private fun StoreRewardGridCard(
                     )
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun LunarRiderBanner(onOpenStudio: () -> Unit) {
-    Surface(
-        onClick = onOpenStudio,
-        shape = RoundedCornerShape(24.dp),
-        color = Color(0xFF101440),
-        border = BorderStroke(1.dp, Color(0x6659F6F0))
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .background(Brush.linearGradient(listOf(Color(0xFF090A30), Color(0xFF252358), Color(0xFF143B62))))
-                .drawBehind { drawLunarSky(0.22f, night = true, banner = true) }
-                .padding(start = 18.dp, top = 12.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val gold = Color(0xFFFFCE69)
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text("LUNAR RIDER", color = gold, fontSize = 11.sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
-                Text("Freya & Orbit", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Black)
-                Text("3 flight suits · 2 sky themes", color = Color(0xFFDDEFFF), fontSize = 13.sp)
-                Text(
-                    "Open Studio", color = Color(0xFF101440), fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.background(gold, RoundedCornerShape(50)).padding(12.dp, 5.dp)
-                )
-            }
-            MascotAvatar2D(
-                mascotId = GameCatalog.FROST_QUEEN_MASCOT_ID,
-                size = 132.dp, hatId = "hat_frost_tiara",
-                colorId = "color_aurora_emerald", fxId = "fx_borealis_flurry"
-            )
         }
     }
 }

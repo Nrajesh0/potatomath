@@ -1,3 +1,5 @@
+import * as campaigns from "./mascotManager";
+import { wardrobe } from "./catalog";
 import { testerAccess, activeKits, developerCode } from "./developers";
 import { giftInbox } from "./giftInbox";
 import { redeemPublicCode } from "./redeem";
@@ -50,11 +52,19 @@ import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeli
 declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
+  ADMIN_HOST?: string;
+  ADMIN_EMAIL?: string;
+  ADMIN_UID?: string;
+  ADMIN_SETUP_SECRET?: string;
+  ADMIN_LOCKDOWN?: string;
+  FIREBASE_WEB_API_KEY?: string;
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
   RIVALS_REWARDS?: string;
   RIVALS_ROSTER?: string;
   RIVALS_THIRD?: string;
+  RIVALS_FOURTH?: string;
+  RIVALS_FIFTH?: string;
   TESTER_COIN_UIDS?: string;
   WEEKLY_LEAGUE_ENABLED?: string;
   LEAGUE_FINAL_WEEK?: string;
@@ -919,15 +929,16 @@ export async function handleSyncCloudWallet(
     const claimPaths = new Set<string>();
 
     // Tester grants never enter the Play inventory. Authorization is server-side.
-    const needsTester = !!profile?.testerRewardIds || !!profile?.devCharacterIds ||
+    const preview: unknown[] = Array.isArray(data.previewCompanions) ? data.previewCompanions.slice(0, 30) : [];
+    const needsTester = preview.length > 0 || !!profile?.testerRewardIds || !!profile?.devCharacterIds ||
       (Array.isArray(data.testerRewardIds) && data.testerRewardIds.length > 0) ||
       orderedEvents.some(ev => ev.sourceType === "TESTER_COINS");
     const access = needsTester ? await testerAccess(tx, uid, testerCoinUids) : undefined;
     const tester = access?.characters === true;
-    const kits = tester ? await activeKits(tx, profile) : [];
+    const kits = tester ? await activeKits(tx, profile, preview) : [];
     const rates = new Map(kits.map(k => [k.id, k.coinMultiplier]));
     const testIds = new Set<string>(Array.isArray(profile?.testerRewardIds) ? profile.testerRewardIds as string[] : []);
-    const testMarkers = new Set(["dev_grant_freya", "dev_grant_freya_extras",
+    const testMarkers = new Set(["dev_grant_all_mascots", "dev_grant_freya", "dev_grant_freya_extras",
       "secret_unhide_limited_2", "secret_unhide_limited_3", "secret_unhide_limited_4",
       // Akari is a tester grant only. No purchase prices exist in the Play catalog.
       "mascot_akari",
@@ -960,9 +971,15 @@ export async function handleSyncCloudWallet(
             Object.hasOwn(REWARD_COSTS,id))) testIds.add(id);
       }
     }
+    // Session eligibility only. Automatic previews must never become durable grants.
+    const previewMascots = new Set(tester ? preview.filter((id): id is string => typeof id === "string" &&
+      id.startsWith("mascot_") && (testMarkers.has(id) || Object.hasOwn(MASCOT_COSTS, id))) : []);
     const eligible = new Set(Array.isArray(profile?.unlockedRewardIds) ? profile.unlockedRewardIds : []);
     if (tester) for (const id of testIds) eligible.add(id);
+    for (const id of previewMascots) eligible.add(id);
     for (const id of rates.keys()) eligible.add(id);
+    const launches = orderedEvents.some(ev=>ev.sourceType==="MASCOT_PURCHASE" && campaigns.ids.includes(ev.sourceId))
+      ? campaigns.plan((await tx.get(campaigns.path)).data()).rows : [];
     const evaluatedList = orderedEvents.map((ev) => {
       if (ev.sourceType === "TESTER_COINS") {
         const authorized = access?.coins === true;
@@ -973,7 +990,13 @@ export async function handleSyncCloudWallet(
           : { valid: false, serverCoins: 0, serverGems: 0, heldReason: "Test coins require an approved tester account." };
         return { ev: { ...ev, claimKey: null }, evalRes };
       }
-      const price = evaluateIncomingEvent(ev, rates.get(String(ev.metadata.mascotId ?? "").trim()));
+      const launch=ev.sourceType==="MASCOT_PURCHASE" && launches.find(row=>row.id===ev.sourceId);
+      const allowed=launch && ["live","legacy"].includes(campaigns.status(launch,Date.now()));
+      const owner=ev.sourceType==="REWARD_PURCHASE" && Object.hasOwn(wardrobe,ev.sourceId) ? wardrobe[ev.sourceId] : undefined;
+      const price = launch && (!allowed || ev.coinsDelta!==launch.price || ev.gemsDelta!==0)
+        ? { valid:false, serverCoins:0, serverGems:0, heldReason:"This event is closed.", extraClaimKey:undefined }
+        : evaluateIncomingEvent(ev, rates.get(String(ev.metadata.mascotId ?? "").trim()), Boolean(allowed || owner && eligible.has(owner)));
+      if(launch && price.valid)price.serverCoins=launch.price;
       // A session can follow a purchase in the same offline batch. Check actual
       // ownership again after processing the earlier spend, before paying out.
       if (price.valid && ev.direction === "SPEND" && ev.sourceType === "MASCOT_PURCHASE") {
@@ -1205,8 +1228,10 @@ export async function handleSyncCloudWallet(
 
       const mascot = String(ev.metadata.mascotId ?? "mascot_pip").trim();
       const missingMascot = ev.sourceType === "SESSION" && mascot !== "mascot_pip" &&
-        !unlockedSet.has(mascot) && !(tester && testIds.has(mascot)) && !rates.has(mascot);
-      if (!evalRes.valid || missingMascot) {
+        !unlockedSet.has(mascot) && !(tester && testIds.has(mascot)) && !rates.has(mascot) && !previewMascots.has(mascot);
+      const needsOwner = ev.sourceType==="REWARD_PURCHASE" && Object.hasOwn(wardrobe,ev.sourceId) &&
+        !unlockedSet.has(wardrobe[ev.sourceId]);
+      if (!evalRes.valid || missingMascot || needsOwner) {
         if (ev.direction === "EARN") {
           diagnostics.add("held");
           heldCoins += Math.max(0, ev.coinsDelta);
@@ -1842,6 +1867,16 @@ async function cleanDeletedAccountData(
   }
 }
 
+// Firestore createTime survives retries and the final token grace period.
+// No new user fields, persistent audit copies or per-user monitoring labels.
+export async function checkDeletionBacklog(db: FirestoreRestClient, now = Date.now()) {
+  const jobs = await db.queryCollection(ACCOUNT_DELETION_JOBS, [], 51);
+  if (jobs.length > 50 || jobs.some(job => {
+    const created = Date.parse(job.createTime ?? "");
+    return !Number.isFinite(created) || created <= now - 24 * 60 * 60_000;
+  })) throw new Error("Account cleanup queue needs review");
+}
+
 async function runAccountDeletionJobs(env: Env, db: FirestoreRestClient, getToken: () => Promise<string>) {
   const jobs = await db.queryCollection(ACCOUNT_DELETION_JOBS, [
     { field: "nextAttemptMillis", op: "LESS_THAN_OR_EQUAL", value: Date.now() },
@@ -2136,7 +2171,7 @@ export function finishingClosedWeek(env:Partial<Env>,now:number) {
 type Job = "voided_purchases" | "refund_retries" | "pending_purchases" |
   "play_notifications" | "maintenance" | "play_delivery" | "league_settlement" |
   "archive" | "payment_fallback" | "league_groups" | "dispatch" |
-  "rival_notification" | "account_cleanup";
+  "rival_notification" | "account_cleanup" | "deletion_backlog";
 
 function emit(level: "info" | "warn" | "error", fields: Record<string, string | number | boolean>) {
   try {
@@ -2338,6 +2373,7 @@ const handlers = {
     if (controller.cron === "55 23 * * SUN") {
       track("archive", runArchiveWeeklyLeaderboard(db));
     } else if (controller.cron === "0 */6 * * *") {
+      track("deletion_backlog", checkDeletionBacklog(db));
       if (leagueRunning) track("league_settlement", settlePreviousWeek(db));
     } else if (controller.cron === "*/10 * * * *") {
       track("payment_fallback", Promise.all([runPlayDeliveryJobs(db, getToken, env.PLAY_PACKAGE_NAME), runRefundRetryJobs(env, db, getToken)]));
@@ -2355,6 +2391,9 @@ const handlers = {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
+    if(route==="admin/legal"||route==="legal/privacy"||route==="legal/terms"||route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
+      return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,route==="admin/legal"||route==="admin/security"?98304:32768),()=>createClients(env).getToken());
+    }
     return observeRequest(route, () => handlers.fetch(request, env, route, ctx));
   },
 

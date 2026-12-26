@@ -43,7 +43,7 @@ export async function eraseRival(tx: FirestoreTx, uid: string) {
   if (JSON.stringify(room) !== doc.state) tx.set(path, { state: JSON.stringify(room) });
 }
 
-export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER" | "RIVALS_THIRD">): Map<string,string> {
+export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER" | "RIVALS_THIRD" | "RIVALS_FOURTH" | "RIVALS_FIFTH">): Map<string,string> {
   const closed = new Map<string,string>();
   if (env.RIVALS_ACCESS !== "private") return closed;
   try {
@@ -52,9 +52,10 @@ export function roster(env: Pick<Env, "RIVALS_ACCESS" | "RIVALS_ROSTER" | "RIVAL
       entries.some(([uid, code]) => !/^[a-zA-Z0-9_-]{10,128}$/.test(uid) ||
         typeof code !== "string" || !/^[1-9][0-9]{5}$/.test(code))) return closed;
     const approved=new Map(entries as [string,string][]);
-    // Keep the original pair and codes intact even if the optional slot is invalid.
-    const extra=env.RIVALS_THIRD?.match(/^([a-zA-Z0-9_-]{10,128}):([1-9][0-9]{5})$/);
-    if (extra && !approved.has(extra[1])) {
+    // Resolve earlier slots first so adding a player cannot change existing codes.
+    for (const slot of [env.RIVALS_THIRD, env.RIVALS_FOURTH, env.RIVALS_FIFTH]) {
+      const extra=typeof slot==="string" && slot.match(/^([a-zA-Z0-9_-]{10,128}):([1-9][0-9]{5})$/);
+      if (!extra || approved.has(extra[1])) continue;
       let code=Number(extra[2]);
       while ([...approved.values()].includes(String(code))) code=code===999999?100000:code+1;
       approved.set(extra[1],String(code));
@@ -115,11 +116,11 @@ function friendRow(link:Link, side:number, code:string, seen:unknown, profile?:D
 }
 
 // A pair hash never comes from the client. The small approved roster gives
-// at most three possible pairs. Recheck the snapshot before issuing receipts.
+// at most ten possible pairs. Recheck the snapshot before issuing receipts.
 export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean) {
-  if(ids.size!==2 && ids.size!==3) return false;
+  if(ids.size<2 || ids.size>5) return false;
   const now=Date.now();
-  const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],8);
+  const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],12);
   if(!due.length) return false;
   const users=[...ids.keys()].sort();
   for(const [n,a] of users.entries()) for(const b of users.slice(n+1)) {
@@ -194,10 +195,12 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
       Math.max(Number(a.link?.lastEnd||0),Number(a.link?.noticeAt||0)))[0];
   if (!selected) invalid("Check your friend's six-digit code.");
   if (data.action==="invite") {
-    const other=rows.find(c=>c!==selected)!;
-    const third=pairPaths(await sha256Hex([selected.target,other.target].sort().join(":")));
-    const [invite,game]=await tx.getAll(third[1],third[2]);
-    if (other.game || Number(other.invite?.expires)>now || game.exists || Number(invite.data()?.expires)>now)
+    const others=rows.filter(c=>c!==selected);
+    const paths=await Promise.all(others.map(async other=>
+      pairPaths(await sha256Hex([selected.target,other.target].sort().join(":"))).slice(1,3)));
+    const remote=await tx.getAll(...paths.flat());
+    if (others.some((other,n)=>other.game || Number(other.invite?.expires)>now ||
+        remote[2*n+1].exists || Number(remote[2*n].data()?.expires)>now))
       invalid("A player has another duel open. Finish it first.");
   }
   return selected;
@@ -206,7 +209,7 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
 export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid:string, data:DocData, rewards=false) {
   const code=ids.get(uid);
   const disabled={result:{enabled:false},push:null};
-  if (!code || (ids.size!==2 && ids.size!==3)) return disabled;
+  if (!code || (ids.size<2 || ids.size>5)) return disabled;
   const action=data.action;
   if (typeof action!=="string" || !actions.has(action)) invalid();
   if(action==="invite") await settleDueDuels(db,ids,rewards);
@@ -408,8 +411,8 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
     const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
-    const extra=[...ids.keys()].find(id=>!members.includes(id));
-    if (extra) {
+    const extras=[...ids.keys()].filter(id=>!members.includes(id));
+    for (const extra of extras) {
       const otherMembers=[uid,extra].sort();
       const edge=(await tx.get(pairPaths(await sha256Hex(otherMembers.join(":")))[0])).data() as Link|undefined;
       if (edge && (edge.from>=0 || edge.prefs[otherMembers.indexOf(uid)].blocked)) {
@@ -418,13 +421,18 @@ export async function rivals(db:FirestoreRestClient, ids:Map<string,string>, uid
           friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,edge.accepted ? rivalProfile(safety.data(),user.data()) : undefined));
       }
     }
-    // Reveal only busy status to accepted friends, never the third identity.
-    if(extra && data.lobbyOpen===true && action==="state" && !game && !invite && friends.some(f=>f.status==="friend")) {
-      const third=pairPaths(await sha256Hex([target,extra].sort().join(":")));
-      const [pending,round]=await tx.getAll(third[1],third[2]);
-      const status=Number(round.data()?.end)>now ? "Playing" :
-        Number(pending.data()?.expires)>now ? "Invited" : "";
-      if(status) for(const f of friends) if(f.status==="friend") Object.assign(f,{availability:status});
+    // Reveal status only for friends participating in each other duel.
+    if(extras.length && data.lobbyOpen===true && action==="state" && !game && !invite) {
+      const peers=[target,...extras];
+      for (const [i,a] of peers.entries()) for (const b of peers.slice(i+1)) {
+        const affected=friends.filter(f=>f.status==="friend" && (f.code===ids.get(a) || f.code===ids.get(b)));
+        if (!affected.length) continue;
+        const paths=pairPaths(await sha256Hex([a,b].sort().join(":")));
+        const [pending,round]=await tx.getAll(paths[1],paths[2]);
+        const status=Number(round.data()?.end)>now ? "Playing" :
+          Number(pending.data()?.expires)>now ? "Invited" : "";
+        if(status) for(const f of affected) Object.assign(f,{availability:status});
+      }
     }
     const result:DocData={enabled:true,code,friends,mascot:mascot(account.data()?.equippedMascotId),alerts:validToken(side)};
     if(rewards && data.rewardVersion===1) {
@@ -490,11 +498,24 @@ export async function pruneRivals(db:FirestoreRestClient) {
     await expired("devices","updated",now-30*day);
     await expired("invites","expires",now-120000);
     await expired("matches","end",now-30*day);
-    for (const doc of await tx.query("rivals_history",[],8)) {
-      const games=doc.data()?.games as Match[];
-      const keep=games.filter(g=>g.end>now-30*day);
-      if (!keep.length) tx.delete(doc.path);
-      else if (keep.length!==games.length) tx.set(doc.path,{games:keep});
-    }
   });
+  // Fresh histories must not shield later pairs. Keep the cursor in memory
+  // only and commit each page with its own transactional read.
+  let after: string | undefined;
+  for (let page=0;page<8;page++) {
+    const cursor: string | undefined = after;
+    after = await db.runTransaction(async tx => {
+      const rows = await tx.query("rivals_history",[],8,[],cursor);
+      for (const doc of rows) {
+        const games=doc.data()?.games as Match[];
+        const keep=games.filter(g=>g.end>Date.now()-30*day);
+        if (!keep.length) tx.delete(doc.path);
+        else if (keep.length!==games.length) tx.set(doc.path,{games:keep});
+      }
+      return rows.length===8 ? rows[7].id : undefined;
+    });
+    if (!after) return;
+  }
+  // Five invite slots allow ten pairs. Surface unexpected volume for review.
+  throw new Error("Rivals history sweep reached the page limit");
 }

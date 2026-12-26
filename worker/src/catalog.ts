@@ -26,8 +26,92 @@ export const PACK_REWARDS: Record<string, { coins: number; gems: number }> = {
 };
 
 // Keep catalogue entries for existing saves. Reject new spends from older developer builds.
-const previewMascots = new Set(["mascot_aurelia", "mascot_cinderella", "mascot_wukong", "mascot_akari", "mascot_rio"]);
+export const previewMascots = new Set(["mascot_rei","mascot_vespa","mascot_aurelia", "mascot_cinderella", "mascot_wukong", "mascot_akari", "mascot_rio"]);
+export const wardrobe: Record<string,string> = {
+  "hat_frost_tiara": "mascot_frost_queen",
+  "hat_frost_veil_crown": "mascot_frost_queen",
+  "hat_glass_tiara": "mascot_cinderella",
+  "hat_bibbidi_fascinator": "mascot_cinderella",
+  "hat_sun_diadem": "mascot_aurelia",
+  "hat_floral_braid_crown": "mascot_aurelia",
+  "hat_pascal_pal": "mascot_aurelia",
+  "hat_phoenix_crown": "mascot_wukong",
+  "hat_sage_headband": "mascot_wukong",
+  "fx_borealis_flurry": "mascot_frost_queen",
+  "fx_glacier_prisms": "mascot_frost_queen",
+  "fx_lantern_flotilla": "mascot_aurelia",
+  "fx_sundrop_petals": "mascot_aurelia",
+  "fx_fairy_godmother": "mascot_cinderella",
+  "fx_midnight_chime": "mascot_cinderella",
+  "fx_jindouyun_cloud": "mascot_wukong",
+  "fx_ruyi_orbit": "mascot_wukong",
+  "color_aurora_emerald": "mascot_frost_queen",
+  "color_midnight_glacier": "mascot_frost_queen",
+  "color_frost_rose_crystal": "mascot_frost_queen",
+  "color_sundrop_silk": "mascot_aurelia",
+  "color_twilight_lagoon": "mascot_aurelia",
+  "color_aurelia_celestial_gold": "mascot_aurelia",
+  "color_pink_blossom_gown": "mascot_cinderella",
+  "color_midnight_waltz": "mascot_cinderella",
+  "color_ella_diamond_gala": "mascot_cinderella",
+  "color_jade_pilgrim": "mascot_wukong",
+  "color_sage_armor": "mascot_wukong",
+  "color_wukong_celestial_ember": "mascot_wukong",
+  "title_frost_sovereign": "mascot_frost_queen",
+  "title_sundrop_luminary": "mascot_aurelia",
+  "title_midnight_royalty": "mascot_cinderella",
+  "title_great_sage": "mascot_wukong",
+  "hat_rei_orbit": "mascot_rei",
+  "hat_rei_star": "mascot_rei",
+  "fx_rei_dust": "mascot_rei",
+  "fx_rei_rings": "mascot_rei",
+  "color_rei_ice": "mascot_rei",
+  "color_rei_sun": "mascot_rei",
+  "color_rei_iris": "mascot_rei",
+  "theme_rei_night": "mascot_rei",
+  "theme_rei_dawn": "mascot_rei",
+  "title_rei_void": "mascot_rei",
+  "hat_vespa_fins": "mascot_vespa",
+  "hat_vespa_halo": "mascot_vespa",
+  "fx_vespa_boost": "mascot_vespa",
+  "fx_vespa_flags": "mascot_vespa",
+  "color_vespa_ice": "mascot_vespa",
+  "color_vespa_sun": "mascot_vespa",
+  "color_vespa_iris": "mascot_vespa",
+  "theme_vespa_night": "mascot_vespa",
+  "theme_vespa_dawn": "mascot_vespa",
+  "title_vespa_ace": "mascot_vespa",
+  "hat_rio_bolt": "mascot_rio",
+  "hat_rio_crown": "mascot_rio",
+  "fx_rio_comets": "mascot_rio",
+  "fx_rio_equalizer": "mascot_rio",
+  "color_rio_mint": "mascot_rio",
+  "color_rio_grape": "mascot_rio",
+  "color_rio_coral": "mascot_rio",
+  "theme_rio_night": "mascot_rio",
+  "theme_rio_dawn": "mascot_rio",
+  "title_rio_rider": "mascot_rio",
+  "hat_akari_moon": "mascot_akari",
+  "hat_akari_sakura": "mascot_akari",
+  "fx_akari_fireflies": "mascot_akari",
+  "fx_akari_lanterns": "mascot_akari",
+  "color_akari_indigo": "mascot_akari",
+  "color_akari_jade": "mascot_akari",
+  "color_akari_plum": "mascot_akari",
+  "theme_akari_night": "mascot_akari",
+  "theme_akari_dawn": "mascot_akari",
+  "title_akari_keeper": "mascot_akari",
+  "fx_frost_blizzard": "mascot_frost_queen",
+  "fx_glacier_palace": "mascot_frost_queen",
+  "fx_sky_lanterns": "mascot_aurelia",
+  "fx_sundrop_bloom": "mascot_aurelia",
+  "theme_midnight_ball": "mascot_cinderella",
+  "theme_glass_slipper": "mascot_cinderella",
+  "theme_wukong_heaven": "mascot_wukong",
+  "theme_wukong_huaguoshan": "mascot_wukong"
+};
 const previewGear = new Set([
+  ...Object.keys(wardrobe).filter(id=>wardrobe[id]!=="mascot_frost_queen"),
   "hat_glass_tiara", "hat_bibbidi_fascinator", "fx_fairy_godmother", "fx_midnight_chime",
   "theme_midnight_ball", "theme_glass_slipper", "color_pink_blossom_gown", "color_midnight_waltz",
   "color_ella_diamond_gala", "title_midnight_royalty",
@@ -39,6 +123,18 @@ const previewGear = new Set([
   "color_sundrop_silk", "color_twilight_lagoon", "color_aurelia_celestial_gold", "title_sundrop_luminary",
 ]);
 
+// Append limited companions here after adding costs and Android artwork.
+export const LIMITED_COMPANIONS: Record<string,string> = {
+  "mascot_frost_queen": "Freya",
+  "mascot_rio": "Rio",
+  "mascot_cinderella": "Ella",
+  "mascot_aurelia": "Aurelia",
+  "mascot_wukong": "Wukong",
+  "mascot_akari": "Akari",
+  "mascot_rei": "Rei",
+  "mascot_vespa": "Vespa"
+};
+
 export const MASCOT_COSTS: Record<string, number> = {
   mascot_pip: 0,
   mascot_mochi: 500,
@@ -46,12 +142,53 @@ export const MASCOT_COSTS: Record<string, number> = {
   mascot_astro: 2200,
   mascot_bloop: 3500,
   mascot_frost_queen: 6000,
+  mascot_rei: 5500, mascot_vespa: 5500, mascot_akari: 5500, mascot_rio: 5500,
   mascot_cinderella: 5500,
   mascot_aurelia: 5500,
   mascot_wukong: 5500,
 };
 
 export const REWARD_COSTS: Record<string, { coins: number; gems: number }> = {
+  hat_rei_orbit: { coins: 1400, gems: 0 },
+  hat_rei_star: { coins: 850, gems: 0 },
+  fx_rei_dust: { coins: 800, gems: 0 },
+  fx_rei_rings: { coins: 1150, gems: 0 },
+  color_rei_ice: { coins: 3800, gems: 0 },
+  color_rei_sun: { coins: 0, gems: 80 },
+  color_rei_iris: { coins: 0, gems: 150 },
+  theme_rei_night: { coins: 0, gems: 120 },
+  theme_rei_dawn: { coins: 0, gems: 180 },
+  title_rei_void: { coins: 900, gems: 0 },
+  hat_vespa_fins: { coins: 1400, gems: 0 },
+  hat_vespa_halo: { coins: 850, gems: 0 },
+  fx_vespa_boost: { coins: 800, gems: 0 },
+  fx_vespa_flags: { coins: 1150, gems: 0 },
+  color_vespa_ice: { coins: 3800, gems: 0 },
+  color_vespa_sun: { coins: 0, gems: 80 },
+  color_vespa_iris: { coins: 0, gems: 150 },
+  theme_vespa_night: { coins: 0, gems: 120 },
+  theme_vespa_dawn: { coins: 0, gems: 180 },
+  title_vespa_ace: { coins: 900, gems: 0 },
+  hat_rio_bolt: { coins: 1400, gems: 0 },
+  hat_rio_crown: { coins: 850, gems: 0 },
+  fx_rio_comets: { coins: 800, gems: 0 },
+  fx_rio_equalizer: { coins: 1150, gems: 0 },
+  color_rio_mint: { coins: 3800, gems: 0 },
+  color_rio_grape: { coins: 0, gems: 80 },
+  color_rio_coral: { coins: 0, gems: 150 },
+  theme_rio_night: { coins: 0, gems: 120 },
+  theme_rio_dawn: { coins: 0, gems: 180 },
+  title_rio_rider: { coins: 900, gems: 0 },
+  hat_akari_moon: { coins: 1400, gems: 0 },
+  hat_akari_sakura: { coins: 850, gems: 0 },
+  fx_akari_fireflies: { coins: 800, gems: 0 },
+  fx_akari_lanterns: { coins: 1150, gems: 0 },
+  color_akari_indigo: { coins: 3800, gems: 0 },
+  color_akari_jade: { coins: 0, gems: 80 },
+  color_akari_plum: { coins: 0, gems: 150 },
+  theme_akari_night: { coins: 0, gems: 120 },
+  theme_akari_dawn: { coins: 0, gems: 180 },
+  title_akari_keeper: { coins: 900, gems: 0 },
   // Hats
   hat_none: { coins: 0, gems: 0 },
   hat_headphones: { coins: 150, gems: 0 },
@@ -943,8 +1080,8 @@ export function validateActivity(
   }
 }
 
-export function evaluateIncomingEvent(ev: IncomingCurrencyEvent, testerRate?: number): EvaluatedEvent {
-  if (ev.direction === "SPEND" && (
+export function evaluateIncomingEvent(ev: IncomingCurrencyEvent, testerRate?: number, permitted=false): EvaluatedEvent {
+  if (!permitted && ev.direction === "SPEND" && (
     (ev.sourceType === "MASCOT_PURCHASE" && previewMascots.has(ev.sourceId)) ||
     (ev.sourceType === "REWARD_PURCHASE" && previewGear.has(ev.sourceId))
   )) {
@@ -1016,7 +1153,8 @@ export function evaluateIncomingEvent(ev: IncomingCurrencyEvent, testerRate?: nu
           coins = Math.round(coins * 1.2);
         } else if (
           mascotId === "mascot_frost_queen" ||
-          mascotId === "mascot_freya" ||
+          mascotId === "mascot_freya" || mascotId === "mascot_aurelia" ||
+          mascotId === "mascot_rei" || mascotId === "mascot_vespa" ||
           mascotId === "mascot_cinderella" ||
           mascotId === "mascot_wukong" ||
           mascotId === "mascot_akari" ||

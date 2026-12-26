@@ -11,6 +11,7 @@ import android.content.IntentFilter
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import com.example.data.model.CompanionFeed
 import androidx.core.content.ContextCompat
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -237,10 +238,40 @@ internal fun NumSparkApp(
     val appViewModel: AppViewModel = viewModel(factory = AppViewModel.Factory(repository))
     val loadedProfile by appViewModel.loadedProfile.collectAsStateWithLifecycle()
     // Keep the branded window visible until the account's saved theme is known.
-    val profile = loadedProfile ?: return
+    val savedProfile = loadedProfile ?: return
+    val campaigns = CompanionFeed.current.value
+    val appContext = LocalContext.current.applicationContext
+    val releaseCache = remember(appContext) { appContext.getSharedPreferences("public_launches", 0) }
+    val developerBuild = com.example.BuildConfig.DEVELOPER_FEATURES
+    // Only project the visible inventory. Never strip synced ownership or rewrite the saved equipment.
+    val hiddenInventoryIds = remember(campaigns.released) {
+        val known = campaigns
+        (GameCatalog.mascots.map { it.id } + GameCatalog.rewards.map { it.id })
+            .filterNot { GameCatalog.isPublicInventory(it, known, developerBuild) }.toSet()
+    }
+    fun displayed(id: String, fallback: String) =
+        if (!developerBuild && (id in hiddenInventoryIds || id.startsWith("mascot_dev_") || GameCatalog.isDeveloperGear(id))) fallback else id
+    val profile = remember(savedProfile, hiddenInventoryIds) {
+        savedProfile.copy(
+            equippedMascotId = displayed(savedProfile.equippedMascotId, "mascot_pip"),
+            equippedHatId = displayed(savedProfile.equippedHatId, "hat_none"),
+            equippedFxId = displayed(savedProfile.equippedFxId, "fx_none"),
+            equippedColorId = displayed(savedProfile.equippedColorId, "color_default"),
+            equippedTitleId = displayed(savedProfile.equippedTitleId, "title_spark"),
+            equippedThemeId = displayed(savedProfile.equippedThemeId, GameCatalog.DEFAULT_THEME_ID)
+        )
+    }
     val modeRecords by appViewModel.modeRecords.collectAsStateWithLifecycle()
     val questProgress by appViewModel.questProgress.collectAsStateWithLifecycle()
-    val unlockedRewards by appViewModel.unlockedRewardIds.collectAsStateWithLifecycle()
+    val syncedRewards by appViewModel.unlockedRewardIds.collectAsStateWithLifecycle()
+    val unlockedRewards = remember(syncedRewards, hiddenInventoryIds) {
+        if (developerBuild) syncedRewards else syncedRewards.filterTo(mutableSetOf()) { displayed(it, "") != "" }
+    }
+    // Never upload preview XP or feed it into gameplay calculations.
+    val companionProfile = if (com.example.BuildConfig.DEVELOPER_FEATURES &&
+        com.example.cloud.FULL_PREVIEW in unlockedRewards) {
+        profile.copy(mascotBondXp = maxOf(720, profile.mascotBondXp))
+    } else profile
     val claimedChests by appViewModel.claimedChestIds.collectAsStateWithLifecycle()
     val quickConfig by appViewModel.quickConfig.collectAsStateWithLifecycle()
     val toastMessage by appViewModel.toastMessage.collectAsStateWithLifecycle()
@@ -401,6 +432,17 @@ internal fun NumSparkApp(
         rivalsNetwork = internetAvailable
     }
     val rivalsOnline = accountReady && (internetAvailable || rivalsNetwork)
+    LaunchedEffect(lifecycleOwner, internetAvailable) {
+        if (!developerBuild) CompanionFeed.restore(releaseCache)
+        if (!com.example.BuildConfig.DEVELOPER_FEATURES && internetAvailable) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
+                while (true) {
+                    CompanionFeed.refresh(releaseCache)
+                    delay(90_000L)
+                }
+            }
+        }
+    }
     val remoteFlags = if (onlineFeatures) fetchedFlags else fetchedFlags.copy(
         storeCurrencyPacksEnabled = false, weeklyLeaderboardEnabled = false, potatoLeague = false
     )
@@ -1007,7 +1049,7 @@ internal fun NumSparkApp(
                                 leagueShortcut = if (remoteFlags.potatoLeague) {
                                     { com.example.league.LeagueShortcut(league,openLeague) }
                                 } else null,
-                                profile = profile,
+                                profile = companionProfile,
                                 quickConfig = quickConfig,
                                 dailyMissions = dailyMissions,
                                 weeklyMissions = weeklyMissions,
@@ -1376,7 +1418,8 @@ internal fun NumSparkApp(
                             val canLaunchThemeGuide = profile.frostThemeTourEligible ||
                                 unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID)
                             VaultProfileScreen(
-                                profile = profile,
+                                journalAccount = currentUser?.uid?.let { "account:$it" } ?: "guest",
+                                profile = companionProfile,
                                 unlockedRewardIds = unlockedRewards,
                                 todayEpochDay = today,
                                 requestedCategory = requestedVaultCategory,
@@ -1924,7 +1967,7 @@ internal fun NumSparkApp(
                 firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
                 todayEpochDay = today
             )
-            val frostPromoVisible = showFrostPromoPopup &&
+            val frostPromoVisible = showFrostPromoPopup && campaigns.mode(GameCatalog.FROST_QUEEN_MASCOT_ID) == "legacy" &&
                 !aureliaPromoVisible &&
                 !unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID) &&
                 frostDaysLeft > 0 &&
@@ -1942,11 +1985,38 @@ internal fun NumSparkApp(
                 onDismiss = appViewModel::dismissFrostPromoPopup
             )
 
+            val launchPrefs = remember { context.getSharedPreferences("limited_launches", 0) }
+            val launchAccount = currentUser?.uid ?: "guest"
+            var launchHandled by remember(launchAccount) { mutableStateOf(false) }
+            val nextLaunch = if (!launchHandled && currentRoute == ROUTE_HOME && internetAvailable &&
+                !giftsOpen && !showAppTour && profile.onboardingCompleted && !showFrostThemeTour &&
+                !frostPromoVisible && !aureliaPromoVisible && unlockEvent == null && pendingConflict == null &&
+                pendingAccountSwitch == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
+                heldCurrencyNotice == null && overspendConflict.isEmpty() &&
+                (campaigns.update ?: remoteFlags.updatePrompt)?.targetCode?.let { it > com.example.BuildConfig.VERSION_CODE } != true
+            ) GameCatalog.mascots.firstOrNull { candidate ->
+                val row = campaigns.rows[candidate.id]
+                row != null && campaigns.mode(candidate.id) == "live" && candidate.id !in unlockedRewards &&
+                    launchPrefs.getLong("$launchAccount:${candidate.id}", -1L) != row.start
+            } else null
+            if (nextLaunch != null) {
+                val dismiss: () -> Unit = {
+                    launchPrefs.edit().putLong("$launchAccount:${nextLaunch.id}",
+                        campaigns.rows.getValue(nextLaunch.id).start).apply()
+                    launchHandled = true
+                }
+                com.example.ui.screens.LimitedLaunchDialog(nextLaunch, dawn = !palette.isDark,
+                    preview = false, close = dismiss, openStudio = {
+                        dismiss()
+                        appViewModel.requestVaultCategory(RewardCategory.MASCOT)
+                        navigateTab(ROUTE_VAULT)
+                    })
+            }
             if (currentRoute != null) {
                 StartupUpdateDialog(
-                    prompt = remoteFlags.updatePrompt,
+                    prompt = campaigns.update ?: remoteFlags.updatePrompt,
                     onHome = currentRoute == ROUTE_HOME,
-                    unobstructed = internetAvailable && profile.onboardingCompleted && !showAppTour &&
+                    unobstructed = nextLaunch == null && internetAvailable && profile.onboardingCompleted && !showAppTour &&
                         !aureliaPromoVisible && !frostPromoVisible && !showFrostThemeTour &&
                         unlockEvent == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
                         pendingConflict == null && pendingAccountSwitch == null &&

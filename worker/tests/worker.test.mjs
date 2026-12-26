@@ -12,6 +12,10 @@ await esbuild.build({
   entryPoints: [
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
+    path.join(__dirname, "../src/mascotManager.ts"),
+    path.join(__dirname, "../src/legalPublishing.ts"),
+    path.join(__dirname, "../src/adminSecurity.ts"),
+    path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
     path.join(__dirname, "../src/league.ts"),
@@ -24,9 +28,23 @@ await esbuild.build({
   bundle: true,
   format: "esm",
   platform: "neutral",
+  mainFields: ["module","main"],
+  conditions: ["browser","import","default"],
   target: "es2022",
 });
 
+const {dashboard}=await import(path.join(outDir,"mascotDashboard.js"));
+const securityModule=await import(path.join(outDir,"adminSecurity.js"));
+const manager = await import(path.join(outDir,"mascotManager.js"));
+test("launch defaults, bounds and admin denial",async()=>{
+  const {rows}=manager.initial;
+  assert.deepEqual(rows.map(r=>manager.status(r,0)),["legacy","soon",...Array(6).fill("hidden")]);
+  const scheduled={...rows[1],mode:"scheduled",start:10,end:20};
+  assert.deepEqual([9,10,19,20].map(n=>manager.status(scheduled,n)),["soon","live","live","hidden"]);
+  assert.throws(()=>manager.validate(rows.slice(1)));
+  assert.throws(()=>manager.validate(rows.map(r=>({...r,price:0}))));
+  assert.equal(await manager.authorized(new Request("https://example.org/admin"),{}),false);
+});
 const workerMod = await import(path.join(outDir, "index.js"));
 const catalog = await import(path.join(outDir, "catalog.js"));
 const firestoreMod = await import(path.join(outDir, "firestoreRest.js"));
@@ -1896,6 +1914,64 @@ test("Optional third slot preserves the original pair, stays private and cannot 
   assert.equal((await rivals(null,ids,"unlisted_tester",{action:"state"})).result.enabled,false);
 });
 
+test("Fourth private slot preserves codes, lists all friends and prevents double booking",async()=>{
+  const c="third_player", d="fourth_player";
+  const config={...privateConfig,RIVALS_THIRD:c+":123456",RIVALS_FOURTH:d+":123456"};
+  const {db,ids,call,connect}=privateRoom();
+  await connect();
+  const roster4=roster(config);
+  assert.deepEqual([...roster4.values()],["123456","654321","123457","123458"]);
+  assert.equal(roster({...config,RIVALS_ACCESS:"closed"}).size,0);
+  for (const invalid of [c+":111111","bad",d+":000000",d+":111111,other:123456"])
+    assert.deepEqual(roster({...config,RIVALS_FOURTH:invalid}),roster({...config,RIVALS_FOURTH:undefined}));
+  for(const uid of [c,d]){
+    ids.set(uid,roster4.get(uid));
+    db.docs.set("users/"+uid,{});
+    db.docs.set("device_sessions/"+uid,{generation:"1"});
+  }
+  assert.equal((await call("outside_user")).enabled,false);
+  async function link(a,b){
+    const request=await call(a,"add",{code:ids.get(b)});
+    const linkId=request.friends.find(f=>f.code===ids.get(b)).linkId;
+    const accepted=await call(b,"accept",{code:ids.get(a),linkId});
+    const current=accepted.friends.find(f=>f.code===ids.get(a)).linkId;
+    return (from,to)=>call(from,"invite",{linkId:current,code:ids.get(to),mode:"+",level:"Easy"});
+  }
+  await link(alice,c);
+  await link(alice,d);
+  const bd=await link(bob,d);
+  const cd=await link(c,d);
+  assert.equal((await cd(c,d)).phase,"waiting");
+  const lobby=await call(alice,"state",{lobbyOpen:true});
+  assert.equal(lobby.friends.length,3);
+  for(const peer of [bob,c,d])
+    assert.equal(lobby.friends.find(f=>f.code===ids.get(peer)).availability,peer===bob?undefined:"Invited");
+  await assert.rejects(bd(bob,d),/another duel/);
+  await assert.rejects(bd(d,bob),/another duel/);
+});
+
+test("A fifth private player can duel the fourth without blocking a separate pair",async()=>{
+  const c="third_player",d="fourth_player",e="fifth_player";
+  const config={...privateConfig,RIVALS_THIRD:c+":333333",RIVALS_FOURTH:d+":444444"};
+  const five=roster({...config,RIVALS_FIFTH:e+":444444"});
+  assert.equal(five.get(e),"444445");
+  assert.deepEqual(roster({...config,RIVALS_FIFTH:d+":111111"}),roster(config));
+  const {ids,call,connect,db,invite}=privateRoom();
+  await connect();
+  for (const uid of [c,d,e]) {
+    ids.set(uid,five.get(uid));
+    db.docs.set("users/"+uid,{});
+    db.docs.set("device_sessions/"+uid,{generation:"1"});
+  }
+  const request=await call(d,"add",{code:ids.get(e)});
+  const accepted=await call(e,"accept",{code:ids.get(d),linkId:request.friends[0].linkId});
+  const round=await call(e,"invite",{code:ids.get(d),linkId:accepted.friends[0].linkId,mode:"+",level:"Easy"});
+  assert.equal(round.phase,"waiting");
+  assert.equal((await invite()).phase,"waiting");
+  assert.equal((await call(d)).id,round.id);
+  assert.equal((await call(c)).friends.length,0);
+});
+
 test("Rivals shows profile first names and equipped companions only after acceptance", async()=>{
   const {db,call}=privateRoom();
   db.docs.set("users/"+bob,{displayName:"Neha Rao",equippedMascotId:"mascot_frost_queen"});
@@ -3229,4 +3305,402 @@ test("Rune example grants exactly the ten Android kit items to approved testers"
   assert.deepEqual((await restore()).kits, [{id, includedItems: kit.includedItems, coinMultiplier: 1.25}]);
   db.docs.set("dev_characters/" + id, {...kit, enabled: false});
   assert.deepEqual((await restore()).kits, []);
+});
+
+test("developer gallery previews require current character access and never redeem a kit", async () => {
+  const db = memoryFirestore({"users/alice":{syncVersion:1},"dev_characters/mascot_dev_luna":luna,
+    "dev_characters/mascot_dev_disabled":{...luna,enabled:false}});
+  const restore = () => developerCode(db,"alice",{action:"restore",previewCompanions:[
+    "mascot_dev_luna","mascot_dev_disabled","mascot_dev_luna","invalid",null]},"");
+  assert.deepEqual((await restore()).kits, []);
+  db.docs.set("dev_testers/alice",{enabled:true,allowDevCharacters:true});
+  assert.deepEqual((await restore()).kits.map(k=>k.id), ["mascot_dev_luna"]);
+  assert.equal(db.docs.get("users/alice").devCharacterIds, undefined);
+  db.docs.set("dev_testers/alice",{enabled:true,allowTestCoins:true});
+  assert.deepEqual((await restore()).kits, []);
+});
+
+test("history retention reaches later pairs without retaining the cursor or deleting current games", async () => {
+  const db = memoryFirestore({});
+  const fresh = {id:"fresh",end:Date.now()};
+  const old = {id:"old",end:Date.now()-31*86400000};
+  for (let i=0;i<8;i++) db.docs.set("rivals_history/"+i,{games:[fresh]});
+  db.docs.set("rivals_history/8",{games:[old]});
+  db.docs.set("rivals_history/9",{games:[fresh,old]});
+  const original = db.queryCollection;
+  const seen = [];
+  db.queryCollection = async (name,filters,limit,order,after) => {
+    if (name !== "rivals_history") return original(name,filters,limit,order);
+    seen.push(after);
+    return (await original(name,filters,100)).filter(r=>!after||r.id>after).slice(0,limit);
+  };
+  await pruneRivals(db);
+  assert.deepEqual(seen,[undefined,"7"]);
+  assert.equal(db.docs.size,9);
+  assert.equal(db.docs.has("rivals_history/8"),false);
+  assert.deepEqual(db.docs.get("rivals_history/9").games,[fresh]);
+});
+
+test("deletion monitoring checks original age across retries, never prints user data or changes jobs",async()=>{
+  const now=Date.UTC(2026,11,25);
+  const job=hours=>({id:"private-user",createTime:new Date(now-hours*3600000).toISOString()});
+  const check=rows=>workerMod.checkDeletionBacklog({queryCollection:async(name,filters,limit)=>{
+    assert.equal(name,"account_deletion_jobs");
+    assert.equal(limit,51);
+    return rows;
+  }},now);
+  await check([]);
+  await check([job(2),job(23)]);
+  for (const rows of [[job(24)],[job(48)],[{}],Array(51).fill(job(1))]) {
+    await assert.rejects(check(rows),{message:"Account cleanup queue needs review"});
+  }
+});
+
+test("admin browser shell loads and rejects a cross-origin publish", async()=>{
+  const {Script}=await import("node:vm");
+  new Script(dashboard.split('<script nonce="NONCE">')[1].split('</script>')[0]);
+  let read=false;
+  for(const route of ["admin","admin/config","admin/offer"]){
+    const r=await manager.manage(new Request("https://evil.example/"+route,{
+      method:"POST",headers:{"Origin":"https://evil.example","Cf-Access-Jwt-Assertion":"bogus"}
+    }),{ADMIN_HOST:"ops.example",ADMIN_EMAIL:"owner@example.com",ADMIN_UID:"owner",FIREBASE_PROJECT_ID:"test"},
+      route,()=>{read=true},async()=>({}));
+    assert.equal(r.status,403);
+  }
+  assert.equal(read,false);
+});
+test("Rio scheduled price, ownership after close and concurrent review",async()=>{
+  const db=memoryFirestore({"users/alice":{syncVersion:1,earnedCoins:10000,sparkCoins:10100,unlockedRewardIds:["mascot_pip"]}});
+  const now=Date.now();
+  const launch={version:0,rows:manager.initial.rows.map(r=>r.id==="mascot_rio"?
+    {...r,start:now-10000,end:now+86400000,mode:"scheduled",price:5200}:r)};
+  assert.equal(await manager.save(db,launch),true);
+  assert.equal(await manager.save(db,launch),false);
+  const spend=async(sourceId,coinsDelta)=>workerMod.handleSyncCloudWallet(db,"alice",{
+    backupVersion:db.docs.get("users/alice").syncVersion,events:[{eventId:"buy_"+sourceId,direction:"SPEND",
+    sourceType:sourceId.startsWith("mascot_")?"MASCOT_PURCHASE":"REWARD_PURCHASE",sourceId,coinsDelta,gemsDelta:0,createdAtMillis:Date.now()}]});
+  await spend("mascot_rio",5200);
+  assert.equal(db.docs.get("users/alice").sparkCoins,4900);
+  assert.equal(await manager.save(db,{version:1,rows:manager.initial.rows}),true);
+  const savedPlan=manager.plan(db.docs.get(manager.path));
+  assert.deepEqual(manager.released(savedPlan,Date.now()),["mascot_frost_queen","mascot_rio"]);
+  await spend("hat_rio_bolt",1400);
+  assert.equal(db.docs.get("users/alice").sparkCoins,3500);
+  assert.ok(db.docs.get("users/alice").unlockedRewardIds.includes("hat_rio_bolt"));
+});
+test("campaigns are immutable and can be stopped without resetting counters",async()=>{
+  const db=memoryFirestore({});
+  for(const kind of ["gift","code"]){
+    const offer={kind,id:"MATH-TEST",title:"Holiday",message:"Thanks",coins:100,gems:0,startsAt:Date.now()-10,expiresAt:Date.now()+100000,maxClaims:5};
+    await manager.offer(db,offer);
+    await assert.rejects(manager.offer(db,offer));
+    await manager.offer(db,{...offer,stop:true});
+    const path=(kind==="gift"?"global_gifts/":"redeem_codes/")+offer.id;
+    assert.equal(db.docs.get(path).enabled,false);
+    await assert.rejects(manager.offer(db,offer));
+  }
+});
+
+test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GITHUB_ACTIONS!=="true"}, async()=>{
+  const {execFileSync}=await import("node:child_process");
+  const {writeFileSync,mkdtempSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const dir=mkdtempSync(path.join(tmpdir(),"potato-dashboard-"));
+  try{
+    const mock=dashboard.replace("startLogin()\n</script>",`
+      window.onerror=(message,src,line)=>{document.body.dataset.failure=String(message)+" at "+line+" on tab "+tab+" / "+$("#error").textContent};
+      if(!$("#workspace").hidden)throw Error("initial access");
+      $("#factor").hidden=false;
+      showFactor(true);
+      if(!$("#secret").getClientRects().length||$("#secret").disabled)throw Error("missing enrollment input");
+      $("#secret").value="test-only";
+      showFactor(false);
+      if($("#secret").getClientRects().length||!$("#secret").disabled||$("#secret").value||
+         $("#key").textContent!=="Verify passkey")throw Error("setup field exposed during verification");
+      $("#workspace").hidden=false;$("#login").hidden=true;
+      data={current:${JSON.stringify(manager.initial)},labels:{mascot_rio:"Rio"},history:[],offers:[],keys:[],activity:[]};
+      render();
+      if(grid.children.length!==8)throw Error("roster");
+      grid.children[1].querySelector("button").click();
+      fields.querySelector("select").value="scheduled";
+      fields.querySelector("select").onchange();
+      document.querySelector("#ok").click();
+      if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
+      modal.close();
+      for(tab=0;tab<8;tab++){
+        render();
+        if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
+        if(tab===7&&grid.children.length!==2)throw Error("documents");
+        if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
+      }
+      tab=7;render();
+      editor("terms","Terms of Service",{live:{revision:2026122501,date:"December 25, 2026",sections:[{title:"Contact",body:"support@potatomath.net"}]},history:[]},[{title:"Contact",body:"support@potatomath.net"}]);
+      fields.querySelector("textarea").value="Updated support@potatomath.net";
+      fields.querySelector("textarea").oninput();
+      document.querySelector("#ok").click();
+      if(!fields.querySelector("pre")?.textContent.includes("Updated support@potatomath.net"))throw Error("document review");
+      modal.close();
+      document.body.dataset.checked="passed";
+    </script>`);
+    const file=path.join(dir,"test.html");
+    writeFileSync(file,mock);
+    for(const width of [390,1280]){
+      const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
+        "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
+      assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("Firebase Google sign-in, owner identity, recent authentication and POST origin are mandatory",async t=>{
+  const env={ADMIN_HOST:"ops.example.org",FIREBASE_PROJECT_ID:"example",ADMIN_UID:"owner",FIREBASE_WEB_API_KEY:"web-key",ADMIN_EMAIL:"owner@example.org"};
+  const pair=await crypto.subtle.generateKey({name:"RSASSA-PKCS1-v1_5",modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:"SHA-256"},true,["sign","verify"]);
+  const key=await crypto.subtle.exportKey("jwk",pair.publicKey);
+  t.mock.method(globalThis,"fetch",async url=>{
+    assert.equal(url,"https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com");
+    return Response.json({keys:[{...key,kid:"test"}]});
+  });
+  const encode=x=>Buffer.from(JSON.stringify(x)).toString("base64url");
+  const now=Math.floor(Date.now()/1000);
+  async function bearer(overrides={}){
+    const input=encode({alg:"RS256",kid:"test"})+"."+encode({iss:"https://securetoken.google.com/example",
+      email:env.ADMIN_EMAIL,email_verified:true,sub:"owner",aud:"example",iat:now,auth_time:now,
+      firebase:{sign_in_provider:"google.com"},exp:now+120,...overrides});
+    const sig=Buffer.from(await crypto.subtle.sign("RSASSA-PKCS1-v1_5",pair.privateKey,new TextEncoder().encode(input))).toString("base64url");
+    return "Bearer "+input+"."+sig;
+  }
+  const headers={Authorization:await bearer(),Origin:"https://other.example.org","Content-Type":"application/json","X-Publish":"reviewed"};
+  const request=new Request("https://ops.example.org/admin/config",{method:"POST",headers});
+  assert.equal(await manager.authorized(request,env),true);
+  assert.equal(await manager.authorized(request,{...env,FIREBASE_PROJECT_ID:"other"}),false);
+  assert.equal(await manager.authorized(request,{...env,ADMIN_EMAIL:"other@example.org"}),false);
+  const db=memoryFirestore({});
+  assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,405);
+  assert.equal(db.docs.size,0);
+  request.headers.set("Origin","https://ops.example.org");
+  assert.equal((await manager.manage(request,env,"admin/config",()=>db,async()=>manager.initial)).status,403);
+  const logs=[];
+  t.mock.method(console,"warn",line=>logs.push(JSON.parse(line)));
+  const denied=await manager.manage(request,{...env,ADMIN_UID:"wrong"},"admin/security",()=>db,async()=>({op:"status"}),async()=>"unused");
+  assert.equal(denied.status,403);
+  assert.deepEqual(await denied.json(),{});
+  const reference=denied.headers.get("X-Admin-Reference");
+  assert.match(reference,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(logs,[{event:"admin_security_failure",reference,status:403,reason:"uid_mismatch"}]);
+  assert.equal(db.docs.size,0);
+  for(const claims of [{email_verified:false},{sub:"other"},{email:"someone@example.org"},{auth_time:now-1801},
+    {firebase:{sign_in_provider:"password"}},{exp:now-1},{aud:"other"}]){
+    request.headers.set("Authorization",await bearer(claims));
+    assert.equal(await manager.authorized(request,env),false);
+  }
+  const login=await manager.manage(new Request("https://ops.example.org/admin"),env,"admin",()=>db,async()=>({}));
+  assert.equal(login.status,200);
+  const html=await login.text();
+  assert.ok(html.includes("Continue with Google")&&!html.includes(env.ADMIN_EMAIL));
+  request.headers.set("Authorization",headers.Authorization.slice(0,headers.Authorization.lastIndexOf("."))+".AAAA");
+  assert.equal(await manager.authorized(request,env),false);
+});
+
+test("enrollment needs the bootstrap secret and a real authenticator",async()=>{
+ const db=memoryFirestore({});
+ const env={ADMIN_UID:"owner",ADMIN_HOST:"ops.example.org",ADMIN_SETUP_SECRET:"s".repeat(40)};
+ const req=new Request("https://ops.example.org/admin/security",{headers:{Authorization:"Bearer test"}});
+ const call=b=>securityModule.security(db,env,req,b);
+ await assert.rejects(call({op:"begin",action:"enroll"}));
+ const {options}=await call({op:"begin",action:"enroll",secret:env.ADMIN_SETUP_SECRET});
+ assert.equal(options.rp.id,env.ADMIN_HOST);
+ assert.equal(options.authenticatorSelection.userVerification,"required");
+ await assert.rejects(call({op:"finish",action:"enroll",secret:env.ADMIN_SETUP_SECRET,response:{}}));
+ await assert.rejects(securityModule.sessionInfo(db,env,"invented"));
+ assert.equal(db.docs.get("admin_security/owner").keys.length,0);
+});
+test("inactivity, lockdown, logout and reward limits are enforced",async()=>{
+ const env={ADMIN_UID:"owner"};
+ const req=new Request("https://ops.example.org/admin/security",{headers:{"X-Session":"session"}});
+ const session=await securityModule.sessionHash(req);
+ const path="admin_security/owner";
+ const state={uid:"owner",keys:[],session,last:Date.now()-901000};
+ const db=memoryFirestore({[path]:state});
+ await assert.rejects(securityModule.sessionInfo(db,env,session));
+ db.docs.set(path,{...state,last:Date.now()});
+ await assert.rejects(securityModule.sessionInfo(db,{...env,ADMIN_LOCKDOWN:"true"},session));
+ await securityModule.security(db,env,req,{op:"logout"});
+ await assert.rejects(securityModule.sessionInfo(db,env,session));
+ for(let i=0;i<60;i++)assert.equal(securityModule.limited("test",1000),false);
+ assert.equal(securityModule.limited("test",1001),true);
+ const offer={id:"TEST1",kind:"code",maxClaims:1000,startsAt:1,expiresAt:Date.now()+1000,coins:5001,gems:0};
+ await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now()}));
+ await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now(),coins:2000}));
+});
+
+test("Chrome virtual passkey enrollment, login, step-up, replay and lockdown", {skip:process.env.GITHUB_ACTIONS!=="true",timeout:60000},async()=>{
+  const {spawn}=await import("node:child_process");
+  const {mkdtempSync}=await import("node:fs");
+  const {tmpdir}=await import("node:os");
+  const dir=mkdtempSync(path.join(tmpdir(),"potato-passkey-"));
+  const chrome=spawn("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
+    "--user-data-dir="+dir,"--remote-debugging-pipe","about:blank"],{stdio:["ignore","ignore","ignore","pipe","pipe"]});
+  let id=0,buffer="",sessionId;
+  const pending=new Map();
+  const call=(method,params={})=>new Promise((resolve,reject)=>{
+    const n=++id;pending.set(n,{resolve,reject});
+    chrome.stdio[3].write(JSON.stringify({id:n,sessionId,method,params})+"\0");
+  });
+  chrome.stdio[4].setEncoding("utf8");
+  chrome.stdio[4].on("data",chunk=>{
+    buffer+=chunk;
+    while(buffer.includes("\0")){
+      const pos=buffer.indexOf("\0");
+      const msg=JSON.parse(buffer.slice(0,pos));buffer=buffer.slice(pos+1);
+      if(msg.method==="Fetch.requestPaused"){
+        void call("Fetch.fulfillRequest",{requestId:msg.params.requestId,responseCode:200,
+          responseHeaders:[{name:"Content-Type",value:"text/html"}],body:Buffer.from("<title>Local fixture</title>").toString("base64")});
+      }
+      const job=pending.get(msg.id);
+      if(job){pending.delete(msg.id);if(msg.error)job.reject(Error(msg.error.message));else job.resolve(msg.result)}
+    }
+  });
+  const timeout=setTimeout(()=>chrome.kill(),45000);
+  chrome.on("exit",()=>{for(const p of pending.values())p.reject(Error("Chrome exited"))});
+  try{
+    const {targetId}=await call("Target.createTarget",{url:"about:blank"});
+    sessionId=(await call("Target.attachToTarget",{targetId,flatten:true})).sessionId;
+    await call("Fetch.enable");
+    await call("Page.navigate",{url:"https://ops.example.org/admin"});
+    for(let i=0;i<50;i++){
+      const page=await call("Runtime.evaluate",{expression:"document.title"}).catch(()=>null);
+      if(page?.result.value==="Local fixture")break;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    await call("WebAuthn.enable");
+    await call("WebAuthn.addVirtualAuthenticator",{options:{protocol:"ctap2",transport:"internal",hasResidentKey:true,
+      hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+    async function use(options,create=false){
+      const expr="navigator.credentials."+(create?"create":"get")+"({publicKey:PublicKeyCredential."+
+        (create?"parseCreationOptionsFromJSON":"parseRequestOptionsFromJSON")+"("+JSON.stringify(options)+")}).then(c=>c.toJSON())";
+      const run=await call("Runtime.evaluate",{expression:expr,awaitPromise:true,returnByValue:true,userGesture:true});
+      assert.ok(!run.exceptionDetails,run.exceptionDetails?.exception?.description);
+      return run.result.value;
+    }
+    const db=memoryFirestore({});
+    const env={ADMIN_UID:"owner",ADMIN_HOST:"ops.example.org",ADMIN_SETUP_SECRET:"s".repeat(40)};
+    const req=new Request("https://ops.example.org/admin/security",{headers:{Authorization:"Bearer test"}});
+    const op=(b,fn)=>securityModule.security(db,env,req,b,fn);
+    const proof=async(action,body)=>{
+      const start={action,body,...(action==="enroll"?{secret:env.ADMIN_SETUP_SECRET}:{})};
+      const {options}=await op({...start,op:"begin"});
+      return {...start,op:"finish",response:await use(options,action==="enroll")};
+    };
+    await op(await proof("enroll"));
+    await assert.rejects(op({op:"begin",action:"enroll",secret:env.ADMIN_SETUP_SECRET}));
+    const login=await op(await proof("login"));
+    req.headers.set("X-Session",login.token);
+    const session=await securityModule.sessionHash(req);
+    assert.equal((await securityModule.sessionInfo(db,env,session)).keys.length,1);
+    const body={...manager.initial,version:0};
+    const approval=await proof("admin/config",body);
+    const save=tx=>manager.save(db,body,tx);
+    await assert.rejects(op({...approval,body:{...body,version:3}},save));
+    assert.equal(await op(approval,save),true);
+    await assert.rejects(op(approval,save));
+    assert.equal(db.docs.get(manager.path).version,1);
+    await op(await proof("lock"));
+    await assert.rejects(securityModule.sessionInfo(db,env,session));
+  }finally{
+    clearTimeout(timeout);
+    if(chrome.exitCode===null&&!chrome.signalCode){
+      const closed=new Promise(resolve=>chrome.once("close",resolve));
+      sessionId=undefined;
+      const kill=setTimeout(()=>chrome.kill(),3000);
+      void call("Browser.close").catch(()=>{});
+      await closed;
+      clearTimeout(kill);
+    }
+    const {rm}=await import("node:fs/promises");
+    await rm(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200});
+  }
+});
+
+test("Firebase disabled, revoked and missing users fail closed",async t=>{
+ const env={ADMIN_UID:"owner",ADMIN_EMAIL:"admin@example.org",FIREBASE_PROJECT_ID:"example"};
+ let user={localId:"owner",email:"admin@example.org",emailVerified:true,validSince:"99"};
+ t.mock.method(globalThis,"fetch",async(url,opts)=>{
+   assert.equal(url,"https://identitytoolkit.googleapis.com/v1/projects/example/accounts:lookup");
+   assert.deepEqual(JSON.parse(opts.body),{localId:["owner"]});
+   return Response.json({users:user?[user]:[]});
+ });
+ const active=()=>securityModule.firebaseActive(env,100,async()=>"fixture");
+ assert.equal(await active(),true);
+ user.disabled=true;assert.equal(await active(),false);
+ user.disabled=false;user.validSince="101";assert.equal(await active(),false);
+ user=null;assert.equal(await active(),false);
+});
+
+test("administrator diagnostics never copy Google response bodies or credential errors",async t=>{
+  const diagnostics=[];
+  const fail=(...args)=>{diagnostics.push(args);return false;};
+  t.mock.method(globalThis,"fetch",async()=>new Response("private upstream detail",{status:403}));
+  assert.equal(await securityModule.firebaseActive({},100,async()=>"secret",fail),false);
+  assert.equal(await securityModule.firebaseActive({},100,async()=>{throw Error("private key");},fail),false);
+  assert.deepEqual(diagnostics,[["firebase_lookup",403],["service_token"]]);
+  assert.ok(dashboard.includes("X-Admin-Reference"));
+  assert.ok(dashboard.includes("auth/popup-blocked"));
+  assert.ok(!dashboard.includes("Sign-in did not finish. Allow pop-ups"));
+});
+
+test("Firebase lookup uses a Workers-compatible mode and never follows redirects",async t=>{
+  const calls=[];
+  const failures=[];
+  t.mock.method(globalThis,"fetch",async(url,options)=>{
+    calls.push([url,options.redirect]);
+    return new Response(null,{status:307,headers:{Location:"https://example.invalid/other"}});
+  });
+  const env={FIREBASE_PROJECT_ID:"example",ADMIN_UID:"owner"};
+  const ok=await securityModule.firebaseActive(env,100,async()=>"fixture",(reason,status)=>{
+    failures.push([reason,status]);
+    return false;
+  });
+  assert.equal(ok,false);
+  assert.deepEqual(calls,[["https://identitytoolkit.googleapis.com/v1/projects/example/accounts:lookup","manual"]]);
+  assert.deepEqual(failures,[["firebase_lookup",307]]);
+});
+
+test("future and retrospectively expired campaigns do not unlock previews",()=>{
+  const plan={...manager.initial,at:200,rows:manager.initial.rows.map(r=>
+    r.id==="mascot_rio"?{...r,mode:"scheduled",start:300,end:400}:
+    r.id==="mascot_aurelia"?{...r,mode:"scheduled",start:100,end:150}:r)};
+  assert.deepEqual(manager.released(plan,299),["mascot_frost_queen"]);
+  assert.deepEqual(manager.released(plan,401),["mascot_frost_queen","mascot_rio"]);
+});
+
+test("private drafts, immutable publication snapshots, stale writes and safe legal text",async()=>{
+ const api=await import(path.join(outDir,"legalPublishing.js"));
+ const db=memoryFirestore({});
+ const now=new Date("2026-12-26T12:00:00Z");
+ const write=body=>db.runTransaction(tx=>api.writeDocument(tx,body,now));
+ for(const kind of ["privacy","terms"]){
+  const source=api.original[kind];
+  const draft={base:source.revision,version:0,kind,sections:source.sections,operation:"draft"};
+  await write(draft);
+  assert.equal(db.docs.has("legal_live/"+kind),false);
+  assert.equal((await api.publicDocument(db,kind)).status,404);
+  await assert.rejects(write(draft),/Conflict/);
+  await write({...draft,version:1,operation:"publish"});
+  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122601);
+  const published=await (await api.publicDocument(db,kind)).json();
+  assert.equal(published.date,"December 26, 2026");
+  assert.deepEqual(published.sections,source.sections);
+  assert.equal(published.draft,undefined);
+  assert.equal(db.docs.get("legal_live/"+kind+"/history/"+source.revision).revision,source.revision);
+  assert.equal(db.docs.get("legal_drafts/"+kind).sections,undefined);
+  assert.throws(()=>api.sectionsOf(kind,[...source.sections,{title:"Title",body:"<script>"}]));
+  assert.throws(()=>api.sectionsOf(kind,[]));
+ }
+});
+test("new server companions default hidden when loading an older saved plan",()=>{
+ const current=manager.initial;
+ const old={...current,rows:current.rows.slice(0,8)};
+ assert.equal(manager.plan(old).rows.length,manager.ids.length);
+ assert.ok(manager.plan(old).rows.slice(8).every(r=>r.mode==="hidden"));
+ assert.throws(()=>manager.validate(current.rows.slice(0,-1)));
 });

@@ -150,19 +150,22 @@ fun MascotAvatar2D(
         RuneAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
-    if (mascotId == GameCatalog.REI_MASCOT_ID && GameCatalog.unreleasedCompanionsEnabled) {
-        ReiAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
+    if (mascotId == GameCatalog.REI_MASCOT_ID) {
+        fun art(id: String) = id.replace("_rei_", "_dev_rei_").replace("_dev_dev_", "_dev_")
+        ReiAvatar(mood, art(hatId), art(colorId), art(fxId), trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
-    if (mascotId == GameCatalog.VESPA_MASCOT_ID && GameCatalog.unreleasedCompanionsEnabled) {
-        VespaAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
+    if (mascotId == GameCatalog.VESPA_MASCOT_ID) {
+        fun art(id: String) = id.replace("_vespa_", "_dev_vespa_").replace("_dev_dev_", "_dev_")
+        VespaAvatar(mood, art(hatId), art(colorId), art(fxId), trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
-    if (mascotId == GameCatalog.RIO_MASCOT_ID && GameCatalog.isRioEventActive) {
+    // The repository validates ownership. The renderer only checks build availability.
+    if (mascotId == GameCatalog.RIO_MASCOT_ID && GameCatalog.isMascotEnabled(mascotId)) {
         RioAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
-    if (mascotId == GameCatalog.AKARI_MASCOT_ID && GameCatalog.isAkariEventActive) {
+    if (mascotId == GameCatalog.AKARI_MASCOT_ID && GameCatalog.isMascotEnabled(mascotId)) {
         AkariAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }

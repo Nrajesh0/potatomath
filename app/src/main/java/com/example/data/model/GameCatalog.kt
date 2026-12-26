@@ -25,8 +25,12 @@ object GameCatalog {
     fun isPreviewMascot(id: String): Boolean =
         id == AURELIA_MASCOT_ID || id == CINDERELLA_MASCOT_ID || id == WUKONG_MASCOT_ID || id == AKARI_MASCOT_ID || id == RIO_MASCOT_ID
 
+    // Zero-priced preview inventory must never become a public offer.
+    internal fun requiresKit(id: String) =
+        id.startsWith("mascot_dev_") || BuildConfig.DEVELOPER_FEATURES && (id == RIO_MASCOT_ID || id == AKARI_MASCOT_ID)
+
     fun isMascotEnabled(id: String): Boolean =
-        unreleasedCompanionsEnabled || !isDeveloperMascot(id)
+        unreleasedCompanionsEnabled || !id.startsWith("mascot_dev_")
 
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
@@ -34,12 +38,12 @@ object GameCatalog {
     const val RUNE_MASCOT_ID = "mascot_dev_rune"
     const val RUNE_NIGHT = "theme_dev_rune_night"
     const val RUNE_DAWN = "theme_dev_rune_dawn"
-    const val REI_MASCOT_ID = "mascot_dev_rei"
-    const val REI_NIGHT = "theme_dev_rei_night"
-    const val REI_DAWN = "theme_dev_rei_dawn"
-    const val VESPA_MASCOT_ID = "mascot_dev_vespa"
-    const val VESPA_NIGHT = "theme_dev_vespa_night"
-    const val VESPA_DAWN = "theme_dev_vespa_dawn"
+    val REI_MASCOT_ID = if (BuildConfig.DEVELOPER_FEATURES) "mascot_dev_rei" else "mascot_rei"
+    val REI_NIGHT = if (BuildConfig.DEVELOPER_FEATURES) "theme_dev_rei_night" else "theme_rei_night"
+    val REI_DAWN = if (BuildConfig.DEVELOPER_FEATURES) "theme_dev_rei_dawn" else "theme_rei_dawn"
+    val VESPA_MASCOT_ID = if (BuildConfig.DEVELOPER_FEATURES) "mascot_dev_vespa" else "mascot_vespa"
+    val VESPA_NIGHT = if (BuildConfig.DEVELOPER_FEATURES) "theme_dev_vespa_night" else "theme_vespa_night"
+    val VESPA_DAWN = if (BuildConfig.DEVELOPER_FEATURES) "theme_dev_vespa_dawn" else "theme_vespa_dawn"
     const val RIO_MASCOT_ID = "mascot_rio"
     const val LIMITED_6_PROMO_CODE = "GETLIMITED6"
     const val UNHIDE_LIMITED_6_MARKER = "secret_unhide_limited_6"
@@ -158,11 +162,20 @@ object GameCatalog {
         AURELIA_THEME_SUNDROP_BLOOM_ID,
         WUKONG_THEME_HEAVEN_HAVOC_ID,
         WUKONG_THEME_HUAGUOSHAN_ID
-    ) + if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) + themeIdsForMascot(RUNE_MASCOT_ID) + themeIdsForMascot(REI_MASCOT_ID) + themeIdsForMascot(VESPA_MASCOT_ID) else emptyList()
+    ) + themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) + themeIdsForMascot(REI_MASCOT_ID) + themeIdsForMascot(VESPA_MASCOT_ID) +
+        (if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(RUNE_MASCOT_ID) else emptyList())
 
     val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
 
-    val mascots: List<MascotDefinition> = listOf(
+    val mascots: List<MascotDefinition> get() {
+        if (BuildConfig.DEVELOPER_FEATURES) return installed
+        val config = CompanionFeed.current.value
+        return installed.map { mascot ->
+            config.rows[mascot.id]?.let { mascot.copy(costCoins = it.price) } ?: mascot
+        }
+    }
+
+    private val installed: List<MascotDefinition> = listOf(
         MascotDefinition(
             // Keep the original ID for saved profiles, coat ownership, and cloud sync.
             id = "mascot_pip",
@@ -268,7 +281,7 @@ object GameCatalog {
             limitedDurationDays = FROST_EVENT_DURATION_DAYS,
             limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         )
-    ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+    ) + (if (BuildConfig.DEVELOPER_FEATURES) listOf(
         MascotDefinition(
             id = RUNE_MASCOT_ID,
             name = "Rune",
@@ -281,6 +294,7 @@ object GameCatalog {
             isLimitedTime = true,
             limitedTagline = "Howling Moon · Rune & the Wisps"
         ),
+    ) else emptyList()) + listOf(
         MascotDefinition(
             id = REI_MASCOT_ID,
             name = "Rei",
@@ -329,7 +343,7 @@ object GameCatalog {
             isLimitedTime = true,
             limitedTagline = "Lantern Festival · Keeper of Wishes"
         )
-    ) else emptyList()
+    ).map { if (BuildConfig.DEVELOPER_FEATURES) it else it.copy(costCoins = 5500, perkLabel = "+25% Session XP & Coins") }
 
     val bots: List<BotOpponent> = listOf(
         BotOpponent(
@@ -556,7 +570,7 @@ object GameCatalog {
         RewardItem("title_sundrop_luminary", "Solstice Luminary", "Aurelia Exclusive · Weaver of Sun-Lotus Blossoms & Butterflies", RewardCategory.TITLE, 900, 0xFFF59E0B, "sundrop_luminary", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)
-    ) + if (BuildConfig.DEVELOPER_FEATURES) listOf(
+    ) + (if (BuildConfig.DEVELOPER_FEATURES) listOf(
         RewardItem("hat_dev_rune_moon", "Moon Crest", "Rune Exclusive · A gold crescent on the hood", RewardCategory.HAT, 0, 0xFFF6C984, "rune_moon", exclusiveMascotId = RUNE_MASCOT_ID),
         RewardItem("hat_dev_rune_star", "Twin Stars", "Rune Exclusive · Two tiny star clips", RewardCategory.HAT, 0, 0xFFFFCA69, "rune_star", exclusiveMascotId = RUNE_MASCOT_ID),
         RewardItem("fx_dev_rune_dust", "Stardust", "Rune Exclusive · A drifting field of stars", RewardCategory.FX, 0, 0xFF7DDEFF, "rune_dust", exclusiveMascotId = RUNE_MASCOT_ID),
@@ -567,6 +581,7 @@ object GameCatalog {
         RewardItem("theme_dev_rune_night", "Howling Moon UI", "Rune Exclusive · Violet pines under moonlight", RewardCategory.THEME, 0, 0xFFDCB6FF, "rune_night", exclusiveMascotId = RUNE_MASCOT_ID),
         RewardItem("theme_dev_rune_dawn", "Rose Mist UI", "Rune Exclusive · Soft pink mist at sunrise", RewardCategory.THEME, 0, 0xFF634BB6, "rune_dawn", exclusiveMascotId = RUNE_MASCOT_ID),
         RewardItem("title_dev_rune_keeper", "Shadow Keeper", "Rune Exclusive · Guardian of the little spirits", RewardCategory.TITLE, 0, 0xFFF6C984, "rune_keeper", exclusiveMascotId = RUNE_MASCOT_ID),
+    ) else emptyList()) + listOf(
         RewardItem("hat_dev_rei_orbit", "Orbital Crown", "Rei Exclusive · A tilted halo with a moon in orbit", RewardCategory.HAT, 0, 0xFF64FFF2, "rei_orbit", exclusiveMascotId = REI_MASCOT_ID),
         RewardItem("hat_dev_rei_star", "Twin Stars", "Rei Exclusive · Two tiny star clips", RewardCategory.HAT, 0, 0xFFFFCA69, "rei_star", exclusiveMascotId = REI_MASCOT_ID),
         RewardItem("fx_dev_rei_dust", "Stardust", "Rei Exclusive · A drifting field of stars", RewardCategory.FX, 0, 0xFF7DDEFF, "rei_dust", exclusiveMascotId = REI_MASCOT_ID),
@@ -607,7 +622,13 @@ object GameCatalog {
         RewardItem("theme_akari_night", "Lantern Festival UI", "Akari Exclusive · Glowing lanterns over a midnight plum sky", RewardCategory.THEME, 0, 0xFFFF996B, "akari_night", exclusiveMascotId = AKARI_MASCOT_ID),
         RewardItem("theme_akari_dawn", "Sakura Dawn UI", "Akari Exclusive · Soft petals over ivory and rose", RewardCategory.THEME, 0, 0xFFBA345B, "akari_dawn", exclusiveMascotId = AKARI_MASCOT_ID),
         RewardItem("title_akari_keeper", "Keeper of Wishes", "Akari Exclusive · Carry a lost wish safely home", RewardCategory.TITLE, 0, 0xFFF4567E, "akari_keeper", exclusiveMascotId = AKARI_MASCOT_ID),
-    ) else emptyList()
+    ).mapIndexed { index, item ->
+        if (BuildConfig.DEVELOPER_FEATURES) item else {
+            // Two hats, two effects, three coats, two themes and one title per set.
+            val price = listOf(1400, 850, 800, 1150, 3800, -80, -150, -120, -180, 900)[index % 10]
+            item.copy(id = item.id.replace("_dev_", "_"), costCoins = maxOf(0, price), costGems = maxOf(0, -price))
+        }
+    }
 
     const val STREAK_FREEZE_COST = 650
     const val STREAK_FREEZE_MAX = 2
@@ -727,24 +748,35 @@ object GameCatalog {
      * Limited-time mascots remain permanently available if unlocked, and remain purchasable
      * while their limited event window is open. After the window ends, unowned limited mascots leave the shop.
      */
+    internal fun isPublicInventory(id: String, feed: CompanionFeed, developer: Boolean): Boolean {
+        if (developer) return true
+        if (id.startsWith("mascot_dev_") || isDeveloperGear(id)) return false
+        val owner = if (id.startsWith("mascot_")) id
+            else rewards.firstOrNull { it.id == id }?.exclusiveMascotId ?: return true
+        return installed.none { it.id == owner && it.isLimitedTime } || feed.allowsOwned(owner, false)
+    }
+
     fun isMascotVisibleInShop(
         mascot: MascotDefinition,
         isOwned: Boolean,
         firstSeenEpochDay: Long,
         todayEpochDay: Long
     ): Boolean {
-        if (mascot.id.startsWith("mascot_dev_")) return BuildConfig.DEVELOPER_FEATURES && isOwned
-        if (mascot.id == AURELIA_MASCOT_ID) {
-            if (!isAureliaEventActive) return false
-            if (isOwned) return true
-            return isAureliaBannerOpenNow()
-        }
-        if (!isCinderellaEventActive && mascot.id == CINDERELLA_MASCOT_ID) return false
-        if (mascot.id == RIO_MASCOT_ID) return isRioEventActive && isOwned
-        if (mascot.id == AKARI_MASCOT_ID) return isAkariEventActive && isOwned
-        if (!isWukongEventActive && mascot.id == WUKONG_MASCOT_ID) return false
+        if (!isMascotEnabled(mascot.id)) return false
+        // The event gates first acquisition only. Managed kits still require a live grant.
         if (!mascot.isLimitedTime) return true
-        if (isOwned) return true
+        if (isOwned) return CompanionFeed.current.value.allowsOwned(mascot.id, unreleasedCompanionsEnabled)
+        if (!BuildConfig.DEVELOPER_FEATURES) {
+            return when (CompanionFeed.current.value.mode(mascot.id)) {
+                "legacy" -> limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay, mascot.limitedDurationDays) > 0
+                "live" -> true
+                else -> false
+            }
+        }
+        if (requiresKit(mascot.id)) return false
+        if (mascot.id == AURELIA_MASCOT_ID) return isAureliaBannerOpenNow()
+        if (mascot.id == CINDERELLA_MASCOT_ID && !isCinderellaEventActive) return false
+        if (mascot.id == WUKONG_MASCOT_ID && !isWukongEventActive) return false
         return limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay, mascot.limitedDurationDays) > 0
     }
 
@@ -758,20 +790,14 @@ object GameCatalog {
         firstSeenEpochDay: Long,
         todayEpochDay: Long
     ): Boolean {
-        if (isDeveloperGear(item.id)) return BuildConfig.DEVELOPER_FEATURES && item.id in unlockedRewardIds &&
-            (item.exclusiveMascotId == null || item.exclusiveMascotId in unlockedRewardIds)
-        val requiredMascotId = item.exclusiveMascotId ?: return true
-        if (!isAureliaEventActive && requiredMascotId == AURELIA_MASCOT_ID) return false
-        if (!isCinderellaEventActive && requiredMascotId == CINDERELLA_MASCOT_ID) return false
-        if (requiredMascotId == RIO_MASCOT_ID) return isRioEventActive &&
-            UNHIDE_LIMITED_6_MARKER in unlockedRewardIds && RIO_MASCOT_ID in unlockedRewardIds && item.id in unlockedRewardIds
-        if (requiredMascotId == AKARI_MASCOT_ID) return isAkariEventActive &&
-            UNHIDE_LIMITED_5_MARKER in unlockedRewardIds && AKARI_MASCOT_ID in unlockedRewardIds && item.id in unlockedRewardIds
-        if (!isWukongEventActive && requiredMascotId == WUKONG_MASCOT_ID) return false
-        if (unlockedRewardIds.contains(item.id)) return true
-        val mascot = mascots.firstOrNull { it.id == requiredMascotId } ?: return true
-        val ownsMascot = unlockedRewardIds.contains(requiredMascotId)
-        return isMascotVisibleInShop(mascot, ownsMascot, firstSeenEpochDay, todayEpochDay)
+        val id = item.exclusiveMascotId ?: return !isDeveloperGear(item.id)
+        if (!isMascotEnabled(id)) return false
+        if (!isPublicInventory(id, CompanionFeed.current.value, unreleasedCompanionsEnabled)) return false
+        if (requiresKit(id) || isDeveloperGear(item.id)) {
+            return id in unlockedRewardIds && item.id in unlockedRewardIds
+        }
+        val mascot = mascots.firstOrNull { it.id == id } ?: return false
+        return isMascotVisibleInShop(mascot, id in unlockedRewardIds, firstSeenEpochDay, todayEpochDay)
     }
 
     /**

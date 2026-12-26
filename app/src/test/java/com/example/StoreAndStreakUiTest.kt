@@ -212,8 +212,8 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Daybreak"))
             compose.onNodeWithText("Daybreak").performClick()
             compose.onNodeWithText("Active theme = Event Horizon UI").assertExists()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Rei"))
-            compose.onNodeWithText("Equip Rei").performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("equip_mascot_dev_rei"))
+            compose.onNodeWithTag("equip_mascot_dev_rei").performClick()
             compose.runOnIdle { assertEquals(catalog.REI_MASCOT_ID, equipped) }
         }
     }
@@ -266,8 +266,8 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Mint Grand Prix"))
             compose.onNodeWithText("Mint Grand Prix").performClick()
             compose.onNodeWithText("Active theme = Night Circuit UI").assertExists()
-            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Vespa"))
-            compose.onNodeWithText("Equip Vespa").performClick()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("equip_mascot_dev_vespa"))
+            compose.onNodeWithTag("equip_mascot_dev_vespa").performClick()
             compose.runOnIdle { assertEquals(catalog.VESPA_MASCOT_ID, equipped) }
         }
     }
@@ -327,8 +327,8 @@ class StoreAndStreakUiTest {
                 compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Sunrise Boardwalk"))
                 compose.onNodeWithText("Sunrise Boardwalk").performClick()
                 compose.onNodeWithText("Active theme = Neon Overpass UI").assertExists()
-                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Rio"))
-                compose.onNodeWithText("Equip Rio").assertExists()
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("equip_mascot_rio"))
+                compose.onNodeWithTag("equip_mascot_rio").assertExists()
             }
         } finally {
             catalog.resetHiddenEventOverridesForTesting()
@@ -390,11 +390,161 @@ class StoreAndStreakUiTest {
                 compose.onNodeWithTag("store_screen").performScrollToNode(hasText("Sakura Dawn"))
                 compose.onNodeWithText("Sakura Dawn").performClick()
                 compose.onNodeWithText("Active theme = Lantern Festival UI").assertExists()
-                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Equip Akari"))
-                compose.onNodeWithText("Equip Akari").assertExists()
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("equip_mascot_akari"))
+                compose.onNodeWithTag("equip_mascot_akari").assertExists()
             }
         } finally {
             catalog.resetHiddenEventOverridesForTesting()
+        }
+    }
+
+    @Test
+    fun limitedShelfLetsPlayersBrowseWithoutOpeningStudio() {
+        var opened = 0
+        val roster = com.example.data.model.GameCatalog.mascots.filter { it.isLimitedTime }.take(2)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme { com.example.ui.screens.LimitedShelf(roster, dark = true) { opened++ } }
+                }
+            }
+            compose.onNodeWithTag("limited_next").performClick()
+            compose.waitForIdle()
+            compose.runOnIdle { assertEquals(0, opened) }
+            compose.onNodeWithTag("limited_banner_" + roster[1].id).assertIsDisplayed().performClick()
+            compose.runOnIdle { assertEquals(1, opened) }
+        }
+    }
+
+    @Test
+    fun eachLimitedCompanionHasTwoDistinctEditions() {
+        val roster = com.example.data.model.GameCatalog.mascots.filter { it.isLimitedTime }
+        val editions = roster.flatMap { mascot ->
+            listOf(true, false).map { dawn ->
+                val look = com.example.ui.screens.bannerLook(mascot.id, dawn)
+                org.junit.Assert.assertTrue(look.name.contains(mascot.name))
+                org.junit.Assert.assertTrue(look.edition != "Limited edition")
+                look.edition
+            }
+        }
+        assertEquals(editions.size, editions.distinct().size)
+    }
+
+    @Test
+    fun allLimitedPostersExplainPermanentAccessInBothPalettes() {
+        val catalog = com.example.data.model.GameCatalog
+        val roster = catalog.mascots.filter { it.isLimitedTime && catalog.isMascotEnabled(it.id) }
+        if (BuildConfig.DEVELOPER_FEATURES) assertEquals(9, roster.size)
+        val selection = mutableStateOf(roster.first() to false)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        val (mascot, dawn) = selection.value
+                        com.example.ui.screens.LimitedLaunchDialog(mascot, dawn, preview = true, close = {})
+                    }
+                }
+            }
+            for (mascot in roster) for (dawn in listOf(false, true)) {
+                compose.runOnIdle { selection.value = mascot to dawn }
+                compose.onNodeWithTag("launch_" + mascot.id).assertIsDisplayed()
+                val look = com.example.ui.screens.bannerLook(mascot.id, dawn)
+                compose.onNodeWithText(look.edition).assertExists()
+                compose.onNodeWithText(look.name).assertExists()
+                compose.onNodeWithText("Unlock once. Keep forever.").assertExists()
+                compose.onNodeWithText("exclusive gear", substring = true).assertExists()
+                compose.onNodeWithTag("launch_close").assertIsDisplayed()
+            }
+        }
+    }
+
+    @Test
+    fun developerBannerGalleryCyclesWithoutRedemption() {
+        if (!com.example.BuildConfig.DEVELOPER_FEATURES) return
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme { com.example.ui.screens.DeveloperBanners {} }
+                }
+            }
+            compose.onNodeWithTag("rio_upcoming").assertExists()
+            compose.onNodeWithTag("limited_banner_mascot_rio").performClick()
+            compose.onNodeWithText("Sunrise Boardwalk").assertExists()
+            compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag("preview_launch_mascot_rio"))
+            compose.onNodeWithTag("preview_launch_mascot_rio").performClick()
+            compose.onNodeWithTag("launch_mascot_rio").assertExists()
+            compose.onNodeWithText("Unlock once. Keep forever.").assertExists()
+            compose.onNodeWithTag("launch_close").performClick()
+            compose.onNodeWithTag("banner_next").performClick()
+            compose.onNodeWithTag("rio_upcoming").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    fun studioPreviewsRioAndOpensOwnedProfilesWithoutEquipping() {
+        var writes = 0
+        val xp = mutableStateOf(0)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.VaultProfileScreen(
+                            profile = UserProfileEntity(mascotBondXp = xp.value),
+                            unlockedRewardIds = setOf("mascot_pip", "mascot_mochi"),
+                            onBuyOrEquipMascot = { writes++ },
+                            onBuyOrEquipReward = { writes++ },
+                            onBuyStreakFreeze = { writes++ },
+                            onBuyPrestigeStar = { writes++ },
+                            onUpdateDisplayName = {}, onOpenSettings = {}
+                        )
+                    }
+                }
+            }
+            fun openCard(tag: String) {
+                compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+            }
+            compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
+            compose.onNodeWithTag("studio_bond_rewards").performClick()
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("Locked · Lv 3")
+            compose.onNodeWithTag("bond_reward_10").assertTextEquals("Locked · Lv 10")
+            compose.onNodeWithTag("close_rewards").performClick()
+            compose.runOnIdle { xp.value = 160 }
+            compose.onNodeWithTag("studio_bond_rewards").performClick()
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("✓ Unlocked")
+            compose.onNodeWithTag("close_rewards").performClick()
+            compose.runOnIdle { xp.value = 719 }
+            compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
+            compose.runOnIdle { xp.value = 720 }
+            compose.onNodeWithTag("studio_living_landscape").assertExists()
+            compose.runOnIdle { xp.value = 0 }
+            openCard("rio_upcoming")
+            compose.onNodeWithTag("rio_close").performClick()
+            openCard("companion_card_mascot_mochi")
+            fun tap(tag: String) {
+                compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).performClick()
+            }
+            compose.onNodeWithTag("profile_title").assertTextEquals("Cloud Hopper")
+            tap("journal_play")
+            compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("profile_title_1"))
+            compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
+            compose.runOnIdle { xp.value = 240 }
+            tap("profile_title_1")
+            tap("profile_frame")
+            tap("profile_motion")
+            tap("journal_back")
+            openCard("companion_card_mascot_mochi")
+            compose.onNodeWithTag("profile_title").assertTextEquals("Rain Dancer")
+            compose.onNodeWithTag("profile_orbit").assertDoesNotExist()
+            for (tag in listOf("profile_frame", "profile_motion")) {
+                compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag(tag))
+                compose.onNodeWithTag(tag).assertIsOff()
+            }
+            tap("profile_frame")
+            tap("profile_motion")
+            tap("profile_title_0")
+            assertEquals(0, writes)
         }
     }
 
