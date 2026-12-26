@@ -2300,7 +2300,7 @@ test("legacy companion rechecks require unique evidence and never pay a session 
   }
   assert.equal((await sync()).heldCoins,30);
   const path = n => "users/alice/sessions/s_"+(now-n)+"_SPEED_DRILL";
-  for (const n of [1,5]) db.docs.set(path(n),{timestampMillis:now-n,mode:"SPEED_DRILL",
+  for (const n of [1,17]) db.docs.set(path(n),{timestampMillis:now-n,mode:"SPEED_DRILL",
     difficulty:"EASY",correctCount:10,wrongCount:0,maxCombo:10,durationSeconds:30,epochDay:day});
   assert.equal((await sync()).heldCoins,30);
   db.docs.delete(path(1));
@@ -2309,6 +2309,27 @@ test("legacy companion rechecks require unique evidence and never pay a session 
   assert.equal(recovered.sparkCoins,112);
   assert.equal(recovered.duplicateEventIds.length,1);
   assert.equal((await sync()).sparkCoins,112);
+});
+
+test("late proof releases missions and weekly gems once and ignores inflated amounts",async()=>{
+  const {db,sync,gift,day} = rewardFixture();
+  const week=Math.floor((day+3)/7);
+  const mission={...gift,eventId:"late_daily",sourceId:"D_"+day+"_1_solve",sourceType:"DAILY_MISSION",coinsDelta:40};
+  const gems={...gift,eventId:"late_week",sourceId:String(week),sourceType:"WEEKLY_ALL_MISSIONS_GEM",coinsDelta:0,gemsDelta:10};
+  const first=await sync(mission,gems,{...mission,eventId:"inflated",coinsDelta:999});
+  assert.equal(first.heldCoins,1039);
+  assert.equal(first.heldGems,10);
+  db.docs.set("users/alice/missions/"+mission.sourceId,{claimed:true,currentCount:40});
+  for(const suffix of ["1_solve","2_games","3_quests"])
+    db.docs.set("users/alice/missions/W_"+week+"_"+suffix,{claimed:true,currentCount:500});
+  const fixed=await sync();
+  assert.equal(fixed.sparkCoins,140);
+  assert.equal(fixed.sparkGems,10);
+  assert.equal(fixed.heldCoins,999);
+  assert.equal(fixed.heldGems,0);
+  const repeat=await sync(mission,gems);
+  assert.equal(repeat.sparkCoins,140);
+  assert.equal(repeat.sparkGems,10);
 });
 
 test("prior mastery survives a new miss, while missing or mismatched evidence stays held", async () => {

@@ -297,6 +297,33 @@ test('support grants respect wallet revisions, ownership, budgets and case closu
   await assert.rejects(api.changeSupport(tx,{...await request('grant','Support compensation'),coins:1,gems:0,item:''},'',true),/Daily limit/);
 });
 
+test('support previews gems, respects remaining transfer budget and credits only on approval',async()=>{
+  const {docs,tx,request}=recoveryStore();
+  const now=Date.now(),day=Math.floor(now/86400000),week=Math.floor((day+3)/7);
+  const p=docs.get('users/test');
+  Object.assign(p,{heldGems:10,offlineTransferDay:day,offlineTransferGems:999});
+  const path='users/test/currency_events/bonus';
+  docs.set(path,{userId:'test',eventId:'bonus',direction:'EARN',sourceType:'WEEKLY_ALL_MISSIONS_GEM',
+    sourceId:String(week),syncStatus:'HELD',serverCoinsDelta:0,serverGemsDelta:0,
+    coinsDelta:0,gemsDelta:10,epochDay:day,createdAtMillis:now});
+  tx.query=async()=>[{id:'bonus',path,data:()=>docs.get(path)}];
+  for(const suffix of ['1_solve','2_games','3_quests'])
+    docs.set('users/test/missions/W_'+week+'_'+suffix,{claimed:true,currentCount:500});
+  const preview=async()=>(await api.supportView(tx,'test','',true)).recovery.review;
+  assert.equal(await preview(),null);
+  p.offlineTransferGems=990;
+  assert.equal((await preview()).creditGems,10);
+  assert.equal(p.sparkGems,2);
+  const body=await request('recover','Verified reward evidence');
+  await api.changeSupport(tx,body,'',true);
+  const result=docs.get('users/test');
+  assert.equal(result.heldGems,0);
+  assert.equal(result.sparkGems,12);
+  assert.equal(result.offlineTransferGems,1000);
+  assert.equal(docs.get(path).serverGemsDelta,10);
+  await assert.rejects(api.changeSupport(tx,body,'',true));
+});
+
 test('duplicate review is read-only until approval and preserves refund debt',async()=>{
   const {docs,tx,request}=recoveryStore();
   const p=docs.get('users/test');

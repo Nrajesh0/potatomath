@@ -564,8 +564,7 @@ class CloudAccountViewModel(
     private var dismissedHold: HeldCurrencyNotice? = null
 
     private fun showHold(coins: Int, gems: Int, reason: String, debtCoins: Int, debtGems: Int) {
-        val notice = if (coins == 0 && gems == 0) null
-            else HeldCurrencyNotice(coins, gems, reason, debtCoins, debtGems)
+        val notice = com.example.cloud.rewardNotice(coins, gems, reason, debtCoins, debtGems)
         if (notice != dismissedHold) dismissedHold = null
         val saved = syncRepository.rewardAcknowledgement
         val key = notice?.acknowledgement()

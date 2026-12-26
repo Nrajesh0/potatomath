@@ -20,6 +20,18 @@ class RewardNoticeTest {
         assertNull(hold.copy(heldGems = 3, refundDebtGems = 1).acknowledgement())
     }
 
+    @Test fun ordinaryCoinDifferencesStayQuietWhileGemsAndRefundsRemainVisible() {
+        fun notice(coins: Int, gems: Int = 0, refund: Int = 0) =
+            com.example.cloud.rewardNotice(coins, gems, "review", refund, 0)
+        assertNull(notice(1))
+        assertNull(notice(9999))
+        assertEquals(10000, notice(10000)?.heldCoins)
+        assertEquals(0, notice(35, 2)?.heldCoins)
+        assertEquals(2, notice(35, 2)?.heldGems)
+        assertEquals(5, notice(10004, refund = 5)?.heldCoins)
+        assertEquals(10005, notice(10005, refund = 5)?.heldCoins)
+    }
+
     @Test fun explanationsAvoidRawServerDetails() {
         assertTrue(rewardExplanation(hold.reason).contains("already counted"))
         assertTrue(rewardExplanation("Reward did not match a backed-up session.").contains("saved game"))
