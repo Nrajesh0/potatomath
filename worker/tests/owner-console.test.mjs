@@ -593,3 +593,36 @@ test('homepage proposal pins the revision, escapes text, and only creates a revi
   assert.equal(calls[2].draft,true);
   assert.equal(Buffer.from(calls[1].content,'base64').toString(),html.replace(rows[1].value,'Math &quot; &lt;script&gt; &amp; practice'));
 });
+
+test('restore comparison ignores row ordering but rejects missing controls, changed fields and the same database',async t=>{
+  const {capture,compare}=await import('../verify-restore.mjs');
+  let value=7,missing=false;
+  t.mock.method(globalThis,'fetch',async(url,opt)=>{
+    assert(url.endsWith('/documents:batchGet'));
+    assert.equal(opt.redirect,'manual');
+    return Response.json(JSON.parse(opt.body).documents.map((name,i)=>missing||i===1?{missing:name}:
+      {found:{name,fields:{revision:{integerValue:String(value)}}}}).reverse());
+  });
+  const read=db=>capture('example-project',db,'test');
+  const base=await read('source');
+  compare(base,await read('restored'));
+  assert.throws(()=>compare(base,base));
+  value=8;const changed=await read('restored');
+  assert.throws(()=>compare(base,changed));
+  missing=true;await assert.rejects(read('restored'));
+});
+test('legacy inventory omits recipients and only retires an unchanged uncapped offer',async()=>{
+  const {docs,tx}=recoveryStore();
+  const path='global_gifts/OLD1';
+  docs.set(path,{enabled:true,uids:['hidden']});
+  tx.query=async()=>[{id:'OLD1',data:()=>docs.get(path)}];
+  const r=await api.economyAction(tx,{action:'inventory',kind:'gift'});
+  assert(!JSON.stringify(r).includes('hidden'));
+  const b={action:'retire',kind:'gift',id:'OLD1',stamp:r.rows[0].stamp};
+  docs.get(path).maxClaims=1;
+  await assert.rejects(api.economyAction(tx,b));
+  delete docs.get(path).maxClaims;
+  await api.economyAction(tx,b);
+  assert.equal(docs.get(path).enabled,false);
+  await assert.rejects(api.economyAction(tx,b));
+});

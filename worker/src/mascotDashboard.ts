@@ -509,6 +509,25 @@ function economyPanel(){
  const card=panel('Issuance limits','Shared by gifts, codes and direct grants. Totals reserve the maximum payout at creation. Stopping a campaign does not restore the budget. Legacy uncapped offers can exceed recorded totals.');
  const note=add(card,'p','');note.setAttribute('role','status');
  const list=add(grid,'div','','wide results');
+ async function inspect(kind,after){
+   if(busy)return;busy=true;
+   try{
+     const r=await approve('admin/economy',{action:'inventory',kind,after});
+     if(!card.isConnected||!session)return;
+     list.replaceChildren();
+     note.textContent=r.rows.length+' enabled records on this page · '+r.rows.filter(x=>!x.capped).length+' missing a valid claim limit.';
+     for(const row of r.rows){
+       const a=add(list,'article','');
+       add(a,'h3',row.id);add(a,'b',row.capped?'Limit '+row.limit:'Check limit',row.capped?'live':'soon');
+       add(a,'p','Recorded claims · '+(row.claims??'Unknown'));
+       add(a,'p',row.expiresAt?'Expires '+date(row.expiresAt):'Expiry unknown');
+       if(row.stamp&&data.keys.length>=2)button(a,'Stop uncapped offer',()=>review('Stop '+kind+' '+row.id+'? Existing receipts are preserved. A replacement ID would allow another claim.',{action:'retire',kind,id:row.id,stamp:row.stamp},'economy'),'danger')
+     }
+     if(r.next)button(list,'Next page',()=>inspect(kind,r.next))
+   }finally{busy=false}
+ }
+ button(card,'Inspect enabled gifts',()=>inspect('gift'));
+ button(card,'Inspect enabled codes',()=>inspect('code'));
  button(card,'Verify and check limits',async()=>{
    if(busy)return;busy=true;list.replaceChildren();
    try{

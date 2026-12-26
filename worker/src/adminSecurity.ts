@@ -203,7 +203,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
         check(write);
         if(action==="admin/website"&&b.body?.action!=="read")check(s.keys.length>=2);
         if(action==="admin/events"&&!["list","status"].includes(b.body?.action))check(s.keys.length>=2);
-        if((action==="admin/season"||action==="admin/economy")&&b.body?.action!=="read")check(s.keys.length>=2);
+        if((action==="admin/season"&&b.body?.action!=="read")||(action==="admin/economy"&&!["read","inventory"].includes(b.body?.action)))check(s.keys.length>=2);
         if(action==="admin/queue"&&b.body?.action==="retry")check(s.keys.length>=2);
         if(action==="admin/support"&&["grant","recover","revoke","restrict","lift"].includes(b.body?.action))check(s.keys.length>=2);
         outcome=await write(tx);
@@ -212,7 +212,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
         action==="admin/website"?"Website · "+(b.body.action==="read"?"Read homepage":"Proposal authorized"):
         action==="admin/archive"?"Checkpoint authorized":action==="admin/snapshot"?"Aggregate snapshot authorized":
         action==="admin/events"?"Events · "+b.body.action+(b.body.action==="list"?"":" · "+b.body.id):
-        action==="admin/economy"?"Issuance limits · "+b.body.action:
+        action==="admin/economy"?"Issuance limits · "+b.body.action+(b.body.action==="retire"?" · "+b.body.kind+" "+b.body.id:""):
         action==="admin/season"?"League · "+b.body.action:
         action==="admin/queue"?"Queue · "+b.body.queue+" · "+b.body.action:
         action==="admin/roster"?"Private Rivals · "+b.body.action:
