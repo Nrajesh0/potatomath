@@ -1,4 +1,9 @@
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { mkdtempSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { buildSync } from 'esbuild';
 
@@ -81,4 +86,10 @@ test('owner quota is shared across requests and reopens on the next minute',asyn
   for(let i=0;i<60;i++)assert.equal(await api.ownerQuota(db,1),true);
   assert.equal(await api.ownerQuota(db,2),false);
   assert.equal(await api.ownerQuota(db,60000),true);
+});
+test('standalone owner bundle rejects an unconfigured request',async()=>{
+  const out=mkdtempSync(join(tmpdir(),'owner-test-'));
+  execFileSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','deploy','--dry-run','--config','wrangler.admin.toml','--outdir',out],{env:{...process.env,WRANGLER_SEND_METRICS:'false'}});
+  const {default:worker}=await import(pathToFileURL(join(out,'owner.js')).href);
+  assert.equal((await worker.fetch(new Request('https://example.test/admin'),{})).status,404);
 });
