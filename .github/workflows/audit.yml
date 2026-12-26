@@ -39,6 +39,17 @@ permissions:
   contents: read
 
 jobs:
+  published-bundle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - run: bash audits/1.1.46/inspect.sh
+      - name: Worker production dependencies
+        working-directory: worker
+        run: npm audit --omit=dev --audit-level=high
   dashboard-smoke:
     if: github.event_name == 'workflow_dispatch' && inputs.check_uptime
     permissions:
@@ -114,6 +125,8 @@ jobs:
           cp app/src/debug/google-services.json app/src/developer/google-services.json
           mkdir -p app/src/release
           sed 's/com.byrj.potato.dev/com.byrj.potato/g' app/src/debug/google-services.json > app/src/release/google-services.json
+      - name: Release dependency inventory
+        run: bash ./gradlew :app:dependencies --configuration releaseRuntimeClasspath --no-daemon > "$RUNNER_TEMP/deps" && grep -E 'com.android.billingclient|firebase-|play-services-(ads|measurement)|safety|integrity' "$RUNNER_TEMP/deps" | sort -u
       - name: Run debug unit and Robolectric tests
         run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --no-daemon --stacktrace
 
