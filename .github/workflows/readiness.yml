@@ -1,0 +1,17 @@
+name: Review Worker toolchain
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - working-directory: worker
+        run: |
+          npm update wrangler @cloudflare/workers-types --package-lock-only --ignore-scripts
+          npm audit fix --package-lock-only --ignore-scripts || true
+          node -e 'const s=JSON.stringify(require("./package-lock.json")); for(let i=0;i<s.length;i+=2000)console.log("LOCKDATA"+s.slice(i,i+2000)+"ENDDATA")'
+          npm audit
