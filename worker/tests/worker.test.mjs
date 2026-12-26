@@ -3487,7 +3487,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       const limits=tools.querySelector('[aria-label="Filter by claim limit"]');
       limits.value="capped";limits.onchange();
       if(grid.querySelectorAll('article:not([hidden])').length!==1||grid.querySelector('article:not([hidden]) h3').textContent!=='WEEKEND')throw Error('filter limits');
-      const find=tools.querySelector('input');find.value="notpresent";find.oninput();
+      const campaignSearch=tools.querySelector('input');campaignSearch.value="notpresent";campaignSearch.oninput();
       if(!tools.textContent.includes('0 of 2'))throw Error('zero results');
       [...tools.querySelectorAll('button')].find(b=>b.textContent==='Reset').click();
       [...tools.querySelectorAll('button')].find(b=>b.textContent==='List view').click();
