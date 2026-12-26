@@ -45,7 +45,8 @@ export async function websiteProposal(token:string,b:any){
   if(!sha(base)||b.action==="propose"&&base!==b.base)throw Error("Conflict");
   const file=await github(content+"?ref="+base);
   if(!sha(file.sha)||file.encoding!=="base64"||typeof file.content!=="string"||file.content.length>400000)throw Error("Website");
-  const html=new TextDecoder("utf-8",{fatal:true}).decode(Uint8Array.from(atob(file.content),c=>c.charCodeAt(0)));
+  const html=new TextDecoder().decode(Uint8Array.from(atob(file.content),c=>c.charCodeAt(0)));
+  if(encode(html)!==file.content.replace(/\s+/g,""))throw Error("Website");
   if(b.action==="read")return {base,rows:transform(html).rows};
   const next=transform(html,b.values).html;
   if(next===html||!Array.isArray(b.values)||typeof b.operation!=="string"||!/^[a-f0-9-]{36}$/.test(b.operation))throw Error("Conflict");
