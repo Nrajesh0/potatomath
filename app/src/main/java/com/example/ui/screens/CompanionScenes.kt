@@ -88,10 +88,13 @@ private fun DrawScope.paintWorld(sky: BondWorld, banner: Boolean) {
     fun oval(p: Offset, rx: Float, ry: Float, color: Color) {
         drawOval(color, p - Offset(rx, ry), Size(rx*2, ry*2))
     }
-    fun polygon(color: Color, vararg vertices: Offset) {
+    fun polygon(color: Color, a: Offset, b: Offset, c: Offset, d: Offset? = null, e: Offset? = null) {
         drawPath(Path().apply {
-            moveTo(vertices[0].x, vertices[0].y)
-            for (i in 1 until vertices.size) lineTo(vertices[i].x, vertices[i].y)
+            moveTo(a.x, a.y)
+            lineTo(b.x, b.y)
+            lineTo(c.x, c.y)
+            if (d != null) lineTo(d.x, d.y)
+            if (e != null) lineTo(e.x, e.y)
             close()
         }, color)
     }
