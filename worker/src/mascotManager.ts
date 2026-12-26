@@ -1,3 +1,5 @@
+import { operations, playerSummary, remoteFlags } from "./adminOperations";
+declare const POTATO_WORKER_SOURCE:string|undefined;
 import { Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
 import type { FirestoreTx } from "./firestoreRest";
 import { verifyFirebaseIdToken } from "./googleAuth";
@@ -132,6 +134,11 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(!await authorized(req,env,access,fail))return reply({},403);
     stage="request_body";
     const db=client();
+    if(req.method==="GET" && (route==="admin/operations"||route==="admin/flags")){
+      await sessionInfo(db,env,await sessionHash(req));
+      if(route==="admin/flags")return reply(await remoteFlags(db,env));
+      return reply({...await operations(db),source:typeof POTATO_WORKER_SOURCE==="string"?POTATO_WORKER_SOURCE.slice(0,12):null});
+    }
     if(route==="admin/legal" && req.method==="GET"){
       await sessionInfo(db,env,await sessionHash(req));
       return reply(await readEditor(db,new URL(req.url).searchParams.get("kind")));
@@ -157,6 +164,34 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     }
     if(req.method==="POST"){
       const b=await read() as any;
+      if((route==="admin/player"||route==="admin/flags")&&b.op==="finish"&&b.action===route){
+        // Consume the bound challenge first. Never issue a Firebase PUT inside a retried transaction.
+        await security(db,env,req,b,async()=>({ok:true}));
+        if(route==="admin/flags"){
+          if(!b.body?.values||!b.body?.etag||!env.ADMIN_REMOTE_CONFIG_JSON)return reply({},422);
+          const applied=await remoteFlags(db,env,b.body);
+          const states=["weekly","league","checkout"].map(k=>k+(b.body.values[k]?" on":" off")).join(", ");
+          await db.setDoc("admin_activity/"+crypto.randomUUID(),{at:Date.now(),action:"Published · "+states,key:""});
+          return reply(applied);
+        }
+        const query=b.body?.query;
+        if(typeof query!=="string"||!query||query.length>255)return reply({},422);
+        let email=query;
+        if(!query.includes("@")){
+          if(!/^[a-zA-Z0-9_-]{1,128}$/.test(query))return reply({},422);
+          const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
+            method:"POST",redirect:"error",headers:{Authorization:"Bearer "+await access(),"Content-Type":"application/json"},
+            body:JSON.stringify({localId:[query]})
+          });
+          if(!response.ok)return reply({},503);
+          const user=(await response.json<{users?:Recipient[]}>()).users?.[0];
+          if(!user||user.localId!==query||!user.emailVerified||user.disabled||!user.email)return reply({},404);
+          email=user.email;
+        }
+        const {ids,proof}=await resolveRecipients([email],env,access);
+        if(!query.includes("@")&&ids[0]!==query)return reply({},404);
+        return reply({...await playerSummary(db,ids[0],env),email,proof});
+      }
       if(route==="admin/offer" && b.op==="recipients"){
         await sessionInfo(db,env,await sessionHash(req));
         const {ids,proof}=await resolveRecipients(b.emails,env,access);

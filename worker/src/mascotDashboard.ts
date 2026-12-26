@@ -60,6 +60,12 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 #workspace button:focus-visible,dialog button:focus-visible{outline:3px solid #1377b6;outline-offset:2px}
 @media(max-width:840px){#workspace:not([hidden]){display:block}#workspace nav{display:flex;position:static;overflow:visible;gap:4px;margin-bottom:20px}nav small{display:none}nav button{text-align:center;font-size:14px;padding:9px}#workspace h1{font-size:25px}.hero{padding:16px}}
 @media(max-width:420px){#workspace section{grid-template-columns:minmax(0,1fr)}.metrics{grid-template-columns:1fr 1fr}.metrics button{padding:10px}.tools select{flex:1}.row button{max-width:100%}}
+.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr));gap:16px}
+.lookup,.ledger{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+.lookup label{min-width:0;flex:1 1 220px}.lookup input{box-sizing:border-box;width:100%}
+.ledger{justify-content:space-between;border-top:1px solid #dde4f0;padding:14px 0}
+.ledger:first-of-type{margin-top:18px}article{overflow-wrap:anywhere}
+@media(max-width:840px){#workspace nav{flex-wrap:wrap}#workspace nav button{flex:1 1 116px}}
 </style>
 <header><strong>Potato Math　 /　 Operations</strong><small>PRODUCTION</small><button hidden id="logout" class="primary">Sign out</button></header>
 <main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Sign in with Google, then verify your administrator passkey. Sessions close after 15 minutes of inactivity or 30 minutes total.</p><button id="google" class="primary" disabled>Continue with Google</button><div id="factor" hidden><label id="seed" hidden>First-time setup secret<input id="secret" type="password" autocomplete="off"></label><button id="key" class="primary">Verify passkey</button></div><p role="status" id="message">Preparing secure sign-in…</p></article></main>
@@ -68,7 +74,7 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -96,6 +102,7 @@ async function request(path,body){
   const hints={companion:'Choose a live companion and end the code by the launch closing time.',recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily campaign budget exceeded. Lower the reward or claim limit, or wait until midnight UTC.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
   throw Error(hints[code]||'Review your changes and refresh.')
  }
+ if(path==='flags'&&!r.ok)throw Error('Could not confirm Firebase settings. Close and refresh status before trying again.');
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
  return r.json()
 }
@@ -169,10 +176,11 @@ function promotion(gift,draft={}){
    try{
      const result=await request('offer',{op:'recipients',emails:body.emails});
      if(!data||!modal.open||!result.proof||result.count!==body.emails.length)throw Error('Recipients could not be confirmed. Review again.');
+     if(draft.recipientProof&&result.proof!==draft.recipientProof)throw Error('Account changed. Look up the player again.');
      body.proof=result.proof;body.maxClaims=result.count;
    }finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
  }
- review(body.id+' · '+(gift?audiences[body.audience]+' · '+(body.emails?body.emails.length+' verified · '+body.emails.join(', '):body.maxClaims?'First '+body.maxClaims+' claims':'Uncapped')+' · once per account\\n'+body.title+'\\n'+body.message:audiences[body.audience]+' · '+body.maxClaims+' total claims, once per account'+(body.itemId?' · Permanent companion: '+data.labels[body.itemId]:''))+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+(body.emails?'Total: '+(body.coins*body.maxClaims)+' coins and '+(body.gems*body.maxClaims)+' gems':total.textContent)+'\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
+ review(body.id+' · '+(gift?audiences[body.audience]+' · '+(body.emails?body.emails.length+' verified · '+body.emails.join(', '):body.maxClaims?'First '+body.maxClaims+' claims':'Uncapped')+' · once per account\\n'+body.title+'\\n'+body.message:audiences[body.audience]+' · '+body.maxClaims+' total claims, once per account'+(body.itemId?' · Permanent companion: '+data.labels[body.itemId]:''))+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+(body.emails?'Total: '+(body.coins*body.maxClaims)+' coins and '+(body.gems*body.maxClaims)+' gems':total.textContent)+'\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,{...body,recipientProof:draft.recipientProof}))
  });
  const id=input(gift?'Gift ID · 4–24 letters, digits or hyphens':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9\\\\-]{4,24}';id.title='4–24 letters, numbers or hyphens. No spaces.';
  const audience=input('Audience',[],'select');
@@ -200,6 +208,7 @@ function promotion(gift,draft={}){
  function addresses(){return entries.value.split(/[\\s,;]+/).filter(Boolean).map(x=>x.toLowerCase())}
  if(gift){
    entries.rows=3;entries.maxLength=2600;entries.autocomplete='off';entries.spellcheck=false;
+   if(draft.recipientProof){entries.readOnly=true;audience.disabled=true}
    entries.value=(draft.emails||[]).join('\\n');
    add(recipients,'small','Use the email from the signed-in account. Check it against the support request. Keep names, emails and case details out of the title and message.');
    audience.onchange=()=>{
@@ -231,7 +240,7 @@ function calendar(){
  heading.id='month';heading.tabIndex=-1;
  button(top,'Next ›',()=>shift(1));button(top,'Today',()=>{selectedDay=new Date();render();$('#month').focus()});
  const events=[];
- data.current.rows.forEach((r,i)=>{if(r.mode==='scheduled')events.push({name:names[i],start:r.start,end:r.end,edit:()=>edit(i,r)})});
+ data.current.rows.forEach((r,i)=>{if(r.mode==='scheduled')events.push({name:names[i],index:i,start:r.start,end:r.end,edit:()=>edit(i,r)})});
  for(const o of data.offers.filter(x=>x.enabled))events.push({name:(o.kind==='gift'?'Gift · ':'Code · ')+o.id,start:o.startsAt,end:o.expiresAt,
  edit:()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),offer:true});
  const days=add(pane,'div','','days');
@@ -269,7 +278,7 @@ function calendar(){
  for(const e of agenda){
   const row=add(pane,'div','','agenda');add(row,'strong',e.name);add(row,'p',date(e.start)+' → '+date(e.end));
   add(row,'small',new Date(e.start).toISOString().slice(0,16).replace('T',' ')+' → '+new Date(e.end).toISOString().slice(0,16).replace('T',' ')+' UTC · end excluded');
-  button(row,e.offer?'Stop campaign':'Edit schedule',e.edit,e.offer?'danger':'primary')
+  button(row,e.offer?'Stop campaign':'Edit schedule',e.edit,e.offer?'danger':'primary');if(e.index!==undefined&&e.start>Date.now())button(row,'Cancel launch, keep teaser',()=>cancelLaunch(e.index))
  }
 }
 let selectedDay=new Date();
@@ -416,15 +425,128 @@ async function verifyCampaign(kind,id,el){
  }catch(e){el.textContent='Status unavailable. Refresh before retrying.'}
 }
 
+function panel(title,description){
+ const a=add(grid,'article','','wide');
+ add(a,'h2',title);add(a,'p',description,'compact');return a
+}
+function players(){
+ const a=panel('Find a player','Use the verified email or exact Firebase user ID from a support request. A passkey is required for each lookup.');
+ const lookup=add(a,'form','','lookup'),label=add(lookup,'label','Email or Firebase user ID');
+ const q=add(label,'input','');q.required=true;q.autocomplete='off';q.spellcheck=false;q.maxLength=255;
+ const submit=add(lookup,'button','Verify and find','primary');submit.type='submit';
+ const note=add(a,'p','','compact');note.setAttribute('role','status');
+ const results=add(grid,'div','','wide results');
+ lookup.onsubmit=async e=>{
+   e.preventDefault();if(busy||!q.value.trim())return;
+   busy=true;submit.disabled=q.disabled=true;results.replaceChildren();note.textContent='Waiting for passkey…';
+   try{
+     const p=await approve('admin/player',{query:q.value.trim()});
+     if(!a.isConnected||!session)return;
+     q.value='';note.textContent='Verified account · '+p.email;
+     showPlayer(results,p);
+   }catch{note.textContent='Lookup did not finish. Check the passkey, verified address or user ID and completed cloud sync.'}
+   finally{busy=false;submit.disabled=q.disabled=false}
+ };
+ q.oninput=()=>{results.replaceChildren();note.textContent=''};
+ button(a,'Clear player',()=>{go(9)}).disabled=busy
+}
+function showPlayer(results,p){
+ const wallet=add(results,'article','');
+ add(wallet,'small','Cloud wallet','eyebrow');
+ add(wallet,'h2',(p.coins??'—')+' coins · '+(p.gems??'—')+' gems');
+ add(wallet,'p',p.companions.join(' · '));
+ add(wallet,'p','Last successful wallet sync · '+(p.lastSync?date(p.lastSync):'Not recorded yet'));
+ add(wallet,'p','Last attempt · '+(p.lastAttempt?date(p.lastAttempt):'Unknown')+' · Save version '+p.syncVersion,'compact');
+ if(p.conflict)add(wallet,'p','Wallet conflict needs review before compensation.','danger');
+ if(p.pending)add(wallet,'p','Pending purchases · '+(p.pending>20?'20+':p.pending));
+ button(wallet,'Prepare support gift',()=>promotion(true,{audience:'support',emails:[p.email],recipientProof:p.proof}),'primary');
+ const gifts=add(results,'article','');
+ add(gifts,'h3','Unclaimed gifts');
+ add(gifts,'small','Current offers only. Check for a pending gift before issuing compensation.');
+ if(!p.missed.length)add(gifts,'p','No eligible unclaimed gifts found.');
+ for(const g of p.missed)add(gifts,'p',g.id+' · expires '+date(g.expiresAt));
+ const history=add(results,'article','','wide');add(history,'h3','Reward history');
+ add(history,'small','Gift and code claims from the last 25 reward receipts.');
+ if(!p.claims.length)add(history,'p','No matching receipts.');
+ for(const r of p.claims){
+   const line=add(history,'div','','ledger');
+   add(line,'strong',r.kind);
+   add(line,'span',[r.companion,r.coins?r.coins+' coins':'',r.gems?r.gems+' gems':''].filter(Boolean).join(' · ')||'Receipt recorded');
+   add(line,'small',r.at?date(r.at):'Date unavailable')
+ }
+}
+function cancelLaunch(i){
+ const c=data.current,r=c.rows[i];
+ if(r.mode!=='scheduled'||r.start<=Date.now())return;
+ review('Cancel '+names[i]+'’s scheduled launch? Keep Coming soon at '+r.price+' coins. The launch pop-up and unlock window will no longer start automatically. Other companions stay unchanged.',
+ {...c,rows:c.rows.map((v,j)=>j===i?{...v,mode:'soon',start:0,end:0}:v)})
+}
+async function operationsPanel(){
+ const a=panel('Production health','Worker and database checks run on demand. Queue counts show up to 50 jobs per queue.');
+ button(a,'Refresh health',()=>go(11));
+ const note=add(a,'p','Checking production…');note.setAttribute('role','status');
+ try{
+   const value=await request('operations');
+   if(!a.isConnected)return;
+   note.textContent='Worker responding · Database reachable · '+date(value.checkedAt)+(value.source?' · '+value.source:'');
+   const health=add(grid,'article','','wide');
+   add(health,'h3','Wallet sync failures');
+   add(health,'p',value.failures.length?'Last server error · '+date(value.failures[0]):'No server errors recorded in the past 24 hours.');
+   add(health,'small','Latest recorded failure per hour. Offline device errors are unavailable.');
+   if(value.failures.length){const more=add(health,'details','');add(more,'summary','Show affected hours');for(const at of value.failures)add(more,'p',date(at))}
+   for(const q of value.queues){
+     const card=add(grid,'article','');
+     add(card,'small',q.name,'eyebrow');add(card,'h2',q.count+(q.more?'+':'')+' queued');
+     add(card,'p',q.due+' due · '+q.retries+' retried · '+q.review+' for review',q.review?'danger':'compact')
+   }
+   const audit=add(grid,'article','','wide');add(audit,'h3','Recent admin activity');
+   for(const e of data.activity)add(audit,'p',date(e.at)+' · '+e.action);
+   if(!data.activity.length)add(audit,'p','No activity recorded.')
+ }catch{note.textContent='Could not verify health. Refresh or check Worker logs.'}
+}
+async function appControls(){
+ const a=panel('App controls','Changes affect all supported Play installs after Firebase refresh. Turning checkout off keeps purchase recovery available.');
+ const note=add(a,'p','Checking Firebase and Worker readiness…');note.setAttribute('role','status');
+ button(a,'Refresh status',()=>go(10));
+ try{
+   const result=await request('flags');
+   if(!a.isConnected)return;
+   note.textContent=result.disabled||'Only global defaults can be edited. Conditional rollouts stay in Firebase.';
+   const choices={},labels={weekly:'Weekly leaderboard',league:'Potato League',checkout:'Store checkout'};
+   for(const [k,title] of Object.entries(labels)){
+     const card=add(grid,'article','');add(card,'h3',title);
+     add(card,'p',result.ready[k]?'Worker prerequisite met':k==='checkout'?'Waiting for healthy Play notifications':'Worker launch setting is closed','compact');
+     if(!result.values)continue;
+     const label=add(card,'label','Firebase setting'),select=add(label,'select','');
+     for(const value of ['Off','On'])select.add(new Option(value,value));
+     select.value=result.values[k]?'On':'Off';
+     if(!result.ready[k]&&!result.values[k])select.options[1].disabled=true;
+     choices[k]=select
+   }
+   if(result.values)button(a,'Review changes',()=>{
+     const values={},summary=[];
+     for(const k of Object.keys(labels)){
+       values[k]=choices[k].value==='On';
+       if(values[k]!==result.values[k])summary.push(labels[k]+' → '+choices[k].value)
+     }
+     if(!summary.length){note.textContent='No changes selected.';return}
+     if((values.league&&!values.weekly)||(values.weekly&&values.league!==result.ready.league)){
+       note.textContent='Weekly must be enabled for Potato League. Match the league mode configured on the Worker.';return
+     }
+     review('All supported Play installs · '+summary.join(' · '),{etag:result.etag,values},'flags')
+   },'primary')
+ }catch{note.textContent='Controls locked. Check Firebase access and conditional rules. Refresh to confirm current values.'}
+}
+
 function render(){
  tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- for(const i of [8,1,0,4,3,2,7,5,6]){
-  if([8,4,7].includes(i))add($('nav'),'small',i===8?'Plan':i===4?'Publish':'Manage');
+ for(const i of [8,1,0,9,4,3,10,2,7,11,5,6]){
+  if([8,9,10,11].includes(i))add($('nav'),'small',i===8?'Plan':i===9?'Player support':i===10?'Publish':'Manage');
   button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
  }
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 
@@ -432,6 +554,7 @@ function render(){
  add(a,'b',state.toUpperCase(),state);add(a,'h3',names[i]);add(a,'p',summary(r,i).split(' · ').slice(1).join(' · '));
  if(r.mode==='legacy')add(a,'p','30 days per player · owners keep gear','compact');
  const row=add(a,'div','','row');button(row,'Manage',()=>edit(i,r),'primary');
+ if(r.mode==='scheduled'&&r.start>Date.now())button(row,'Cancel launch, keep teaser',()=>cancelLaunch(i));
  if(state==='live'||state==='soon')button(row,'Hide now',()=>review('Stop new unlocks for '+names[i]+'? Existing owners keep access.',{...c,rows:c.rows.map(x=>x===r?{...r,mode:'hidden'}:x)}),'danger')
  }
 

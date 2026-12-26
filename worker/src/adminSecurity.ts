@@ -104,7 +104,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
     const first=!s.keys.length;
     if(b.op==="status")return {first};
     const action=b.action;
-    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal"].includes(action));
+    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal","admin/player","admin/flags"].includes(action));
     const register=action==="enroll";
     if(first){
       check(register && typeof b.secret==="string" && env.ADMIN_SETUP_SECRET && env.ADMIN_SETUP_SECRET.length>=32 &&
@@ -150,7 +150,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
         outcome=await write(tx);
       }
       audit(tx,s,action==="admin/legal"?action+" "+b.body.kind+" "+b.body.operation:action==="admin/offer"?action+" "+b.body.kind+" "+b.body.id+(b.body.stop?" stopped":" created"):
-        action==="admin/config"?action+" revision "+(b.body.version+1):action,key.id);
+        action==="admin/flags"?"App controls · change authorized":action==="admin/player"?"Player lookup authorized":action==="admin/config"?action+" revision "+(b.body.version+1):action,key.id);
       if(action==="add"){
         check(s.keys.length<5);
         const options=await registration(rpID,s);
