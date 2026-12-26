@@ -7,7 +7,7 @@ import { DocData, FirestoreTx, SERVER_TIMESTAMP } from "./firestoreRest";
 // Older accepted migration rows and some bonus rows lost the requested amount.
 // Never guess from the profile's last reason or consume the refund portion.
 export async function reconcileRewardHolds(
-  tx: FirestoreTx, uid: string, backupPath: string, profile: DocData, transferred: number,
+  tx: Pick<FirestoreTx,"query"|"getAll"|"create"|"update">, uid: string, backupPath: string, profile: DocData, transferred: number,
   claimed: Set<string>
 ) {
   const result = { stale: false, credited: 0, coins: 0, gems: 0, reasons: new Set<string>(),

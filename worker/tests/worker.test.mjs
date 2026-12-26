@@ -256,10 +256,13 @@ function memoryFirestore(initial, createdAt = {}) {
     docs,
     getDoc: async (path) => snapshot(path),
     batchGet: async (paths) => paths.map(snapshot),
+    async countCollection(collection, filter) {
+      return (await this.queryCollection(collection,filter?[filter]:[],Number.MAX_SAFE_INTEGER)).length;
+    },
     queryCollection: async (collection, filters, limit, descending = []) => {
       const matched = [...docs.keys()].filter((path) =>
         path.slice(0, path.lastIndexOf("/")) === collection &&
-        filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : docs.get(path)[field] <= value)
+        filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : op === "GREATER_THAN" ? docs.get(path)[field] > value : docs.get(path)[field] <= value)
       );
       if (Array.isArray(descending) && descending.length > 0) {
         matched.sort((a, b) => {
@@ -3442,7 +3445,66 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       [...grid.querySelectorAll('button')].find(b=>b.textContent==='Cancel launch, keep teaser').click();
       if(!fields.textContent.includes("6000 coins")||!fields.textContent.includes('Rio'))throw Error("cancel review");
       modal.close();data.current=prior;
-      for(tab=0;tab<12;tab++){
+      Object.assign(data,{analytics:true,events:true,economy:true,season:true,queues:true,privateRoster:true,reasons:{open:['Sync']},announcements:true,
+        incident:{ready:true,paused:[],revision:1,last:Date.now(),labels:{gifts:'Gift claims'}}});
+      tab=13;render();
+      const navSearch=document.querySelector("nav input");
+      navSearch.value="wallet";navSearch.oninput();
+      if(document.querySelector("nav button:not([hidden])")?.textContent!=="Players")throw Error('navigation search');
+      navSearch.value="";navSearch.oninput();
+      if(document.querySelector("nav select").options.length!==22)throw Error("mobile destinations");
+      if((innerWidth<=840)!==!!document.querySelector("nav select").getClientRects().length)throw Error("responsive navigation");
+      [...grid.querySelectorAll("button")].find(b=>b.textContent==="Pause").click();
+      document.querySelector("#ok").click();
+      if(!fields.querySelector('pre')?.textContent.includes('Gift claims'))throw Error('incident preview');
+      modal.close();
+      tab=21;render();
+      if([...grid.querySelectorAll("button")].some(b=>b.textContent==="Schedule event"))throw Error("backup key required");
+      data.keys=[{id:'first'},{id:'second'}];render();
+      [...grid.querySelectorAll("button")].find(b=>b.textContent==="Schedule event").click();
+      const eventInputs=fields.querySelectorAll('input[type=text]');
+      eventInputs[0].value="test-1";eventInputs[1].value="Weekend";eventInputs[2].value="Enjoy";
+      document.querySelector("#ok").click();
+      const preview=fields.querySelector('pre')?.textContent;
+      if(!preview?.includes('TEST-1')||!preview.includes('300 coins and 0 gems'))throw Error('event exposure preview');
+      modal.close();data.keys=[];
+      tab=14;render();
+      [...grid.querySelectorAll("button")].find(b=>b.textContent==="Create announcement").click();
+      const textInputs=fields.querySelectorAll('input[type=text]');
+      textInputs[0].value="Welcome";textInputs[1].value="Available now";
+      document.querySelector("#ok").click();
+      if(!fields.querySelector('pre')?.textContent.includes('Available now'))throw Error('announcement preview');
+      modal.close();
+      tab=9;render();
+      showPlayer(grid.querySelector('.results'),{companions:['Rio'],coins:500,gems:10,claims:[],missed:[],syncVersion:1,
+        ledger:{totals:[],payments:[],events:[],cases:[]},care:{tester:{enabled:false},evidence:[],hidden:false}});
+      if(!grid.textContent.includes('Open case')||!grid.textContent.includes('Play receipts'))throw Error('player care');
+      const playerTabs=grid.querySelector('[aria-label="Player details"]');
+      if(playerTabs.children.length!==4)throw Error('player detail navigation');
+      for(const btn of playerTabs.children){
+        btn.click();
+        if(btn.getAttribute('aria-pressed')!=='true'||grid.querySelectorAll('.results>.results:not([hidden])').length!==1)throw Error('player section');
+        if(document.documentElement.scrollWidth>innerWidth+2)throw Error('player overflow');
+      }
+      data.offers=[{id:"WEEKEND",title:"Weekend gift",coins:20,gems:1,maxClaims:5},{id:"BONUS",coins:100,gems:2}].map(o=>({...o,kind:"gift",enabled:true,startsAt:Date.now()-1000,expiresAt:Date.now()+3600000}));
+      tab=4;render();
+      const sortBy=tools.querySelector('[aria-label="Sort results"]');
+      sortBy.value="coins";sortBy.onchange();
+      if(grid.querySelector('h3').textContent!=='BONUS')throw Error('sort coins');
+      const limits=tools.querySelector('[aria-label="Filter by claim limit"]');
+      limits.value="capped";limits.onchange();
+      if(grid.querySelectorAll('article:not([hidden])').length!==1||grid.querySelector('article:not([hidden]) h3').textContent!=='WEEKEND')throw Error('filter limits');
+      const campaignSearch=tools.querySelector('input');campaignSearch.value="notpresent";campaignSearch.oninput();
+      if(!tools.textContent.includes('0 of 2'))throw Error('zero results');
+      [...tools.querySelectorAll('button')].find(b=>b.textContent==='Reset').click();
+      [...tools.querySelectorAll('button')].find(b=>b.textContent==='List view').click();
+      if(!grid.classList.contains('compact-list')||grid.querySelectorAll('article:not([hidden])').length!==2)throw Error('list toggle');
+      data.activity=[{at:1000,action:'Login'},{at:2000,action:'Published'}];
+      tab=6;render();
+      const auditSearch=grid.querySelector('[aria-label="Search activity"]');
+      auditSearch.value='login';auditSearch.oninput();
+      if(grid.querySelectorAll('.ledger').length!==1||!grid.querySelector('.ledger').textContent.includes('Login'))throw Error('activity search');
+      for(tab=0;tab<22;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");
@@ -3460,7 +3522,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     </script>`);
     const file=path.join(dir,"test.html");
     writeFileSync(file,mock);
-    for(const width of [320,390,1280]){
+    for(const width of [320,390,768,1024,1280]){
       const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
         "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
       assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);

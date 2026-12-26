@@ -242,6 +242,16 @@ fun HomeScreen(
         QuickReferenceModalSheet(onDismiss = { showQuickRefSheet = false })
     }
 
+    val feed = com.example.data.model.CompanionFeed.current.value
+    val notice = feed.notice
+    var dismissedNotice by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var fresh by remember(notice, feed.fetched) { mutableStateOf(true) }
+    LaunchedEffect(notice, feed.fetched) {
+        if (notice != null) {
+            delay((minOf(notice.end, feed.fetched + 180000L) - System.currentTimeMillis()).coerceAtLeast(0L))
+            fresh = false
+        }
+    }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier) {
         LazyColumn(
@@ -282,6 +292,24 @@ fun HomeScreen(
                 )
             }
 
+            if (!com.example.BuildConfig.DEVELOPER_FEATURES && notice != null && fresh &&
+                notice.id != dismissedNotice && notice.visible(com.example.BuildConfig.VERSION_CODE, feed.fetched, System.currentTimeMillis())
+            ) item(key = "announcement") {
+                androidx.compose.material3.Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(notice.title, style = MaterialTheme.typography.titleMedium)
+                        Text(notice.message, style = MaterialTheme.typography.bodyMedium)
+                        androidx.compose.material3.TextButton(onClick = { dismissedNotice = notice.id }) {
+                            Text("Dismiss")
+                        }
+                    }
+                }
+            }
             if (backupStatus != null) item(key = "backup_status") { backupStatus() }
             if (giftShortcut != null) item(key = "gifts") { giftShortcut() }
             if (leagueShortcut != null) item(key = "league") { leagueShortcut() }

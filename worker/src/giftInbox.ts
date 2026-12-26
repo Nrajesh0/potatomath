@@ -1,3 +1,4 @@
+import { isPaused } from "./emergency";
 import { testerAccess } from "./developers";
 import { sha256Hex } from "./catalog";
 import { DocData, FirestoreRestClient, SERVER_TIMESTAMP } from "./firestoreRest";
@@ -42,7 +43,7 @@ export function parseOffer(id: string, data: DocData, now: number) {
   return { card, remaining, receipt: "inbox_gift_" + id };
 }
 
-export async function giftInbox(db: FirestoreRestClient, uid: string, request: DocData, legacy: string) {
+export async function giftInbox(db: FirestoreRestClient, uid: string, request: DocData, legacy: string, checkPause=false) {
   const target = request.claimId;
   if (target !== undefined && (typeof target !== "string" || !idPattern.test(target) ||
       typeof request.revision !== "string" || !/^[a-f0-9]{64}$/.test(request.revision))) {
@@ -77,6 +78,7 @@ export async function giftInbox(db: FirestoreRestClient, uid: string, request: D
       return offer ? [offer] : [];
     });
     // Read all receipts before any writes. Campaigns, account and session are rechecked on retry.
+    const pauseAuto=checkPause&&active.some(o=>o.card.delivery==="auto")&&await isPaused(tx,"gifts");
     const paths = active.map(o => user + "/claimed_rewards/" + o.receipt);
     const receipts = await tx.getAll(...paths);
     const gifts: DocData[] = [];
@@ -95,6 +97,7 @@ export async function giftInbox(db: FirestoreRestClient, uid: string, request: D
       }
       if (remaining === 0) continue;
       const manual = card.delivery === "claim";
+      if(!manual&&pauseAuto)continue;
       let grant;
       try {
         grant = prepareReward({ ...profile, ...changes }, card.coins, card.gems, card.itemId);
