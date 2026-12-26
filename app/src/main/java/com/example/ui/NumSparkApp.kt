@@ -2100,18 +2100,32 @@ internal fun NumSparkApp(
                 )
             }
 
-            // Held / Quarantined Currency Notice Dialog
+            // Routine reward updates never block play. Keep refund obligations explicit.
             val activeHeldNotice = heldCurrencyNotice
             if (activeHeldNotice != null && !isFullScreenRoute && overspendConflict.isEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
                 val refund = activeHeldNotice.refundDebtCoins > 0 || activeHeldNotice.refundDebtGems > 0
                 val otherCoins = (activeHeldNotice.heldCoins - activeHeldNotice.refundDebtCoins).coerceAtLeast(0)
                 val otherGems = (activeHeldNotice.heldGems - activeHeldNotice.refundDebtGems).coerceAtLeast(0)
-                AlertDialog(
+                if (!refund) {
+                    LaunchedEffect(activeHeldNotice) {
+                        val amount = listOfNotNull(
+                            if (otherCoins > 0) "$otherCoins coins" else null,
+                            if (otherGems > 0) "$otherGems gems" else null
+                        ).joinToString(" · ")
+                        snackbarHostState.showSnackbar(
+                            message = "Balance update · $amount outside your balance. " +
+                                com.example.cloud.rewardExplanation(activeHeldNotice.reason),
+                            withDismissAction = true,
+                            duration = androidx.compose.material3.SnackbarDuration.Long
+                        )
+                        cloudViewModel?.dismissHeldCurrencyNotice()
+                    }
+                } else AlertDialog(
                     onDismissRequest = { cloudViewModel?.dismissHeldCurrencyNotice() },
                     modifier = Modifier.testTag("dialog_held_currency"),
                     title = {
                         Text(
-                            text = if (refund) "Google Play refund" else "Rewards not added",
+                            text = "Google Play refund",
                             fontFamily = BricolageFontFamily,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -2126,7 +2140,7 @@ internal fun NumSparkApp(
                             }
                             if (otherCoins > 0 || otherGems > 0) {
                                 Text("$otherCoins coins · $otherGems gems excluded from your balance", fontWeight = FontWeight.Bold)
-                                if (!refund) Text(com.example.cloud.rewardExplanation(activeHeldNotice.reason))
+                                Text(com.example.cloud.rewardExplanation(activeHeldNotice.reason))
                                 Text("You can keep practicing. If this looks wrong, contact support@potatomath.net.")
                             }
                         }

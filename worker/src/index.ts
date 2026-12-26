@@ -1169,14 +1169,16 @@ export async function handleSyncCloudWallet(
     if (uData && !rawRevertIds.length &&
         (heldCoins > Number(uData.refundDebtCoins ?? 0) || heldGems > Number(uData.refundDebtGems ?? 0))) {
       const recovery = await reconcileRewardHolds(tx, uid, backupPath, uData, transferredCoins,
-        claimedInTx);
-      if (recovery.credited > 0) diagnostics.add("recovered");
+        claimedInTx, transferredGems);
+      if (recovery.credited > 0 || recovery.creditedGems > 0) diagnostics.add("recovered");
       if (recovery.duplicates.size) diagnostics.add("duplicate_cleared");
       if (recovery.stale) diagnostics.add("stale");
       resolvedRewardIds = recovery.resolved;
       recoveryCursor = recovery.cursor;
       recovery.duplicates.forEach(id => duplicateEventIds.add(id));
       earnedCoins += recovery.credited;
+      earnedGems += recovery.creditedGems;
+      transferredGems += recovery.creditedGems;
       transferredCoins += recovery.credited;
       heldCoins -= recovery.coins;
       heldGems -= recovery.gems;
