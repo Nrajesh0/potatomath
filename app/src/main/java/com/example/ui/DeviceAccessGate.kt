@@ -56,7 +56,7 @@ internal fun DeviceAccessGate(
         return
     }
     val uid = user.uid
-    val host = LocalContext.current as? android.app.Activity
+    val host = androidx.activity.compose.LocalActivity.current
     val appContext = LocalContext.current.applicationContext
     var guest by remember(uid) { mutableStateOf<GuestReview?>(null) }
     var cloudSave by remember(uid) { mutableStateOf<UserCloudBackup?>(null) }

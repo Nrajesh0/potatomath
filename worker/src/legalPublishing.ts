@@ -4,12 +4,12 @@ import type { FirestoreTx, FirestoreRestClient } from "./firestoreRest";
 export const original = {
   "privacy": {
     "document": "potato-math-privacy-v1",
-    "revision": 2026122501,
-    "date": "December 25, 2026",
+    "revision": 2026122601,
+    "date": "December 26, 2026",
     "sections": [
       {
         "title": "Your choices",
-        "body": "By Rj, based in India, provides Potato Math for Android (com.byrj.potato and com.byrj.potato.dev). You can practise maths, play offline games and track progress without signing in. Cloud backup, competitive play, purchases and crash reporting are optional. Availability varies by version, region and invitation.\n\nEven as a guest, an online device can check features through Firebase Remote Config and fetch this notice when you open it. Firebase Installations uses an installation ID. Google and Cloudflare may process IP addresses, device and app information to deliver and secure these requests. Policy checks do not send your practice history or account details."
+        "body": "By Rj, based in India, provides Potato Math for Android (com.byrj.potato and com.byrj.potato.dev). You can practise maths, play offline games and track progress without signing in. Cloud backup, competitive play, purchases and crash reporting are optional. Availability varies by version, region and invitation.\n\nEven as a guest, an online device can check features through Firebase Remote Config and fetch this notice when you open it. Firebase Installations uses an installation ID. Firebase Remote Config also collects country code, language, time zone, system and app details to deliver configuration. Your country may be inferred from your IP address. Google and Cloudflare may process IP addresses, device and app information to deliver and secure these requests. Policy checks do not send your practice history or account details."
       },
       {
         "title": "Progress on this device",
@@ -55,44 +55,44 @@ export const original = {
   },
   "terms": {
     "document": "potato-math-terms-v1",
-    "revision": 2026122501,
-    "date": "December 25, 2026",
+    "revision": 2026122601,
+    "date": "December 26, 2026",
     "sections": [
       {
         "title": "Acceptance & scope",
-        "body": "These Terms of Service (“Terms”) govern your use of the Potato Math Android application (com.byrj.potato and com.byrj.potato.dev), provided by By Rj. By installing or using Potato Math, or by creating or signing into an optional cloud account, you agree to these Terms and our Privacy Policy."
+        "body": "These Terms of Service govern your use of the Potato Math Android application (com.byrj.potato and com.byrj.potato.dev), provided by By Rj. By installing or using Potato Math, or by creating or signing into an optional cloud account, you agree to these Terms and our Privacy Policy. If you do not agree, please do not use the app."
       },
       {
         "title": "License & acceptable use",
-        "body": "By Rj grants you a personal, non-exclusive, non-transferable, revocable license to use Potato Math for non-commercial mental math practice and gameplay. You agree not to:"
+        "body": "By Rj grants you a personal, non-exclusive, non-transferable, revocable license to use Potato Math for non-commercial mental math practice and gameplay. You agree not to reverse engineer or tamper with the app, Firestore rules, or API endpoints; automate or forge gameplay sessions, currency events, purchase tokens, or leaderboard scores; or use offensive or misleading names. Do not impersonate others, harass or threaten players, use hateful or sexual names, disclose private contact details, abuse invitations or interfere with fair play. We may hide names or restrict access for abuse. Use in-app reporting where available or email support@potatomath.net for help or an appeal."
       },
       {
         "title": "Optional cloud accounts",
-        "body": "Core practice drills, quest chapters, arcade games, and companion unlocks work offline without an account. If you choose to create an account or sign in (via Email/Password or Google Sign-In) for Cloud Backup or optional online features, you are responsible for keeping your credentials secure and for activity under your account."
+        "body": "Core practice drills, quest chapters, arcade games, and companion unlocks work offline without an account. If you choose to create an account or sign in (via Email/Password or Google Sign-In) for Cloud Backup, Weekly Global League leaderboards, or in-app purchases, you are responsible for keeping your login credentials secure and for activity under your account."
       },
       {
         "title": "Virtual currency & digital items",
-        "body": "Spark Coins, Spark Gems, companions, coats, hats, visual effects, titles, streak freezes, and prestige stars are virtual in-app items licensed for use only inside Potato Math. They have no real-world cash value, cannot be redeemed for money, and cannot be sold, traded, or transferred between accounts."
+        "body": "Spark Coins, Spark Gems, companions, coats, hats, visual effects, titles, streak freezes, and prestige stars are virtual in-app items licensed solely for use inside Potato Math. They have no real-world monetary value, cannot be redeemed for cash, and cannot be sold, traded, or transferred between different accounts."
       },
       {
         "title": "In-app purchases, refunds & chargebacks",
-        "body": "Optional Gem and Coin packs are offered through Google Play Billing and are subject to Google Play’s Terms of Service and refund policies. Signing into a cloud account is required before purchasing so verified packs can be credited safely and restored across devices. We deduct the currency from a canceled, voided or refunded pack only if it was credited. If you already spent it, spending pauses until your balance recovers. You can keep practicing and sync earned rewards to cover the difference. No new purchase is required."
+        "body": "Optional Gem and Coin packs are offered through Google Play Billing and are subject to Google Play’s Terms of Service and refund policies. Sign-in is required before purchasing so verified packs can be credited and restored safely. Consumable packs are delivered after server verification with Google Play. We deduct the currency from a canceled, voided or refunded pack only if it was credited. If you already spent it, future rewards in that currency first cover the shortfall. You can keep practicing and sync earned rewards to cover the difference. No new purchase is required."
       },
       {
-        "title": "Fair play & verification",
-        "body": "To keep cloud sync and online leaderboards fair, ranked challenges and offline currency events are validated against official reward catalogs and gameplay records. If automated checks detect tampered requests, duplicate claims, or implausible solve speeds, affected rewards or scores may be held, adjusted, or rejected."
+        "title": "Fair play, wallet verification & leaderboards",
+        "body": "To keep cloud sync and Weekly Global League leaderboards fair, ranked challenges are graded server-side and offline currency events are validated against official reward catalogs and session records. If automated checks detect tampered requests, duplicate claims, or implausible solve rates, affected rewards or scores may be held, adjusted, or rejected, and repeated abuse may result in cloud access suspension."
       },
       {
         "title": "Availability & account deletion",
-        "body": "To request deletion, choose Delete cloud account in Settings or email support@potatomath.net. Account access is locked on acceptance. Cleanup can require retries. If you see an error or need help, contact us. See https://potatomath.net/delete-account for instructions and the Privacy Policy for retention exceptions."
+        "body": "To request deletion, choose Delete cloud account in Settings or email support@potatomath.net. Account access is locked on acceptance. Cleanup can require retries. If you see an error or need help, contact us. See https://potatomath.net/delete-account for instructions and the Privacy Policy for retention exceptions. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates."
       },
       {
         "title": "Disclaimer & limitation of liability",
-        "body": "Potato Math is provided “as is” and “as available” for educational practice and entertainment. To the fullest extent permitted by applicable law, By Rj disclaims all implied warranties and shall not be liable for indirect, incidental, or consequential damages, lost progress due to device loss while playing offline, or exam outcomes."
+        "body": "Potato Math is provided 'as is' and 'as available' for educational practice and entertainment. To the fullest extent permitted by applicable law, By Rj disclaims implied warranties and is not liable for indirect or consequential damages, lost offline progress due to device loss, or exam outcomes."
       },
       {
         "title": "Updates & contact",
-        "body": "We may update these Terms as Potato Math evolves by revising the “Last updated” date above. Questions about these Terms, purchases, or account support can be sent to support@potatomath.net."
+        "body": "We may update these Terms as Potato Math evolves by revising the 'Last updated' date and publishing the updated text in the app, on https://potatomath.net/terms.html, and on GitHub. For questions about these Terms, purchases, or account support, email support@potatomath.net."
       }
     ]
   }
@@ -104,12 +104,13 @@ function kindOf(value:unknown):Kind {
   return value;
 }
 export function sectionsOf(kind:Kind,rows:unknown){
-  if(!Array.isArray(rows)||rows.length<(kind==="privacy"?11:1)||rows.length>40)throw Error("Sections");
+  if(!Array.isArray(rows)||rows.length<(kind==="privacy"?11:9)||rows.length>40)throw Error("Sections");
   const sections=rows.map(({title,body})=>{
     if(typeof title!=="string"||typeof body!=="string"||!title.trim()||!body.trim()||
        title.length>140||body.length>8000||/[<>\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(title+body))throw Error("Plain text");
     return {title,body};
   });
+  if(kind==="terms" && sections.some(s=>s.body.trimEnd().endsWith(":")))throw Error("Incomplete section");
   const text=sections.map(s=>s.body).join("\n");
   const required=["support@potatomath.net"];
   if(kind==="privacy")required.push("Delete cloud account","Rivals","Google Play","https://potatomath.net/delete-account","https://potatomath.net/privacy-policy");

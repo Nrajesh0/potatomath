@@ -1,6 +1,6 @@
 # Potato Math Privacy Policy
 
-**Last updated December 25, 2026**
+**Last updated December 26, 2026**
 
 Offline by default. Transparent when you sync.
 
@@ -8,7 +8,7 @@ Offline by default. Transparent when you sync.
 
 By Rj, based in India, provides Potato Math for Android (com.byrj.potato and com.byrj.potato.dev). You can practise maths, play offline games and track progress without signing in. Cloud backup, competitive play, purchases and crash reporting are optional. Availability varies by version, region and invitation.
 
-Even as a guest, an online device can check features through Firebase Remote Config and fetch this notice when you open it. Firebase Installations uses an installation ID. Google and Cloudflare may process IP addresses, device and app information to deliver and secure these requests. Policy checks do not send your practice history or account details.
+Even as a guest, an online device can check features through Firebase Remote Config and fetch this notice when you open it. Firebase Installations uses an installation ID. Firebase Remote Config also collects country code, language, time zone, system and app details to deliver configuration. Your country may be inferred from your IP address. Google and Cloudflare may process IP addresses, device and app information to deliver and secure these requests. Policy checks do not send your practice history or account details.
 
 ## 02. Progress on this device
 

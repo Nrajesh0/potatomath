@@ -19,10 +19,10 @@ internal data class PolicyCopy(
 )
 
 internal object PolicyUpdates : LegalReader("privacy", 11)
-internal object TermsUpdates : LegalReader("terms", 1)
+internal object TermsUpdates : LegalReader("terms", 9)
 
 internal open class LegalReader(private val kind: String, private val minimum: Int) {
-    val BUNDLED = 2026122501L
+    val BUNDLED = 2026122601L
     private val LIMIT = 65536
     private val ENDPOINT = "https://potatomath.net/${kind}-v1.json"
     private val lock = Mutex()
@@ -49,6 +49,7 @@ internal open class LegalReader(private val kind: String, private val minimum: I
             val body = row.get("body") as String
             require(title.isNotBlank() && title.length <= 140 && body.isNotBlank() && body.length <= 8000)
             require(listOf(title, body).none { it.contains('<') || it.contains('>') })
+            require(kind != "terms" || !body.trimEnd().endsWith(":"))
             title to body
         }
         val content = entries.joinToString("\n") { it.second }

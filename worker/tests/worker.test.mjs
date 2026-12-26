@@ -3661,13 +3661,17 @@ test("private drafts, immutable publication snapshots, stale writes and safe leg
  const write=body=>db.runTransaction(tx=>api.writeDocument(tx,body,now));
  for(const kind of ["privacy","terms"]){
   const source=api.original[kind];
+  if(kind==="terms"){
+    assert.match(source.sections[1].body,/harass/);
+    assert.throws(()=>api.sectionsOf(kind,source.sections.map((s,i)=>i===1?{...s,body:"You agree not to:"}:s)));
+  }
   const draft={base:source.revision,version:0,kind,sections:source.sections,operation:"draft"};
   await write(draft);
   assert.equal(db.docs.has("legal_live/"+kind),false);
   assert.equal((await api.publicDocument(db,kind)).status,404);
   await assert.rejects(write(draft),/Conflict/);
   await write({...draft,version:1,operation:"publish"});
-  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122601);
+  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122602);
   const published=await (await api.publicDocument(db,kind)).json();
   assert.equal(published.date,"December 26, 2026");
   assert.deepEqual(published.sections,source.sections);
