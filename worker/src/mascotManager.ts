@@ -301,12 +301,13 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
     const day="admin_budgets/"+Math.floor(Date.now()/86400000);
     const spent=(await tx.get(day)).data();
     const grants=Number(spent?.grants||0)+1;
-    if((kind==="code"||maxClaims!==undefined) && (!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000))throw Error("Limit");
-    const weight=maxClaims??1;
+    if(!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000)throw Error("Limit");
+    if(spent && ![spent.coins,spent.gems,spent.grants].every(n=>Number.isSafeInteger(n)&&Number(n)>=0))throw Error("Daily limit");
+    const weight=maxClaims;
     const coinBudget=Number(spent?.coins||0)+coins*weight;
     const gemBudget=Number(spent?.gems||0)+gems*weight;
     if(grants>10||coinBudget>1000000||gemBudget>50000)throw Error("Daily limit");
-    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?{itemId,limitedCode:true}:{}),...(kind==="code"&&audience==="new"?{audience}:{}),...(maxClaims===undefined?{}:{maxClaims})};
+    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?{itemId,limitedCode:true}:{}),...(kind==="code"&&audience==="new"?{audience}:{}),maxClaims};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
       const gifts=await tx.query("global_gifts",[{field:"enabled",op:"EQUAL",value:true}],51);
@@ -321,7 +322,7 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
         tx.update(g.path,{enabled:false});
         if(records[i].exists)tx.update("admin_offers/gift_"+g.id,{enabled:false,archivedAt:Date.now()});
       });
-      tx.create(target,{...common,...(maxClaims===undefined?{}:{claimedCount:0}),title,message,audience,delivery:"claim"});
+      tx.create(target,{...common,claimedCount:0,title,message,audience,delivery:"claim"});
     }else{
       tx.create(target,{...common,maxClaims,claimedCount:0});
     }
