@@ -13,6 +13,7 @@ const source = buildSync({stdin:{contents:`
   export {featureFor,guardFeature,emergencyState,setEmergency} from './src/emergency';
   export {accountHistory,websiteChecks,insights} from './src/adminInsights';
   export {prepareRoster,rosterFor,checkRoster,readRoster,editRoster,forgetSeat} from './src/privateRoster';
+  export {claimDevice,deviceGuard} from './src/deviceSession';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -243,4 +244,73 @@ test('managed roster imports resolved legacy codes once, stays private and prote
   await api.forgetSeat(tx,c);
   await api.prepareRoster(db,{...env,RIVALS_ROSTER_SOURCE:'import'},Date.now());
   assert.equal((await api.rosterFor(db,env)).has(c),false);
+});
+function recoveryStore(){
+  const docs=new Map([['users/test',{syncVersion:1,sparkCoins:110,sparkGems:2,earnedCoins:10,earnedGems:2}],
+    ['users/test/admin_support/current',{caseType:'Reward',revision:1}]]);
+  const tx={get:async p=>({exists:docs.has(p),path:p,data:()=>structuredClone(docs.get(p))}),
+    getAll:(...paths)=>Promise.all(paths.map(p=>tx.get(p))),set:(p,v)=>docs.set(p,v),
+    update:(p,v)=>docs.set(p,{...docs.get(p),...v}),create:(p,v)=>{assert(!docs.has(p));docs.set(p,v)}};
+  const request=async(action,reason)=>{
+    const s=await api.supportView(tx,'test','',true);
+    return {uid:'test',action,reason,operation:crypto.randomUUID(),version:s.version,stamp:s.recovery.stamp};
+  };
+  return {docs,tx,request};
+}
+
+test('support grants respect wallet revisions, ownership, budgets and case closure',async()=>{
+  const {docs,tx,request}=recoveryStore();
+  const b={...await request('grant','Support compensation'),coins:20,gems:3,item:'hat_halo'};
+  await assert.rejects(api.changeSupport(tx,b,'',false));
+  await assert.rejects(api.changeSupport(tx,{...b,item:'mascot_dev_test'},'',true));
+  await assert.rejects(api.changeSupport(tx,{...b,coins:5001},'',true));
+  const p=docs.get('users/test');
+  p.sparkCoins=111;
+  await assert.rejects(api.changeSupport(tx,b,'',true));
+  p.sparkCoins=110;
+  await api.changeSupport(tx,b,'',true);
+  const profile=docs.get('users/test');
+  assert.equal(profile.sparkCoins,130);
+  assert.equal(profile.sparkGems,5);
+  assert.deepEqual(profile.unlockedRewardIds,['hat_halo']);
+  assert.equal(profile.syncVersion,2);
+  assert.equal(docs.get('users/test/admin_support/current').caseType,null);
+  assert.equal(docs.get('users/test/currency_events/support_'+b.operation).coinsDelta,20);
+  await assert.rejects(api.changeSupport(tx,b,'',true));
+  docs.get('users/test/admin_support/current').caseType='Reward';
+  await assert.rejects(api.changeSupport(tx,{...await request('grant','Support compensation'),coins:1,gems:0,item:''},'',true),/Daily limit/);
+});
+
+test('duplicate review is read-only until approval and preserves refund debt',async()=>{
+  const {docs,tx,request}=recoveryStore();
+  const p=docs.get('users/test');
+  Object.assign(p,{heldCoins:15,refundDebtCoins:5,spentCoins:115,sparkCoins:0});
+  const row={userId:'test',eventId:'event1',direction:'EARN',sourceType:'MISSION',syncStatus:'HELD',
+    heldReason:'Duplicate reward claim blocked (MISSION).',serverCoinsDelta:0,serverGemsDelta:0,
+    coinsDelta:10,gemsDelta:0,claimKey:'mission1',epochDay:1,createdAtMillis:10};
+  const path='users/test/currency_events/event1';
+  docs.set(path,row);
+  docs.set('users/test/claimed_rewards/mission1',{userId:'test',eventId:'previous',claimKey:'mission1'});
+  tx.query=async()=>[{id:'event1',path,data:()=>row}];
+  const body=await request('recover','Verified reward evidence');
+  assert.equal(docs.get(path).syncStatus,'HELD');
+  await api.changeSupport(tx,body,'',true);
+  assert.equal(docs.get(path).syncStatus,'DUPLICATE_IGNORED');
+  assert.equal(docs.get('users/test').heldCoins,5);
+  assert.equal(docs.get('users/test').refundDebtCoins,5);
+  assert.equal(docs.get('users/test').sparkCoins,0);
+});
+
+test('device revocation requires a newer sign in, never a missing session',async()=>{
+  const {docs,tx,request}=recoveryStore();
+  docs.get('users/test/admin_support/current').caseType='Account';
+  docs.set('device_sessions/test',{authTime:10,generation:'old'});
+  const b=await request('revoke','Lost device');
+  await api.changeSupport(tx,b,'',true);
+  const session=docs.get('device_sessions/test');
+  assert.equal(session.authTime,-2);
+  const db={runTransaction:f=>f(tx)},data={deviceKey:'a'.repeat(64)};
+  await assert.rejects((await api.deviceGuard('test',10,data.deviceKey))(tx));
+  assert.equal((await api.claimDevice(db,'test',session.revokedThrough,data)).status,'reauth');
+  assert.equal((await api.claimDevice(db,'test',session.revokedThrough+1,data)).status,'active');
 });

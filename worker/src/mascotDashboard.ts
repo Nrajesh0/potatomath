@@ -102,6 +102,7 @@ async function request(path,body){
   const hints={companion:'Choose a live companion and end the code by the launch closing time.',recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily campaign budget exceeded. Lower the reward or claim limit, or wait until midnight UTC.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
   throw Error(hints[code]||'Review your changes and refresh.')
  }
+ if(path==='support'&&!r.ok)throw Error('Could not confirm the change. Look up the player again and check case status, daily limits, ownership and wallet holds.');
  if(path==='roster'&&r.status===409)throw Error('Verify the roster again. Check account, duplicate slots, current invitations, matches and API heartbeat.');
  if(path==='flags'&&!r.ok)throw Error('Could not confirm Firebase settings. Close and refresh status before trying again.');
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
@@ -593,6 +594,35 @@ function carePanel(results,p){
  }
  const a=add(results,'article','');
  add(a,'h3',s.caseType?'Open case · '+s.caseType:'Support');
+ if(s.recovery){
+   const recovery=s.recovery,r=recovery.review;
+   if(data.keys.length<2)add(a,'p','Register a second passkey before using account recovery.','danger');
+   else {
+     function reviewAction(action,summary,reason,extra={}){
+       review(p.email+' · '+reason+'\\n'+summary+'\\nThis closes the current case.',
+         {uid:s.uid,version:s.version,operation:crypto.randomUUID(),stamp:recovery.stamp,action,reason,...extra},'support')
+     }
+     if(s.caseType==='Account'&&recovery.device)button(a,'Revoke device session',()=>{
+       openForm('Require a new sign-in',()=>reviewAction('revoke','Invalidate the current device session. The next cloud session requires fresh Google authentication. Offline progress is unaffected.',reason.value));
+       const reason=input('Reason',data.reasons.revoke,'select')
+     },'danger');
+     if(s.caseType==='Reward'){
+       if(r)button(a,'Review held rewards',()=>reviewAction('recover','Credit '+r.credit+' verified coins. Clear '+r.clearedCoins+' held coins and '+r.clearedGems+' held gems, including '+r.duplicates+' duplicate events. Other holds remain.',data.reasons.recover[0]));
+       if(recovery.grant)button(a,'Prepare direct grant',()=>{
+         openForm('Direct compensation',()=>{
+           const c=+coins.value,g=+gems.value,id=item.value==='None'?'':item.value;
+           if(!c&&!g&&!id)throw Error('Select a reward.');
+           reviewAction('grant','Immediate, permanent credit · '+p.coins+' → '+(p.coins+c)+' coins · '+p.gems+' → '+(p.gems+g)+' gems'+(id?' · '+id:'')+'\\nNo inbox claim is required.',reason.value,{coins:c,gems:g,item:id})
+         });
+         const reason=input('Reason',data.reasons.grant,'select');
+         const coins=input('Coins',0,'number',0,5000),gems=input('Gems',0,'number',0,250);
+         const item=input('Permanent unlock',['None','mascot_mochi','mascot_kibo','mascot_astro','mascot_bloop','hat_headphones','hat_beanie','hat_visor','hat_halo','hat_crown'],'select');
+         add(fields,'small','One direct grant per player per UTC day. Check pending gifts and receipts first. Owned items cannot be granted again.')
+       });
+       else if(!r)add(a,'p','No verifiable recovery on this page. Review holds and refund debt before granting rewards.')
+     }
+   }
+ }
  const caseAction=s.caseType?'resolve':'open';
  button(a,names[caseAction],()=>editCare(caseAction));
  const m=add(results,'article','');

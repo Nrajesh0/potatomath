@@ -63,12 +63,12 @@ export async function accountHistory(db:FirestoreRestClient,uid:string){
     events:events.map(doc=>{
       const d=doc.data()??{};
       const status=["HELD","REVERTED","ACCEPTED","DUPLICATE_IGNORED"].find(k=>k===d.syncStatus)??"Other";
-      const source=["MASCOT_PURCHASE","REWARD_PURCHASE","TESTER_COINS","TESTER_GEMS","LEVEL_UP_BONUS","BOT_DAILY_WIN","SESSION","MISSION","QUEST","CHAPTER_CHEST","STREAK_MILESTONE"].find(k=>k===d.sourceType)??"Wallet event";
+      const source=["SUPPORT_GRANT","MASCOT_PURCHASE","REWARD_PURCHASE","TESTER_COINS","TESTER_GEMS","LEVEL_UP_BONUS","BOT_DAILY_WIN","SESSION","MISSION","QUEST","CHAPTER_CHEST","STREAK_MILESTONE"].find(k=>k===d.sourceType)??"Wallet event";
       return {at:amount(d.recordedAt),status,source,coins:signed(d.coinsDelta),gems:signed(d.gemsDelta)};
     }),
     cases:actions.filter(d=>d.id!=="current").slice(0,10).map(d=>{
       const v=d.data()??{};
-      const action=["open","resolve","hide","restore","dismiss","tester"].find(k=>k===v.action);
+      const action=["open","resolve","hide","restore","dismiss","tester","recover","grant","revoke"].find(k=>k===v.action);
       return {action:action??"Review",revision:amount(v.revision),at:amount(v.at)};
     })
   };

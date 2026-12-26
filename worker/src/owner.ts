@@ -11,6 +11,7 @@ type OwnerEnv = Omit<Env,"GOOGLE_SERVICE_ACCOUNT_JSON"|"PLAY_PACKAGE_NAME"> & {
   ADMIN_ANNOUNCEMENTS_V1?:string;
   ADMIN_INSIGHTS_V1?:string;
   ADMIN_ROSTER_V1?:string;
+  ADMIN_RECOVERY_V1?:string;
   ADMIN_SERVICE_ACCOUNT_JSON:string;
 };
 type SigningKey = JsonWebKey & {kid:string};
@@ -80,7 +81,7 @@ export default {
       if(!await ownerQuota(db))return reject(429);
       const adapter:Env={...env,GOOGLE_SERVICE_ACCOUNT_JSON:env.ADMIN_SERVICE_ACCOUNT_JSON,PLAY_PACKAGE_NAME:""};
       return await manage(request,adapter,route,()=>db,()=>readRequestData(request,
-        route==="admin/legal"||route==="admin/security"?98304:32768),token,env.ADMIN_SUPPORT_V1==="true",env.ADMIN_EMERGENCY_V1==="true",env.ADMIN_ANNOUNCEMENTS_V1==="true",env.ADMIN_INSIGHTS_V1==="true",env.ADMIN_ROSTER_V1==="true");
+        route==="admin/legal"||route==="admin/security"?98304:32768),token,env.ADMIN_SUPPORT_V1==="true",env.ADMIN_EMERGENCY_V1==="true",env.ADMIN_ANNOUNCEMENTS_V1==="true",env.ADMIN_INSIGHTS_V1==="true",env.ADMIN_ROSTER_V1==="true",env.ADMIN_RECOVERY_V1==="true");
     }catch{return reject(503)}
   }
 };

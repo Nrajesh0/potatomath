@@ -1,3 +1,4 @@
+import { recoveryView, remedy } from "./supportRecovery";
 import { safetyPath, type Safety } from "./playerSafety";
 import type { FirestoreTx, FirestoreRestClient } from "./firestoreRest";
 import { testerAccess } from "./developers";
@@ -5,6 +6,9 @@ import { sha256Hex } from "./catalog";
 
 const uidPattern=/^[A-Za-z0-9_-]{1,128}$/;
 const reasons={
+  revoke:["Lost device","Player request"],
+  grant:["Verified missing reward","Support compensation"],
+  recover:["Verified reward evidence"],
   hide:["Abusive name","Impersonation","Personal information"],
   restore:["Appeal accepted","Name corrected"],
   dismiss:["No violation","Insufficient evidence"],
@@ -28,11 +32,12 @@ async function state(tx:FirestoreTx,uid:string,legacy:string){
   const tester=await testerAccess(tx,uid,legacy);
   const view={uid,hidden:safety.hideNames===true,pending:safety.pending===true,evidence:evidence(safety),
     tester,caseType:record.data()?.caseType??null,revision:Number(record.data()?.revision??0)};
-  return {view,safety,version:await sha256Hex(JSON.stringify([account.createTime??"",view]))};
+  return {view,safety,profile:account.data()!,version:await sha256Hex(JSON.stringify([account.createTime??"",view]))};
 }
-export async function supportView(tx:FirestoreTx,uid:string,legacy:string){
-  const {view,version}=await state(tx,uid,legacy);
-  return {...view,version};
+export async function supportView(tx:FirestoreTx,uid:string,legacy:string,remedies=false){
+  const {view,version,profile}=await state(tx,uid,legacy);
+  const recovery=remedies&&["Account","Reward"].includes(String(view.caseType))?await recoveryView(tx,uid,profile):undefined;
+  return {...view,version,recovery};
 }
 
 export async function reports(db:FirestoreRestClient,after:string){
@@ -48,19 +53,23 @@ export async function reports(db:FirestoreRestClient,after:string){
   return {rows,next:page.length>10?page[9].path.split("/")[1]:null};
 }
 
-export async function changeSupport(tx:FirestoreTx,b:any,legacy:string){
+export async function changeSupport(tx:FirestoreTx,b:any,legacy:string,remedies=false){
   if(!b||typeof b.uid!=="string"||!uidPattern.test(b.uid)||typeof b.action!=="string"||
     !Object.hasOwn(reasons,b.action)||typeof b.operation!=="string"||
     !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(b.operation))throw Error("Invalid action");
   const action=b.action as Action;
   if(!reasons[action].includes(b.reason))throw Error("Invalid reason");
   const path="users/"+b.uid+"/admin_support/";
-  const {view,safety,version}=await state(tx,b.uid,legacy);
+  const {view,safety,version,profile}=await state(tx,b.uid,legacy);
   if(version!==b.version||!Number.isSafeInteger(view.revision)||(await tx.get(path+b.operation)).exists)throw Error("Conflict");
   const revision=view.revision+1;
   let caseType=view.caseType;
   let before:unknown,after:unknown;
-  if(action==="tester"){
+  if(action==="grant"||action==="recover"||action==="revoke"){
+    if(!remedies||caseType!==(action==="revoke"?"Account":"Reward"))throw Error("Conflict");
+    ({before,after}=await remedy(tx,b.uid,profile,b));
+    caseType=null;
+  }else if(action==="tester"){
     const t=b.tester;
     if(!t||![t.enabled,t.coins,t.gems,t.characters].every(v=>typeof v==="boolean")||
       (!t.enabled&&(t.coins||t.gems||t.characters)))throw Error("Invalid permissions");

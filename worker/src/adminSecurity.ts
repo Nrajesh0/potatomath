@@ -147,6 +147,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
       if(action==="revoke"||action==="lock"){delete s.session;delete s.last;}
       if(action.startsWith("admin/")){
         check(write);
+        if(action==="admin/support"&&["grant","recover","revoke"].includes(b.body?.action))check(s.keys.length>=2);
         outcome=await write(tx);
       }
       audit(tx,s,action==="admin/legal"?action+" "+b.body.kind+" "+b.body.operation:action==="admin/offer"?action+" "+b.body.kind+" "+b.body.id+(b.body.stop?" stopped":" created"):
