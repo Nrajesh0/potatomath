@@ -3420,6 +3420,12 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       tab=0;render();
       const find=tools.querySelector("input");find.value="Rio";find.oninput();
       if(grid.querySelectorAll("article:not([hidden])").length!==1)throw Error("filter");
+      promotion(true,{audience:"support",coins:50,gems:2});
+      const recipients=fields.querySelector("textarea");
+      if(!recipients.required||recipients.disabled||!recipients.getClientRects().length)throw Error("support audience");
+      recipients.value="one@example.org,two@example.org";recipients.oninput();
+      if(!fields.querySelector(".preview").textContent.includes("100 coins"))throw Error("recipient total");
+      modal.close();
       promotion(true,{maxClaims:10,coins:50,gems:2});
       if(!fields.querySelector(".preview").textContent.includes("500 coins"))throw Error("payout");
       modal.close();
@@ -3720,4 +3726,53 @@ test("capped gifts budget the whole campaign and archive expired records without
   assert.equal(db.docs.get("global_gifts/HELLO").maxClaims,10);
   assert.equal(db.docs.get("global_gifts/HELLO").claimedCount,0);
   assert.equal([...db.docs.entries()].find(([p])=>p.startsWith("admin_budgets/"))[1].coins,5000);
+});
+
+test("support gifts bind one verified account per address and fail the entire selection on errors",async t=>{
+  const env={FIREBASE_PROJECT_ID:"demo"};
+  const access=async()=>"synthetic";
+  const alice={localId:"alice",email:"a@example.org",emailVerified:true};
+  const bob={localId:"bob",email:"b@example.org",emailVerified:true};
+  let users=[bob,alice];
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{
+    assert.equal(init.redirect,"manual");
+    assert.equal(init.method,"POST");
+    return Response.json({users});
+  });
+  const emails=["a@example.org","B@example.org"];
+  const resolve=values=>manager.resolveRecipients(values,env,access);
+  const match=await resolve(emails);
+  assert.deepEqual(match.ids,["alice","bob"]);
+  assert.equal(match.proof,(await resolve([...emails].reverse())).proof);
+  for(const bad of [[],["bad"],["b@example.org","B@example.org"],Array(11).fill("b@example.org")])await assert.rejects(resolve(bad));
+  for(const group of [[alice],[alice,{...bob,disabled:true}],[alice,{...bob,emailVerified:false}],[alice,{...bob,localId:"alice"}]]){
+    users=group;
+    await assert.rejects(resolve(emails),/Recipients/);
+  }
+  users=[alice,{...bob,localId:"different"}];
+  assert.notEqual(match.proof,(await resolve(emails)).proof);
+});
+test("support gifts are private, once per verified recipient, and stop without revoking claims",async()=>{
+  const {db,inbox}=giftsFixture();
+  const gift={kind:"gift",audience:"support",id:"THANKS",coins:30,gems:2,maxClaims:1,
+    startsAt:Date.now()-1000,expiresAt:Date.now()+100000,title:"Thank you",message:"Thanks for helping",emails:["a@example.org"]};
+  await assert.rejects(manager.offer(db,gift),/Recipients/);
+  await assert.rejects(manager.offer(db,{...gift,audience:"all"}),/Recipients/);
+  await assert.rejects(manager.offer(db,{...gift,maxClaims:2},undefined,["alice","missing"]),/Recipients/);
+  assert.equal(db.docs.has("global_gifts/THANKS"),false);
+  await manager.offer(db,gift,undefined,["alice"]);
+  for(const path of ["global_gifts/THANKS","admin_offers/gift_THANKS"]){
+    assert.doesNotMatch(JSON.stringify(db.docs.get(path)),/alice|example.org/);
+  }
+  const [card]=(await inbox()).gifts;
+  assert.equal(card.id,"THANKS");
+  assert.deepEqual((await inbox({},"bob")).gifts,[]);
+  const claim={claimId:card.id,revision:card.revision};
+  assert.equal((await inbox(claim,"bob")).result,"unavailable");
+  assert.equal((await inbox(claim)).result,"granted");
+  assert.equal((await inbox(claim)).result,"claimed");
+  assert.equal(db.docs.get("global_gifts/THANKS").claimedCount,1);
+  await manager.offer(db,{kind:"gift",id:"THANKS",stop:true});
+  assert.deepEqual((await inbox()).gifts,[]);
+  assert.equal(db.docs.get("users/alice").earnedCoins,30);
 });

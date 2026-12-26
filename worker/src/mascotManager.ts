@@ -1,7 +1,7 @@
 import { Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
 import type { FirestoreTx } from "./firestoreRest";
 import { verifyFirebaseIdToken } from "./googleAuth";
-import { MASCOT_COSTS, LIMITED_COMPANIONS } from "./catalog";
+import { sha256Hex, MASCOT_COSTS, LIMITED_COMPANIONS } from "./catalog";
 import type { FirestoreRestClient } from "./firestoreRest";
 import type { Env } from "./index";
 import { publicDocument, readEditor, writeDocument } from "./legalPublishing";
@@ -157,6 +157,12 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     }
     if(req.method==="POST"){
       const b=await read() as any;
+      if(route==="admin/offer" && b.op==="recipients"){
+        await sessionInfo(db,env,await sessionHash(req));
+        const {ids,proof}=await resolveRecipients(b.emails,env,access);
+        checkProfiles(await db.batchGet(ids.map(id=>"users/"+id)));
+        return reply({count:ids.length,proof});
+      }
       if(route==="admin/security"){
         stage=b.op==="status"?"status_storage":"passkey_operation";
         return reply(await security(db,env,req,b));
@@ -164,7 +170,16 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       if((route==="admin/config"||route==="admin/offer"||route==="admin/legal")&&b.op==="finish"&&b.action===route){
         const result=await security(db,env,req,b,async tx=>{
           if(route==="admin/legal")return writeDocument(tx,b.body);
-          if(route==="admin/offer")return offer(db,b.body,tx);
+          if(route==="admin/offer"){
+            const gift=b.body;
+            if(gift.kind==="gift" && gift.stop!==true && !gift.audience)throw Error("Recipients");
+            if(gift.audience==="support"){
+              const {ids,proof}=await resolveRecipients(gift.emails,env,access);
+              if(proof!==gift.proof)throw Error("Recipients");
+              return offer(db,gift,tx,ids);
+            }
+            return offer(db,gift,tx);
+          }
           if(!await save(db,b.body,tx))throw new Error("Conflict");
           return {ok:true};
         });
@@ -174,17 +189,53 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     return reply({},405);
   }catch(e){if(e instanceof Denied)return reply({},403,e.reason);
     if(e instanceof Error && route==="admin/offer"){
-      const codes:Record<string,string>={"Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
+      const codes:Record<string,string>={"Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
       if(Object.hasOwn(codes,e.message))return reply({problem:codes[e.message]},e.message==="Duplicate"?409:422);
     }
     return reply({},e instanceof Error&&e.message==="Conflict"?409:503);}
 }
 
+
+type Recipient = {localId:string;email:string;emailVerified?:boolean;disabled?:boolean};
+export async function resolveRecipients(input:unknown,env:Env,access:()=>Promise<string>){
+  if(!Array.isArray(input)||input.length<1||input.length>10)throw Error("Recipients");
+  const emails=input.map(value=>{
+    if(typeof value!=="string"||value.length>255||!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(value))throw Error("Recipients");
+    return value.toLowerCase();
+  }).sort();
+  if(new Set(emails).size!==emails.length)throw Error("Recipients");
+  const token=await access();
+  const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
+    method:"POST",redirect:"manual",headers:{Authorization:"Bearer "+token,"Content-Type":"application/json"},
+    body:JSON.stringify({email:emails})
+  });
+  if(!response.ok)throw Error("Lookup unavailable");
+  const users=(await response.json<{users?:Recipient[]}>()).users??[];
+  if(users.length!==emails.length)throw Error("Recipients");
+  const ids=emails.map(email=>{
+    const user=users.find(u=>u.email?.toLowerCase()===email);
+    if(!user||user.disabled||user.emailVerified!==true||typeof user.localId!=="string"||!/^[a-zA-Z0-9_-]{1,128}$/.test(user.localId))throw Error("Recipients");
+    return user.localId;
+  });
+  if(new Set(ids).size!==ids.length)throw Error("Recipients");
+  return {ids,proof:await sha256Hex(JSON.stringify([emails,ids]))};
+}
+function checkProfiles(profiles:{exists:boolean;data():any}[]){
+  for(const snapshot of profiles){
+    const profile=snapshot.data();
+    if(!snapshot.exists||!profile||profile.deletingAccount||!Number.isSafeInteger(profile.syncVersion)||profile.syncVersion<1)throw Error("Recipients");
+  }
+}
+
 const validText=(s:unknown,n:number)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;
-export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx){
+export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,recipients:string[]=[]){
   const {kind,id,coins,gems,startsAt,expiresAt,title,message,maxClaims}=b;
   const audience=b.audience===undefined?"all":b.audience;
-  if(kind==="gift" && !["all","testers","existing","new"].includes(audience))throw Error("Gift");
+  const direct=audience==="support";
+  if(direct){
+    if(kind!=="gift"||!recipients.length||recipients.length>10||new Set(recipients).size!==recipients.length||maxClaims!==recipients.length)throw Error("Recipients");
+  }else if(recipients.length||"emails" in b||"proof" in b||"uids" in b)throw Error("Recipients");
+  if(kind==="gift" && !["all","testers","existing","new","support"].includes(audience))throw Error("Gift");
   if(!["gift","code"].includes(kind)||typeof id!=="string"||!/^[A-Z0-9-]{4,24}$/.test(id)||
     /^(DEV-|GETLIMITED|TESTGEMS|FRENCHFRIES|GETALLMASCOTS|GETFREYA)/.test(id))throw Error("ID");
   const target=(kind==="gift"?"global_gifts/":"redeem_codes/")+id;
@@ -216,6 +267,10 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx){
       const ended=gifts.filter(g=>Number(g.data()?.expiresAt)>0 && Number(g.data()?.expiresAt)<=Date.now());
       if(gifts.length>=51||gifts.length-ended.length>=50)throw Error("Disable old gifts first");
       const records=ended.length?await tx.getAll(...ended.map(g=>"admin_offers/gift_"+g.id)):[];
+      if(direct){
+        checkProfiles(await tx.getAll(...recipients.map(uid=>"users/"+uid)));
+        for(const uid of recipients)tx.create("users/"+uid+"/support_gifts/"+id,{expiresAt});
+      }
       ended.forEach((g,i)=>{
         tx.update(g.path,{enabled:false});
         if(records[i].exists)tx.update("admin_offers/gift_"+g.id,{enabled:false,archivedAt:Date.now()});

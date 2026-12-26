@@ -60,9 +60,19 @@ export async function giftInbox(db: FirestoreRestClient, uid: string, request: D
     const now = Date.now();
     const tester = docs.some(d => d.data()?.audience === "testers") &&
       (await testerAccess(tx, uid, legacy)).enabled;
+    // Private assignments are server-only and purged with the account. Never return the audience.
+    const direct=docs.filter(doc=>{
+      const d=doc.data();
+      return d?.audience==="support" && Number(d.startsAt)<=now && Number(d.expiresAt)>now;
+    });
+    const allowed=new Set<string>();
+    if(direct.length){
+      const matches=await tx.getAll(...direct.map(doc=>user+"/support_gifts/"+doc.id));
+      matches.forEach((m,i)=>{if(m.exists && m.data()?.expiresAt===direct[i].data()?.expiresAt)allowed.add(direct[i].id)});
+    }
     const active = docs.flatMap(doc => {
       const data = doc.data();
-      if (!data || !eligible(data, uid, created, tester)) return [];
+      if (!data || !(data.audience==="support"?allowed.has(doc.id):eligible(data, uid, created, tester))) return [];
       const offer = parseOffer(doc.id, data, now);
       return offer ? [offer] : [];
     });
