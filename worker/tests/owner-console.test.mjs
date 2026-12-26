@@ -12,6 +12,7 @@ const source = buildSync({stdin:{contents:`
   export {changeSupport,supportView,reports} from './src/adminSupport';
   export {featureFor,guardFeature,emergencyState,setEmergency} from './src/emergency';
   export {accountHistory,websiteChecks,insights} from './src/adminInsights';
+  export {prepareRoster,rosterFor,checkRoster,readRoster,editRoster,forgetSeat} from './src/privateRoster';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -209,4 +210,37 @@ test('health checks are limited to public routes and unavailable metrics stay un
   assert.equal(checks.length,6);
   assert.equal(checks.find(p=>p.path==='/terms').status,503);
   assert.equal(checks[0].status,200);
+});
+test('managed roster imports resolved legacy codes once, stays private and protects unsettled duels',async()=>{
+  const [a,b,c,d,e]=['alpha-user','bravo-user','charlie-user','delta-user','echo-user-5'];
+  const env={RIVALS_ACCESS:'private',RIVALS_ROSTER_SOURCE:'import',
+    RIVALS_ROSTER:JSON.stringify({[a]:'123456',[b]:'654321'}),RIVALS_THIRD:c+':123456',RIVALS_FOURTH:d+':123456'};
+  const docs=new Map([a,b,c,d,e].map(uid=>['users/'+uid,{syncVersion:1}]));
+  const tx={get:async p=>({exists:docs.has(p),data:()=>docs.get(p)}),
+    getAll:(...paths)=>Promise.all(paths.map(p=>tx.get(p))),set:(p,v)=>docs.set(p,v),
+    create:(p,v)=>{assert(!docs.has(p));docs.set(p,v)}};
+  const db={getDoc:tx.get,setDoc:tx.set,runTransaction:f=>f(tx)};
+  const initial=await api.rosterFor(db,env);
+  await api.prepareRoster(db,env,Date.now());
+  assert.equal((await api.readRoster(tx)).ready,false);
+  env.RIVALS_ROSTER_SOURCE='managed';
+  await api.prepareRoster(db,env,Date.now());
+  assert.deepEqual(await api.rosterFor(db,env),initial);
+  assert.equal((await api.rosterFor(db,{...env,RIVALS_ACCESS:'closed'})).size,0);
+  const bdy={uid:e,action:'invite',code:'444444',version:1,operation:crypto.randomUUID()};
+  await assert.rejects(api.editRoster(tx,{...bdy,code:'123456'}),/Conflict/);
+  await api.editRoster(tx,bdy);
+  assert.equal((await api.rosterFor(db,env)).size,5);
+  await assert.rejects(api.checkRoster(tx,initial));
+  const hash=Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(a+':'+e))).toString('hex');
+  const path='rivals_matches/'+hash;
+  docs.set(path,{end:Date.now()-1000});
+  const remove={...bdy,action:'remove',version:2,operation:crypto.randomUUID()};
+  await assert.rejects(api.editRoster(tx,remove),/Conflict/);
+  docs.delete(path);
+  await api.editRoster(tx,remove);
+  assert.deepEqual(await api.rosterFor(db,env),initial);
+  await api.forgetSeat(tx,c);
+  await api.prepareRoster(db,{...env,RIVALS_ROSTER_SOURCE:'import'},Date.now());
+  assert.equal((await api.rosterFor(db,env)).has(c),false);
 });

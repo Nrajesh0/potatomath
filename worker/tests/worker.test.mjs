@@ -3445,7 +3445,25 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       [...grid.querySelectorAll('button')].find(b=>b.textContent==='Cancel launch, keep teaser').click();
       if(!fields.textContent.includes("6000 coins")||!fields.textContent.includes('Rio'))throw Error("cancel review");
       modal.close();data.current=prior;
-      for(tab=0;tab<12;tab++){
+      Object.assign(data,{analytics:true,privateRoster:true,reasons:{open:['Sync']},announcements:true,
+        incident:{ready:true,paused:[],revision:1,last:Date.now(),labels:{gifts:'Gift claims'}}});
+      tab=13;render();
+      [...grid.querySelectorAll("button")].find(b=>b.textContent==="Pause").click();
+      document.querySelector("#ok").click();
+      if(!fields.querySelector('pre')?.textContent.includes('Gift claims'))throw Error('incident preview');
+      modal.close();
+      tab=14;render();
+      [...grid.querySelectorAll("button")].find(b=>b.textContent==="Create announcement").click();
+      const textInputs=fields.querySelectorAll('input[type=text]');
+      textInputs[0].value="Welcome";textInputs[1].value="Available now";
+      document.querySelector("#ok").click();
+      if(!fields.querySelector('pre')?.textContent.includes('Available now'))throw Error('announcement preview');
+      modal.close();
+      tab=9;render();
+      showPlayer(grid.querySelector('.results'),{companions:['Rio'],coins:500,gems:10,claims:[],missed:[],syncVersion:1,
+        ledger:{totals:[],payments:[],events:[],cases:[]},care:{tester:{enabled:false},evidence:[],hidden:false}});
+      if(!grid.textContent.includes('Open case')||!grid.textContent.includes('Play receipts'))throw Error('player care');
+      for(tab=0;tab<18;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");

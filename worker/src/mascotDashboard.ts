@@ -74,7 +74,7 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website','Private Rivals'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -102,6 +102,7 @@ async function request(path,body){
   const hints={companion:'Choose a live companion and end the code by the launch closing time.',recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily campaign budget exceeded. Lower the reward or claim limit, or wait until midnight UTC.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
   throw Error(hints[code]||'Review your changes and refresh.')
  }
+ if(path==='roster'&&r.status===409)throw Error('Verify the roster again. Check account, duplicate slots, current invitations, matches and API heartbeat.');
  if(path==='flags'&&!r.ok)throw Error('Could not confirm Firebase settings. Close and refresh status before trying again.');
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
  return r.json()
@@ -434,6 +435,37 @@ function panel(title,description){
  const a=add(grid,'article','','wide');
  add(a,'h2',title);add(a,'p',description,'compact');return a
 }
+function privateRivals(){
+ const a=panel('Private Rivals','Invite-only · Five slots. Review the current list before adding or removing a player.');
+ const note=add(a,'p','','compact');
+ const list=add(grid,'div','','wide results');
+ button(a,'Verify and view roster',async()=>{
+   if(busy)return;
+   busy=true;list.replaceChildren();note.textContent='Verify with your passkey…';
+   try{
+     const r=await approve('admin/roster',{action:'read'});
+     if(!a.isConnected||!session)return;
+     note.textContent=r.seats.length+' / 5 invited · Revision '+r.version+(r.ready?'':' · Read only. Managed roster not confirmed.');
+     const changes=(action,uid,code)=>review((action==='invite'?'Invite ':'Remove ')+uid+' · Friend code '+code+
+       (action==='remove'?'\\nActive matches and unexpired invitations prevent removal. Remaining codes stay unchanged.':'\\nPrivate access only. Check the account ID and code.'),
+       {action,uid,code,version:r.version,operation:crypto.randomUUID()},'roster');
+     for(const seat of r.seats){
+       const box=add(list,'article','');
+       add(box,'h3',seat.code);add(box,'p',seat.uid);
+       button(box,'Remove access',()=>changes('remove',seat.uid,seat.code),'danger').disabled=!r.ready
+     }
+     if(r.ready&&r.seats.length<5)button(list,'Invite player',()=>{
+       openForm('Private Rivals invitation',()=>{
+         if(r.seats.some(s=>s.uid===uid.value.trim()||s.code===code.value.trim()))throw Error('Account or code already in use.');
+         changes('invite',uid.value.trim(),code.value.trim())
+       });
+       const uid=input('Exact Firebase user ID',''),code=input('Six-digit friend code','','number',100000,999999);
+       uid.autocomplete='off';uid.spellcheck=false
+     },'primary')
+   }catch{note.textContent='Roster unavailable. Verify the migration and your passkey.'}
+   finally{busy=false}
+ },'primary')
+}
 async function insightPanel(site){
  const a=panel(site?'Public website':'Cloud activity',site?'Live HTTP checks of the public website. Redirects are shown separately.':'Current database records. Profiles can include accounts being deleted. Token records include reversals and are not sales or revenue. Counts can overlap.');
  const note=add(a,'small','Checking…');note.setAttribute('role','status');
@@ -719,12 +751,12 @@ async function appControls(){
 function render(){
  tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- for(const i of [8,...(data.analytics?[15]:[]),1,0,9,...(data.reasons?[12]:[]),4,3,10,2,...(data.announcements?[14]:[]),7,11,...(data.analytics?[16]:[]),...(data.incident?[13]:[]),5,6]){
+ for(const i of [8,...(data.analytics?[15]:[]),1,0,9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[]),4,3,10,2,...(data.announcements?[14]:[]),7,11,...(data.analytics?[16]:[]),...(data.incident?[13]:[]),5,6]){
   if([8,9,10,11].includes(i))add($('nav'),'small',i===8?'Plan':i===9?'Player support':i===10?'Publish':'Manage');
   button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
  }
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 

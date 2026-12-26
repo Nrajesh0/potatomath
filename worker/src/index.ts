@@ -1,3 +1,4 @@
+import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
 import { featureFor, guardFeature, heartbeat } from "./emergency";
 import * as campaigns from "./mascotManager";
 import { wardrobe } from "./catalog";
@@ -7,7 +8,7 @@ import { redeemPublicCode } from "./redeem";
 import { commerce, aged } from "./commerceMonitoring";
 import { PLAY_ACCOUNTS, PENDING_JOBS, playAccountId, pollPending, pullPlayOrders } from "./playNotifications";
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
-import { settleDueDuels, pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
+import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival } from "./rivals";
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
@@ -64,6 +65,7 @@ export interface Env {
   FIREBASE_WEB_API_KEY?: string;
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
+  RIVALS_ROSTER_SOURCE?: string;
   RIVALS_REWARDS?: string;
   RIVALS_ROSTER?: string;
   RIVALS_THIRD?: string;
@@ -1771,7 +1773,7 @@ export async function advanceAccountDeletion(
       return { deleted: true, continuationRequired: false };
     }
 
-    await guarded(async tx => { await eraseRival(tx,uid); await eraseLeague(tx,uid); });
+    await guarded(async tx => { await forgetSeat(tx,uid); await eraseRival(tx,uid); await eraseLeague(tx,uid); });
     if (!(await cleanDeletedAccountData(db, uid, guarded))) {
       await guarded(tx => tx.update(jobPath, { nextAttemptMillis: 0 }));
       return { deleted: false, continuationRequired: true };
@@ -2248,7 +2250,9 @@ const handlers = {
       );
 
       const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
-      if (route === "rivals" && (!user.emailVerified || !roster(env).has(user.uid))) return jsonResponse({ result: { enabled: false } });
+      const privateIds=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="private"
+        ? await rosterFor(createClients(env).db,env):undefined;
+      if(route==="rivals"&&!privateIds?.has(user.uid))return jsonResponse({result:{enabled:false}});
 
       const league=env.WEEKLY_LEAGUE_ENABLED==="true" ? trialOptions(env,route,data.leagueVersion) : undefined;
       if (route === "potatoLeague" && !league) throw new ApiError("failed-precondition","Potato League is paused.");
@@ -2274,6 +2278,8 @@ const handlers = {
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
       const guard=async (tx:Parameters<typeof device>[0])=>{
         await device(tx);
+        if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
+          await checkRoster(tx,privateIds);
         if(feature)await guardFeature(tx,feature);
       };
       // Recheck inside the transaction on every attempt, including retries.
@@ -2286,7 +2292,7 @@ const handlers = {
           if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
           else if (data.action !== "state" && data.action !== "answer")
             await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
-          const response = await rivals(db, roster(env), user.uid, data, env.RIVALS_REWARDS==="true");
+          const response = await rivals(db, privateIds!, user.uid, data, env.RIVALS_REWARDS==="true");
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
           break;
@@ -2370,6 +2376,8 @@ const handlers = {
     // transactional retries within the per-invocation subrequest budget.
     if (controller.cron === "* * * * *") {
       const minute = new Date(controller.scheduledTime).getUTCMinutes();
+      if(env.RIVALS_ROSTER_SOURCE&&minute%10===8)
+        ctx.waitUntil(prepareRoster(db,env,controller.scheduledTime).catch(()=>console.warn("Check private roster settings")));
       if(env.EMERGENCY_V1==="true"&&minute%10===6){
         ctx.waitUntil(db.setDoc(heartbeat,{at:controller.scheduledTime}).catch(()=>{
           console.warn("Incident control heartbeat delayed");
@@ -2445,7 +2453,14 @@ export async function runMaintenanceSlot(env:Env,db:FirestoreRestClient,getToken
   if(minute%10===4) {
     if(await runAccountDeletionJobs(env,db,getToken)) return;
   } else {
-    const active=await settleDueDuels(db,roster(env),env.RIVALS_REWARDS==="true");
+    // An unavailable roster must not starve Play delivery.
+    let active=false;
+    try {
+      active=await settleDueDuels(db,await rosterFor(db,env),env.RIVALS_REWARDS==="true");
+    }catch(error){
+      await runPlayDeliveryJobs(db,getToken,env.PLAY_PACKAGE_NAME);
+      throw error;
+    }
     if(minute===9 && tick.getUTCHours()%6===0) {
       await pruneRivals(db);
       return;
