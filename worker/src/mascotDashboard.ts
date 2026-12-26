@@ -74,7 +74,7 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -434,6 +434,28 @@ function panel(title,description){
  const a=add(grid,'article','','wide');
  add(a,'h2',title);add(a,'p',description,'compact');return a
 }
+function noticePanel(c){
+ const n=c.notice;
+ const a=panel('Home announcement','One plain-text card on supported Play builds. No push or device tracking. Dates use your local time. Allow a few minutes for refresh.');
+ if(n){
+   add(a,'small',Date.now()<n.start?'Scheduled':Date.now()>=n.end?'Ended':'Live','eyebrow');
+   add(a,'h3',n.title);add(a,'p',n.message);
+   add(a,'p',date(n.start)+' → '+date(n.end)+' · Builds '+n.minBuild+'–'+n.maxBuild);
+   button(a,'Remove announcement',()=>review('Remove “'+n.title+'” from Home?',{stop:true,version:c.version},'notice'),'danger')
+ }
+ function compose(d={}){
+   openForm('Home announcement',()=>{
+     const body={version:c.version,title:title.value.trim(),message:message.value.trim(),start:new Date(start.value).getTime(),end:new Date(end.value).getTime(),minBuild:+min.value,maxBuild:+max.value};
+     if(!body.title||!body.message||body.end<=Math.max(Date.now(),body.start)||body.end-body.start>30*86400000||body.maxBuild<body.minBuild)throw Error('Check the text, build range and dates. Maximum duration is 30 days.');
+     review((n?'Replace the current announcement immediately. ':'')+'Public text · Builds '+body.minBuild+'–'+body.maxBuild+'\\n'+date(body.start)+' → '+date(body.end)+'\\n\\n'+body.title+'\\n'+body.message,body,'notice',()=>compose(body))
+   });
+   add(fields,'small','Only publish public information. No personal details or account instructions.');
+   const title=input('Title',d.title||'','text',0,60),message=input('Message',d.message||'','text',0,280);
+   const start=input('Start',iso(d.start||Date.now()),'datetime-local'),end=input('End',iso(d.end||Date.now()+86400000),'datetime-local');
+   const min=input('Minimum version code',d.minBuild||1,'number',1,2100000000),max=input('Maximum version code',d.maxBuild||2100000000,'number',1,2100000000)
+ }
+ button(a,n?'Replace announcement':'Create announcement',()=>compose(),'primary')
+}
 function incidentPanel(){
  const state=data.incident;
  const a=panel('Incident response','Changes apply to new server transactions. Offline activity, payment recovery, account deletion and active matches continue.');
@@ -650,12 +672,12 @@ async function appControls(){
 function render(){
  tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- for(const i of [8,1,0,9,...(data.reasons?[12]:[]),4,3,10,2,7,11,...(data.incident?[13]:[]),5,6]){
+ for(const i of [8,1,0,9,...(data.reasons?[12]:[]),4,3,10,2,...(data.announcements?[14]:[]),7,11,...(data.incident?[13]:[]),5,6]){
   if([8,9,10,11].includes(i))add($('nav'),'small',i===8?'Plan':i===9?'Player support':i===10?'Publish':'Manage');
   button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
  }
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 

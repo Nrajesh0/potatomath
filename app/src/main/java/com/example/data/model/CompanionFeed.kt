@@ -8,12 +8,21 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
+internal data class HomeNotice(
+    val id: String, val title: String, val message: String, val end: Long,
+    val minBuild: Int, val maxBuild: Int
+) {
+    fun visible(build: Int, fetched: Long, now: Long) =
+        build in minBuild..maxBuild && now < end && now - fetched in 0L until 180000L
+}
+
 internal data class Campaign(val mode: String, val price: Int, val start: Long, val end: Long)
 internal data class CompanionFeed(
     val rows: Map<String, Campaign>,
     val update: UpdatePrompt? = null,
     val fetched: Long = 0,
-    val released: Set<String> = emptySet()
+    val released: Set<String> = emptySet(),
+    val notice: HomeNotice? = null
 ) {
     fun allowsOwned(id: String, developer: Boolean): Boolean =
         developer || id == "mascot_frost_queen" || id in released || mode(id) == "live"
@@ -53,7 +62,19 @@ internal data class CompanionFeed(
                 if (ids != null) for (i in 0 until ids.length()) add(ids.getString(i))
                 rows.filterValues { it.mode == "live" }.keys.forEach { add(it) }
             }
-            return CompanionFeed(rows, update, now, released)
+            val notice = raw.optJSONObject("notice")?.let { n ->
+                val id = n.optString("id")
+                val title = n.optString("title").trim()
+                val message = n.optString("message").trim()
+                val start = n.optLong("start")
+                val end = n.optLong("end")
+                val min = n.optInt("minBuild")
+                val max = n.optInt("maxBuild")
+                if (id.length == 36 && title.length in 1..60 && message.length in 1..280 &&
+                    start > 0 && now in start until end && min in 1..max
+                ) HomeNotice(id, title, message, end, min, max) else null
+            }
+            return CompanionFeed(rows, update, now, released, notice)
         }
 
         fun restore(cache: android.content.SharedPreferences) {
@@ -79,7 +100,7 @@ internal data class CompanionFeed(
                 if (known != current.value.released) cache.edit().putStringSet("released", known).apply()
                 current.value = feed.copy(released = known)
             }
-            else current.value = current.value.copy(rows = current.value.rows.filterValues { it.mode != "live" }, update = null)
+            else current.value = current.value.copy(rows = current.value.rows.filterValues { it.mode != "live" }, update = null, notice = null)
         }
     }
 }

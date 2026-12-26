@@ -11,7 +11,7 @@ const source = buildSync({stdin:{contents:`
   export {accessAllowed,ownerQuota,default as owner} from './src/owner';
   export {changeSupport,supportView,reports} from './src/adminSupport';
   export {featureFor,guardFeature,emergencyState,setEmergency} from './src/emergency';
-  export {offer} from './src/mascotManager';
+  export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
 `,resolveDir:process.cwd()},bundle:true,write:false,platform:'node',format:'esm',target:'node22'}).outputFiles[0].text;
@@ -160,4 +160,22 @@ test('incident changes require fresh enforcement, guard transactions and reject 
   await assert.rejects(api.setEmergency(tx,body),/Conflict/);
   await api.setEmergency(tx,{...body,operation:crypto.randomUUID(),pause:false,revision:1,reason:'Review complete'});
   await api.guardFeature(tx,'gifts');
+});
+test('announcements expire, preserve launch settings and cannot be resurrected by stale writes',async()=>{
+  const docs=new Map();
+  const tx={get:async p=>({data:()=>docs.get(p)}),set:(p,v)=>docs.set(p,v),create:(p,v)=>{assert(!docs.has(p));docs.set(p,v)}};
+  const start=Date.now()+3000;
+  const b={title:'Ready',message:'Welcome',version:0,start,end:start+60000,minBuild:1,maxBuild:200};
+  await assert.rejects(api.publishNotice(tx,{...b,maxBuild:0}));
+  await api.publishNotice(tx,b);
+  const read=()=>api.plan(docs.get('live_config/companions'));
+  const saved=read();
+  assert.equal(api.activeNotice(saved,start-1),undefined);
+  assert.equal(api.activeNotice(saved,start).message,b.message);
+  assert.equal(api.activeNotice(saved,b.end),undefined);
+  await assert.rejects(api.publishNotice(tx,b),/Conflict/);
+  await api.publishNotice(tx,{stop:true,version:1});
+  await api.save({}, {...saved,version:2},tx);
+  assert.equal(read().notice,undefined);
+  assert.deepEqual(read().rows,saved.rows);
 });

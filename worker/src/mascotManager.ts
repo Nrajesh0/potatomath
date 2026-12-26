@@ -15,7 +15,8 @@ export const path = "live_config/companions";
 export const ids = Object.keys(LIMITED_COMPANIONS);
 type Row = {id:string; price:number; mode:string; start:number; end:number};
 type Prompt={targetCode:number;title:string;message:string;reminderHours:number};
-type Plan = {released?:string[];update?:Prompt;version:number; rows:Row[]; at:number};
+export type Notice={id:string;title:string;message:string;start:number;end:number;minBuild:number;maxBuild:number};
+type Plan = {notice?:Notice;released?:string[];update?:Prompt;version:number; rows:Row[]; at:number};
 export const initial:Plan = {version:0, at:0, rows:ids.map((id,i)=>({id,price:MASCOT_COSTS[id],mode:i===0?"legacy":i===1?"soon":"hidden",start:0,end:0}))};
 export function validate(rows:Row[]):Row[] {
   if (!Array.isArray(rows)||rows.length!==ids.length) throw Error("Invalid roster");
@@ -41,7 +42,7 @@ export function plan(data:any):Plan {
   // Extend previously saved plans without accepting a partial write from an editor.
   if(!Array.isArray(data.rows)||data.rows.length<8||data.rows.length>ids.length)throw Error("Roster");
   const rows=data.rows.concat(initial.rows.slice(data.rows.length));
-  return {...(data.update?{update:data.update}:{}),released:ids.filter(id=>Array.isArray(data.released)&&data.released.includes(id)),version:data.version,at:data.at,rows:validate(rows)};
+  return {...(data.notice?{notice:data.notice}:{}),...(data.update?{update:data.update}:{}),released:ids.filter(id=>Array.isArray(data.released)&&data.released.includes(id)),version:data.version,at:data.at,rows:validate(rows)};
 }
 
 function adminHost(req:Request,env:Partial<Env>) {
@@ -73,14 +74,40 @@ export async function save(db:FirestoreRestClient,body:any,existing?:FirestoreTx
     const current=plan((await tx.get(path)).data());
     if(current.version!==body.version)return false;
     const at=Date.now();
-    const next={at,released:released(current,at),...(update?{update:{title:update.title,message:update.message,targetCode:update.targetCode,reminderHours:update.reminderHours}}:{}),version:current.version+1,rows};
+    // Ordinary restores must never re-publish an old announcement.
+    const next={at,...(current.notice?{notice:current.notice}:{}),released:released(current,at),...(update?{update:{title:update.title,message:update.message,targetCode:update.targetCode,reminderHours:update.reminderHours}}:{}),version:current.version+1,rows};
     tx.create(path+"/history/"+current.version,{...current});
     tx.set(path,next);
     return true;
   };
   return existing?apply(existing):db.runTransaction(apply);
 }
-export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false,emergency=false){
+export async function publishNotice(tx:FirestoreTx,b:any){
+  const current=plan((await tx.get(path)).data());
+  if(current.version!==b?.version)throw Error("Conflict");
+  const at=Date.now();
+  const next={...current,version:current.version+1,at};
+  if(b.stop===true){
+    if(!current.notice)throw Error("Conflict");
+    delete next.notice;
+  }else{
+    const {title,message,start,end,minBuild,maxBuild}=b;
+    if(!validText(title,60)||!validText(message,280)||/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(title+message)||
+       ![start,end,minBuild,maxBuild].every(Number.isSafeInteger)||start<=0||end<=Math.max(start,at)||
+       end-start>30*86400000||end>at+365*86400000||minBuild<1||maxBuild<minBuild||maxBuild>2100000000)throw Error("Invalid notice");
+    next.notice={id:crypto.randomUUID(),title:title.trim(),message:message.trim(),start,end,minBuild,maxBuild};
+  }
+  tx.create(path+"/history/"+current.version,{...current});
+  tx.set(path,next);
+  return {ok:true};
+}
+
+export function activeNotice(current:Plan,now:number){
+  const n=current.notice;
+  return n&&n.start<=now&&now<n.end?n:undefined;
+}
+
+export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false,emergency=false,announcements=false){
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
   let stage="request";
@@ -110,7 +137,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       if(hit)return hit;
       const current=plan((await client().getDoc(path)).data());
       const now=Date.now();
-      const res=Response.json({now,released:released(current,now),update:current.update,version:current.version,rows:current.rows.slice(0,expanded?64:8).map(r=>({...r,mode:status(r,now)})).filter(r=>r.mode!=="hidden")},
+      const res=Response.json({now,...(expanded?{notice:activeNotice(current,now)}:{}),released:released(current,now),update:current.update,version:current.version,rows:current.rows.slice(0,expanded?64:8).map(r=>({...r,mode:status(r,now)})).filter(r=>r.mode!=="hidden")},
         {headers:{"Cache-Control":"public, max-age=30"}});
       await caches.default.put(cacheKey,res.clone());
       return res;
@@ -163,7 +190,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
       const incident=emergency?await db.runTransaction(emergencyState):undefined;
-      return reply({current,history,offers,incident,...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
+      return reply({current,history,offers,incident,announcements,...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -196,6 +223,9 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         if(!query.includes("@")&&ids[0]!==query)return reply({},404);
         const care=support?await db.runTransaction(tx=>supportView(tx,ids[0],env.TESTER_COIN_UIDS??"")):undefined;
         return reply({...await playerSummary(db,ids[0],env),email,proof,care});
+      }
+      if(announcements&&route==="admin/notice"&&b.op==="finish"&&b.action===route){
+        return reply(await security(db,env,req,b,tx=>publishNotice(tx,b.body)));
       }
       if(emergency&&route==="admin/emergency"&&b.op==="finish"&&b.action===route){
         return reply(await security(db,env,req,b,tx=>setEmergency(tx,b.body)));
