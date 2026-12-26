@@ -546,6 +546,9 @@ class NumSparkRepositoryTest {
 
         // Unlock Mochi, then buy Mochi's bow
         dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
+        assertFalse(repo.purchaseOrEquipReward(mochiBow, alreadyUnlocked = false))
+        assertEquals(1_000, dao.currentProfile().sparkCoins)
+        dao.upsertProfile(dao.currentProfile().copy(equippedMascotId = "mascot_mochi"))
         val bought = repo.purchaseOrEquipReward(mochiBow, alreadyUnlocked = false)
         assertTrue(bought)
         assertEquals(1_000 - mochiBow.costCoins, dao.currentProfile().sparkCoins)
@@ -1460,7 +1463,10 @@ class NumSparkRepositoryTest {
         assertFalse(repo.purchaseOrEquipReward(gemTheme, alreadyUnlocked = false))
         assertEquals(100, dao.currentProfile().sparkGems)
 
-        // 100 Gems buys 80-Gem coat -> 20 Gems left, auto-equipped
+        // Incompatible gear must never spend gems.
+        assertFalse(repo.purchaseOrEquipReward(gemCoat, alreadyUnlocked = false))
+        assertEquals(100, dao.currentProfile().sparkGems)
+        dao.upsertProfile(dao.currentProfile().copy(equippedMascotId = GameCatalog.FROST_QUEEN_MASCOT_ID))
         assertTrue(repo.purchaseOrEquipReward(gemCoat, alreadyUnlocked = false))
         assertEquals(20, dao.currentProfile().sparkGems)
         assertEquals("color_midnight_glacier", dao.currentProfile().equippedColorId)
@@ -1814,8 +1820,8 @@ class NumSparkRepositoryTest {
 
         // 4. Spend 50 gems, then refund purchase -> remaining gems go to 0 and 50 deficit becomes heldGems
         dao.insertUnlockedReward(UnlockedRewardEntity(GameCatalog.FROST_QUEEN_MASCOT_ID))
-        dao.upsertProfile(dao.currentProfile().copy(sparkGems = 80, earnedGems = 0, spentGems = 0))
-        val gemReward = GameCatalog.rewards.first { it.costGems > 0 && it.costGems <= 80 }
+        dao.upsertProfile(dao.currentProfile().copy(equippedMascotId = GameCatalog.FROST_QUEEN_MASCOT_ID, sparkGems = 80, earnedGems = 0, spentGems = 0))
+        val gemReward = GameCatalog.rewards.first { it.costGems in 1..80 && it.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID }
         assertTrue(repo.purchaseOrEquipReward(gemReward, alreadyUnlocked = false))
 
         assertTrue(repo.applyRefundedPlayPurchase(tokenHash = "tok_pending_1", productId = "pack_gems_starter"))
@@ -1894,7 +1900,7 @@ class NumSparkRepositoryTest {
     fun rollbackConflictingSpends_revokesUnlockAndRebalancesWallet() = runBlocking {
         repo.ensureInitialized()
         dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
-        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 1000, earnedCoins = 900))
+        dao.upsertProfile(dao.currentProfile().copy(equippedMascotId = "mascot_mochi", sparkCoins = 1000, earnedCoins = 900))
         val mochiBow = GameCatalog.rewards.first { it.id == "hat_mochi_bow" }
         assertTrue(repo.purchaseOrEquipReward(mochiBow, alreadyUnlocked = false))
         val spendEvent = repo.pendingCurrencyEvents().last { it.direction == "SPEND" && it.sourceId == mochiBow.id }

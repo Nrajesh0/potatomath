@@ -381,7 +381,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         mascotId = mascot.id,
                         hatId = "hat_none",
                         colorId = "color_default",
-                        fxId = profile.equippedFxId,
+                        fxId = if (mascot.isLimitedTime) "fx_none" else profile.equippedFxId,
                         accentHex = mascot.accentHex,
                         isMascot = true,
                         customNote = if (hasFreeGiftThemes) {
@@ -446,7 +446,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         subtitle = item.description,
                         rarityLabel = rarity,
                         perkLabel = perkText,
-                        mascotId = item.exclusiveMascotId ?: p.equippedMascotId,
+                        mascotId = p.equippedMascotId,
                         hatId = if (item.category == RewardCategory.HAT) item.id else p.equippedHatId,
                         colorId = if (item.category == RewardCategory.COLOR) item.id else p.equippedColorId,
                         fxId = if (item.category == RewardCategory.FX || item.category == RewardCategory.THEME) item.id else p.equippedFxId,
@@ -724,7 +724,6 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                         val isFreya = result.mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
                         openThemeTourAfterUnlock = isFreya
                         SoundEffectEngine.playMascotUnlockFanfare(result.mascot.id)
-                        val p = profile
                         val note = when (result.mascot.id) {
                             GameCatalog.AURELIA_MASCOT_ID -> "Unlocked via GETLIMITED2 · All Aurelia Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
                             GameCatalog.CINDERELLA_MASCOT_ID -> "Unlocked via GETLIMITED3 · All Ella Hats, Effects, Coats, Titles & UI Themes Unhidden in Studio!"
@@ -740,9 +739,9 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                             rarityLabel = "LIMITED EDITION UNLOCKED",
                             perkLabel = result.mascot.perkLabel,
                             mascotId = result.mascot.id,
-                            hatId = p.equippedHatId,
+                            hatId = "hat_none",
                             colorId = "color_default",
-                            fxId = p.equippedFxId,
+                            fxId = "fx_none",
                             accentHex = result.mascot.accentHex,
                             isMascot = true,
                             customNote = note

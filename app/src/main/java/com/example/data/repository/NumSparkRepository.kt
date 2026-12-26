@@ -328,7 +328,7 @@ class NumSparkRepository(
             it.id == coatId && it.category == RewardCategory.COLOR
         } ?: return false
         if (reward.exclusiveMascotId != null && !GameCatalog.isMascotEnabled(reward.exclusiveMascotId)) return false
-        return reward.exclusiveMascotId == null || reward.exclusiveMascotId == mascotId
+        return GameCatalog.fitsMascot(reward, mascotId)
     }
 
     private suspend fun UserProfileEntity.withAvailableEquipment(): UserProfileEntity =
@@ -337,16 +337,16 @@ class NumSparkRepository(
     private fun UserProfileEntity.withAvailableEquipment(owned: Set<String>): UserProfileEntity {
         fun available(id: String) = GameCatalog.isMascotEnabled(id) &&
             (id == GameCatalog.FROST_QUEEN_MASCOT_ID || id in owned)
-        fun rewardId(id: String, category: RewardCategory, fallback: String): String =
-            id.takeIf { it == fallback || it in owned && GameCatalog.rewards.any { reward ->
-                reward.id == id && reward.category == category &&
-                    reward.exclusiveMascotId?.let(::available) != false
-            } } ?: fallback
-
         val safeMascotId = equippedMascotId.takeIf { id ->
             id in owned && available(id) &&
                 GameCatalog.mascots.any { it.id == id }
         } ?: "mascot_pip"
+        fun rewardId(id: String, category: RewardCategory, fallback: String): String =
+            id.takeIf { it == fallback || it in owned && GameCatalog.rewards.any { reward ->
+                reward.id == id && reward.category == category && GameCatalog.fitsMascot(reward, safeMascotId) &&
+                    reward.exclusiveMascotId?.let(::available) != false
+            } } ?: fallback
+
         val savedCoats = parseSavedCoats(mascotSavedCoats)
         val safeColorId = when {
             equippedColorId in owned && isCoatValidForMascot(equippedColorId, safeMascotId) -> equippedColorId
@@ -1544,6 +1544,7 @@ class NumSparkRepository(
         if (item !in GameCatalog.rewards) return@walletMutation false
         if (item.exclusiveMascotId?.let(GameCatalog::isMascotEnabled) == false) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
+        if (!GameCatalog.fitsMascot(item, profile.equippedMascotId)) return@walletMutation false
         val isOwnedInDb = dao.isRewardUnlocked(item.id) || item.id in starterRewards
         if ((alreadyUnlocked || GameCatalog.isDeveloperGear(item.id) ||
                 item.exclusiveMascotId?.let(GameCatalog::requiresKit) == true) && !isOwnedInDb) return@walletMutation false
