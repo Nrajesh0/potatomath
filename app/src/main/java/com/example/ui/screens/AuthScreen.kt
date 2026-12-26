@@ -312,8 +312,7 @@ fun AuthScreen(
                                         color = palette.heroAccent
                                     )
                                     Text(
-                                        text = currentUser.displayName?.takeIf { it.isNotBlank() }
-                                            ?: profile.displayName,
+                                        text = profile.displayName,
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontFamily = BricolageFontFamily,
                                             fontWeight = FontWeight.ExtraBold
@@ -996,7 +995,7 @@ fun AuthScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "By signing in or creating an account, you agree to our",
+                                        text = "Guest practice needs no account. If you need a parent’s permission, ask first. By signing in or creating an account, you agree to our",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center

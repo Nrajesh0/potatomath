@@ -86,7 +86,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
         }
     }
     FriendCode(s.text("code"),add)
-    Text("Only add people you know. Friends see your profile first name and online status. Keep contact details private. Use the friend menu to report abuse.",color = Mist,fontSize = 13.sp)
+    Text("Only add people you know. Friends see the first word of your nickname and online status. Keep contact details private. Use the friend menu to report abuse.",color = Mist,fontSize = 13.sp)
     if (s["rewards"]==true) {
         val count=s.number("rewardCount").coerceIn(0,3)
         val days=s.number("rewardDays").coerceIn(0,3)
@@ -212,7 +212,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
         if (editing) AlertDialog(onDismissRequest = { editing = false },
             title = { Text("Private nickname") },
             text = { OutlinedTextField(alias,{ alias = it.take(24) },singleLine = true,
-                supportingText = { Text("Leave blank to use your friend’s profile name.") }) },
+                supportingText = { Text("Leave blank to use your friend’s nickname.") }) },
             dismissButton = { TextButton(onClick = { editing = false }) { Text("Cancel") } },
             confirmButton = { TextButton(enabled = !busy,onClick = {
                 editing = false
@@ -222,7 +222,7 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             val report = confirmation == "report"
             val block = confirmation == "block" || report
             ConfirmRival(if (report) "Report and block $name?" else if (block) "Block $name?" else "Remove $name?",
-                (if (report) "Send this player’s profile name or request for review. " else "") +
+                (if (report) "Send this player’s nickname or request for review. " else "") +
                 "This clears your shared duel history and friendship." + if (block) " They can’t send requests until you unblock them." else " You’ll need to add each other again.",
                 if (report) "Report and block" else if (block) "Block" else "Remove friend", { confirmation = "" }) {
                 send(confirmation,data)
@@ -246,7 +246,7 @@ internal fun AddFriend(s: StateMap, busy: Boolean, send: Send) {
     Tile {
         Caption("PRIVATE INVITE",Mint)
         Headline("Enter a friend code")
-        Text("Enter the six digits from their Rivals lobby. Once you’re friends, you’ll see each other’s profile first name and equipped mascot.", color = Mist)
+        Text("Enter the six digits from their Rivals lobby. Once you’re friends, you’ll see the first word of each other’s nickname and the equipped mascot.", color = Mist)
         OutlinedTextField(value = code, onValueChange = { code = it.filter { c -> c in '0'..'9' }.takeIf { digits -> digits.length <= 6 } ?: code },
             modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Friend code") },
             textStyle = androidx.compose.ui.text.TextStyle(fontFamily = JetBrainsMonoFontFamily,fontSize = 24.sp,letterSpacing = 4.sp),

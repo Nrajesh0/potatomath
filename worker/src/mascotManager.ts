@@ -183,6 +183,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
 const validText=(s:unknown,n:number)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;
 export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx){
   const {kind,id,coins,gems,startsAt,expiresAt,title,message,maxClaims}=b;
+  const audience=b.audience===undefined?"all":b.audience;
+  if(kind==="gift" && !["all","testers","existing","new"].includes(audience))throw Error("Gift");
   if(!["gift","code"].includes(kind)||typeof id!=="string"||!/^[A-Z0-9-]{4,24}$/.test(id)||
     /^(DEV-|GETLIMITED|TESTGEMS|FRENCHFRIES|GETALLMASCOTS|GETFREYA)/.test(id))throw Error("ID");
   const target=(kind==="gift"?"global_gifts/":"redeem_codes/")+id;
@@ -218,12 +220,12 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx){
         tx.update(g.path,{enabled:false});
         if(records[i].exists)tx.update("admin_offers/gift_"+g.id,{enabled:false,archivedAt:Date.now()});
       });
-      tx.create(target,{...common,...(maxClaims===undefined?{}:{claimedCount:0}),title,message,audience:"all",delivery:"claim"});
+      tx.create(target,{...common,...(maxClaims===undefined?{}:{claimedCount:0}),title,message,audience,delivery:"claim"});
     }else{
       tx.create(target,{...common,maxClaims,claimedCount:0});
     }
     tx.set(day,{grants,coins:coinBudget,gems:gemBudget});
-    tx.create(log,{...common,kind,id,created:Date.now(),...(kind==="gift"?{title,message}:{maxClaims})});
+    tx.create(log,{...common,kind,id,created:Date.now(),...(kind==="gift"?{title,message,audience}:{maxClaims})});
     return {ok:true};
   };
   return existing?apply(existing):db.runTransaction(apply);

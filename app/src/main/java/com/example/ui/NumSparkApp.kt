@@ -1644,7 +1644,6 @@ internal fun NumSparkApp(
                                     createAccountWithEmail(
                                         email = emailInput,
                                         password = passwordInput,
-                                        displayName = profile.displayName,
                                         scope = appScope,
                                         onAuthSuccess = {
                                             isSigningIn = false

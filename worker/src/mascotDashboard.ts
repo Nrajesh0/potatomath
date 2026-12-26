@@ -149,15 +149,18 @@ function edit(i,r){
  mode.onchange=()=>{for(const f of [start,end])f.parentNode.hidden=f.disabled=mode.value!=='scheduled'};mode.onchange();
  add(fields,'p','Scheduled launches show a teaser before the start, then open Studio, gear and Store themes. Hidden stops new unlocks. Legacy keeps Freya’s original window.')
 }
+const audiences={all:'All eligible accounts',testers:'Approved testers',existing:'Cloud profiles created before launch',new:'Cloud profiles created from launch onward'};
 function promotion(gift,draft={}){
- openForm(gift?'Gift for all synced accounts':'New redeem code',()=>{
- const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{title:title.value,message:message.value,...(+limit.value?{maxClaims:+limit.value}:{})}:{maxClaims:+limit.value})};
+ openForm(gift?'Create gift':'New redeem code',()=>{
+ const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{audience:audience.value,title:title.value,message:message.value,...(+limit.value?{maxClaims:+limit.value}:{})}:{maxClaims:+limit.value})};
  if(!/^[A-Z0-9-]{4,24}$/.test(body.id)||/^(DEV-|GETLIMITED|TESTGEMS|FRENCHFRIES|GETALLMASCOTS|GETFREYA)/.test(body.id))throw Error('Use a non-reserved ID with 4–24 letters, numbers or hyphens.');
  if(data.offers.some(o=>o.id===body.id&&o.kind===body.kind))throw Error('That ID has already been used.');
  if(!body.coins&&!body.gems||body.expiresAt<=body.startsAt||body.expiresAt<=Date.now()||body.expiresAt-body.startsAt>90*86400000)throw Error('Set a reward and valid dates up to 90 days.');
- review(body.id+' · '+(gift?(body.maxClaims?'First '+body.maxClaims+' eligible accounts':'Uncapped · all eligible accounts')+' · once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+total.textContent+'\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
+ review(body.id+' · '+(gift?audiences[body.audience]+' · '+(body.maxClaims?'First '+body.maxClaims+' claims':'Uncapped')+' · once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+total.textContent+'\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
  });
  const id=input(gift?'Gift ID · 4–24 letters, digits or hyphens':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9\\\\-]{4,24}';id.title='4–24 letters, numbers or hyphens. No spaces.';
+ const audience=gift&&input('Audience',[],'select');
+ if(gift){for(const [key,label] of Object.entries(audiences))audience.add(new Option(label,key));audience.value=draft.audience||'all'}
  const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=input(gift?'Claim limit · 0 for uncapped':'Total claim limit',draft.maxClaims??(gift?0:100),'number',gift?0:1,1000000);
  const coins=input('Coins · up to 5,000',draft.coins||0,'number',0,5000),gems=input('Gems · up to 250',draft.gems||0,'number',0,250),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
  const total=add(fields,'p','','preview');total.setAttribute('role','status');
@@ -168,6 +171,7 @@ function promotion(gift,draft={}){
  for(const field of [coins,gems,limit])field.oninput=project;project()
 }
 
+let agendaDays=1;
 function calendar(){
  const pane=add(grid,'article','','wide');
  const top=add(pane,'div','','row');
@@ -197,7 +201,7 @@ function calendar(){
  const start=Math.max(day.getTime(),Date.now());
  add(pane,'h3',day.toLocaleDateString(undefined,{dateStyle:'full'}));
  const actions=add(pane,'div','','row');
- if(start<day.getTime()+86400000){
+ if(start<new Date(day.getFullYear(),day.getMonth(),day.getDate()+1).getTime()){
   button(actions,'Schedule launch',()=>{
     openForm('Choose companion',()=>{
       const i=names.indexOf(which.value);
@@ -207,10 +211,15 @@ function calendar(){
   },'primary');
   for(const gift of [true,false])button(actions,gift?'Schedule gift':'Schedule code',()=>promotion(gift,{startsAt:start,expiresAt:start+7*86400000}))
  }
- const agenda=onDay(day).sort((a,b)=>a.start-b.start);
- if(!agenda.length)add(pane,'p','No campaigns on this day.');
+ const range=add(actions,'select','');range.setAttribute('aria-label','Agenda range');
+ for(const [label,n] of [['Day',1],['Next 7 days',7],['Next 30 days',30]])range.add(new Option(label,n));
+ range.value=String(agendaDays);range.onchange=()=>{agendaDays=+range.value;render();$('#range').focus()};range.id='range';
+ const until=new Date(day.getFullYear(),day.getMonth(),day.getDate()+agendaDays).getTime();
+ const agenda=events.filter(e=>e.start<until&&e.end>day.getTime()).sort((a,b)=>a.start-b.start);
+ if(!agenda.length)add(pane,'p','No campaigns in this period.');
  for(const e of agenda){
   const row=add(pane,'div','','agenda');add(row,'strong',e.name);add(row,'p',date(e.start)+' → '+date(e.end));
+  add(row,'small',new Date(e.start).toISOString().slice(0,16).replace('T',' ')+' → '+new Date(e.end).toISOString().slice(0,16).replace('T',' ')+' UTC · end excluded');
   button(row,e.offer?'Stop campaign':'Edit schedule',e.edit,e.offer?'danger':'primary')
  }
 }
@@ -238,7 +247,8 @@ function editor(kind,title,doc,source){
   const body={kind,base,version,operation};
   if(operation==='discard')return review('Discard the saved draft? The public copy stays unchanged.',body,'legal',back);
   body.sections=rows;
-  if(rows.length<(kind==='privacy'?11:1)||rows.length>40||rows.some(r=>!r.title.trim()||!r.body.trim()||/[<>]/.test(r.title+r.body)))throw Error('Use plain text, complete every section and keep the required section count.');
+  if(kind==='terms'&&rows.some(r=>r.body.trimEnd().endsWith(':')))throw Error('A section ends in a colon. Include the missing list before continuing.');
+  if(rows.length<(kind==='privacy'?11:9)||rows.length>40||rows.some(r=>!r.title.trim()||!r.body.trim()||/[<>]/.test(r.title+r.body)))throw Error('Use plain text, complete every section and keep the required section count.');
   if(new TextEncoder().encode(JSON.stringify(rows)).length>64000)throw Error('Document exceeds the 64 KB limit.');
   const text=rows.map(r=>r.body).join('\\n');
   const required=['support@potatomath.net'];
@@ -253,7 +263,7 @@ function editor(kind,title,doc,source){
  }
  openForm(title,()=>prepare('publish'),'Preview publication');
  add(fields,'p','Current revision '+base+' · '+doc.live.date+(doc.draft?.sections?' · Draft saved '+date(doc.draft.at):''));
- add(fields,'p','Plain text only. '+(kind==='privacy'?'11':'1')+'–40 sections. Up to 140 characters per heading and 8,000 per body.');
+ add(fields,'p','Plain text only. '+(kind==='privacy'?'11':'9')+'–40 sections. Up to 140 characters per heading and 8,000 per body.');
  const tools=add(fields,'div','','row');
  button(tools,'Save draft',()=>{try{prepare('draft')}catch(e){$('#error').textContent=e.message}});
  if(doc.draft?.sections)button(tools,'Discard saved draft',()=>prepare('discard'),'danger');
@@ -276,7 +286,7 @@ function editor(kind,title,doc,source){
    for(const n of [-1,1])button(controls,n<0?'Move up':'Move down',()=>{
     rows.splice(i,1);rows.splice(i+n,0,r);draw(i+n)
    }).disabled=!rows[i+n];
-   button(controls,'Remove',()=>{if(confirm('Remove this section from the draft?')){rows.splice(i,1);draw(Math.max(0,i-1))}},'danger').disabled=rows.length<=(kind==='privacy'?11:1);
+   button(controls,'Remove',()=>{if(confirm('Remove this section from the draft?')){rows.splice(i,1);draw(Math.max(0,i-1))}},'danger').disabled=rows.length<=(kind==='privacy'?11:9);
   });
   if(focus!==undefined)list.children[focus]?.querySelector('input').focus()
  }
@@ -307,6 +317,23 @@ function filterCards(label,options){
  }
  search.oninput=state.onchange=apply;apply()
 }
+function simulate(c){
+ openForm('Player preview',()=>modal.close(),'Close preview');
+ const when=input('Preview time · local',iso(Date.now()),'datetime-local');
+ const who=input('Player state',['New player','Existing owner'],'select');
+ const out=add(fields,'div','','preview');out.setAttribute('role','status');
+ function draw(){
+  out.replaceChildren();const at=new Date(when.value).getTime();if(!Number.isFinite(at))return;
+  for(const [i,r] of c.rows.entries()){
+   const state=launchState(r,at);
+   const released=r.mode==='legacy'||c.released?.includes(r.id)||(r.mode==='scheduled'&&r.start<=at&&c.at<r.end);
+   const label=who.selectedIndex&&released?'Owned · gear retained':state==='live'?(r.mode==='legacy'?'Personal window · ':'Available · ')+r.price+' coins':state==='soon'?'Coming soon':'Hidden';
+   add(out,'p',names[i]+' · '+label)
+  }
+  add(out,'small','Schedule preview only. Installed assets, actual ownership and device refresh may differ.')
+ }
+ when.oninput=who.onchange=draw;draw()
+}
 function today(c){
  const now=Date.now(),live=c.rows.filter(r=>launchState(r,now)==='live'),active=data.offers.filter(o=>stateOf(o,now)==='live');
  const hero=add(grid,'article','','wide hero');
@@ -314,7 +341,7 @@ function today(c){
  add(hero,'h2',live.length?live.map(r=>names[c.rows.indexOf(r)]).join(', ')+' · available':'No open companion launches');
  add(hero,'p',live.some(r=>r.mode==='legacy')?'Freya uses a 30-day window for each player. Existing owners keep their gear.':'Check start and end times before announcing a launch.');
  const shortcuts=add(hero,'div','','row');
- button(shortcuts,'View calendar',()=>go(1));button(shortcuts,'Create gift',()=>promotion(true));button(shortcuts,'Refresh',()=>load());
+ button(shortcuts,'View calendar',()=>go(1));button(shortcuts,'Create gift',()=>promotion(true));button(shortcuts,'Preview as player',()=>simulate(c));button(shortcuts,'Refresh',()=>load());
  const metrics=add(grid,'div','','wide metrics');
  for(const [n,t,i] of [[live.length,'Available',0],[c.rows.filter(r=>launchState(r,now)==='soon').length,'Coming soon',0],[active.filter(o=>o.kind==='gift').length,'Active gifts',4],[active.filter(o=>o.kind==='code').length,'Active codes',3]]){
    const b=button(metrics,'',()=>go(i));add(b,'strong',String(n));add(b,'span',t)
@@ -354,6 +381,7 @@ function render(){
 
  const a=add(grid,'article',''),state=launchState(r);a.dataset.state=state;
  add(a,'b',state.toUpperCase(),state);add(a,'h3',names[i]);add(a,'p',summary(r,i).split(' · ').slice(1).join(' · '));
+ if(r.mode==='legacy')add(a,'p','30 days per player · owners keep gear','compact');
  const row=add(a,'div','','row');button(row,'Manage',()=>edit(i,r),'primary');
  if(state==='live'||state==='soon')button(row,'Hide now',()=>review('Stop new unlocks for '+names[i]+'? Existing owners keep access.',{...c,rows:c.rows.map(x=>x===r?{...r,mode:'hidden'}:x)}),'danger')
  }
@@ -369,9 +397,10 @@ function render(){
  const n=input('Published Play version code',u.targetCode>1?u.targetCode:'','number',57,2100000000),t=input('Title',u.title||'Update available','text',0,60),m=input('Message',u.message||'','text',0,240),h=input('Remind after hours',u.reminderHours||24,'number',24,720)},'primary');
  button(a,'Turn off',()=>review('Suppress the Play update reminder.',{...c,update:{targetCode:1,title:'Off',message:'Off',reminderHours:24}}))
  }else if(tab<=4){
- const gift=tab===4;button(tools,gift?'Create gift for everyone':'Create code',()=>promotion(gift),'primary');
+ const gift=tab===4;button(tools,gift?'Create gift':'Create code',()=>promotion(gift),'primary');
  for(const o of data.offers.filter(o=>o.kind===(gift?'gift':'code'))){
  const a=add(grid,'article','');const status=stateOf(o);a.dataset.state=status;add(a,'b',status.toUpperCase(),status);add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems · '+(o.title||o.maxClaims+' claims'));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
+ if(gift)add(a,'p',audiences[o.audience||'all'],'compact');
  const info=add(a,'p',o.maxClaims?'Up to '+o.maxClaims+' claims':'Uncapped · once per eligible account','compact');info.setAttribute('role','status');
  button(a,'Check status',()=>verifyCampaign(o.kind,o.id,info));
  button(a,"Duplicate",()=>promotion(gift,{...o,id:"",startsAt:Date.now(),expiresAt:Date.now()+7*86400000}));if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
@@ -392,7 +421,14 @@ function render(){
  for(const entry of data.activity)add(log,'p',date(entry.at)+' · '+entry.action+(entry.key?' · …'+entry.key:''));
  }else{
  add(grid,'article','Last ten configurations. Restoring changes schedules, prices and update prompts only. Gifts and codes are separate.');
- for(const v of data.history){const a=add(grid,'article','');add(a,'h3','Revision '+v.version);add(a,'p',v.at?date(v.at):'Original defaults');button(a,'Review restore',()=>review(v.rows.map(summary).join('\\n')+'\\nReminder: '+(v.update?.title||'Firebase defaults'),{...v}))}
+ for(const v of data.history){const a=add(grid,'article','');add(a,'h3','Revision '+v.version);add(a,'p',v.at?date(v.at):'Original defaults');const changes=v.rows.map((r,i)=>({r,i})).filter(({r,i})=>summary(r,i)!==summary(c.rows[i],i));
+  for(const {r,i} of changes){
+    const change=summary(c.rows[i],i)+' → '+summary(r,i);
+    add(a,'p',change,'compact');
+    button(a,'Restore only '+names[i],()=>review(change+'\\nOther launches and update prompts stay unchanged.',{...c,rows:c.rows.map((x,j)=>i===j?r:x)}))
+  }
+  if(JSON.stringify(c.update)!==JSON.stringify(v.update))add(a,'p','Update reminder will change to '+(v.update?.title||'Firebase defaults'));
+  button(a,'Review full restore',()=>review(v.rows.map(summary).join('\\n')+'\\nReminder: '+(v.update?.title||'Firebase defaults'),{...v}))}
  }
 }
 let auth,timer,idleTimer,session='',first=false,lastTouch=0;

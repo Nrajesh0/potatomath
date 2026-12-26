@@ -349,7 +349,7 @@ fun SettingsScreen(
                                         color = palette.heroAccent
                                     )
                                     Text(
-                                        text = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: profile.displayName,
+                                        text = profile.displayName,
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontFamily = BricolageFontFamily,
                                             fontWeight = FontWeight.ExtraBold,

@@ -1972,7 +1972,7 @@ test("A fifth private player can duel the fourth without blocking a separate pai
   assert.equal((await call(c)).friends.length,0);
 });
 
-test("Rivals shows profile first names and equipped companions only after acceptance", async()=>{
+test("Rivals shows nickname prefixes and equipped companions only after acceptance", async()=>{
   const {db,call}=privateRoom();
   db.docs.set("users/"+bob,{displayName:"Neha Rao",equippedMascotId:"mascot_frost_queen"});
   db.docs.set("users/"+alice,{displayName:"Mira Shah",equippedMascotId:"mascot_wukong"});
@@ -1996,6 +1996,10 @@ test("Rivals shows profile first names and equipped companions only after accept
   assert.equal(a.friends[0].mascot,"mascot_frost_queen");
   db.docs.set("users/"+bob,{displayName:"private@example.com",equippedMascotId:"invalid"});
   assert.equal((await call(alice)).friends[0].name,"");
+  for(const displayName of ["contact.example","Name1234567","Name 123 456 789"]){
+    db.docs.set("users/"+bob,{displayName,equippedMascotId:"invalid"});
+    assert.equal((await call(alice)).friends[0].name,"");
+  }
   assert.equal((await call(alice)).peerMascot,"mascot_pip");
   await call(bob,"block",{code:"123456",linkId:accepted.friends[0].linkId});
   assert.deepEqual((await call(alice)).friends,[]);
@@ -3409,6 +3413,9 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
       modal.close();
       tab=8;render();
+      simulate(data.current);
+      if(!fields.textContent.includes("Coming soon"))throw Error("preview");
+      modal.close();
       if(!grid.textContent.includes("30-day window")||!grid.querySelector(".metrics"))throw Error("overview");
       tab=0;render();
       const find=tools.querySelector("input");find.value="Rio";find.oninput();
@@ -3423,7 +3430,8 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
         if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
       }
       tab=7;render();
-      editor("terms","Terms of Service",{live:{revision:2026122501,date:"December 25, 2026",sections:[{title:"Contact",body:"support@potatomath.net"}]},history:[]},[{title:"Contact",body:"support@potatomath.net"}]);
+      const sections=Array.from({length:9},(_,i)=>({title:"Section "+i,body:"support@potatomath.net"}));
+      editor("terms","Terms of Service",{live:{revision:2026122601,date:"December 26, 2026",sections},history:[]},sections);
       fields.querySelector("textarea").value="Updated support@potatomath.net";
       fields.querySelector("textarea").oninput();
       document.querySelector("#ok").click();
@@ -3433,7 +3441,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     </script>`);
     const file=path.join(dir,"test.html");
     writeFileSync(file,mock);
-    for(const width of [390,1280]){
+    for(const width of [320,390,1280]){
       const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
         "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
       assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);
@@ -3703,7 +3711,9 @@ test("capped gifts budget the whole campaign and archive expired records without
   const item={kind:"gift",id:"HELLO",title:"Thanks",message:"Enjoy",startsAt:Date.now()-5,expiresAt:Date.now()+60000,coins:500,gems:10,maxClaims:10};
   await assert.rejects(manager.offer(db,{...item,maxClaims:5000}),/Daily limit/);
   await assert.rejects(manager.offer(db,{...item,maxClaims:0}),/Limit/);
-  await manager.offer(db,item);
+  await assert.rejects(manager.offer(db,{...item,audience:"invalid"}),/Gift/);
+  await manager.offer(db,{...item,audience:"testers"});
+  assert.equal(db.docs.get("global_gifts/HELLO").audience,"testers");
   assert.equal(db.docs.get("global_gifts/PAST").enabled,false);
   assert.equal(db.docs.get("global_gifts/PAST").claimedCount,5);
   assert.equal(db.docs.get("admin_offers/gift_PAST").enabled,false);
