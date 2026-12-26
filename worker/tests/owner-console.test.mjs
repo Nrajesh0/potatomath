@@ -9,6 +9,7 @@ import { buildSync } from 'esbuild';
 
 const source = buildSync({stdin:{contents:`
   export {accessAllowed,ownerQuota,default as owner} from './src/owner';
+  export {changeSupport,supportView,reports} from './src/adminSupport';
   export {offer} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -92,4 +93,42 @@ test('standalone owner bundle rejects an unconfigured request',async()=>{
   execFileSync(process.execPath,['node_modules/wrangler/bin/wrangler.js','deploy','--dry-run','--config','wrangler.admin.toml','--outdir',out],{env:{...process.env,WRANGLER_SEND_METRICS:'false'}});
   const {default:worker}=await import(pathToFileURL(join(out,'owner.js')).href);
   assert.equal((await worker.fetch(new Request('https://example.test/admin'),{})).status,404);
+});
+test('case decisions preserve blocks, reject stale changes and stop during deletion',async()=>{
+  const docs=new Map([['users/test',{syncVersion:1}],['users/test/player_safety/state',
+    {blocks:['private'],ref:'ref',pending:true,league:{label:'old',at:1}}]]);
+  const tx={get:async p=>({exists:docs.has(p),data:()=>structuredClone(docs.get(p))}),
+    getAll:(...paths)=>Promise.all(paths.map(p=>tx.get(p))),set:(p,v)=>docs.set(p,v),
+    create:(p,v)=>{assert(!docs.has(p));docs.set(p,v)}};
+  const snapshot=()=>api.supportView(tx,'test','test');
+  const first=await snapshot();
+  assert.equal(first.tester.enabled,true);
+  assert(!JSON.stringify(first).includes('private'));
+  const body={uid:'test',operation:crypto.randomUUID(),version:first.version,action:'hide',reason:'Abusive name'};
+  await assert.rejects(api.changeSupport(tx,{...body,reason:'free text'},'test'));
+  await api.changeSupport(tx,body,'test');
+  assert.deepEqual(docs.get('users/test/player_safety/state'),{blocks:['private'],ref:'ref',pending:false,hideNames:true});
+  await assert.rejects(api.changeSupport(tx,body,'test'),/Conflict/);
+  const apply=async (action,reason,extra={})=>api.changeSupport(tx,{...body,version:(await snapshot()).version,
+    operation:crypto.randomUUID(),action,reason,...extra},'test');
+  await apply('restore','Appeal accepted');
+  await apply('open','Reward');
+  assert.equal((await snapshot()).caseType,'Reward');
+  await apply('resolve','Resolved');
+  assert.equal((await snapshot()).caseType,null);
+  await apply('tester','Testing ended',{tester:{enabled:false,coins:false,characters:false,gems:false}});
+  assert.equal((await snapshot()).tester.enabled,false);
+  const before=await snapshot();
+  docs.get('users/test').deletingAccount=true;
+  await assert.rejects(api.changeSupport(tx,{...body,version:before.version},'test'),/Conflict/);
+});
+
+test('report queue keeps block references private and returns a continuation',async()=>{
+  const db={pendingSafety:async()=>Array.from({length:11},(_,i)=>({path:'users/u'+i+'/player_safety/state',
+    data:()=>({pending:true,blocks:['secret'],rivals:{label:'Name',at:2}})}))};
+  const page=await api.reports(db,'');
+  assert.equal(page.next,'u9');
+  assert.equal(page.rows.length,10);
+  assert(!JSON.stringify(page).includes('secret'));
+  await assert.rejects(api.reports(db,'../invalid'));
 });

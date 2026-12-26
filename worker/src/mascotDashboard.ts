@@ -74,7 +74,7 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -114,9 +114,9 @@ async function load(){
  }catch(e){if(auth.currentUser)await clearSession('Unable to load the dashboard. Try again.');}
 }
 function openForm(title,submit,ok='Review'){
- fields.replaceChildren();$('h2').textContent=title;$('#error').textContent='';$('#ok').textContent=ok;
+ fields.replaceChildren();$('#dialogTitle').textContent=title;$('#error').textContent='';$('#ok').textContent=ok;
  form.onsubmit=async e=>{e.preventDefault();if(busy)return;try{await submit()}catch(e){$('#error').textContent=e.message}};
- if(!modal.open)modal.showModal();modal.scrollTop=0;$('h2').tabIndex=-1;$('h2').focus()
+ if(!modal.open)modal.showModal();modal.scrollTop=0;$('#dialogTitle').tabIndex=-1;$('#dialogTitle').focus()
 }
 modal.addEventListener('close',()=>{if(!modal.open){fields.replaceChildren();form.onsubmit=null;$('#error').textContent=''}});
 $('#cancel').onclick=()=>modal.close();
@@ -130,7 +130,7 @@ function review(summary,body,path='config',back){
  if(path==='config')body.version=data.current.version;
  openForm('Review changes',async()=>{
  busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
- try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
+ try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='support'?'Saved. Find the player again to review the new state.':path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
  finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
  },path==='legal'&&body.operation!=='publish'?'Verify passkey and '+(body.operation==='draft'?'save draft':'discard draft'):'Verify passkey and publish');
  add(fields,'pre',summary);if(back)button(fields,'Edit draft',back);
@@ -430,6 +430,72 @@ function panel(title,description){
  const a=add(grid,'article','','wide');
  add(a,'h2',title);add(a,'p',description,'compact');return a
 }
+function moderation(){
+ const card=panel('Name reports','Review League and Rivals reports. Player block lists stay private.');
+ const note=add(card,'p','','compact');
+ const results=add(grid,'div','','wide results');
+ async function readPage(after=''){
+   if(busy)return;
+   busy=true;note.textContent='Verify your passkey to load reports…';
+   try{
+     const page=await approve('admin/player',{queue:true,after});
+     if(!card.isConnected||!session)return;
+     results.replaceChildren();
+     note.textContent=page.rows.length?'Reports on this page · '+page.rows.length:'No pending reports on this page.';
+     for(const row of page.rows){
+       const a=add(results,'article','');
+       add(a,'h3','Player …'+row.uid.slice(-6));
+       for(const report of row.evidence)add(a,'p',report.mode+' · '+report.label+' · '+date(report.at));
+       button(a,'Review player',()=>{go(9);const f=grid.querySelector('.lookup');f.querySelector('input').value=row.uid;f.requestSubmit()},'primary')
+     }
+     if(page.next)button(results,'Next reports',()=>readPage(page.next))
+   }catch{note.textContent='Reports unavailable. Check sign-in and the pending report index.'}
+   finally{busy=false}
+ }
+ button(card,'Verify and refresh',()=>readPage(),'primary')
+}
+function carePanel(results,p){
+ const s=p.care;
+ const names={open:'Open case',resolve:'Resolve case',hide:'Hide name',restore:'Restore name',dismiss:'Dismiss report',tester:'Edit tester access'};
+ function editCare(action){
+   const label=names[action],controls={};
+   openForm(label,()=>{
+     const body={uid:s.uid,version:s.version,operation:crypto.randomUUID(),action,reason:reason.value};
+     let summary=label+' · '+p.email+' · '+reason.value;
+     if(action==='tester'){
+       body.tester={};
+       for(const [key,el] of Object.entries(controls)){
+         body.tester[key]=el.value==='On';
+         summary+='\\n'+key+' · '+(s.tester[key]?'On':'Off')+' → '+el.value
+       }
+       if(!body.tester.enabled&&(body.tester.gems||body.tester.coins||body.tester.characters))throw Error('Turn off individual privileges when disabling access.');
+       summary+='\\nExisting claims and inventory stay unchanged.'
+     }else if(['hide','restore','dismiss'].includes(action)){
+       summary+='\\nApplies to League and Rivals. Resolves the displayed reports and preserves player blocks.'
+     }
+     review(summary,body,'support')
+   });
+   const reason=input('Reason',data.reasons[action],'select');
+   if(action==='tester'){
+     add(fields,'small','Tester currency uses the shared wallet. Give access only to approved accounts.');
+     for(const key of ['enabled','coins','gems','characters']){
+       controls[key]=input(key,['Off','On'],'select');controls[key].value=s.tester[key]?'On':'Off'
+     }
+   }
+ }
+ const a=add(results,'article','');
+ add(a,'h3',s.caseType?'Open case · '+s.caseType:'Support');
+ const caseAction=s.caseType?'resolve':'open';
+ button(a,names[caseAction],()=>editCare(caseAction));
+ const m=add(results,'article','');
+ add(m,'h3',s.hidden?'Name hidden':'Name visible');
+ for(const row of s.evidence)add(m,'p',row.mode+' · '+row.label+' · '+date(row.at));
+ for(const action of s.pending?['hide','dismiss']:[s.hidden?'restore':'hide'])button(m,names[action],()=>editCare(action));
+ const t=add(results,'article','');
+ add(t,'h3','Tester permissions');
+ add(t,'p',s.tester.enabled?'Active · '+Object.keys(s.tester).filter(k=>k!=='enabled'&&s.tester[k]).join(' · '):'Disabled');
+ button(t,names.tester,()=>editCare('tester'))
+}
 function players(){
  const a=panel('Find a player','Use the verified email or exact Firebase user ID from a support request. A passkey is required for each lookup.');
  const lookup=add(a,'form','','lookup'),label=add(lookup,'label','Email or Firebase user ID');
@@ -461,6 +527,7 @@ function showPlayer(results,p){
  if(p.conflict)add(wallet,'p','Wallet conflict needs review before compensation.','danger');
  if(p.pending)add(wallet,'p','Pending purchases · '+(p.pending>20?'20+':p.pending));
  button(wallet,'Prepare support gift',()=>promotion(true,{audience:'support',emails:[p.email],recipientProof:p.proof}),'primary');
+ if(p.care&&data.reasons)carePanel(results,p);
  const progress=add(results,'article','');
  add(progress,'h3','Cloud progress');
  add(progress,'p','Profile created · '+(p.created?date(p.created):'Unknown'));
@@ -557,12 +624,12 @@ async function appControls(){
 function render(){
  tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- for(const i of [8,1,0,9,4,3,10,2,7,11,5,6]){
+ for(const i of [8,1,0,9,...(data.reasons?[12]:[]),4,3,10,2,7,11,5,6]){
   if([8,9,10,11].includes(i))add($('nav'),'small',i===8?'Plan':i===9?'Player support':i===10?'Publish':'Manage');
   button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
  }
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 

@@ -25,3 +25,6 @@ The existing app Worker continues serving installed apps. The separate owner ent
 ## Residual risks
 
 Firestore access is still privileged. App and owner services share a database. Do not describe activity history as tamper-proof or enable destructive support actions until an independent backup restore and audit integrity check have been demonstrated. Queue aggregates use separate reads and may differ during concurrent changes. A failed count is unknown. Track Firestore index read cost and monitor throttling before increasing refresh rates.
+## Player care
+
+Deploy the player_safety.pending collection group index and confirm it is ready before setting ADMIN_SUPPORT_V1=true on the owner Worker only. Leave the switch unset until the API deletion cleanup is running and the legacy tester allowlist has been reconciled. Close any prior dashboard session when changing this flag. Support records live under the player and are removed during account deletion. Activity summaries omit player IDs, submitted names and email. A moderation decision clears the current evidence, so future reports can capture fresh evidence. No block list is exposed. Tester changes override the legacy fallback and do not reverse previous grants.

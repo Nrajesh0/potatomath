@@ -1664,6 +1664,7 @@ export async function handleSyncCloudWallet(
 
 const KNOWN_USER_SUBCOLLECTIONS = [
   "player_safety",
+  "admin_support",
   "backup_snapshots",
   "quests",
   "sessions",
@@ -1760,6 +1761,7 @@ export async function advanceAccountDeletion(
   try {
     if (purgeAfter > 0) {
       await guarded(tx => {
+        tx.delete("dev_testers/"+uid);
         tx.delete(userPath);
         tx.delete(jobPath);
         tx.delete(devicePath(uid));

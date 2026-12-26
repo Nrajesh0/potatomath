@@ -344,6 +344,22 @@ export class FirestoreRestClient {
   }
 
   // Aggregate on the server so admin totals never load raw purchase jobs.
+  async pendingSafety(after:string):Promise<FirestoreDocSnapshot[]> {
+    if(after&&!/^[A-Za-z0-9_-]{1,128}$/.test(after))throw Error("Invalid cursor");
+    const structuredQuery={
+      from:[{collectionId:"player_safety",allDescendants:true}],
+      where:{fieldFilter:{field:{fieldPath:"pending"},op:"EQUAL",value:{booleanValue:true}}},
+      orderBy:[{field:{fieldPath:"__name__"},direction:"ASCENDING"}],
+      ...(after?{startAt:{before:false,values:[{referenceValue:this.docResourceName("users/"+after+"/player_safety/state")}]}}:{}),
+      limit:11
+    };
+    this.usage.queries++;
+    const rows=await this.requestJson<Array<{document?:FirestoreRestDocument}>>(this.baseUrl+":runQuery",
+      {method:"POST",body:JSON.stringify({structuredQuery})});
+    if(!Array.isArray(rows)||rows.some(row=>!row||"error" in row))throw Error("Incomplete queue");
+    return rows.flatMap(row=>row.document?[makeSnapshot(this.relPathFromName(row.document.name),row.document)]:[]);
+  }
+
   async countCollection(collectionId:string, filter?:QueryFilter, allDescendants=false):Promise<number> {
     if(!/^[a-z_]+$/.test(collectionId))throw Error("Invalid collection");
     const structuredQuery = {
