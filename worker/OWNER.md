@@ -36,3 +36,6 @@ Avoid pausing submissions while weekly challenges are still open. Prefer pausing
 ## Announcements
 
 ADMIN_ANNOUNCEMENTS_V1=true enables the editor on the owner service. Enable it only after the API understands the notice field and a compatible Play build is available. A single message is public during its window. Build filtering happens on the device and is not confidentiality protection. The public feed caches for 30 seconds. Android drops messages on failed refresh, expiry or after three minutes without refresh. Dismissal lasts for the saved Home screen state. No notification permission, tracking, external links or new transport is used.
+## Insights
+
+ADMIN_INSIGHTS_V1=true enables on-demand aggregate metrics, six public website reachability checks and redacted account timelines. Validate the safety index first. Count index reads against the Firestore budget. There is no recurring dashboard polling. An account history view adds bounded receipt, event, refund, support and delivery lookups. The totals describe stored cloud records only. They do not measure offline usage, actual Play revenue, active devices or unique installations.

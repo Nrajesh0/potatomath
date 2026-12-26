@@ -9,6 +9,7 @@ type OwnerEnv = Omit<Env,"GOOGLE_SERVICE_ACCOUNT_JSON"|"PLAY_PACKAGE_NAME"> & {
   ADMIN_SUPPORT_V1?:string;
   ADMIN_EMERGENCY_V1?:string;
   ADMIN_ANNOUNCEMENTS_V1?:string;
+  ADMIN_INSIGHTS_V1?:string;
   ADMIN_SERVICE_ACCOUNT_JSON:string;
 };
 type SigningKey = JsonWebKey & {kid:string};
@@ -68,7 +69,7 @@ export default {
     const url=new URL(request.url),route=url.pathname.replace(/^\/+|\/+$/g,"");
     const reject=(status:number)=>new Response(null,{status,headers:{"Cache-Control":"no-store"}});
     if(!env.ADMIN_HOST||url.origin!=="https://"+env.ADMIN_HOST||
-       !/^admin(\/(config|offer|security|legal|flags|operations|player|support|emergency|notice))?$/.test(route))return reject(404);
+       !/^admin(\/(config|offer|security|legal|flags|operations|player|support|emergency|notice|insights))?$/.test(route))return reject(404);
     if(env.ADMIN_LOCKDOWN==="true"||!env.ADMIN_UID||!env.ADMIN_SERVICE_ACCOUNT_JSON||!await accessAllowed(request,env))return reject(403);
     try{
       const account=parseServiceAccount(env.ADMIN_SERVICE_ACCOUNT_JSON);
@@ -78,7 +79,7 @@ export default {
       if(!await ownerQuota(db))return reject(429);
       const adapter:Env={...env,GOOGLE_SERVICE_ACCOUNT_JSON:env.ADMIN_SERVICE_ACCOUNT_JSON,PLAY_PACKAGE_NAME:""};
       return await manage(request,adapter,route,()=>db,()=>readRequestData(request,
-        route==="admin/legal"||route==="admin/security"?98304:32768),token,env.ADMIN_SUPPORT_V1==="true",env.ADMIN_EMERGENCY_V1==="true",env.ADMIN_ANNOUNCEMENTS_V1==="true");
+        route==="admin/legal"||route==="admin/security"?98304:32768),token,env.ADMIN_SUPPORT_V1==="true",env.ADMIN_EMERGENCY_V1==="true",env.ADMIN_ANNOUNCEMENTS_V1==="true",env.ADMIN_INSIGHTS_V1==="true");
     }catch{return reject(503)}
   }
 };

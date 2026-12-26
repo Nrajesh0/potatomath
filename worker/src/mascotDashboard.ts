@@ -74,7 +74,7 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -434,6 +434,34 @@ function panel(title,description){
  const a=add(grid,'article','','wide');
  add(a,'h2',title);add(a,'p',description,'compact');return a
 }
+async function insightPanel(site){
+ const a=panel(site?'Public website':'Cloud activity',site?'Live HTTP checks of the public website. Redirects are shown separately.':'Current database records. Profiles can include accounts being deleted. Token records include reversals and are not sales or revenue. Counts can overlap.');
+ const note=add(a,'small','Checking…');note.setAttribute('role','status');
+ button(a,'Refresh',()=>go(site?16:15));
+ try{
+   const result=await request(site?'insights?site=1':'insights');
+   if(!a.isConnected)return;
+   note.textContent='Last checked · '+date(result.checkedAt);
+   if(site){
+     for(const item of result.pages){
+       const box=add(grid,'article',''),link=add(box,'a',item.path);
+       link.href='https://potatomath.net'+item.path;link.target='_blank';link.rel='noopener noreferrer';
+       add(box,'h2',item.status?'HTTP '+item.status:'Unavailable',item.status>=200&&item.status<300?'':'danger')
+     }
+     const links=add(grid,'article','','wide');
+     add(links,'h3','Publishing');
+     button(links,'Review legal documents',()=>go(7));
+     const repo=add(links,'a','Website builds on GitHub');
+     repo.href='https://github.com/Nrajesh0/potatomath-website/actions';repo.target='_blank';repo.rel='noopener noreferrer'
+   }else{
+     for(const row of result.metrics){
+       const box=add(grid,'article','');
+       add(box,'small',row.label,'eyebrow');
+       add(box,'h2',row.value===null?'Unavailable':row.value.toLocaleString(),row.value===null?'danger':'')
+     }
+   }
+ }catch{note.textContent='Unable to verify these checks. Retry after checking access.'}
+}
 function noticePanel(c){
  const n=c.notice;
  const a=panel('Home announcement','One plain-text card on supported Play builds. No push or device tracking. Dates use your local time. Allow a few minutes for refresh.');
@@ -565,6 +593,24 @@ function players(){
  q.oninput=()=>{results.replaceChildren();note.textContent=''};
  button(a,'Clear player',()=>{go(9)}).disabled=busy
 }
+function showLedger(results,ledger){
+ if(!ledger){add(results,'article','Payment and wallet history unavailable.','wide danger');return}
+ const totals=add(results,'article','','wide');
+ add(totals,'h3','Cloud wallet totals');
+ for(const row of ledger.totals)add(totals,'p',row.category+' · '+(row.coins??'—')+' coins · '+(row.gems??'—')+' gems');
+ const sections=[
+   ['Play receipts','Latest 10 verified receipts. Check Google Play for current settlement.',ledger.payments,r=>[r.product,
+     'Quantity '+(r.quantity??'—'),r.full?'Fully refunded':'Refunded units '+(r.refunded??'—'),
+     r.delivery?'Delivery queued':'',r.retry?'Refund retry queued':r.retry===null?'Retry status unknown':''].filter(Boolean).join(' · ')],
+   ['Wallet events','Latest 20 recorded changes. Held amounts have not been awarded.',ledger.events,r=>r.source+' · '+r.status+' · '+(r.coins??'—')+' coins · '+(r.gems??'—')+' gems'],
+   ['Support history','Latest 10 decisions for this player.',ledger.cases,r=>'Revision '+r.revision+' · '+r.action]
+ ];
+ for(const [title,hint,rows,format] of sections){
+   const a=add(results,'article','','wide'),list=add(a,'details','');
+   add(list,'summary',title+' · '+rows.length);add(list,'small',hint);
+   for(const row of rows){const line=add(list,'div','','ledger');add(line,'span',format(row));add(line,'small',row.at?date(row.at):'Date unknown')}
+ }
+}
 function showPlayer(results,p){
  const wallet=add(results,'article','');
  add(wallet,'small','Cloud wallet','eyebrow');
@@ -576,6 +622,7 @@ function showPlayer(results,p){
  if(p.pending)add(wallet,'p','Pending purchases · '+(p.pending>20?'20+':p.pending));
  button(wallet,'Prepare support gift',()=>promotion(true,{audience:'support',emails:[p.email],recipientProof:p.proof}),'primary');
  if(p.care&&data.reasons)carePanel(results,p);
+ if(data.analytics)showLedger(results,p.ledger);
  const progress=add(results,'article','');
  add(progress,'h3','Cloud progress');
  add(progress,'p','Profile created · '+(p.created?date(p.created):'Unknown'));
@@ -672,12 +719,12 @@ async function appControls(){
 function render(){
  tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- for(const i of [8,1,0,9,...(data.reasons?[12]:[]),4,3,10,2,...(data.announcements?[14]:[]),7,11,...(data.incident?[13]:[]),5,6]){
+ for(const i of [8,...(data.analytics?[15]:[]),1,0,9,...(data.reasons?[12]:[]),4,3,10,2,...(data.announcements?[14]:[]),7,11,...(data.analytics?[16]:[]),...(data.incident?[13]:[]),5,6]){
   if([8,9,10,11].includes(i))add($('nav'),'small',i===8?'Plan':i===9?'Player support':i===10?'Publish':'Manage');
   button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
  }
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 

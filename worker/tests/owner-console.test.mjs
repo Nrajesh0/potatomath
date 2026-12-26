@@ -11,6 +11,7 @@ const source = buildSync({stdin:{contents:`
   export {accessAllowed,ownerQuota,default as owner} from './src/owner';
   export {changeSupport,supportView,reports} from './src/adminSupport';
   export {featureFor,guardFeature,emergencyState,setEmergency} from './src/emergency';
+  export {accountHistory,websiteChecks,insights} from './src/adminInsights';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -178,4 +179,34 @@ test('announcements expire, preserve launch settings and cannot be resurrected b
   await api.save({}, {...saved,version:2},tx);
   assert.equal(read().notice,undefined);
   assert.deepEqual(read().rows,saved.rows);
+});
+test('payment history excludes tokens, order IDs, arbitrary text and player identifiers',async()=>{
+  const id='b'.repeat(64);
+  const doc={id,data:()=>({productId:'pack_gems_starter',quantity:1,refundedQuantity:0,verifiedAt:3,
+    orderId:'sensitive',userId:'private-account',purchaseToken:'sensitive',sourceType:'sensitive',syncStatus:'sensitive',tokenHash:id})};
+  const db={getDoc:async()=>({data:()=>({earnedCoins:17})}),queryCollection:async()=>[doc],
+    batchGet:async paths=>paths.map(path=>({path,exists:true}))};
+  const result=await api.accountHistory(db,'private-account');
+  assert.equal(result.payments[0].retry,true);
+  assert.equal(result.payments[0].delivery,true);
+  assert.equal(result.totals[0].coins,17);
+  assert(!JSON.stringify(result).includes(id));
+  assert.doesNotMatch(JSON.stringify(result),/private-account|sensitive/);
+  await assert.rejects(api.accountHistory(db,'../other'));
+});
+
+test('health checks are limited to public routes and unavailable metrics stay unknown',async t=>{
+  const metrics=await api.insights({countCollection:async path=>{if(path==='users')throw Error();return 2}});
+  assert.equal(metrics.metrics[0].value,null);
+  assert.equal(metrics.metrics.at(-1).value,2);
+  t.mock.method(globalThis,'fetch',async(url,opts)=>{
+    assert.equal(new URL(url).origin,'https://potatomath.net');
+    assert.equal(opts.redirect,'manual');
+    assert.equal(opts.method,'HEAD');
+    return new Response(null,{status:url.endsWith('/terms')?503:200});
+  });
+  const checks=await api.websiteChecks();
+  assert.equal(checks.length,6);
+  assert.equal(checks.find(p=>p.path==='/terms').status,503);
+  assert.equal(checks[0].status,200);
 });

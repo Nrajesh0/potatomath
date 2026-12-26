@@ -1,0 +1,75 @@
+import type { FirestoreRestClient, DocData } from "./firestoreRest";
+import { PACK_REWARDS } from "./catalog";
+
+const amount=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
+const signed=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)?v:null;
+const website=["/","/privacy-policy","/terms","/delete-account","/sitemap.xml","/blog"];
+export async function websiteChecks(){
+  return Promise.all(website.map(async path=>{
+    try{
+      const res=await fetch("https://potatomath.net"+path,{method:"HEAD",redirect:"manual",signal:AbortSignal.timeout(5000)});
+      return {path,status:res.status};
+    }catch{return {path,status:null}}
+  }));
+}
+
+export async function insights(db:FirestoreRestClient){
+  // Separate reads. No user enumeration, persistent metrics, or background polling.
+  const metrics=await Promise.all([
+    ["Cloud profiles",db.countCollection("users")],
+    ["Profiles in deletion",db.countCollection("users",{field:"deletingAccount",op:"EQUAL",value:true})],
+    ["Spending conflicts",db.countCollection("users",{field:"pendingSpendConflict",op:"EQUAL",value:true})],
+    ["Profiles with held coins",db.countCollection("users",{field:"heldCoins",op:"GREATER_THAN",value:0})],
+    ["Profiles with held gems",db.countCollection("users",{field:"heldGems",op:"GREATER_THAN",value:0})],
+    ["Pending safety reviews",db.countCollection("player_safety",{field:"pending",op:"EQUAL",value:true},true)],
+    ["Purchase token records",db.countCollection("play_purchase_tokens")],
+    ["Fully refunded records",db.countCollection("play_purchase_tokens",{field:"refunded",op:"EQUAL",value:true})],
+    ["Active tester records",db.countCollection("dev_testers",{field:"enabled",op:"EQUAL",value:true})]
+  ].map(async ([label,query])=>{
+    try{return {label,value:await query}}catch{return {label,value:null}}
+  }));
+  return {metrics,checkedAt:Date.now()};
+}
+
+function walletTotals(p:DocData){
+  return ["earned","purchased","spent"].map(category=>({
+    category,coins:amount(p[category+"Coins"]),gems:amount(p[category+"Gems"])
+  }));
+}
+
+export async function accountHistory(db:FirestoreRestClient,uid:string){
+  if(!/^[a-zA-Z0-9_-]{1,128}$/.test(uid))throw Error("Invalid account");
+  const user="users/"+uid;
+  const [profile,orders,events,actions,retries]=await Promise.all([
+    db.getDoc(user),db.queryCollection(user+"/receipts",[],10,undefined,["verifiedAt"]),
+    db.queryCollection(user+"/currency_events",[],20,undefined,["recordedAt"]),
+    db.queryCollection(user+"/admin_support",[],11,undefined,["at"]),
+    db.queryCollection("play_refund_retry_jobs",[{field:"userId",op:"EQUAL",value:uid}],21)
+  ]);
+  const p=profile.data();
+  if(!p||p.deletingAccount)throw Error("Conflict");
+  const jobs=orders.flatMap(d=>/^[a-f0-9]{64}$/.test(d.id)?["play_delivery_jobs/"+d.id]:[]);
+  const statuses=jobs.length?await db.batchGet(jobs):[];
+  const jobSet=new Set(statuses.filter(d=>d.exists).map(d=>d.path));
+  return {
+    totals:walletTotals(p),
+    payments:orders.map(doc=>{
+      const d=doc.data()??{};
+      const product=typeof d.productId==="string"&&Object.hasOwn(PACK_REWARDS,d.productId)?d.productId:"Other pack";
+      return {product,at:amount(d.verifiedAt),quantity:amount(d.quantity),refunded:amount(d.refundedQuantity),
+        full:d.refunded===true,delivery:jobSet.has("play_delivery_jobs/"+doc.id),
+        retry:retries.some(r=>r.data()?.tokenHash===doc.id)?true:retries.length===21?null:false};
+    }),
+    events:events.map(doc=>{
+      const d=doc.data()??{};
+      const status=["HELD","REVERTED","ACCEPTED","DUPLICATE_IGNORED"].find(k=>k===d.syncStatus)??"Other";
+      const source=["MASCOT_PURCHASE","REWARD_PURCHASE","TESTER_COINS","TESTER_GEMS","LEVEL_UP_BONUS","BOT_DAILY_WIN","SESSION","MISSION","QUEST","CHAPTER_CHEST","STREAK_MILESTONE"].find(k=>k===d.sourceType)??"Wallet event";
+      return {at:amount(d.recordedAt),status,source,coins:signed(d.coinsDelta),gems:signed(d.gemsDelta)};
+    }),
+    cases:actions.filter(d=>d.id!=="current").slice(0,10).map(d=>{
+      const v=d.data()??{};
+      const action=["open","resolve","hide","restore","dismiss","tester"].find(k=>k===v.action);
+      return {action:action??"Review",revision:amount(v.revision),at:amount(v.at)};
+    })
+  };
+}

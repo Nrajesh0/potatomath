@@ -1,3 +1,4 @@
+import { accountHistory, insights, websiteChecks } from "./adminInsights";
 import { emergencyState, setEmergency } from "./emergency";
 import { supportView, changeSupport, reports, reasons } from "./adminSupport";
 import { operations, playerSummary, remoteFlags } from "./adminOperations";
@@ -107,7 +108,7 @@ export function activeNotice(current:Plan,now:number){
   return n&&n.start<=now&&now<n.end?n:undefined;
 }
 
-export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false,emergency=false,announcements=false){
+export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false,emergency=false,announcements=false,analytics=false){
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
   let stage="request";
@@ -163,6 +164,11 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(!await authorized(req,env,access,fail))return reply({},403);
     stage="request_body";
     const db=client();
+    if(analytics&&req.method==="GET"&&route==="admin/insights"){
+      await sessionInfo(db,env,await sessionHash(req));
+      if(new URL(req.url).searchParams.has("site"))return reply({pages:await websiteChecks(),checkedAt:Date.now()});
+      return reply(await insights(db));
+    }
     if(req.method==="GET" && (route==="admin/operations"||route==="admin/flags")){
       await sessionInfo(db,env,await sessionHash(req));
       if(route==="admin/flags")return reply(await remoteFlags(db,env));
@@ -190,7 +196,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
       const incident=emergency?await db.runTransaction(emergencyState):undefined;
-      return reply({current,history,offers,incident,announcements,...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
+      return reply({current,history,offers,incident,announcements,analytics,...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -222,7 +228,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         const {ids,proof}=await resolveRecipients([email],env,access);
         if(!query.includes("@")&&ids[0]!==query)return reply({},404);
         const care=support?await db.runTransaction(tx=>supportView(tx,ids[0],env.TESTER_COIN_UIDS??"")):undefined;
-        return reply({...await playerSummary(db,ids[0],env),email,proof,care});
+        const ledger=analytics?await accountHistory(db,ids[0]).catch(()=>null):undefined;
+        return reply({...await playerSummary(db,ids[0],env),email,proof,care,ledger});
       }
       if(announcements&&route==="admin/notice"&&b.op==="finish"&&b.action===route){
         return reply(await security(db,env,req,b,tx=>publishNotice(tx,b.body)));
