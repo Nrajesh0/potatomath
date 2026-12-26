@@ -889,7 +889,7 @@ function carePanel(results,p){
        const reason=input('Reason',data.reasons.revoke,'select')
      },'danger');
      if(s.caseType==='Reward'){
-       if(r)button(a,'Review held rewards',()=>reviewAction('recover','Credit '+r.credit+' verified coins. Clear '+r.clearedCoins+' held coins and '+r.clearedGems+' held gems, including '+r.duplicates+' duplicate events. Other holds remain.',data.reasons.recover[0]));
+       if(r)button(a,'Review held rewards',()=>reviewAction('recover','Credit '+r.credit+' coins and '+r.creditGems+' gems. Clear '+r.clearedCoins+' held coins and '+r.clearedGems+' held gems, including '+r.duplicates+' duplicate events. Other holds remain.',data.reasons.recover[0]));
        if(recovery.grant)button(a,'Prepare direct grant',()=>{
          openForm('Direct compensation',()=>{
            const c=+coins.value,g=+gems.value,id=item.value==='None'?'':item.value;

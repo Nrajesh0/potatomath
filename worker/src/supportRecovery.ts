@@ -21,16 +21,16 @@ async function recovery(tx:FirestoreTx,uid:string,p:DocData,commit:boolean){
   const root="users/"+uid;
   if(!count(transferred,2147483647)||!count(gems,2147483647)||id&&!/^[a-zA-Z0-9_-]{1,128}$/.test(id))throw Error("Conflict");
   const preview={query:tx.query.bind(tx),getAll:tx.getAll.bind(tx),create:()=>{},update:()=>{}};
-  const r=await reconcileRewardHolds(commit?tx:preview,uid,id?root+"/backup_snapshots/"+id:root,p,transferred,new Set());
+  const r=await reconcileRewardHolds(commit?tx:preview,uid,id?root+"/backup_snapshots/"+id:root,p,transferred,new Set(),gems);
   if(!r.resolved.size)return null;
   const heldCoins=Number(p.heldCoins??0)-r.coins,heldGems=Number(p.heldGems??0)-r.gems;
   if(heldCoins<Number(p.refundDebtCoins??0)||heldGems<Number(p.refundDebtGems??0))throw Error("Conflict");
-  const patch=prizeBalance({...p,heldCoins,heldGems},r.credited,0);
-  if(!count(patch.sparkCoins,100000000)||!count(patch.sparkGems,10000000)||!count(patch.earnedCoins,2147483647)||
+  const patch=prizeBalance({...p,heldCoins,heldGems},r.credited,r.creditedGems);
+  if(!count(patch.sparkCoins,100000000)||!count(patch.sparkGems,10000000)||!count(patch.earnedGems,2147483647)||!count(patch.earnedCoins,2147483647)||
     patch.pendingSpendConflict)throw Error("Conflict");
   if(commit)tx.update(root,{...patch,offlineTransferDay:day,offlineTransferCoins:transferred+r.credited,
-    offlineTransferGems:gems,rewardRecoveryCursor:r.cursor});
-  return {credit:r.credited,clearedCoins:r.coins,clearedGems:r.gems,duplicates:r.duplicates.size,
+    offlineTransferGems:gems+r.creditedGems,rewardRecoveryCursor:r.cursor});
+  return {credit:r.credited,creditGems:r.creditedGems,clearedCoins:r.coins,clearedGems:r.gems,duplicates:r.duplicates.size,
     evidence:await sha256Hex(JSON.stringify([...r.resolved].sort()))};
 }
 
