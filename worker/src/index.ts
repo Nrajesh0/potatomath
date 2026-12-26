@@ -13,7 +13,7 @@ import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival } from "./
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
-import { reconcileRewardHolds } from "./rewardRecovery";
+import { COIN_REVIEW_THRESHOLD, reconcileRewardHolds } from "./rewardRecovery";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
 import {
@@ -94,8 +94,6 @@ const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/androidpublisher",
   "https://www.googleapis.com/auth/identitytoolkit",
 ];
-
-const COIN_REVIEW_THRESHOLD = 10_000;
 
 // Older clients show a warning whenever heldCoins is positive. Project only
 // the notice fields at the API boundary. Keep event acknowledgements, actual

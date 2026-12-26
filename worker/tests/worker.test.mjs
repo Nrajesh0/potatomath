@@ -1246,7 +1246,7 @@ test("Phase A hardening blocks training/replay farming, non-canonical milestone 
   });
 
   assert.deepEqual(res.acceptedEventIds.sort(), ["ev_train_ok", "ev_exam_1", "ev_exam_2", "ev_sess_bad_mascot"].sort());
-  assert.equal(db.docs.get("users/alice/currency_events/ev_sess_bad_mascot").serverCoinsDelta, 12);
+  assert.equal(db.docs.get("users/alice/currency_events/ev_sess_bad_mascot").coinsDelta, 12);
   assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").syncStatus, "DUPLICATE_IGNORED");
   assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").coinsDelta, 0);
   assert.deepEqual(res.heldEventIds.sort(), ["ev_ms_bad", "ev_train_exceed_total", "ev_train_over"].sort());
@@ -2286,6 +2286,29 @@ test("migration adjustments are recorded separately and still respect the daily 
   assert.equal(limited.heldCoins,400);
   assert.equal(limited.sparkCoins,110);
   assert.match(limited.heldReason,/daily cloud transfer limit/);
+});
+
+test("legacy companion rechecks require unique evidence and never pay a session twice", async () => {
+  const heldReason = "Session companion bonus did not match unlocked companions.";
+  const {db,sync,day} = rewardFixture({heldCoins:30,heldReason});
+  const now = Date.now();
+  for (const eventId of ["old_a","old_b"]) {
+    db.docs.set("users/alice/currency_events/"+eventId,{eventId,userId:"alice",
+      sourceType:"SESSION",sourceId:"SPEED_DRILL",epochDay:day,createdAtMillis:now,
+      direction:"EARN",coinsDelta:15,gemsDelta:0,serverCoinsDelta:0,serverGemsDelta:0,
+      syncStatus:"HELD",heldReason});
+  }
+  assert.equal((await sync()).heldCoins,30);
+  const path = n => "users/alice/sessions/s_"+(now-n)+"_SPEED_DRILL";
+  for (const n of [1,5]) db.docs.set(path(n),{timestampMillis:now-n,mode:"SPEED_DRILL",
+    difficulty:"EASY",correctCount:10,wrongCount:0,maxCombo:10,durationSeconds:30,epochDay:day});
+  assert.equal((await sync()).heldCoins,30);
+  db.docs.delete(path(1));
+  const recovered = await sync();
+  assert.equal(recovered.heldCoins,0);
+  assert.equal(recovered.sparkCoins,112);
+  assert.equal(recovered.duplicateEventIds.length,1);
+  assert.equal((await sync()).sparkCoins,112);
 });
 
 test("prior mastery survives a new miss, while missing or mismatched evidence stays held", async () => {
