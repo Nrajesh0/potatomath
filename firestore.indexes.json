@@ -71,17 +71,18 @@
           "order": "DESCENDING"
         }
       ]
-    }
-  ],
-  "fieldOverrides": [
+    },
     {
       "collectionGroup": "player_safety",
-      "fieldPath": "pending",
-      "indexes": [
-        {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"},
-        {"order": "ASCENDING", "queryScope": "COLLECTION"},
-        {"order": "DESCENDING", "queryScope": "COLLECTION"}
+      "queryScope": "COLLECTION_GROUP",
+      "density": "DENSE",
+      "fields": [
+        {
+          "fieldPath": "pending",
+          "order": "ASCENDING"
+        }
       ]
     }
-  ]
+  ],
+  "fieldOverrides": []
 }
