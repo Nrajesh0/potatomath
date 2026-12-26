@@ -189,7 +189,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     return reply({},405);
   }catch(e){if(e instanceof Denied)return reply({},403,e.reason);
     if(e instanceof Error && route==="admin/offer"){
-      const codes:Record<string,string>={"Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
+      const codes:Record<string,string>={"Companion":"companion","Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
       if(Object.hasOwn(codes,e.message))return reply({problem:codes[e.message]},e.message==="Duplicate"?409:422);
     }
     return reply({},e instanceof Error&&e.message==="Conflict"?409:503);}
@@ -227,6 +227,13 @@ function checkProfiles(profiles:{exists:boolean;data():any}[]){
   }
 }
 
+// Check the same launch document when publishing and on every claim.
+export async function openForCode(tx:FirestoreTx, itemId:string, expiresAt:number) {
+  const row=plan((await tx.get(path)).data()).rows.find(r=>r.id===itemId);
+  if(!row)return false;
+  return row.mode==="legacy" || (status(row,Date.now())==="live" && expiresAt<=row.end);
+}
+
 const validText=(s:unknown,n:number)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;
 export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,recipients:string[]=[]){
   const {kind,id,coins,gems,startsAt,expiresAt,title,message,maxClaims}=b;
@@ -248,9 +255,13 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
       return {ok:true};
     }
     if(prior.exists||record.exists)throw Error("Duplicate");
+    const itemId = b.itemId === undefined ? "" : b.itemId;
+    if(typeof itemId !== "string" || (itemId && (kind !== "code" || !ids.includes(itemId)))) throw Error("Offer");
+    if(kind==="code" && !["all","new"].includes(audience)) throw Error("Offer");
     if(b.stop===true||![startsAt,expiresAt,coins,gems].every(Number.isSafeInteger)||
-       coins<0||coins>99999||gems<0||gems>9999||coins+gems===0||startsAt<1||
+       coins<0||coins>99999||gems<0||gems>9999||(coins+gems===0&&!itemId)||startsAt<1||
        expiresAt<=startsAt||expiresAt<=Date.now()||expiresAt-startsAt>90*86400000)throw Error("Offer");
+    if(itemId && !await openForCode(tx,itemId,expiresAt))throw Error("Companion");
     if(coins>5000||gems>250)throw Error("Per-account limit");
     const day="admin_budgets/"+Math.floor(Date.now()/86400000);
     const spent=(await tx.get(day)).data();
@@ -260,7 +271,7 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
     const coinBudget=Number(spent?.coins||0)+coins*weight;
     const gemBudget=Number(spent?.gems||0)+gems*weight;
     if(grants>10||coinBudget>1000000||gemBudget>50000)throw Error("Daily limit");
-    const common={enabled:true,coins,gems,startsAt,expiresAt,...(maxClaims===undefined?{}:{maxClaims})};
+    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?{itemId,limitedCode:true}:{}),...(kind==="code"&&audience==="new"?{audience}:{}),...(maxClaims===undefined?{}:{maxClaims})};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
       const gifts=await tx.query("global_gifts",[{field:"enabled",op:"EQUAL",value:true}],51);

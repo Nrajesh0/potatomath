@@ -245,9 +245,10 @@ test("FirestoreRestClient executes transaction begin, batchGet, and commit", asy
   }
 });
 
-function memoryFirestore(initial) {
+function memoryFirestore(initial, createdAt = {}) {
   const docs = new Map(Object.entries(initial));
   const snapshot = (path) => ({
+    createTime: createdAt[path],
     id: path.split("/").at(-1), parentId: path.split("/").at(-2) ?? "", path, exists: docs.has(path), data: () => docs.get(path),
   });
   return {
@@ -3775,4 +3776,37 @@ test("support gifts are private, once per verified recipient, and stop without r
   await manager.offer(db,{kind:"gift",id:"THANKS",stop:true});
   assert.deepEqual((await inbox()).gifts,[]);
   assert.equal(db.docs.get("users/alice").earnedCoins,30);
+});
+
+test("limited codes check release state again on claim and never enable hidden kits", async()=>{
+  const {db,redeem}=promoFixture();
+  const itemId="mascot_frost_queen";
+  const offer={kind:"code",id:"SNOW",itemId,coins:0,gems:0,startsAt:Date.now()-1000,expiresAt:Date.now()+60000,maxClaims:1};
+  for(const invalid of ["mascot_rio","mascot_dev_rei","mascot_aurelia","mascot_mochi","hat_beanie"])
+    await assert.rejects(manager.offer(db,{...offer,itemId:invalid}));
+  await assert.rejects(manager.offer(db,{...offer,kind:"gift",title:"Hi",message:"Gift"}));
+  await manager.offer(db,offer);
+  assert.equal(db.docs.get("admin_offers/code_SNOW").itemId,itemId);
+  const config=structuredClone(manager.initial);
+  config.rows[0].mode="hidden";
+  db.docs.set(manager.path,config);
+  assert.equal((await redeem("SNOW")).status,"invalid");
+  assert.equal(db.docs.get("redeem_codes/SNOW").claimedCount,0);
+  config.rows[0].mode="legacy";
+  assert.equal((await redeem("SNOW")).itemId,itemId);
+  assert.equal((await redeem("SNOW")).status,"claimed");
+  assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,[itemId]);
+});
+
+test("new player codes use cloud creation time, with scheduled launch boundaries", async()=>{
+  const now=Date.now(), config=structuredClone(manager.initial);
+  Object.assign(config.rows[1],{mode:"scheduled",start:now-10000,end:now+120000});
+  const db=memoryFirestore({[manager.path]:config,"users/alice":{syncVersion:1},"users/bob":{syncVersion:1}},
+    {"users/alice":new Date(now-2000).toISOString(),"users/bob":new Date(now).toISOString()});
+  const offer={kind:"code",id:"RIDE",audience:"new",itemId:"mascot_rio",coins:0,gems:0,startsAt:now-1000,expiresAt:now+120000,maxClaims:1};
+  await assert.rejects(manager.offer(db,{...offer,expiresAt:offer.expiresAt+1}));
+  await manager.offer(db,offer);
+  const claim=uid=>workerMod.handleRedeemCode(db,{uid,emailVerified:true},{code:"RIDE"});
+  assert.equal((await claim("alice")).status,"invalid");
+  assert.equal((await claim("bob")).itemId,"mascot_rio");
 });

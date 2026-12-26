@@ -93,7 +93,7 @@ async function request(path,body){
  if(r.status===429)throw Error("Too many requests. Wait one minute.");
  if((r.status===422||r.status===409)&&path==='offer'){
   const code=(await r.json()).problem;
-  const hints={recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily campaign budget exceeded. Lower the reward or claim limit, or wait until midnight UTC.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
+  const hints={companion:'Choose a live companion and end the code by the launch closing time.',recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily campaign budget exceeded. Lower the reward or claim limit, or wait until midnight UTC.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
   throw Error(hints[code]||'Review your changes and refresh.')
  }
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
@@ -153,10 +153,14 @@ function edit(i,r){
 const audiences={support:'Specific players',all:'All eligible accounts',testers:'Approved testers',existing:'Cloud profiles created before launch',new:'Cloud profiles created from launch onward'};
 function promotion(gift,draft={}){
  openForm(gift?'Create gift':'New redeem code',async()=>{
- const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{audience:audience.value,title:title.value,message:message.value,...(+limit.value?{maxClaims:+limit.value}:{})}:{maxClaims:+limit.value})};
+ const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{audience:audience.value,title:title.value,message:message.value,...(+limit.value?{maxClaims:+limit.value}:{})}:{maxClaims:+limit.value,audience:audience.value,...(mascot.value?{itemId:mascot.value}:{})})};
  if(!/^[A-Z0-9-]{4,24}$/.test(body.id)||/^(DEV-|GETLIMITED|TESTGEMS|FRENCHFRIES|GETALLMASCOTS|GETFREYA)/.test(body.id))throw Error('Use a non-reserved ID with 4–24 letters, numbers or hyphens.');
  if(data.offers.some(o=>o.id===body.id&&o.kind===body.kind))throw Error('That ID has already been used.');
- if(!body.coins&&!body.gems||body.expiresAt<=body.startsAt||body.expiresAt<=Date.now()||body.expiresAt-body.startsAt>90*86400000)throw Error('Set a reward and valid dates up to 90 days.');
+ if(body.itemId){
+   const row=data.current.rows.find(r=>r.id===body.itemId);
+   if(!row||launchState(row)!=='live'||(row.mode==='scheduled'&&body.expiresAt>row.end))throw Error('Choose a live companion and end the code by the launch closing time.');
+ }
+ if(!body.coins&&!body.gems&&!body.itemId||body.expiresAt<=body.startsAt||body.expiresAt<=Date.now()||body.expiresAt-body.startsAt>90*86400000)throw Error('Set a reward and valid dates up to 90 days.');
  if(gift&&audience.value==='support'){
    body.emails=addresses();
    if(!body.emails.length||body.emails.length>10||new Set(body.emails).size!==body.emails.length)throw Error('Enter 1 to 10 different account email addresses.');
@@ -168,10 +172,26 @@ function promotion(gift,draft={}){
      body.proof=result.proof;body.maxClaims=result.count;
    }finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
  }
- review(body.id+' · '+(gift?audiences[body.audience]+' · '+(body.emails?body.emails.length+' verified · '+body.emails.join(', '):body.maxClaims?'First '+body.maxClaims+' claims':'Uncapped')+' · once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+(body.emails?'Total: '+(body.coins*body.maxClaims)+' coins and '+(body.gems*body.maxClaims)+' gems':total.textContent)+'\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
+ review(body.id+' · '+(gift?audiences[body.audience]+' · '+(body.emails?body.emails.length+' verified · '+body.emails.join(', '):body.maxClaims?'First '+body.maxClaims+' claims':'Uncapped')+' · once per account\\n'+body.title+'\\n'+body.message:audiences[body.audience]+' · '+body.maxClaims+' total claims, once per account'+(body.itemId?' · Permanent companion: '+data.labels[body.itemId]:''))+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+(body.emails?'Total: '+(body.coins*body.maxClaims)+' coins and '+(body.gems*body.maxClaims)+' gems':total.textContent)+'\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
  });
  const id=input(gift?'Gift ID · 4–24 letters, digits or hyphens':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9\\\\-]{4,24}';id.title='4–24 letters, numbers or hyphens. No spaces.';
- const audience=gift&&input('Audience',[],'select');
+ const audience=input('Audience',[],'select');
+ const mascot=!gift&&input('Limited companion · permanent unlock',[],'select');
+ if(!gift){
+   for(const key of ['all','new'])audience.add(new Option(audiences[key],key));
+   audience.value=draft.audience||'all';
+   mascot.required=false;
+   mascot.add(new Option('No companion',''));
+   for(const row of data.current.rows){
+     if(launchState(row)!=='live')continue;
+     mascot.add(new Option(data.labels[row.id]+(row.mode==='scheduled'?' · ends '+date(row.end):''),row.id))
+   }
+   if(draft.itemId&&![...mascot.options].some(o=>o.value===draft.itemId)){
+     mascot.add(new Option('Unavailable · choose another companion',draft.itemId))
+   }
+   mascot.value=draft.itemId||'';
+   add(fields,'small','New profiles qualify from the start time. An owned companion alone uses no claim. Added coins or gems can still be claimed.');
+ }
  if(gift){for(const [key,label] of Object.entries(audiences))audience.add(new Option(label,key));audience.value=draft.audience||'all'}
  const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=input(gift?'Claim limit · 0 for uncapped':'Total claim limit',draft.maxClaims??(gift?0:100),'number',gift?0:1,1000000);
  const coins=input('Coins · up to 5,000',draft.coins||0,'number',0,5000),gems=input('Gems · up to 250',draft.gems||0,'number',0,250),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
@@ -195,9 +215,9 @@ function promotion(gift,draft={}){
  function project(){
    const direct=gift&&audience.value==='support';
    const n=direct?addresses().length:(+limit.value||1000);
-   total.textContent=(direct?'Only these players · '+n+' recipients':+limit.value?'Maximum payout':'Uncapped · example for 1,000 claims')+' · '+(n*+coins.value).toLocaleString()+' coins and '+(n*+gems.value).toLocaleString()+' gems'
+   total.textContent=(direct?'Only these players · '+n+' recipients':+limit.value?'Maximum payout':'Uncapped · example for 1,000 claims')+' · '+(n*+coins.value).toLocaleString()+' coins and '+(n*+gems.value).toLocaleString()+' gems'+(!gift&&mascot.value?' · up to '+n.toLocaleString()+' × '+data.labels[mascot.value]:'')
  }
- for(const field of [coins,gems,limit])field.oninput=project;if(gift)audience.onchange();else project()
+ for(const field of [coins,gems,limit])field.oninput=project;if(gift)audience.onchange();else {mascot.onchange=project;project()}
 }
 
 let agendaDays=1;
@@ -429,7 +449,7 @@ function render(){
  const gift=tab===4;if(gift)button(tools,'Support gift',()=>promotion(true,{audience:'support'}));button(tools,gift?'Create gift':'Create code',()=>promotion(gift),'primary');
  for(const o of data.offers.filter(o=>o.kind===(gift?'gift':'code'))){
  const a=add(grid,'article','');const status=stateOf(o);a.dataset.state=status;add(a,'b',status.toUpperCase(),status);add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems · '+(o.title||o.maxClaims+' claims'));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
- if(gift)add(a,'p',audiences[o.audience||'all'],'compact');
+ add(a,'p',audiences[o.audience||'all'],'compact');if(!gift&&o.itemId)add(a,'b','Permanent companion · '+data.labels[o.itemId]);
  const info=add(a,'p',o.maxClaims?'Up to '+o.maxClaims+' claims':'Uncapped · once per eligible account','compact');info.setAttribute('role','status');
  button(a,'Check status',()=>verifyCampaign(o.kind,o.id,info));
  button(a,"Duplicate",()=>promotion(gift,{...o,id:"",startsAt:Date.now(),expiresAt:Date.now()+7*86400000}));if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
