@@ -13,7 +13,7 @@ import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival } from "./
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
-import { reconcileRewardHolds } from "./rewardRecovery";
+import { COIN_REVIEW_THRESHOLD, reconcileRewardHolds } from "./rewardRecovery";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
 import {
@@ -94,6 +94,20 @@ const GOOGLE_SCOPES = [
   "https://www.googleapis.com/auth/androidpublisher",
   "https://www.googleapis.com/auth/identitytoolkit",
 ];
+
+// Older clients show a warning whenever heldCoins is positive. Project only
+// the notice fields at the API boundary. Keep event acknowledgements, actual
+// balances, refund obligations and the recovery ledger authoritative.
+export function playerWalletNotice(result: unknown): unknown {
+  if (!result || typeof result !== "object" || !("heldCoins" in result)) return result;
+  const wallet = result as Record<string, unknown>;
+  const debt = Number(wallet.refundDebtCoins ?? 0);
+  const review = Number(wallet.heldCoins) - debt;
+  if (!(review > 0 && review < COIN_REVIEW_THRESHOLD)) return result;
+  const keepReason = debt > 0 || Number(wallet.heldGems ?? 0) > 0 ||
+    Number(wallet.refundDebtGems ?? 0) > 0 || wallet.pendingSpendConflict;
+  return { ...wallet, heldCoins: debt, heldReason: keepReason ? wallet.heldReason : "" };
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -999,6 +1013,14 @@ export async function handleSyncCloudWallet(
           : { valid: false, serverCoins: 0, serverGems: 0, heldReason: "Test coins require an approved tester account." };
         return { ev: { ...ev, claimKey: null }, evalRes };
       }
+      // A stale companion unlock should only cost the bonus. Require the
+      // same session evidence and unique claim as every other base reward.
+      const companion = String(ev.metadata.mascotId ?? "mascot_pip").trim();
+      if (ev.sourceType === "SESSION" && ev.direction === "EARN" && ev.gemsDelta === 0 &&
+          ev.coinsDelta > 0 && ev.coinsDelta < COIN_REVIEW_THRESHOLD &&
+          companion !== "mascot_pip" && !eligible.has(companion)) {
+        ev = { ...ev, metadata: { ...ev.metadata, mascotId: "mascot_pip" } };
+      }
       const launch=ev.sourceType==="MASCOT_PURCHASE" && launches.find(row=>row.id===ev.sourceId);
       const allowed=launch && ["live","legacy"].includes(campaigns.status(launch,Date.now()));
       const owner=ev.sourceType==="REWARD_PURCHASE" && Object.hasOwn(wardrobe,ev.sourceId) ? wardrobe[ev.sourceId] : undefined;
@@ -1385,7 +1407,11 @@ export async function handleSyncCloudWallet(
         const expectedCoins = legacy ? eligibleCoins : adjusted
           ? eligibleCoins + Math.max(0, ev.coinsDelta - evalRes.serverCoins)
           : ev.coinsDelta;
-        const excessCoins = Math.max(0, expectedCoins - finalServerCoins);
+        // Settle small verified session differences at the official price.
+        // Still track any amount withheld by the daily transfer limit.
+        const settleSession = ev.sourceType === "SESSION" && ev.gemsDelta === 0 &&
+          ev.coinsDelta > 0 && ev.coinsDelta < COIN_REVIEW_THRESHOLD;
+        const excessCoins = Math.max(0, (settleSession ? eligibleCoins : expectedCoins) - finalServerCoins);
         const excessGems = Math.max(0, (legacy ? eligibleGems :
           existingExtraClaim ? Math.max(0, ev.gemsDelta - evalRes.serverGems) : ev.gemsDelta) - finalServerGems);
         if (excessCoins > 0 || excessGems > 0) {
@@ -2362,7 +2388,7 @@ const handlers = {
           ? data.action : "other";
         console.info("db-usage", {route, action, ...db.usage});
       }
-      return jsonResponse({ result });
+      return jsonResponse({ result: playerWalletNotice(result) });
     } catch (err) {
       if (err instanceof ApiError && err.code === "unavailable") {
         return jsonResponse({error:{code:"unavailable", message:"Cloud storage is unavailable. Try again later."}},503);

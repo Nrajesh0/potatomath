@@ -1245,10 +1245,27 @@ test("Phase A hardening blocks training/replay farming, non-canonical milestone 
     ],
   });
 
-  assert.deepEqual(res.acceptedEventIds, ["ev_train_ok", "ev_exam_1", "ev_exam_2"]);
+  assert.deepEqual(res.acceptedEventIds.sort(), ["ev_train_ok", "ev_exam_1", "ev_exam_2", "ev_sess_bad_mascot"].sort());
+  assert.equal(db.docs.get("users/alice/currency_events/ev_sess_bad_mascot").coinsDelta, 12);
   assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").syncStatus, "DUPLICATE_IGNORED");
   assert.equal(db.docs.get("users/alice/currency_events/ev_exam_2").coinsDelta, 0);
-  assert.deepEqual(res.heldEventIds.sort(), ["ev_ms_bad", "ev_sess_bad_mascot", "ev_train_exceed_total", "ev_train_over"].sort());
+  assert.deepEqual(res.heldEventIds.sort(), ["ev_ms_bad", "ev_train_exceed_total", "ev_train_over"].sort());
+});
+
+test("player coin notices start at 10,000 pending coins without changing the ledger", () => {
+  const wallet = Object.freeze({heldCoins:9999, heldGems:0, heldReason:"review",
+    heldEventIds:["pending"], earnedCoins:42});
+  const notice = workerMod.playerWalletNotice;
+  assert.deepEqual(notice(wallet), {...wallet,heldCoins:0,heldReason:""});
+  for (const heldCoins of [10000,10001]) {
+    const above = {...wallet,heldCoins};
+    assert.deepEqual(notice(above),above);
+  }
+  assert.deepEqual(notice({...wallet,heldGems:2}), {...wallet,heldCoins:0,heldGems:2});
+  const refund = {...wallet,heldCoins:10004,refundDebtCoins:5};
+  assert.deepEqual(notice(refund),{...refund,heldCoins:5});
+  assert.equal(notice({...wallet,pendingSpendConflict:true}).heldReason,"review");
+  assert.equal(wallet.heldCoins,9999);
 });
 
 test("expired Play page restarts the same window without advancing the watermark", async t => {
@@ -2269,6 +2286,29 @@ test("migration adjustments are recorded separately and still respect the daily 
   assert.equal(limited.heldCoins,400);
   assert.equal(limited.sparkCoins,110);
   assert.match(limited.heldReason,/daily cloud transfer limit/);
+});
+
+test("legacy companion rechecks require unique evidence and never pay a session twice", async () => {
+  const heldReason = "Session companion bonus did not match unlocked companions.";
+  const {db,sync,day} = rewardFixture({heldCoins:30,heldReason});
+  const now = Date.now();
+  for (const eventId of ["old_a","old_b"]) {
+    db.docs.set("users/alice/currency_events/"+eventId,{eventId,userId:"alice",
+      sourceType:"SESSION",sourceId:"SPEED_DRILL",epochDay:day,createdAtMillis:now,
+      direction:"EARN",coinsDelta:15,gemsDelta:0,serverCoinsDelta:0,serverGemsDelta:0,
+      syncStatus:"HELD",heldReason});
+  }
+  assert.equal((await sync()).heldCoins,30);
+  const path = n => "users/alice/sessions/s_"+(now-n)+"_SPEED_DRILL";
+  for (const n of [1,5]) db.docs.set(path(n),{timestampMillis:now-n,mode:"SPEED_DRILL",
+    difficulty:"EASY",correctCount:10,wrongCount:0,maxCombo:10,durationSeconds:30,epochDay:day});
+  assert.equal((await sync()).heldCoins,30);
+  db.docs.delete(path(1));
+  const recovered = await sync();
+  assert.equal(recovered.heldCoins,0);
+  assert.equal(recovered.sparkCoins,112);
+  assert.equal(recovered.duplicateEventIds.length,1);
+  assert.equal((await sync()).sparkCoins,112);
 });
 
 test("prior mastery survives a new miss, while missing or mismatched evidence stays held", async () => {
