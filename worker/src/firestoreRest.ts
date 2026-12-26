@@ -343,6 +343,26 @@ export class FirestoreRestClient {
     return relPaths.map(p => resultsByPath.get(p)!);
   }
 
+  // Aggregate on the server so admin totals never load raw purchase jobs.
+  async countCollection(collectionId:string, filter?:QueryFilter, allDescendants=false):Promise<number> {
+    if(!/^[a-z_]+$/.test(collectionId))throw Error("Invalid collection");
+    const structuredQuery = {
+      from:[{collectionId,allDescendants}],
+      ...(filter ? {where:{fieldFilter:{field:{fieldPath:escapeFieldSegment(filter.field)},
+        op:filter.op,value:encodeValue(filter.value)}}} : {})
+    };
+    this.usage.queries++;
+    const rows=await this.requestJson<Array<{result?:{aggregateFields?:{total?:{integerValue?:string}}}}>>(
+      this.baseUrl+":runAggregationQuery", {method:"POST",body:JSON.stringify({
+        structuredAggregationQuery:{structuredQuery,aggregations:[{alias:"total",count:{}}]}
+      })});
+    if(!Array.isArray(rows)||rows.some(row=>!row||"error" in row))throw Error("Incomplete count");
+    const results=rows.filter(row=>row.result);
+    const raw=results[0]?.result?.aggregateFields?.total?.integerValue;
+    if(results.length!==1||typeof raw!=="string"||!/^\d+$/.test(raw)||!Number.isSafeInteger(Number(raw)))throw Error("Invalid count");
+    return Number(raw);
+  }
+
   async queryCollection(
     collectionPath: string,
     filters: QueryFilter[],

@@ -461,6 +461,16 @@ function showPlayer(results,p){
  if(p.conflict)add(wallet,'p','Wallet conflict needs review before compensation.','danger');
  if(p.pending)add(wallet,'p','Pending purchases · '+(p.pending>20?'20+':p.pending));
  button(wallet,'Prepare support gift',()=>promotion(true,{audience:'support',emails:[p.email],recipientProof:p.proof}),'primary');
+ const progress=add(results,'article','');
+ add(progress,'h3','Cloud progress');
+ add(progress,'p','Profile created · '+(p.created?date(p.created):'Unknown'));
+ add(progress,'p','Level '+(p.level??'—')+' · '+(p.xp??'—')+' XP · '+(p.streak??'—')+' day streak');
+ add(progress,'p',(p.correct??'—')+' correct · '+(p.solved??'—')+' solved · '+p.inventorySize+' unlocks');
+ const holds=add(results,'article','');
+ add(holds,'h3','Balance review');
+ add(holds,'p','Held · '+(p.heldCoins??'—')+' coins · '+(p.heldGems??'—')+' gems');
+ add(holds,'p','Refund debt · '+(p.debtCoins??'—')+' coins · '+(p.debtGems??'—')+' gems');
+ add(holds,'small','Refund debt is included in holds. A dash means the value was not recorded.');
  const gifts=add(results,'article','');
  add(gifts,'h3','Unclaimed gifts');
  add(gifts,'small','Current offers only. Check for a pending gift before issuing compensation.');
@@ -483,7 +493,7 @@ function cancelLaunch(i){
  {...c,rows:c.rows.map((v,j)=>j===i?{...v,mode:'soon',start:0,end:0}:v)})
 }
 async function operationsPanel(){
- const a=panel('Production health','Worker and database checks run on demand. Queue counts show up to 50 jobs per queue.');
+ const a=panel('Production health','Worker and database checks run on demand. Counts cover each full queue. Jobs can move between individual checks.');
  button(a,'Refresh health',()=>go(11));
  const note=add(a,'p','Checking production…');note.setAttribute('role','status');
  try{
@@ -497,9 +507,14 @@ async function operationsPanel(){
    if(value.failures.length){const more=add(health,'details','');add(more,'summary','Show affected hours');for(const at of value.failures)add(more,'p',date(at))}
    for(const q of value.queues){
      const card=add(grid,'article','');
-     add(card,'small',q.name,'eyebrow');add(card,'h2',q.count+(q.more?'+':'')+' queued');
+     add(card,'small',q.name,'eyebrow');if(q.unavailable){add(card,'h2','Unavailable','danger');continue}
+     add(card,'h2',q.count+' queued');
      add(card,'p',q.due+' due · '+q.retries+' retried · '+q.review+' for review',q.review?'danger':'compact')
    }
+   const reserve=add(grid,'article','','wide'),b=value.reserved;
+   add(reserve,'h3','Campaign reservations · UTC day');
+   add(reserve,'p',(b.grants??'—')+' / 10 campaigns · '+(b.coins??'—')+' / 1,000,000 coins · '+(b.gems??'—')+' / 50,000 gems');
+   add(reserve,'small','Reserved on creation. Stopping a campaign does not restore this budget. Older uncapped gifts may pay out beyond their recorded reservation.');
    const audit=add(grid,'article','','wide');add(audit,'h3','Recent admin activity');
    for(const e of data.activity)add(audit,'p',date(e.at)+' · '+e.action);
    if(!data.activity.length)add(audit,'p','No activity recorded.')
