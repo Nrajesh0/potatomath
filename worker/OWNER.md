@@ -62,3 +62,9 @@ ADMIN_ECONOMY_V1=true enables issuance budget editing and public gift items in t
 ## Temporary player restrictions
 
 Enable PLAYER_LIMITS_V1 on the API before ADMIN_PLAYER_LIMITS_V1 and ADMIN_SUPPORT_V1 on the owner service. Wait for a fresh heartbeat. Use a Moderation case and two enrolled keys. A one, seven or thirty day restriction affects new ranked challenges, scoring and League entry, new Rivals matches and connections, or reward code redemption. No identity is disabled. Live duel answers, reporting, blocking, membership exit, wallet syncing, payment recovery, local practice and account deletion remain available. Practice credit is assessed at upload time. A restriction does not retroactively adjust standings. Lift through a fresh case on appeal. Keep the API switch on while restrictions are active. Existing Android builds may show a generic permission message.
+
+## Reward events
+
+Deploy the API gift pause update first. Enable EMERGENCY_V1 on the API and verify a paused automatic gift produces no receipt in staging. ADMIN_EVENTS_V1 on the owner service exposes Reward events. Use two enrolled passkeys and a fresh verification for writes. Start with a two-day tester event. Confirm one manual claim per account per 24-hour window, test the stop action and check historical receipts. Existing and new accounts are classified relative to the first window. Tester membership is checked at claim time.
+
+A series uses two to seven gift slots and reserves all daily payouts on the approval date, including future windows. Existing legacy uncapped campaigns are outside those totals. Disabling the editor leaves scheduled claims active. Stop the event before disabling the editor or pause gifts in Emergency. Use the event ID to inspect older series beyond the latest 30. No push notification is sent.

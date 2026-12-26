@@ -34,8 +34,8 @@ async function totals(tx:FirestoreTx,day:number){
 
 // Every creation also reads today's record. Concurrent approvals contend on it.
 // Reuse historical daily records so a mid-month cap cannot ignore prior spending.
-export async function reserve(tx:FirestoreTx,day:number,coins:number,gems:number){
-  const delta=values({grants:1,coins,gems},caps);
+export async function reserve(tx:FirestoreTx,day:number,coins:number,gems:number,grants=1){
+  const delta=values({grants,coins,gems},caps);
   const policy=await limits(tx);
   const today=values((await tx.get(daily(day))).data()??empty,caps);
   const next=values(plus(today,delta),policy.day);

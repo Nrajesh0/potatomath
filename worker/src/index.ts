@@ -789,11 +789,11 @@ function purchaseItems(id: string): string[] {
 }
 
 export async function handleGiftInbox(
-  db: FirestoreRestClient, user: { uid: string; emailVerified: boolean }, data: DocData, testers = ""
+  db: FirestoreRestClient, user: { uid: string; emailVerified: boolean }, data: DocData, testers = "", checkPause=false
 ) {
   if (!user.emailVerified) throw new ApiError("permission-denied", "Verify your email to collect gifts.");
   await enforceRateLimit(db, user.uid, "giftInbox", 15, 60_000);
-  return giftInbox(db, user.uid, data, testers);
+  return giftInbox(db, user.uid, data, testers,checkPause);
 }
 
 export async function handleRedeemCode(
@@ -2313,7 +2313,7 @@ const handlers = {
           result = await developerCode(db, user.uid, data, env.TESTER_COIN_UIDS ?? "");
           break;
         case "giftInbox":
-          result = await handleGiftInbox(db, user, data, env.TESTER_COIN_UIDS);
+          result = await handleGiftInbox(db, user, data, env.TESTER_COIN_UIDS,env.EMERGENCY_V1==="true");
           break;
         case "redeemCode":
           result = await handleRedeemCode(db, user, data);

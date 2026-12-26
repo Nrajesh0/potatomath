@@ -19,6 +19,8 @@ const source = buildSync({stdin:{contents:`
   export {seasonAction,groupSettings} from './src/potatoLeague';
   export {economyAction,reserve} from './src/adminEconomy';
   export {scopeFor,enforceLimit} from './src/playerLimits';
+  export {seriesAction} from './src/adminEvents';
+  export {giftInbox} from './src/giftInbox';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -487,4 +489,43 @@ test('a fresh moderation case can lift a restriction without resetting another o
     operation:crypto.randomUUID()},'',false,true);
   await api.enforceLimit(tx,'test','codes');
   await assert.rejects(api.enforceLimit(tx,'test','ranked'));
+});
+
+test('daily gifts reserve every window, pay once and keep receipts after a stop',async()=>{
+  const {tx,docs}=recoveryStore(),id='WEEK',startsAt=Date.now()-1000;
+  tx.query=async()=>Array.from(docs.keys()).filter(path=>path.startsWith('global_gifts/')&&docs.get(path).enabled)
+    .map(path=>({path,id:path.split('/')[1],data:()=>docs.get(path)}));
+  const b={action:'create',id,title:'Welcome',message:'Enjoy!',days:3,coins:10,gems:1,maxClaims:2,startsAt,audience:'all'};
+  await assert.rejects(api.seriesAction(tx,{...b,maxClaims:1000000}));
+  await assert.rejects(api.seriesAction(tx,{...b,days:8}));
+  await api.seriesAction(tx,b);
+  await assert.rejects(api.seriesAction(tx,b));
+  assert.deepEqual((await api.economyAction(tx,{action:'read'})).spent.today,{grants:3,coins:60,gems:6});
+  const inbox=request=>api.giftInbox({runTransaction:f=>f(tx)},'test',request,'',true);
+  const {gifts}=await inbox({});
+  assert.equal(gifts.length,1);
+  const claim={claimId:'WEEK-D1',revision:gifts[0].revision};
+  assert.equal((await inbox(claim)).result,'granted');
+  assert.equal((await inbox(claim)).result,'claimed');
+  const {rows}=await api.seriesAction(tx,{action:'status',id});
+  assert.deepEqual(rows.map(r=>r.claims),[1,0,0]);
+  assert.equal(rows[0].expiresAt,rows[1].startsAt);
+  await api.seriesAction(tx,{action:'stop',id});
+  assert.equal((await inbox({})).gifts.length,0);
+  assert.ok(docs.has('users/test/claimed_rewards/inbox_gift_WEEK-D1'));
+  assert.equal(docs.get('users/test').sparkCoins,120);
+  await assert.rejects(api.seriesAction(tx,{action:'stop',id}));
+});
+
+test('emergency pause prevents automatic payouts on inbox refresh',async()=>{
+  const {tx,docs}=recoveryStore();
+  docs.set('live_config/emergency',{revision:1,paused:['gifts']});
+  tx.query=async()=>[{id:'AUTO',data:()=>({enabled:true,delivery:'auto',title:'Gift',coins:10,gems:0,
+    audience:'all',startsAt:1,expiresAt:Date.now()+60000})}];
+  const refresh=()=>api.giftInbox({runTransaction:f=>f(tx)},'test',{},'',true);
+  assert.deepEqual((await refresh()).gifts,[]);
+  assert.equal(docs.get('users/test').sparkCoins,110);
+  docs.set('live_config/emergency',{revision:2,paused:[]});
+  assert.equal((await refresh()).gifts[0].status,'claimed');
+  assert.equal(docs.get('users/test').sparkCoins,120);
 });

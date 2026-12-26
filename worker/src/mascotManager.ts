@@ -1,4 +1,5 @@
 import { scopes } from "./playerLimits";
+import { seriesAction } from "./adminEvents";
 import { reserve, economyAction } from "./adminEconomy";
 import { validItem } from "./redeem";
 import { seasonAction } from "./potatoLeague";
@@ -116,11 +117,11 @@ export function activeNotice(current:Plan,now:number){
 
 type OwnerFeatures={
   support?:boolean;playerLimits?:boolean;emergency?:boolean;announcements?:boolean;analytics?:boolean;
-  privateRoster?:boolean;remedies?:boolean;queueSecret?:string;season?:boolean;economy?:boolean;
+  privateRoster?:boolean;remedies?:boolean;queueSecret?:string;season?:boolean;economy?:boolean;events?:boolean;
 };
 export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,features:OwnerFeatures={}){
   const {support=false,playerLimits=false,emergency=false,announcements=false,analytics=false,privateRoster=false,
-    remedies=false,queueSecret="",season=false,economy=false}=features;
+    remedies=false,queueSecret="",season=false,economy=false,events=false}=features;
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
   let stage="request";
@@ -215,7 +216,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
       const incident=emergency?await db.runTransaction(emergencyState):undefined;
-      return reply({current,history,offers,incident,announcements,analytics,privateRoster,season,economy,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons,scopes:playerLimits?scopes:undefined}:{}),labels:LIMITED_COMPANIONS,...info,activity});
+      return reply({current,history,offers,incident,announcements,analytics,privateRoster,season,economy,events,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons,scopes:playerLimits?scopes:undefined}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -250,6 +251,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         const ledger=analytics?await accountHistory(db,ids[0]).catch(()=>null):undefined;
         return reply({...await playerSummary(db,ids[0],env),email,proof,care,ledger});
       }
+      if(events&&route==="admin/events"&&b.op==="finish"&&b.action===route)
+        return reply(await security(db,env,req,b,tx=>seriesAction(tx,b.body)));
       if(economy&&route==="admin/economy"&&b.op==="finish"&&b.action===route)
         return reply(await security(db,env,req,b,tx=>economyAction(tx,b.body)));
       if(season&&route==="admin/season"&&b.op==="finish"&&b.action===route)
@@ -364,6 +367,7 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
   const apply=async(tx:FirestoreTx)=>{
     const [prior,record]=await tx.getAll(target,log);
     if(b.stop===true&&prior.exists&&record.exists){
+      if(record.data()?.series)throw Error("Conflict");
       tx.update(target,{enabled:false});
       tx.update(log,{enabled:false,stopped:Date.now()});
       return {ok:true};

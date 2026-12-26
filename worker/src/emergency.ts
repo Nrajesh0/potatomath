@@ -27,8 +27,11 @@ function read(value?:DocData){
      !Array.isArray(value.paused)||value.paused.some(k=>!features.includes(k)))throw Error("Invalid controls");
   return {revision:Number(value.revision),paused:value.paused as Feature[]};
 }
+export async function isPaused(tx:FirestoreTx,k:Feature){
+  return read((await tx.get(path)).data()).paused.includes(k);
+}
 export async function guardFeature(tx:FirestoreTx,k:Feature){
-  if(read((await tx.get(path)).data()).paused.includes(k))throw new ApiError("unavailable","Temporarily paused. Please try again later.");
+  if(await isPaused(tx,k))throw new ApiError("unavailable","Temporarily paused. Please try again later.");
 }
 export async function emergencyState(tx:FirestoreTx){
   const [config,status]=await tx.getAll(path,heartbeat);

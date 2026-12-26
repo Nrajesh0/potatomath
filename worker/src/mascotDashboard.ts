@@ -86,7 +86,7 @@ nav .nav-empty{font-size:14px;margin:10px 4px}
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website','Private Rivals','Job investigation','League','Budgets'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website','Private Rivals','Job investigation','League','Budgets','Reward events'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -145,7 +145,7 @@ function review(summary,body,path='config',back){
  if(path==='config')body.version=data.current.version;
  openForm('Review changes',async()=>{
  busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
- try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='season'?'League schedule saved. Refresh the week to verify.':path==='queue'?'Retry queued. Verify the outcome after the next scheduled check.':path==='emergency'?'Incident settings saved. Check affected services.':path==='support'?'Saved. Find the player again to review the new state.':path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
+ try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='events'?'Event saved. Check daily claims in Reward events.':path==='season'?'League schedule saved. Refresh the week to verify.':path==='queue'?'Retry queued. Verify the outcome after the next scheduled check.':path==='emergency'?'Incident settings saved. Check affected services.':path==='support'?'Saved. Find the player again to review the new state.':path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
  finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
  },path==='legal'&&body.operation!=='publish'?'Verify passkey and '+(body.operation==='draft'?'save draft':'discard draft'):'Verify passkey and publish');
  add(fields,'pre',summary);if(back)button(fields,'Edit draft',back);
@@ -266,7 +266,7 @@ function calendar(){
  const events=[];
  data.current.rows.forEach((r,i)=>{if(r.mode==='scheduled')events.push({name:names[i],index:i,start:r.start,end:r.end,edit:()=>edit(i,r)})});
  for(const o of data.offers.filter(x=>x.enabled))events.push({name:(o.kind==='gift'?'Gift · ':'Code · ')+o.id,start:o.startsAt,end:o.expiresAt,
- edit:()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),offer:true});
+ edit:()=>o.series?alert('Manage '+o.series+' in Reward events.'):review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),offer:true});
  const days=add(pane,'div','','days');
  for(const day of ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'])add(days,'small',day);
  for(let i=0;i<(month.getDay()+6)%7;i++)add(days,'span','');
@@ -458,6 +458,52 @@ async function verifyCampaign(kind,id,el){
 function panel(title,description){
  const a=add(grid,'article','','wide');
  add(a,'h2',title);add(a,'p',description,'compact');return a
+}
+function eventPanel(){
+ const card=panel('Reward events','Each 24-hour window offers one inbox claim per eligible account. The full budget is reserved today. Stopping an event leaves earlier claims and reservations intact.');
+ const note=add(card,'p',''),list=add(grid,'div','','wide results');
+ note.setAttribute('role','status');
+ if(data.keys.length<2)add(card,'p','Register a second passkey to schedule or stop events.');
+ else button(card,'Schedule event',()=>{
+   openForm('Schedule daily gifts',()=>{
+     const b={action:'create',id:id.value.trim().toUpperCase(),title:title.value.trim(),message:message.value.trim(),startsAt:new Date(start.value).getTime(),days:+days.value,audience:audience.value,coins:+coins.value,gems:+gems.value,maxClaims:+limit.value};
+     const n=b.days*b.maxClaims;
+     review([b.id+' · '+b.title,b.message,date(b.startsAt)+' – '+date(b.startsAt+b.days*86400000),b.audience+' · '+b.days+' days · '+b.maxClaims+' claims per day',b.coins+' coins and '+b.gems+' gems per claim','Reserve up to '+n*b.coins+' coins and '+n*b.gems+' gems today.'].join('\\n'),b,'events');
+   });
+   const id=input('Event ID · letters, digits and hyphens','','text',0,20),title=input('Title','','text',0,60),message=input('Message','','text',0,400);
+   id.pattern='[A-Za-z0-9\\\\-]{4,20}';
+   const start=input('Start · local time',iso(Date.now()+3600000),'datetime-local'),days=input('Days',3,'number',2,7);
+   const audience=input('Audience at event start',['all','new','existing','testers'],'select'),limit=input('Daily claims',10,'number',1,1000000);
+   const coins=input('Coins per claim',10,'number',0,5000),gems=input('Gems per claim',0,'number',0,250);
+ },'primary');
+ button(card,'Verify and list latest 30',()=>inspect());
+ const lookup=add(card,'input','');lookup.placeholder='Event ID';lookup.setAttribute('aria-label','Event ID');lookup.maxLength=20;
+ button(card,'Check daily claims',()=>inspect(lookup.value.trim().toUpperCase()));
+ async function inspect(id){
+   if(busy)return;busy=true;list.replaceChildren();
+   try{
+     const r=await approve('admin/events',id?{action:'status',id}:{action:'list'});
+     if(!card.isConnected||!session)return;
+     if(!id){
+       note.textContent=r.events.length+' recent events';
+       for(const e of r.events){
+         const a=add(list,'article','');
+         add(a,'h3',e.id+' · '+e.title);
+         add(a,'p',date(e.startsAt)+' · '+e.days+' days'+(e.stopped?' · Stopped':''));
+         button(a,'Daily claims',()=>inspect(e.id));
+       }
+       return
+     }
+     const n=r.rows.reduce((sum,row)=>sum+row.claims,0);
+     note.textContent=id+' · '+n+' claims · '+n*r.coins+' coins · '+n*r.gems+' gems';
+     for(const row of r.rows){
+       const a=add(list,'article','');add(a,'h3',row.id+' · '+row.claims+' / '+row.limit);
+       add(a,'p',date(row.startsAt)+' – '+date(row.expiresAt)+(row.enabled?'':' · Closed'));
+     }
+     if(!r.stopped&&data.keys.length>=2&&r.rows.some(row=>row.enabled&&row.expiresAt>Date.now()))
+       button(list,'Stop remaining days',()=>review('Stop all remaining gifts for '+id+'? Existing claims and reservations stay final.',{action:'stop',id},'events'),'danger');
+   }finally{busy=false}
+ }
 }
 function economyPanel(){
  const card=panel('Issuance limits','Shared by gifts, codes and direct grants. Totals reserve the maximum payout at creation. Stopping a campaign does not restore the budget. Legacy uncapped offers can exceed recorded totals.');
@@ -965,7 +1011,7 @@ function navigation(){
  const groups=[
    ['Home',[8,...(data.analytics?[15]:[])]],
    ['Players',[9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[])]],
-   ['Economy',[4,3,...(data.economy?[20]:[])]],['Game',[0,1,...(data.season?[19]:[])]],['Publishing',[...(data.announcements?[14]:[]),2,7]],
+   ['Economy',[4,3,...(data.economy?[20]:[])]],['Game',[0,1,...(data.events?[21]:[]),...(data.season?[19]:[])]],['Publishing',[...(data.announcements?[14]:[]),2,7]],
    ['Platform',[10,11,...(data.queues?[18]:[]),...(data.analytics?[16]:[]),5]],['Security',[6,...(data.incident?[13]:[])]]
  ];
  const labels={9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite',18:'payments refunds retries pending deletion queue'};
@@ -1003,7 +1049,7 @@ function render(){
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
  navigation();
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(data.economy&&tab===20){economyPanel()}else if(data.season&&tab===19){leaguePanel()}else if(data.queues&&tab===18){queuePanel()}else if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(data.events&&tab===21){eventPanel()}else if(data.economy&&tab===20){economyPanel()}else if(data.season&&tab===19){leaguePanel()}else if(data.queues&&tab===18){queuePanel()}else if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 
@@ -1032,7 +1078,7 @@ function render(){
  add(a,'p',audiences[o.audience||'all'],'compact');if(o.itemId)add(a,'b','Permanent item · '+(giftItems[o.itemId]||data.labels[o.itemId]||o.itemId));
  const info=add(a,'p',o.maxClaims?'Up to '+o.maxClaims+' claims':'Uncapped · once per eligible account','compact');info.setAttribute('role','status');
  button(a,'Check status',()=>verifyCampaign(o.kind,o.id,info));
- button(a,"Duplicate",()=>promotion(gift,{...o,id:"",startsAt:Date.now(),expiresAt:Date.now()+7*86400000}));if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
+ button(a,"Duplicate",()=>promotion(gift,{...o,id:"",startsAt:Date.now(),expiresAt:Date.now()+7*86400000}));if(o.series)add(a,'p','Managed in Reward events · '+o.series);else if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
  }
  filterCards("Search campaigns",["live","scheduled","ended","stopped"])
  }else if(tab===6){

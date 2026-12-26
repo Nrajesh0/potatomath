@@ -138,7 +138,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
     const first=!s.keys.length;
     if(b.op==="status")return {first};
     const action=b.action;
-    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal","admin/player","admin/flags","admin/support","admin/emergency","admin/notice","admin/roster","admin/queue","admin/season","admin/economy"].includes(action));
+    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal","admin/player","admin/flags","admin/support","admin/emergency","admin/notice","admin/roster","admin/queue","admin/season","admin/economy","admin/events"].includes(action));
     const register=action==="enroll";
     if(first){
       check(register && typeof b.secret==="string" && env.ADMIN_SETUP_SECRET && env.ADMIN_SETUP_SECRET.length>=32 &&
@@ -181,12 +181,14 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
       if(action==="revoke"||action==="lock"){delete s.session;delete s.last;}
       if(action.startsWith("admin/")){
         check(write);
+        if(action==="admin/events"&&!["list","status"].includes(b.body?.action))check(s.keys.length>=2);
         if((action==="admin/season"||action==="admin/economy")&&b.body?.action!=="read")check(s.keys.length>=2);
         if(action==="admin/queue"&&b.body?.action==="retry")check(s.keys.length>=2);
         if(action==="admin/support"&&["grant","recover","revoke","restrict","lift"].includes(b.body?.action))check(s.keys.length>=2);
         outcome=await write(tx);
       }
       await audit(tx,s,action==="admin/legal"?action+" "+b.body.kind+" "+b.body.operation:action==="admin/offer"?action+" "+b.body.kind+" "+b.body.id+(b.body.stop?" stopped":" created"):
+        action==="admin/events"?"Events · "+b.body.action+(b.body.action==="list"?"":" · "+b.body.id):
         action==="admin/economy"?"Issuance limits · "+b.body.action:
         action==="admin/season"?"League · "+b.body.action:
         action==="admin/queue"?"Queue · "+b.body.queue+" · "+b.body.action:
