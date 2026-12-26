@@ -1,0 +1,78 @@
+name: Verify isolated owner bundle
+on:
+  push:
+    branches: [codex/owner-bundle-c1b113f]
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify PR path classification before opening a PR
+        working-directory: .
+        shell: bash
+        run: |
+          BASE_SHA=32f5b8bc626fd0e8daf4bcc8f98237ed1fc6f73e
+          git checkout --detach c1b113f2fba5d2f342df374c576ad5fef794ddc1
+          git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/changed-files"
+          classify() {
+            required=false
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                firestore.indexes.json|worker/OWNER.md|worker/wrangler.admin.toml|worker/verify-restore.mjs|worker/tests/owner-console.test.mjs) ;;
+                worker/src/mascotDashboard.ts|worker/src/adminStyles.ts|worker/src/adminWebsite.ts|worker/src/adminArchive.ts|worker/src/owner.ts|worker/src/adminInsights.ts) ;;
+                worker/tests/worker.test.mjs) ;; # Worker tests run in the separate worker job.
+                worker/src/mascotManager.ts)
+                  # This file also serves the app. Allow only changes to the
+                  # gift reservation argument and its adjacent explanation.
+                  if ! git diff --no-ext-diff --unified=0 "$BASE_SHA" HEAD -- "$file" |
+                    awk '
+                      /^(@@|diff --git |index |--- |\+\+\+ )/ {next}
+                      /^[+-] +\/\// {next}
+                      /^[+-] +await reserve\(tx,day,coins\*maxClaims,gems\*maxClaims,1,(!direct|true|false)\);$/ {calls++;next}
+                      {bad=1}
+                      END {exit (bad || calls != 2)}
+                    '; then required=true; break; fi ;;
+                .github/workflows/audit.yml)
+                  # A change only to this path classifier cannot affect an APK.
+                  if ! git show "$BASE_SHA:$file" > "$RUNNER_TEMP/base-audit.yml" ||
+                     ! cmp -s <(sed '/^  android-scope:$/,/^  android:$/d' "$RUNNER_TEMP/base-audit.yml") \
+                              <(sed '/^  android-scope:$/,/^  android:$/d' "$file"); then
+                    required=true; break
+                  fi ;;
+                *) required=true; break ;;
+              esac
+            done < "$RUNNER_TEMP/changed-files"
+          }
+          classify
+          echo "Admin-only requires Android = $required"
+          test "$required" = false
+          printf 'app/build.gradle.kts\0' >> "$RUNNER_TEMP/changed-files"
+          classify
+          test "$required" = true
+          git checkout --detach "$GITHUB_SHA"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Bundle private service without deployment
+        run: |
+          ./node_modules/.bin/wrangler deploy --dry-run --config wrangler.admin.toml --outdir owner-build
+          node --check --input-type=module < owner-build/owner.js
+          sha256sum owner-build/owner.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          path: worker/owner-build/owner.js
+          name: owner-c1b113f
+          if-no-files-found: error
+          retention-days: 3
