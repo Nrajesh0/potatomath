@@ -57,6 +57,7 @@ export interface Env {
   ADMIN_HOST?: string;
   ADMIN_EXTERNAL_ONLY?: string;
   EMERGENCY_V1?: string;
+  LEAGUE_SCHEDULE_V1?: string;
   ADMIN_REMOTE_CONFIG_JSON?: string;
   ADMIN_EMAIL?: string;
   ADMIN_UID?: string;
@@ -2376,6 +2377,13 @@ const handlers = {
     // transactional retries within the per-invocation subrequest budget.
     if (controller.cron === "* * * * *") {
       const minute = new Date(controller.scheduledTime).getUTCMinutes();
+      if(env.LEAGUE_SCHEDULE_V1==="true"&&minute%10===9){
+        const defaults=trialOptions(env,"settle");
+        ctx.waitUntil(db.setDoc("admin_health/league",{at:controller.scheduledTime,
+          enabled:env.WEEKLY_LEAGUE_ENABLED==="true"&&!!defaults,
+          trial:env.POTATO_LEAGUE_ENABLED==="trial",...(defaults??controls(env))
+        }).catch(()=>console.warn("League settings heartbeat delayed")));
+      }
       if(env.RIVALS_ROSTER_SOURCE&&minute%10===8)
         ctx.waitUntil(prepareRoster(db,env,controller.scheduledTime).catch(()=>console.warn("Check private roster settings")));
       if(env.EMERGENCY_V1==="true"&&minute%10===6){

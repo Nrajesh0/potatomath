@@ -16,6 +16,7 @@ const source = buildSync({stdin:{contents:`
   export {claimDevice,deviceGuard} from './src/deviceSession';
   export {audit,verifyRecent} from './src/adminSecurity';
   export {queueAction} from './src/adminQueues';
+  export {seasonAction,groupSettings} from './src/potatoLeague';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -382,4 +383,30 @@ test('deletion pages are private, bounded and never requeued',async()=>{
   assert(!JSON.stringify(page).includes('private_player'));
   assert.equal((await api.queueAction(tx,{...b,cursor:page.next},'session',secret)).rows.length,1);
   await assert.rejects(api.queueAction(tx,{...b,action:'retry',handle:page.next},'session',secret));
+});
+test('League settings affect only next week, honor emergency limits and never expose group identities',async()=>{
+  const {tx,docs}=recoveryStore();
+  const health={at:Date.now(),enabled:true,trial:false,rewards:true,demotion:true,size:20};
+  docs.set('admin_health/league',health);
+  tx.query=async()=>[{id:'group',data:()=>({tier:2,rows:[{uid:'sensitive',name:'hidden',xp:123,best:8}],due:Date.now()})}];
+  const r=await api.seasonAction(tx,{action:'read'});
+  assert.equal(r.groups[0].scores[0].xp,123);
+  assert.doesNotMatch(JSON.stringify(r),/sensitive|hidden/);
+  const body={action:'schedule',operation:crypto.randomUUID(),week:r.upcoming,version:0,size:14,rewards:true,demotion:false};
+  const opts={scheduled:true,size:20,rewards:true,demotion:true,simulated:false};
+  for(const change of [{week:r.week},{size:31},{size:9},{size:10.5},{rewards:'yes'}])
+    await assert.rejects(api.seasonAction(tx,{...body,...change}));
+  health.trial=true;
+  await assert.rejects(api.seasonAction(tx,body));
+  health.trial=false;
+  health.at-=900001;
+  await assert.rejects(api.seasonAction(tx,body));
+  health.at=Date.now();
+  await api.seasonAction(tx,body);
+  assert.deepEqual(await api.groupSettings(tx,opts,r.week),opts);
+  assert.deepEqual(await api.groupSettings(tx,opts,r.upcoming),{...opts,size:14,demotion:false});
+  assert.equal((await api.groupSettings(tx,{...opts,rewards:false},r.upcoming)).rewards,false);
+  await assert.rejects(api.seasonAction(tx,body));
+  await api.seasonAction(tx,{...body,version:1,operation:crypto.randomUUID(),action:'cancel'});
+  assert.deepEqual(await api.groupSettings(tx,opts,r.upcoming),opts);
 });

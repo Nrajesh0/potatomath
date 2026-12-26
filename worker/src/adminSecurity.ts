@@ -138,7 +138,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
     const first=!s.keys.length;
     if(b.op==="status")return {first};
     const action=b.action;
-    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal","admin/player","admin/flags","admin/support","admin/emergency","admin/notice","admin/roster","admin/queue"].includes(action));
+    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal","admin/player","admin/flags","admin/support","admin/emergency","admin/notice","admin/roster","admin/queue","admin/season"].includes(action));
     const register=action==="enroll";
     if(first){
       check(register && typeof b.secret==="string" && env.ADMIN_SETUP_SECRET && env.ADMIN_SETUP_SECRET.length>=32 &&
@@ -181,18 +181,20 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
       if(action==="revoke"||action==="lock"){delete s.session;delete s.last;}
       if(action.startsWith("admin/")){
         check(write);
+        if(action==="admin/season"&&b.body?.action!=="read")check(s.keys.length>=2);
         if(action==="admin/queue"&&b.body?.action==="retry")check(s.keys.length>=2);
         if(action==="admin/support"&&["grant","recover","revoke"].includes(b.body?.action))check(s.keys.length>=2);
         outcome=await write(tx);
       }
       await audit(tx,s,action==="admin/legal"?action+" "+b.body.kind+" "+b.body.operation:action==="admin/offer"?action+" "+b.body.kind+" "+b.body.id+(b.body.stop?" stopped":" created"):
+        action==="admin/season"?"League · "+b.body.action:
         action==="admin/queue"?"Queue · "+b.body.queue+" · "+b.body.action:
         action==="admin/roster"?"Private Rivals · "+b.body.action:
         action==="admin/notice"?"Home announcement · "+(b.body.stop===true?"stopped":"published"):
         action==="admin/emergency"?"Incident · "+b.body.key+(b.body.pause?" paused":" resumed")+" · "+b.body.reason:
         action==="admin/support"?"Support · "+b.body.action+" · "+b.body.reason:
         action==="admin/flags"?"App controls · change authorized":action==="admin/player"?"Player lookup authorized":action==="admin/config"?action+" revision "+(b.body.version+1):action,key.id,
-          ["admin/support","admin/emergency","admin/roster","admin/queue"].includes(action)&&typeof b.body?.operation==="string"&&
+          ["admin/support","admin/emergency","admin/roster","admin/queue","admin/season"].includes(action)&&typeof b.body?.operation==="string"&&
             /^[0-9a-f-]{36}$/.test(b.body.operation)?b.body.operation:"");
       if(action==="add"){
         check(s.keys.length<5);
