@@ -1368,6 +1368,7 @@ internal fun NumSparkApp(
                             val operationStats by appViewModel.operationStats.collectAsStateWithLifecycle()
                             val weeklyXp by appViewModel.weeklyXp.collectAsStateWithLifecycle()
                             val beatenBotNames by appViewModel.beatenBotNames.collectAsStateWithLifecycle()
+                            val practiceDays by appViewModel.practiceDays.collectAsStateWithLifecycle()
                             val recentSessions by appViewModel.recentSessions.collectAsStateWithLifecycle()
                             StatsScreen(
                                 leagueShortcut = if (remoteFlags.potatoLeague && league != null) {
@@ -1376,6 +1377,7 @@ internal fun NumSparkApp(
                                 checkAvailability = { remoteConfigManager.refreshFlags(manual = true) },
                                 profile = profile,
                                 recentSessions = recentSessions,
+                                practiceDays = practiceDays,
                                 modeRecords = modeRecords,
                                 operationStats = operationStats,
                                 heatmapActivity = heatmapActivity,

@@ -82,6 +82,7 @@ fun StatsScreen(
     emailVerified: Boolean = false,
     onStartRanked: () -> Unit = {},
     onOpenSettings: () -> Unit,
+    practiceDays: List<com.example.data.local.PracticeDay> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     var activeSection by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(StatsSection.OVERVIEW) }
@@ -354,6 +355,9 @@ fun StatsScreen(
                             onTrainOperation = onTrainOperation,
                             onOpenMistakeNotebook = onOpenMistakeNotebook
                         )
+                    }
+                    item {
+                        com.example.ui.components.PracticeTrendsCard(practiceDays, todayEpochDay)
                     }
                     item {
                         StatsStreakRewardsAndMilestonesCard(

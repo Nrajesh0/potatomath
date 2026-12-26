@@ -711,7 +711,7 @@ fun StatsProgressionCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "Progression",
+                    text = "Recent runs",
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface
                 )

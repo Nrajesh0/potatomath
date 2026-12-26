@@ -373,6 +373,9 @@ class NumSparkRepository(
     val profile: Flow<UserProfileEntity> = combine(dao.observeProfile(), dao.observeUnlockedRewards()) { p, items ->
         (p ?: UserProfileEntity()).withAvailableEquipment(starterRewards + items.map { it.rewardId })
     }
+    // Two consecutive 90-day periods, including today.
+    fun observePracticeDays(today: Long) = dao.observePracticeDays(today - 179, today)
+
     val recentSessions: Flow<List<SessionHistoryEntity>> = dao.observeRecentSessions()
     val modeRecords: Flow<Map<String, ModeRecordSummary>> =
         dao.observeModeRecords().map { list -> list.associateBy { it.mode } }
