@@ -46,7 +46,7 @@ export async function accessAllowed(request:Request,env:OwnerEnv):Promise<boolea
        !Number.isSafeInteger(claims.iat)||claims.iat>now+30||
        (claims.nbf!==undefined&&(!Number.isSafeInteger(claims.nbf)||claims.nbf>now)))return false;
     if(!cached||cached.issuer!==issuer||cached.until<=now){
-      const response=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"error"});
+      const response=await fetch(issuer+"/cdn-cgi/access/certs",{redirect:"manual"});
       if(!response.ok)return false;
       const {keys}=await response.json<{keys:SigningKey[]}>();
       if(!Array.isArray(keys)||!keys.length)return false;

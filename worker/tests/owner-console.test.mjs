@@ -75,8 +75,11 @@ test('Access requires the configured owner, team, audience and a verified applic
   const claims={iss:env.ADMIN_ACCESS_ISSUER,aud:['app'],email:env.ADMIN_EMAIL,exp:now+600,iat:now,sub:'owner',type:'app'};
   const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
   const pub=await crypto.subtle.exportKey('jwk',key.publicKey);
-  t.mock.method(globalThis,'fetch',async url=>{
+  let redirect=true;
+  t.mock.method(globalThis,'fetch',async (url,options)=>{
+    assert.equal(options.redirect,'manual');
     assert.equal(url,env.ADMIN_ACCESS_ISSUER+'/cdn-cgi/access/certs');
+    if(redirect)return new Response(null,{status:307,headers:{Location:'https://example.invalid/other'}});
     return Response.json({keys:[{...pub,kid:'test'}]});
   });
   const encode=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -86,6 +89,8 @@ test('Access requires the configured owner, team, audience and a verified applic
     if(corrupt)signature[0]^=1;
     return api.accessAllowed(new Request('https://example.test/admin',{headers:{'Cf-Access-Jwt-Assertion':input+'.'+signature.toString('base64url')}}),env);
   }
+  assert.equal(await check(),false);
+  redirect=false;
   assert.equal(await check(),true);
   for(const change of [{aud:['other']},{type:'org'},{email:'other@example.test'},{iss:'https://example.test'},{exp:now-5},{nbf:now+200}])assert.equal(await check(change),false);
   assert.equal(await check({},true),false);

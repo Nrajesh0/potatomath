@@ -3458,6 +3458,16 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector('pre')?.textContent.includes('Gift claims'))throw Error('incident preview');
       modal.close();
+      tab=21;render();
+      if([...grid.querySelectorAll("button")].some(b=>b.textContent==="Schedule event"))throw Error("backup key required");
+      data.keys=[{id:'first'},{id:'second'}];render();
+      [...grid.querySelectorAll("button")].find(b=>b.textContent==="Schedule event").click();
+      const eventInputs=fields.querySelectorAll('input[type=text]');
+      eventInputs[0].value="test-1";eventInputs[1].value="Weekend";eventInputs[2].value="Enjoy";
+      document.querySelector("#ok").click();
+      const preview=fields.querySelector('pre')?.textContent;
+      if(!preview?.includes('TEST-1')||!preview.includes('300 coins and 0 gems'))throw Error('event exposure preview');
+      modal.close();data.keys=[];
       tab=14;render();
       [...grid.querySelectorAll("button")].find(b=>b.textContent==="Create announcement").click();
       const textInputs=fields.querySelectorAll('input[type=text]');

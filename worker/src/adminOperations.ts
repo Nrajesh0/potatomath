@@ -134,14 +134,14 @@ export async function remoteFlags(db:FirestoreRestClient,env:Env,change?:{etag:s
     ["https://www.googleapis.com/auth/firebase.remoteconfig"]);
   const url="https://firebaseremoteconfig.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/remoteConfig";
   const headers={Authorization:"Bearer "+token,"Accept-Encoding":"gzip"};
-  const response=await fetch(url,{headers,redirect:"error"});
+  const response=await fetch(url,{headers,redirect:"manual"});
   const etag=response.headers.get("etag");
   if(!response.ok||!etag||etag==="*")throw Error("Firebase");
   const template=await response.json<Template>();
   if(!change)return {ready,etag,values:readFlags(template)};
   if(change.etag!==etag)throw Error("Conflict");
   const update=applyFlags(template,change.values,ready);
-  const write=await fetch(url,{method:"PUT",redirect:"error",headers:{...headers,"If-Match":etag,
+  const write=await fetch(url,{method:"PUT",redirect:"manual",headers:{...headers,"If-Match":etag,
     "Content-Type":"application/json"},body:JSON.stringify(update)});
   if(!write.ok)throw Error(write.status===412?"Conflict":"Firebase");
   const applied=readFlags(await write.json<Template>());

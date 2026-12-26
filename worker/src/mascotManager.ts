@@ -237,7 +237,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         if(!query.includes("@")){
           if(!/^[a-zA-Z0-9_-]{1,128}$/.test(query))return reply({},422);
           const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
-            method:"POST",redirect:"error",headers:{Authorization:"Bearer "+await access(),"Content-Type":"application/json"},
+            method:"POST",redirect:"manual",headers:{Authorization:"Bearer "+await access(),"Content-Type":"application/json"},
             body:JSON.stringify({localId:[query]})
           });
           if(!response.ok)return reply({},503);

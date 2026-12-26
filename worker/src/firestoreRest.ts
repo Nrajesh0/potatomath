@@ -250,6 +250,7 @@ export class FirestoreRestClient {
     this.usage.requests++;
     const res = await fetch(url, {
       ...init,
+      redirect: "manual",
       headers: {
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
