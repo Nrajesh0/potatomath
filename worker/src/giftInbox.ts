@@ -7,7 +7,7 @@ import { count, prepareReward, validItem } from "./redeem";
 const idPattern = /^[a-zA-Z0-9_-]{1,64}$/;
 const maxEnabled = 50;
 
-function eligible(offer: DocData, uid: string, created: number, tester: boolean): boolean {
+export function eligible(offer: DocData, uid: string, created: number, tester: boolean): boolean {
   switch (offer.audience) {
     case "all": return true;
     case "testers": return tester;
@@ -22,7 +22,7 @@ function eligible(offer: DocData, uid: string, created: number, tester: boolean)
   }
 }
 
-function parseOffer(id: string, data: DocData, now: number) {
+export function parseOffer(id: string, data: DocData, now: number) {
   const { title, message = "", delivery, coins, gems, itemId = "", startsAt, expiresAt } = data;
   if (!idPattern.test(id) || data.enabled !== true ||
       typeof title !== "string" || !title.trim() || title.length > 80 ||

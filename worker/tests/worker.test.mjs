@@ -13,6 +13,7 @@ await esbuild.build({
     path.join(__dirname, "../src/rivals.ts"),
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/mascotManager.ts"),
+    path.join(__dirname, "../src/adminOperations.ts"),
     path.join(__dirname, "../src/legalPublishing.ts"),
     path.join(__dirname, "../src/adminSecurity.ts"),
     path.join(__dirname, "../src/mascotDashboard.ts"),
@@ -245,9 +246,10 @@ test("FirestoreRestClient executes transaction begin, batchGet, and commit", asy
   }
 });
 
-function memoryFirestore(initial) {
+function memoryFirestore(initial, createdAt = {}) {
   const docs = new Map(Object.entries(initial));
   const snapshot = (path) => ({
+    createTime: createdAt[path],
     id: path.split("/").at(-1), parentId: path.split("/").at(-2) ?? "", path, exists: docs.has(path), data: () => docs.get(path),
   });
   return {
@@ -3429,7 +3431,18 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       promotion(true,{maxClaims:10,coins:50,gems:2});
       if(!fields.querySelector(".preview").textContent.includes("500 coins"))throw Error("payout");
       modal.close();
-      for(tab=0;tab<9;tab++){
+      tab=9;render();
+      if(!grid.querySelector('input')||!grid.textContent.includes("Verify and find"))throw Error("player lookup");
+      showPlayer(grid.querySelector('.results'),{companions:['Rio'],coins:500,gems:10,claims:[],missed:[],syncVersion:1});
+      if(!grid.textContent.includes("Prepare support gift")||document.documentElement.scrollWidth>innerWidth+2)throw Error("support view");
+      const prior=data.current;
+      data.current=structuredClone(prior);
+      Object.assign(data.current.rows[1],{mode:'scheduled',start:Date.now()+60000,end:Date.now()+120000,price:6000});
+      tab=0;render();
+      [...grid.querySelectorAll('button')].find(b=>b.textContent==='Cancel launch, keep teaser').click();
+      if(!fields.textContent.includes("6000 coins")||!fields.textContent.includes('Rio'))throw Error("cancel review");
+      modal.close();data.current=prior;
+      for(tab=0;tab<12;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");
@@ -3775,4 +3788,86 @@ test("support gifts are private, once per verified recipient, and stop without r
   await manager.offer(db,{kind:"gift",id:"THANKS",stop:true});
   assert.deepEqual((await inbox()).gifts,[]);
   assert.equal(db.docs.get("users/alice").earnedCoins,30);
+});
+
+test("limited codes check release state again on claim and never enable hidden kits", async()=>{
+  const {db,redeem}=promoFixture();
+  const itemId="mascot_frost_queen";
+  const offer={kind:"code",id:"SNOW",itemId,coins:0,gems:0,startsAt:Date.now()-1000,expiresAt:Date.now()+60000,maxClaims:1};
+  for(const invalid of ["mascot_rio","mascot_dev_rei","mascot_aurelia","mascot_mochi","hat_beanie"])
+    await assert.rejects(manager.offer(db,{...offer,itemId:invalid}));
+  await assert.rejects(manager.offer(db,{...offer,kind:"gift",title:"Hi",message:"Gift"}));
+  await manager.offer(db,offer);
+  assert.equal(db.docs.get("admin_offers/code_SNOW").itemId,itemId);
+  const config=structuredClone(manager.initial);
+  config.rows[0].mode="hidden";
+  db.docs.set(manager.path,config);
+  assert.equal((await redeem("SNOW")).status,"invalid");
+  assert.equal(db.docs.get("redeem_codes/SNOW").claimedCount,0);
+  config.rows[0].mode="legacy";
+  assert.equal((await redeem("SNOW")).itemId,itemId);
+  assert.equal((await redeem("SNOW")).status,"claimed");
+  assert.deepEqual(db.docs.get("users/alice").unlockedRewardIds,[itemId]);
+});
+
+test("new player codes use cloud creation time, with scheduled launch boundaries", async()=>{
+  const now=Date.now(), config=structuredClone(manager.initial);
+  Object.assign(config.rows[1],{mode:"scheduled",start:now-10000,end:now+120000});
+  const db=memoryFirestore({[manager.path]:config,"users/alice":{syncVersion:1},"users/bob":{syncVersion:1}},
+    {"users/alice":new Date(now-2000).toISOString(),"users/bob":new Date(now).toISOString()});
+  const offer={kind:"code",id:"RIDE",audience:"new",itemId:"mascot_rio",coins:0,gems:0,startsAt:now-1000,expiresAt:now+120000,maxClaims:1};
+  await assert.rejects(manager.offer(db,{...offer,expiresAt:offer.expiresAt+1}));
+  await manager.offer(db,offer);
+  const claim=uid=>workerMod.handleRedeemCode(db,{uid,emailVerified:true},{code:"RIDE"});
+  assert.equal((await claim("alice")).status,"invalid");
+  assert.equal((await claim("bob")).itemId,"mascot_rio");
+});
+
+const ops=await import(path.join(outDir,"adminOperations.js"));
+test("support views project only wallet facts, available gifts and recent receipts",async()=>{
+  const base="users/abc",now=Date.now();
+  const db=memoryFirestore({
+    [base]:{syncVersion:2,sparkCoins:500,sparkGems:3,unlockedRewardIds:["mascot_rio","hat_private"],email:"private@example.org"},
+    [base+"/rate_limits/syncCloudWallet"]:{successAt:now-5},
+    [base+"/claimed_rewards/inbox_gift_DONE"]:{claimedAt:now},
+    [base+"/currency_events/inbox_gift_DONE"]:{coinsDelta:50,gemsDelta:0,purchaseToken:"secret-value"},
+    [base+"/claimed_rewards/private_action"]:{claimedAt:now},
+    "play_delivery_jobs/private":{purchaseToken:"secret-value",attempts:3,nextAttemptMillis:1},
+    "admin_sync_health/1":{at:now},
+  });
+  for(const id of ["OPEN","DONE","PRIVATE","FULL"])db.docs.set("global_gifts/"+id,{enabled:true,startsAt:now-2000,expiresAt:now+100000,
+    audience:id==="PRIVATE"?"support":"all",coins:50,gems:0,delivery:"claim",title:"Gift",message:"Hello",maxClaims:5,claimedCount:id==="FULL"?5:0});
+  const player=await ops.playerSummary(db,"abc",{});
+  assert.deepEqual(player.companions,["Rook","Rio"]);
+  assert.equal(player.lastSync,now-5);
+  assert.deepEqual(player.missed.map(g=>g.id),["OPEN"]);
+  assert.equal(player.claims.length,1);
+  assert.equal(player.claims[0].coins,50);
+  const report=await ops.operations(db);
+  assert.equal(report.queues[0].retries,1);
+  assert.deepEqual(report.failures,[now]);
+  assert.doesNotMatch(JSON.stringify([player,report]),/secret-value|private@example|hat_private|private_action/);
+  db.docs.get(base).deletingAccount=true;
+  await assert.rejects(ops.playerSummary(db,"abc",{}));
+  await assert.rejects(ops.playerSummary(db,"../abc",{}));
+});
+test("remote switches preserve unrelated settings and reject conditional or unready launches",async()=>{
+  const off={weekly:false,league:false,checkout:false},on={weekly:true,league:true,checkout:true};
+  assert.throws(()=>ops.applyFlags({},on,off));
+  assert.throws(()=>ops.applyFlags({},{...on,weekly:false},on));
+  assert.throws(()=>ops.applyFlags({},{...on,checkout:'true'},on));
+  const template={version:{versionNumber:3},parameters:{other:{defaultValue:{value:"keep"}}},
+    parameterGroups:{play:{parameters:{play_checkout_v3_enabled:{defaultValue:{value:"false"}}}}}};
+  const output=ops.applyFlags(template,on,on);
+  assert.deepEqual(ops.readFlags(output),on);
+  assert.equal(output.parameters.other.defaultValue.value,"keep");
+  assert.equal(output.parameters.play_checkout_v3_enabled,undefined);
+  assert.equal(output.version,undefined);
+  output.parameters.weekly_league_v2_enabled.conditionalValues={trial:{value:"false"}};
+  assert.throws(()=>ops.applyFlags(output,off,off));
+});
+test("missing control credential keeps writes unavailable",async()=>{
+  const result=await ops.remoteFlags(memoryFirestore({}),{});
+  assert.ok(result.disabled);
+  assert.equal(result.values,undefined);
 });

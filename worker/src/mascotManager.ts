@@ -1,3 +1,5 @@
+import { operations, playerSummary, remoteFlags } from "./adminOperations";
+declare const POTATO_WORKER_SOURCE:string|undefined;
 import { Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
 import type { FirestoreTx } from "./firestoreRest";
 import { verifyFirebaseIdToken } from "./googleAuth";
@@ -132,6 +134,11 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(!await authorized(req,env,access,fail))return reply({},403);
     stage="request_body";
     const db=client();
+    if(req.method==="GET" && (route==="admin/operations"||route==="admin/flags")){
+      await sessionInfo(db,env,await sessionHash(req));
+      if(route==="admin/flags")return reply(await remoteFlags(db,env));
+      return reply({...await operations(db),source:typeof POTATO_WORKER_SOURCE==="string"?POTATO_WORKER_SOURCE.slice(0,12):null});
+    }
     if(route==="admin/legal" && req.method==="GET"){
       await sessionInfo(db,env,await sessionHash(req));
       return reply(await readEditor(db,new URL(req.url).searchParams.get("kind")));
@@ -157,6 +164,34 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     }
     if(req.method==="POST"){
       const b=await read() as any;
+      if((route==="admin/player"||route==="admin/flags")&&b.op==="finish"&&b.action===route){
+        // Consume the bound challenge first. Never issue a Firebase PUT inside a retried transaction.
+        await security(db,env,req,b,async()=>({ok:true}));
+        if(route==="admin/flags"){
+          if(!b.body?.values||!b.body?.etag||!env.ADMIN_REMOTE_CONFIG_JSON)return reply({},422);
+          const applied=await remoteFlags(db,env,b.body);
+          const states=["weekly","league","checkout"].map(k=>k+(b.body.values[k]?" on":" off")).join(", ");
+          await db.setDoc("admin_activity/"+crypto.randomUUID(),{at:Date.now(),action:"Published · "+states,key:""});
+          return reply(applied);
+        }
+        const query=b.body?.query;
+        if(typeof query!=="string"||!query||query.length>255)return reply({},422);
+        let email=query;
+        if(!query.includes("@")){
+          if(!/^[a-zA-Z0-9_-]{1,128}$/.test(query))return reply({},422);
+          const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
+            method:"POST",redirect:"error",headers:{Authorization:"Bearer "+await access(),"Content-Type":"application/json"},
+            body:JSON.stringify({localId:[query]})
+          });
+          if(!response.ok)return reply({},503);
+          const user=(await response.json<{users?:Recipient[]}>()).users?.[0];
+          if(!user||user.localId!==query||!user.emailVerified||user.disabled||!user.email)return reply({},404);
+          email=user.email;
+        }
+        const {ids,proof}=await resolveRecipients([email],env,access);
+        if(!query.includes("@")&&ids[0]!==query)return reply({},404);
+        return reply({...await playerSummary(db,ids[0],env),email,proof});
+      }
       if(route==="admin/offer" && b.op==="recipients"){
         await sessionInfo(db,env,await sessionHash(req));
         const {ids,proof}=await resolveRecipients(b.emails,env,access);
@@ -189,7 +224,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     return reply({},405);
   }catch(e){if(e instanceof Denied)return reply({},403,e.reason);
     if(e instanceof Error && route==="admin/offer"){
-      const codes:Record<string,string>={"Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
+      const codes:Record<string,string>={"Companion":"companion","Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
       if(Object.hasOwn(codes,e.message))return reply({problem:codes[e.message]},e.message==="Duplicate"?409:422);
     }
     return reply({},e instanceof Error&&e.message==="Conflict"?409:503);}
@@ -227,6 +262,13 @@ function checkProfiles(profiles:{exists:boolean;data():any}[]){
   }
 }
 
+// Check the same launch document when publishing and on every claim.
+export async function openForCode(tx:FirestoreTx, itemId:string, expiresAt:number) {
+  const row=plan((await tx.get(path)).data()).rows.find(r=>r.id===itemId);
+  if(!row)return false;
+  return row.mode==="legacy" || (status(row,Date.now())==="live" && expiresAt<=row.end);
+}
+
 const validText=(s:unknown,n:number)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;
 export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,recipients:string[]=[]){
   const {kind,id,coins,gems,startsAt,expiresAt,title,message,maxClaims}=b;
@@ -248,9 +290,13 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
       return {ok:true};
     }
     if(prior.exists||record.exists)throw Error("Duplicate");
+    const itemId = b.itemId === undefined ? "" : b.itemId;
+    if(typeof itemId !== "string" || (itemId && (kind !== "code" || !ids.includes(itemId)))) throw Error("Offer");
+    if(kind==="code" && !["all","new"].includes(audience)) throw Error("Offer");
     if(b.stop===true||![startsAt,expiresAt,coins,gems].every(Number.isSafeInteger)||
-       coins<0||coins>99999||gems<0||gems>9999||coins+gems===0||startsAt<1||
+       coins<0||coins>99999||gems<0||gems>9999||(coins+gems===0&&!itemId)||startsAt<1||
        expiresAt<=startsAt||expiresAt<=Date.now()||expiresAt-startsAt>90*86400000)throw Error("Offer");
+    if(itemId && !await openForCode(tx,itemId,expiresAt))throw Error("Companion");
     if(coins>5000||gems>250)throw Error("Per-account limit");
     const day="admin_budgets/"+Math.floor(Date.now()/86400000);
     const spent=(await tx.get(day)).data();
@@ -260,7 +306,7 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
     const coinBudget=Number(spent?.coins||0)+coins*weight;
     const gemBudget=Number(spent?.gems||0)+gems*weight;
     if(grants>10||coinBudget>1000000||gemBudget>50000)throw Error("Daily limit");
-    const common={enabled:true,coins,gems,startsAt,expiresAt,...(maxClaims===undefined?{}:{maxClaims})};
+    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?{itemId,limitedCode:true}:{}),...(kind==="code"&&audience==="new"?{audience}:{}),...(maxClaims===undefined?{}:{maxClaims})};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
       const gifts=await tx.query("global_gifts",[{field:"enabled",op:"EQUAL",value:true}],51);

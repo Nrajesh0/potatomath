@@ -53,6 +53,7 @@ declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
   ADMIN_HOST?: string;
+  ADMIN_REMOTE_CONFIG_JSON?: string;
   ADMIN_EMAIL?: string;
   ADMIN_UID?: string;
   ADMIN_SETUP_SECRET?: string;
@@ -141,7 +142,7 @@ export async function enforceRateLimit(
     const windowStartMs = Number(data?.windowStartMs ?? 0);
     const count = Number(data?.count ?? 0);
     if (!snap.exists || now - windowStartMs >= windowMs) {
-      tx.set(ratePath, { windowStartMs: now, count: 1, updatedAt: SERVER_TIMESTAMP });
+      tx.set(ratePath, { windowStartMs: now, count: 1, updatedAt: SERVER_TIMESTAMP }, {merge:true});
       return;
     }
     if (count >= maxRequests) {
@@ -2297,7 +2298,18 @@ const handlers = {
           result = await handleRedeemCode(db, user, data);
           break;
         case "syncCloudWallet":
-          result = await handleSyncCloudWallet(db, user.uid, data, env.TESTER_COIN_UIDS, user.emailVerified ? league:undefined);
+          try {
+            result = await handleSyncCloudWallet(db, user.uid, data, env.TESTER_COIN_UIDS, user.emailVerified ? league:undefined);
+            // Update only an existing rate document. Never recreate deleted account data.
+            ctx?.waitUntil(serviceDb.updateDoc("users/"+user.uid+"/rate_limits/syncCloudWallet",
+              {successAt: SERVER_TIMESTAMP}).catch(()=>{}));
+          } catch(error) {
+            if(!(error instanceof ApiError) || error.status>=500){
+              const at=Date.now();
+              ctx?.waitUntil(serviceDb.setDoc("admin_sync_health/"+Math.floor(at/3600000)%24,{at}).catch(()=>{}));
+            }
+            throw error;
+          }
           break;
         case "potatoLeague":
           await enforceRateLimit(db,user.uid,route,12,60000);
@@ -2392,7 +2404,7 @@ const handlers = {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
-    if(route==="admin/legal"||route==="legal/privacy"||route==="legal/terms"||route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
+    if(route==="admin/player"||route==="admin/operations"||route==="admin/flags"||route==="admin/legal"||route==="legal/privacy"||route==="legal/terms"||route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
       return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,route==="admin/legal"||route==="admin/security"?98304:32768),()=>createClients(env).getToken());
     }
     return observeRequest(route, () => handlers.fetch(request, env, route, ctx));

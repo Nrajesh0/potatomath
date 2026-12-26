@@ -1,3 +1,4 @@
+import { ids, openForCode } from "./mascotManager";
 import { sha256Hex } from "./catalog";
 import { DocData, FirestoreRestClient, SERVER_TIMESTAMP } from "./firestoreRest";
 import { ApiError } from "./googleAuth";
@@ -60,17 +61,24 @@ export async function redeemPublicCode(db: FirestoreRestClient, uid: string, inp
     const now = Date.now();
     if (offer?.enabled !== true) return invalid;
     const { startsAt, expiresAt, maxClaims, claimedCount, coins, gems, itemId = "" } = offer;
+    const limited = offer.limitedCode === true && typeof itemId === "string" && ids.includes(itemId);
     if (!count(startsAt, Number.MAX_SAFE_INTEGER) || !count(expiresAt, Number.MAX_SAFE_INTEGER) ||
         now < startsAt || now >= expiresAt || !count(maxClaims, 1_000_000) ||
         !count(claimedCount, maxClaims) || claimedCount >= maxClaims ||
         !count(coins, 99_999) || !count(gems, 9_999) ||
-        !validItem(itemId) ||
+        (!validItem(itemId) && !limited) ||
         (!coins && !gems && !itemId)) return invalid;
+
+    if (offer.audience === "new") {
+      const created = Date.parse(account.createTime ?? "");
+      if (!Number.isFinite(created) || created < startsAt || created > now) return invalid;
+    } else if (offer.audience !== undefined && offer.audience !== "all") return invalid;
+    if (limited && !await openForCode(tx, itemId as string, expiresAt)) return invalid;
 
     if (ledger.exists || profile.pendingSpendConflict === true) {
       throw new ApiError("failed-precondition", "Review your wallet before redeeming.");
     }
-    const grant = prepareReward(profile, coins, gems, itemId);
+    const grant = prepareReward(profile, coins, gems, itemId as string);
     if (!grant) return { status: "owned" };
     const { patch, added } = grant;
     tx.update(user, patch);
