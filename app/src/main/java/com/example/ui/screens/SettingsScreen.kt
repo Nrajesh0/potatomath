@@ -171,6 +171,7 @@ fun SettingsScreen(
     isSyncing: Boolean = false,
     manualBackup: Boolean = false,
     emailVerified: Boolean? = true,
+    onRewardHistory: () -> Unit = {},
     onSyncNow: () -> Unit = {},
     onOpenAuth: () -> Unit = {},
     onOpenSignUp: () -> Unit = onOpenAuth,
@@ -661,6 +662,17 @@ fun SettingsScreen(
                     HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
                 }
 
+                if (currentUser != null) item {
+                    SettingsValueRow(
+                        icon = Icons.Rounded.CardGiftcard,
+                        title = "Reward history",
+                        value = "View activity",
+                        onClick = onRewardHistory,
+                        testTag = "reward_history"
+                    )
+                    HorizontalDivider(color = dividerColor, thickness = 0.8.dp)
+                }
+
                 item {
                     SettingsValueRow(
                         icon = Icons.Rounded.CardGiftcard,
@@ -823,7 +835,7 @@ fun SettingsScreen(
 
                 item {
                     Text(
-                        text = "Crafted RuN labs and Ny · Potato Math v${BuildConfig.VERSION_NAME}",
+                        text = "Crafted by RuN labs and Ny · Potato Math v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = NunitoFontFamily
                         ),

@@ -19,6 +19,7 @@ await esbuild.build({
     path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
+    path.join(__dirname, "../src/rewardReceipts.ts"),
     path.join(__dirname, "../src/league.ts"),
     path.join(__dirname, "../src/potatoLeague.ts"),
     path.join(__dirname, "../src/firestoreRest.ts"),
@@ -46,6 +47,7 @@ test("launch defaults, bounds and admin denial",async()=>{
   assert.throws(()=>manager.validate(rows.map(r=>({...r,price:0}))));
   assert.equal(await manager.authorized(new Request("https://example.org/admin"),{}),false);
 });
+const receiptMod = await import(path.join(outDir, "rewardReceipts.js"));
 const workerMod = await import(path.join(outDir, "index.js"));
 const catalog = await import(path.join(outDir, "catalog.js"));
 const firestoreMod = await import(path.join(outDir, "firestoreRest.js"));
@@ -259,9 +261,10 @@ function memoryFirestore(initial, createdAt = {}) {
     async countCollection(collection, filter) {
       return (await this.queryCollection(collection,filter?[filter]:[],Number.MAX_SAFE_INTEGER)).length;
     },
-    queryCollection: async (collection, filters, limit, descending = []) => {
+    queryCollection: async (collection, filters, limit, descending = [], afterId) => {
+      if(Array.isArray(afterId))descending=afterId;
       const matched = [...docs.keys()].filter((path) =>
-        path.slice(0, path.lastIndexOf("/")) === collection &&
+        path.slice(0, path.lastIndexOf("/")) === collection && (typeof afterId !== "string" || path > collection+"/"+afterId) &&
         filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : op === "GREATER_THAN" ? docs.get(path)[field] > value : docs.get(path)[field] <= value)
       );
       if (Array.isArray(descending) && descending.length > 0) {
@@ -4016,4 +4019,191 @@ test("missing control credential keeps writes unavailable",async()=>{
   const result=await ops.remoteFlags(memoryFirestore({}),{});
   assert.ok(result.disabled);
   assert.equal(result.values,undefined);
+});
+
+test("receipt history is redacted, explicit about duplicates and distinguishes pending and paid",async()=>{
+  const {db,sync,gift}=rewardFixture();
+  await sync(gift,{...gift,eventId:"other_high_five"});
+  const result=await db.runTransaction(tx=>receiptMod.history(tx,"alice"));
+  assert.equal(result.rows.length,2);
+  assert.equal(result.rows.find(r=>r.state==="Credited").coins,20);
+  assert.equal(result.rows.find(r=>r.state==="Already counted").coins,0);
+  assert.equal(result.rows.find(r=>r.state==="Already counted").originalRef,result.rows.find(r=>r.state==="Credited").ref);
+  assert.doesNotMatch(JSON.stringify(result),/alice|other_high_five|claimKey|userId|metadataJson/);
+  assert.equal(new Set(result.rows.map(r=>r.ref)).size,2);
+  assert.equal((await db.runTransaction(tx=>receiptMod.history(tx,"bob"))).rows.length,0);
+});
+
+test("verified overflow carries to next UTC day once across retries; inflated requests do not carry",async t=>{
+  const now=Date.now(),day=Math.floor(now/86400000);
+  const {db,sync,gift}=rewardFixture({offlineTransferDay:day,offlineTransferCoins:49990});
+  const first=await sync({...gift,coinsDelta:400});
+  assert.equal(first.sparkCoins,110);
+  const path="users/alice/currency_events/"+gift.eventId;
+  assert.equal(db.docs.get(path).carryCoins,10);
+  assert.equal(first.rewardRetryAt,(day+1)*86400000);
+  assert.equal((await sync()).sparkCoins,110);
+  t.mock.method(Date,"now",()=>now+86400000);
+  const transact=db.runTransaction.bind(db);
+  db.runTransaction=callback=>transact(async tx=>{
+    const result=await callback(tx);
+    if(result?.sparkCoins===120)db.failBeforeCommit=true;
+    return result;
+  });
+  await assert.rejects(sync(),/interrupted/);
+  db.runTransaction=transact;
+  assert.equal(db.docs.get(path).carryCoins,10);
+  const paid=await sync();
+  assert.equal(paid.sparkCoins,120);
+  assert.equal(db.docs.get(path).carryCoins,0);
+  assert.equal(db.docs.get(path).serverCoinsDelta,20);
+  assert.equal((await sync(gift)).sparkCoins,120);
+});
+
+test("exact late session evidence pays base with no raw client notes in proof",async()=>{
+  const {db,sync,gift,day}=rewardFixture();
+  const now=gift.createdAtMillis;
+  const info={sessionTimestamp:now,sessionMode:"SPEED_DRILL",mode:"SPEED_DRILL",difficulty:"EASY",elapsedSeconds:30,
+    correctCount:10,wrongCount:0,maxCombo:10,mascotId:"mascot_pip",note:"private text"};
+  const e={...gift,sourceType:"SESSION",sourceId:info.mode,coinsDelta:12,metadataJson:JSON.stringify(info)};
+  const result=await sync(e);
+  assert.equal(result.heldCoins,12);
+  assert.ok(result.rewardRetryAt>0);
+  assert.doesNotMatch(JSON.stringify(db.docs.get("users/alice/currency_events/"+gift.eventId)),/private text/);
+  db.docs.set("users/alice/sessions/s_"+now+"_SPEED_DRILL",{...info,durationSeconds:30,timestampMillis:now,epochDay:day});
+  assert.equal((await sync()).sparkCoins,112);
+  assert.equal((await sync(e)).sparkCoins,112);
+});
+
+test("a delayed companion claim credits only the earned bonus, never a later purchase",async t=>{
+  let clock=Date.now();t.mock.method(Date,"now",()=>clock);
+  for(const prior of [true,false])for(const delayed of [false,true]){
+    const {db,sync,gift,day}=rewardFixture();
+    const now=clock;
+    const info={sessionTimestamp:now,sessionMode:"SPEED_DRILL",mode:"SPEED_DRILL",difficulty:"EASY",elapsedSeconds:30,
+      correctCount:10,wrongCount:0,maxCombo:10,mascotId:"mascot_frost_queen"};
+    db.docs.set("users/alice/sessions/s_"+now+"_SPEED_DRILL",{...info,durationSeconds:30,timestampMillis:now,epochDay:day});
+    const e={...gift,sourceType:"SESSION",sourceId:info.mode,coinsDelta:15,metadataJson:JSON.stringify(info)};
+    if(delayed){
+      const path="users/alice/sessions/s_"+now+"_SPEED_DRILL";
+      const saved=db.docs.get(path);
+      db.docs.delete(path);
+      assert.equal((await sync(e)).sparkCoins,100);
+      db.docs.set(path,saved);
+    }
+    assert.equal((await sync(e)).sparkCoins,112);
+    const key="unlock:"+info.mascotId;
+    db.docs.set("users/alice/claimed_rewards/"+key,{userId:"alice",claimKey:key,sourceType:"MASCOT_PURCHASE",claimedAt:now+(prior?-1000:1000)});
+    db.docs.get("users/alice").unlockedRewardIds=[info.mascotId];
+    clock+=61000;
+    assert.equal((await sync()).sparkCoins,prior?115:112);
+    assert.equal((await sync(e)).sparkCoins,prior?115:112);
+  }
+});
+
+test("late fifth level and separate bonus share a single entitlement in either order",async()=>{
+  for(const reversed of [true,false]){
+    const {db,sync,gift}=rewardFixture({xp:0});
+    const events=[{...gift,eventId:"level_five",sourceType:"LEVEL_UP",sourceId:"5",coinsDelta:50,gemsDelta:10},
+      {...gift,eventId:"level_five_bonus",sourceType:"LEVEL_UP_BONUS",sourceId:"5",coinsDelta:0,gemsDelta:10}];
+    if(reversed)events.reverse();
+    const initial=await sync(...events);
+    assert.equal(initial.heldGems,20);
+    db.docs.get("users/alice").xp=1000;
+    for(const call of [[],events]){
+      const result=await sync(...call);
+      assert.equal(result.sparkCoins,150);
+      assert.equal(result.sparkGems,10);
+      assert.equal(result.heldGems,0);
+    }
+  }
+});
+
+test("training rechecks cannot use the same solved allowance twice",async()=>{
+  const {db,sync,gift}=rewardFixture({totalSolved:0});
+  const event={...gift,sourceType:"TRAINING_BONUS",coinsDelta:10,metadataJson:JSON.stringify({solvedCount:10})};
+  await sync(event,{...event,eventId:"second_training"});
+  db.docs.get("users/alice").totalSolved=10;
+  const paid=await sync();
+  assert.equal(paid.heldCoins,10);
+  assert.equal(paid.sparkCoins,110);
+  assert.equal((await sync()).sparkCoins,110);
+  assert.equal(db.docs.get("users/alice").trainingSolvedClaimed,10);
+});
+
+test("a limited gem receipt completes without a second level claim",async t=>{
+  const now=Date.now(),day=Math.floor(now/86400000);
+  const {db,sync,gift}=rewardFixture({xp:1000,offlineTransferDay:day,offlineTransferGems:997});
+  const e={...gift,sourceType:"LEVEL_UP",sourceId:"5",coinsDelta:50,gemsDelta:10};
+  const partial=await sync(e);
+  assert.equal(partial.sparkGems,3);
+  assert.equal(partial.heldGems,7);
+  t.mock.method(Date,"now",()=>now+86400000);
+  const full=await sync(e);
+  assert.equal(full.heldGems,0);
+  assert.equal(full.sparkGems,10);
+  assert.equal(full.sparkCoins,150);
+  assert.equal(db.docs.get("users/alice").offlineTransferGems,7);
+  assert.equal((await sync(e)).sparkGems,10);
+});
+
+test("missing evidence backs off to manual review without endlessly scheduling sync",async t=>{
+  let now=Date.now();t.mock.method(Date,"now",()=>now);
+  const {sync,gift,day}=rewardFixture();
+  const first=await sync({...gift,sourceType:"DAILY_MISSION",sourceId:"D_"+day+"_1_solve",coinsDelta:40});
+  assert.equal(first.rewardRetryAt,now+60000);
+  for(const delay of [300000,1800000,0]){
+    now=(await sync()).rewardRetryAt;
+    assert.equal((await sync()).rewardRetryAt,delay?now+delay:0);
+  }
+  assert.equal((await sync()).sparkCoins,100);
+});
+
+test("older unresolved records cannot starve a later duplicate or consume its unrelated balance",async()=>{
+  const {db,sync,gift,day}=rewardFixture({heldCoins:40});
+  const root="users/alice/currency_events/";
+  for(let i=0;i<20;i++)db.docs.set(root+"a"+String(i).padStart(2,"0"),{syncStatus:"HELD",direction:"EARN"});
+  const key="high_five:"+day;
+  db.docs.set(root+gift.eventId,{...gift,userId:"alice",syncStatus:"HELD",claimKey:key,serverCoinsDelta:0,serverGemsDelta:0,
+    heldReason:"Duplicate reward claim blocked (HIGH_FIVE)."});
+  db.docs.set("users/alice/claimed_rewards/"+key,{userId:"alice",claimKey:key,eventId:"paid_before"});
+  assert.equal((await sync()).heldCoins,40);
+  assert.equal((await sync()).heldCoins,20);
+  assert.equal((await sync()).sparkCoins,100);
+});
+
+test("legacy evidence uses inclusive 100 ms and excludes future saves",async()=>{
+  for(const delta of [-1,0,5,17,100,101]){
+    const heldReason="Session companion bonus did not match unlocked companions.";
+    const {db,sync,day,gift}=rewardFixture({heldCoins:15,heldReason});
+    const time=gift.createdAtMillis-delta;
+    db.docs.set("users/alice/currency_events/"+gift.eventId,{...gift,userId:"alice",coinsDelta:15,
+      sourceType:"SESSION",sourceId:"SPEED_DRILL",syncStatus:"HELD",heldReason,serverCoinsDelta:0,serverGemsDelta:0});
+    db.docs.set("users/alice/sessions/s_"+time+"_SPEED_DRILL",{timestampMillis:time,mode:"SPEED_DRILL",
+      difficulty:"EASY",correctCount:10,wrongCount:0,maxCombo:10,durationSeconds:30,epochDay:day});
+    const eligible=delta>=0&&delta<=100;
+    assert.equal((await sync()).heldCoins,eligible?0:15);
+    assert.equal((await sync()).sparkCoins,eligible?112:100);
+  }
+});
+
+test("history attributes only settled refund debt and leaves unrelated holds alone",async()=>{
+  const {db,sync,gift}=rewardFixture({sparkCoins:0,earnedCoins:0,spentCoins:110,refundDebtCoins:10,heldCoins:15});
+  const settled=await sync(gift);
+  assert.equal(settled.sparkCoins,10);
+  assert.equal(settled.heldCoins,5);
+  await sync(gift);
+  const result=await db.runTransaction(tx=>receiptMod.history(tx,"alice"));
+  assert.equal(result.rows.length,1);
+  assert.equal(result.rows[0].coins,20);
+  assert.equal(result.rows[0].refundCoins,10);
+});
+
+test("reward diagnostics use fixed source names without identifiers and never count retries",async t=>{
+  const log=[];
+  t.mock.method(console,"info",e=>{if(e?.event==="reward_counts_v1")log.push(e.counts)});
+  const {sync,gift}=rewardFixture();
+  await sync(gift);
+  await sync(gift);
+  assert.deepEqual(log,[{"HIGH_FIVE.credited":1}]);
 });

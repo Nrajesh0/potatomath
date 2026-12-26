@@ -479,6 +479,23 @@ internal fun NumSparkApp(
         }
     }
 
+    val rewardDeadline by (cloudViewModel?.rewardDue?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(0L) })
+    LaunchedEffect(cloudViewModel, rewardDeadline, internetAvailable, cloudReady, firstSaveChecked,
+        pendingAccountSwitch, pendingConflict, overspendConflict, isDeletingAccount, lifecycleOwner) {
+        if (cloudViewModel != null && firstSaveChecked && rewardDeadline > 0 && cloudReady &&
+            internetAvailable && pendingAccountSwitch == null && pendingConflict == null &&
+            overspendConflict.isEmpty() && !isDeletingAccount) {
+            lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                delay((rewardDeadline - System.currentTimeMillis()).coerceAtLeast(0L))
+                cloudViewModel.isSyncing.first { !it }
+                if (cloudViewModel.rewardDue.value == rewardDeadline && !cloudViewModel.retryNeeded.value) {
+                    cloudViewModel.syncNow(silent = true, automatic = true)
+                }
+            }
+        }
+    }
+
     // Do not restart the outage timer on every local XP change. The recovery
     // attempt reads the most recent Room revision when it actually runs.
     LaunchedEffect(
@@ -695,7 +712,10 @@ internal fun NumSparkApp(
         equippedThemeId = profile.equippedThemeId,
         darkThemeFallback = profile.darkThemeEnabled
     ) {
+        var historyOpen by remember(currentUser?.uid) { mutableStateOf(false) }
+        val openRewardActivity: (() -> Unit)? = if (cloudViewModel != null) ({ historyOpen = true }) else null
         CompositionLocalProvider(
+            com.example.ui.components.LocalRewardActivity provides openRewardActivity,
             androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
             LocalCalculatorNumpadLayout provides profile.numpadCalculatorLayout,
             com.example.ui.components.LocalBatterySaver provides com.example.ui.components.rememberIsBatterySaverActive()
@@ -785,6 +805,15 @@ internal fun NumSparkApp(
                     }
                 }
             }
+        }
+        if (historyOpen && cloudViewModel != null && !isDeletingAccount && pendingAccountSwitch == null &&
+            pendingConflict == null && overspendConflict.isEmpty()) {
+            val history by cloudViewModel.history.collectAsStateWithLifecycle()
+            LaunchedEffect(internetAvailable, isCloudSyncing, cloudReady) {
+                if (!isCloudSyncing) cloudViewModel.loadRewards(internetAvailable && cloudReady)
+            }
+            com.example.ui.components.RewardHistoryDialog(history, isCloudSyncing, internetAvailable && cloudReady,
+                sync = { cloudViewModel.syncNow() }, close = { historyOpen = false })
         }
         val openGifts: () -> Unit = {
             SoundEffectEngine.playTap()
@@ -1502,6 +1531,7 @@ internal fun NumSparkApp(
                                     appViewModel.replayGuidedTour()
                                 },
                                 onGiftInbox = openGifts,
+                                onRewardHistory = { historyOpen = true },
                                 giftCount = readyCount,
                                 onDeveloperCode = { raw ->
                                     val code = GameCatalog.normalizeDeveloperCode(raw)
@@ -2102,7 +2132,7 @@ internal fun NumSparkApp(
 
             // Routine reward updates never block play. Keep refund obligations explicit.
             val activeHeldNotice = heldCurrencyNotice
-            if (activeHeldNotice != null && !isFullScreenRoute && overspendConflict.isEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
+            if (activeHeldNotice != null && !historyOpen && !isFullScreenRoute && overspendConflict.isEmpty() && pendingConflict == null && pendingAccountSwitch == null) {
                 val refund = activeHeldNotice.refundDebtCoins > 0 || activeHeldNotice.refundDebtGems > 0
                 val otherCoins = (activeHeldNotice.heldCoins - activeHeldNotice.refundDebtCoins).coerceAtLeast(0)
                 val otherGems = (activeHeldNotice.heldGems - activeHeldNotice.refundDebtGems).coerceAtLeast(0)

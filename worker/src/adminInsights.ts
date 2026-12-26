@@ -1,8 +1,8 @@
 import type { FirestoreRestClient, DocData } from "./firestoreRest";
+import { describeReward } from "./rewardReceipts";
 import { PACK_REWARDS } from "./catalog";
 
 const amount=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)&&v>=0?v:null;
-const signed=(v:unknown)=>typeof v==="number"&&Number.isSafeInteger(v)?v:null;
 const website=["/","/privacy-policy","/terms","/delete-account","/sitemap.xml","/blog"];
 export async function websiteChecks(){
   return Promise.all(website.map(async path=>{
@@ -73,6 +73,9 @@ export async function accountHistory(db:FirestoreRestClient,uid:string){
   ]);
   const p=profile.data();
   if(!p||p.deletingAccount)throw Error("Conflict");
+  const olderHeld=p.heldCoins||p.heldGems?await db.queryCollection(user+"/currency_events",[{field:"syncStatus",op:"EQUAL",value:"HELD"}],20):[];
+  const waiting=p.rewardQueued?await db.queryCollection(user+"/currency_events",[{field:"rewardPending",op:"EQUAL",value:true}],15):[];
+  const timeline=new Map([...events,...olderHeld,...waiting].map(doc=>[doc.id,doc]));
   const jobs=orders.flatMap(d=>/^[a-f0-9]{64}$/.test(d.id)?["play_delivery_jobs/"+d.id]:[]);
   const statuses=jobs.length?await db.batchGet(jobs):[];
   const jobSet=new Set(statuses.filter(d=>d.exists).map(d=>d.path));
@@ -85,12 +88,11 @@ export async function accountHistory(db:FirestoreRestClient,uid:string){
         full:d.refunded===true,delivery:jobSet.has("play_delivery_jobs/"+doc.id),
         retry:retries.some(r=>r.data()?.tokenHash===doc.id)?true:retries.length===21?null:false};
     }),
-    events:events.map(doc=>{
+    events:await Promise.all([...timeline.values()].map(async doc=>{
       const d=doc.data()??{};
-      const status=["HELD","REVERTED","ACCEPTED","DUPLICATE_IGNORED"].find(k=>k===d.syncStatus)??"Other";
-      const source=["SUPPORT_GRANT","MASCOT_PURCHASE","REWARD_PURCHASE","TESTER_COINS","TESTER_GEMS","LEVEL_UP_BONUS","BOT_DAILY_WIN","SESSION","MISSION","QUEST","CHAPTER_CHEST","STREAK_MILESTONE"].find(k=>k===d.sourceType)??"Wallet event";
-      return {at:amount(d.recordedAt),status,source,coins:signed(d.coinsDelta),gems:signed(d.gemsDelta)};
-    }),
+      const row=await describeReward(d,doc.path||user+"/currency_events/"+doc.id);
+      return {...row,status:row.state};
+    })),
     cases:actions.filter(d=>d.id!=="current").slice(0,10).map(d=>{
       const v=d.data()??{};
       const action=["open","resolve","hide","restore","dismiss","tester","recover","grant","revoke","restrict","lift"].find(k=>k===v.action);

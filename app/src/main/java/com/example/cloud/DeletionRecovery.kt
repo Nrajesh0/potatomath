@@ -67,7 +67,7 @@ internal object DeletionRecovery {
         com.example.league.LeagueMembership.erase(context, uid)
         check(context.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE).edit()
             .remove("cloud:$uid").remove("local:$uid").remove("time:$uid")
-            .remove("generation:$uid").remove("xp:$uid").remove("rewardNotice:$uid").commit())
+            .remove("generation:$uid").remove("xp:$uid").remove("rewardNotice:$uid").remove("rewardDue:$uid").commit())
         check(context.getSharedPreferences("deferred_saves", Context.MODE_PRIVATE).edit().remove(uid).commit())
         clear(prefs, uid)
     }
