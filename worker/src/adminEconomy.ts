@@ -42,7 +42,9 @@ export async function reserve(tx:FirestoreTx,day:number,coins:number,gems:number
   const individual=standardOffer && policy.perAccount;
   const delta=values(individual?{grants,coins:0,gems:0}:{grants,coins,gems},caps);
   const today=values((await tx.get(daily(day))).data()??empty,caps);
-  const next=values(plus(today,delta),policy.day);
+  // Prior reservations can exceed a subsequently lowered currency cap.
+  // A per-account offer adds no currency reservation, only an approval.
+  const next=values(plus(today,delta),individual?{...caps,grants:policy.day.grants}:policy.day);
   if(policy.revision>0){
     const usage=await totals(tx,day);
     if(keys.some(k=>delta[k]>0&&usage.month[k]+delta[k]>policy.month[k]))throw Error("Monthly limit");

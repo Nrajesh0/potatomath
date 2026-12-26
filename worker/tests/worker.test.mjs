@@ -3805,7 +3805,7 @@ test("a fully reserved code budget cannot block a per-account New Year gift",asy
   const policy={revision:1,day:{grants:10,coins:1000000,gems:50000},month:{grants:310,coins:31000000,gems:1550000}};
   db.docs.set("live_config/issuance_limits",policy);
   await assert.rejects(manager.offer(db,{...gift,id:"SAFE",perAccount:true}),/Daily limit/);
-  db.docs.set("live_config/issuance_limits",{...policy,perAccount:true});
+  db.docs.set("live_config/issuance_limits",{...policy,day:{...policy.day,coins:0,gems:0},perAccount:true});
   await manager.offer(db,{...gift,id:"SAFE"});
   assert.equal(db.docs.get(path).coins,1000000);
 });
