@@ -755,6 +755,25 @@ object GameCatalog {
      * Exclusive gear for a limited-time mascot disappears with that mascot after its window
      * if unowned, but remains permanently available for owners.
      */
+    fun gearResetId(category: RewardCategory): String? = when (category) {
+        RewardCategory.HAT -> "hat_none"
+        RewardCategory.COLOR -> "color_default"
+        RewardCategory.FX -> "fx_none"
+        else -> null
+    }
+
+    // Titles and themes may have an unlock owner, but are shared once earned.
+    fun fitsMascot(item: RewardItem, mascotId: String): Boolean {
+        val reset = gearResetId(item.category) ?: return true
+        if (item.id == reset) return true
+        val owner = item.exclusiveMascotId
+        return if (owner != null) owner == mascotId
+        else installed.none { it.id == mascotId && it.isLimitedTime }
+    }
+
+    fun showInStudio(item: RewardItem, mascot: MascotDefinition): Boolean =
+        fitsMascot(item, mascot.id) && !(mascot.isLimitedTime && item.id == gearResetId(item.category))
+
     fun isRewardVisibleInShop(
         item: RewardItem,
         unlockedRewardIds: Set<String>,

@@ -267,12 +267,10 @@ fun VaultProfileScreen(
         profile.frostEventFirstSeenEpochDay,
         todayEpochDay
     ) {
-        val needsMatchingMascot = selectedCategory in gearSlots && selectedCategory != RewardCategory.TITLE
         GameCatalog.rewards.filter { reward ->
             reward.category == selectedCategory &&
                 (!ownedOnly || reward.id in unlockedRewardIds) &&
-                (!needsMatchingMascot || reward.exclusiveMascotId == null ||
-                    reward.exclusiveMascotId == profile.equippedMascotId) &&
+                GameCatalog.showInStudio(reward, activeMascot) &&
                 GameCatalog.isRewardVisibleInShop(
                     item = reward,
                     unlockedRewardIds = unlockedRewardIds,
@@ -1120,6 +1118,27 @@ fun VaultProfileScreen(
                     }
                 }
 
+                val resetId = GameCatalog.gearResetId(selectedCategory)
+                val currentGear = when (selectedCategory) {
+                    RewardCategory.HAT -> profile.equippedHatId
+                    RewardCategory.COLOR -> profile.equippedColorId
+                    RewardCategory.FX -> profile.equippedFxId
+                    else -> null
+                }
+                if (activeMascot.isLimitedTime && resetId != null && currentGear != resetId) {
+                    item(key = "clear_gear_$resetId") {
+                        TextButton(onClick = {
+                            preview = null
+                            onBuyOrEquipReward(GameCatalog.rewards.first { it.id == resetId })
+                        }) {
+                            Text(when (selectedCategory) {
+                                RewardCategory.HAT -> "Remove hat"
+                                RewardCategory.COLOR -> "Restore original coat"
+                                else -> "Remove effect"
+                            })
+                        }
+                    }
+                }
                 if (filteredRewards.isEmpty()) {
                     item {
                         Text(
