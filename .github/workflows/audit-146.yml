@@ -1,23 +1,11 @@
-name: Release lint and toolchain inventory
+name: Optional UI regression checks
 on:
   pull_request:
     paths: ['.github/workflows/audit-146.yml']
 permissions:
   contents: read
 jobs:
-  inventory:
-    runs-on: ubuntu-latest
-    timeout-minutes: 8
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          persist-credentials: false
-      - name: Summarize advisories without installing dependencies
-        working-directory: worker
-        run: |
-          npm audit --json > "$RUNNER_TEMP/result.json" || true
-          node -e 'const r=require(process.env.RUNNER_TEMP+"/result.json"); console.log(r.metadata.vulnerabilities); for(const [key,v] of Object.entries(r.vulnerabilities)) console.log(key, v.severity, v.isDirect, Boolean(v.fixAvailable))'
-  android:
+  render:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -29,17 +17,11 @@ jobs:
           distribution: temurin
           java-version: '21'
       - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - uses: ./.github/actions/robolectric
       - name: Install Android SDK
         run: |
           yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
           $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
-      - name: Check release guards without publishing
-        run: |
-          python3 .github/android/test_version.py
-          python3 .github/android/test_publish.py
-          bash -n .github/actions/robolectric/prepare.sh
-          bash -n .github/android/verify.sh
-          bash -n .github/android/publish.sh
       - name: Configure synthetic debug resources
         run: |
           mkdir -p app/src/debug
@@ -60,25 +42,21 @@ jobs:
           JSON
           mkdir -p app/src/developer
           cp app/src/debug/google-services.json app/src/developer/google-services.json
-          mkdir -p app/src/release
-          sed 's/com.byrj.potato.dev/com.byrj.potato/g' app/src/debug/google-services.json > app/src/release/google-services.json
-      - name: Inspect release lint results
+      - name: Render Potato League with Compose and native Android graphics
         env:
-          STORE_PASSWORD: android
-          KEY_PASSWORD: android
-          KEY_ALIAS: androiddebugkey
-          STORE_FILE: debug.keystore
+          LEAGUE_PREVIEWS: "true"
+          RIVALS_PREVIEWS: "true"
+        run: bash ./gradlew :app:testDebugUnitTest --tests com.example.league.LeagueScreenTest --tests com.example.rivals.RivalsScreenshotTest --no-daemon --stacktrace
+      - name: Check all four screenshots are distinct
+        run: test "$(sha256sum app/build/league-previews/*.png | cut -d " " -f1 | sort -u | wc -l)" -eq 4
+      - name: Verify all Rivals and League previews ran without exporting images
         run: |
-          result=0
-          bash ./gradlew :app:lintRelease --no-daemon --max-workers=2 || result=$?
+          test "$(sha256sum app/build/rivals-previews/*.png | cut -d " " -f1 | sort -u | wc -l)" -eq 13
           python3 - <<'PY'
-          from collections import Counter
+          from pathlib import Path
           import xml.etree.ElementTree as ET
-          issues = list(ET.parse('app/build/reports/lint-results-release.xml').getroot())
-          print('Lint totals',Counter(i.get('severity') for i in issues))
-          print('Lint categories',Counter(i.get('id') for i in issues))
-          for i in issues:
-              if i.get('severity') in ('Error','Fatal'):
-                  print('Release lint',i.get('id'),i.find('location').get('file').split('/')[-1],i.find('location').get('line'))
+          suites=[ET.parse(p).getroot() for p in Path('app/build/test-results/testDebugUnitTest').glob('TEST-*.xml')]
+          for s in suites:
+              print(s.get('name'),s.get('tests'),s.get('skipped'),s.get('errors'),s.get('failures'))
+          assert len(suites)==2 and all(int(s.get('skipped'))==0 for s in suites)
           PY
-          exit "$result"
