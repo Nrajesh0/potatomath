@@ -3479,6 +3479,13 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       showPlayer(grid.querySelector('.results'),{companions:['Rio'],coins:500,gems:10,claims:[],missed:[],syncVersion:1,
         ledger:{totals:[],payments:[],events:[],cases:[]},care:{tester:{enabled:false},evidence:[],hidden:false}});
       if(!grid.textContent.includes('Open case')||!grid.textContent.includes('Play receipts'))throw Error('player care');
+      const playerTabs=grid.querySelector('[aria-label="Player details"]');
+      if(playerTabs.children.length!==4)throw Error('player detail navigation');
+      for(const btn of playerTabs.children){
+        btn.click();
+        if(btn.getAttribute('aria-pressed')!=='true'||grid.querySelectorAll('.results>.results:not([hidden])').length!==1)throw Error('player section');
+        if(document.documentElement.scrollWidth>innerWidth+2)throw Error('player overflow');
+      }
       data.offers=[{id:"WEEKEND",title:"Weekend gift",coins:20,gems:1,maxClaims:5},{id:"BONUS",coins:100,gems:2}].map(o=>({...o,kind:"gift",enabled:true,startsAt:Date.now()-1000,expiresAt:Date.now()+3600000}));
       tab=4;render();
       const sortBy=tools.querySelector('[aria-label="Sort results"]');
@@ -3511,7 +3518,6 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector("pre")?.textContent.includes("Updated support@potatomath.net"))throw Error("document review");
       modal.close();
-      tab=8;render();window.scrollTo(0,0);
       document.body.dataset.checked="passed";
     </script>`);
     const file=path.join(dir,"test.html");
@@ -3520,12 +3526,6 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
         "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
       assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);
-      if(width===1280||width===390){
-        const dest=path.join(dir,"view.png");
-        execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking","--user-data-dir="+dir+"/shot"+width,"--window-size="+width+",920","--screenshot="+dest,"file://"+file],{timeout:30000});
-        const pic=(await import('node:fs')).readFileSync(dest).toString('base64');
-        for(const chunk of pic.match(/.{1,5000}/g))console.log('OwnerPreview'+width+' '+chunk);
-      }
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });

@@ -23,6 +23,8 @@ textarea{resize:vertical}label{display:block;font-weight:630;margin-bottom:14px}
 #workspace>*{grid-column:2;min-width:0}
 #workspace nav{background:#113338;border-radius:20px;grid-column:1;grid-row:1/12;position:sticky;top:16px;max-height:calc(100dvh - 32px);overflow:auto;scrollbar-width:thin;scrollbar-color:#648284 transparent;display:grid;grid-template-columns:minmax(0,1fr);padding:14px;gap:2px}
 nav input{margin:0 0 6px;font-size:14px}
+@media(min-width:841px){nav input{position:sticky;top:0;z-index:1;box-shadow:0 -14px 0 12px #113338,0 5px 0 2px #113338}}
+meter{width:min(100%,116px);height:16px}.tools>.compact{flex-basis:100%}
 nav button{display:flex;align-items:center;gap:10px;background:transparent;border:0;color:#e2eeec;text-align:left;font-weight:520;min-height:39px;padding:9px 12px}
 nav button+button,.row button,.quick button,.tools button,.metrics button,.days button{margin:0}
 nav button[aria-pressed=true]{background:#c4f2df;color:#104337;font-weight:750}

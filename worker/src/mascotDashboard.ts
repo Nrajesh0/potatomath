@@ -324,7 +324,7 @@ function filterCards(label,options){
  let compact=!!saved.compact;
  const toggle=button(tools,'List view',()=>{compact=!compact;apply()});
  button(tools,'Reset',()=>{search.value=state.value=order.value='';if(extra)extra.value='';apply()});
- const empty=items.length?add(tools,'p','','compact'):add(grid,'article','','wide');add(empty,'strong',items.length?'No matches':tab===3?'No redeem codes yet':'No campaigns yet');
+ const empty=items.length?add(tools,'div','','compact'):add(grid,'article','','wide');add(empty,'strong',items.length?'No matches':tab===3?'No redeem codes yet':'No campaigns yet');
  add(empty,'span',items.length?' · Try a shorter search or reset your filters.':'Create a campaign to see its timing and claim limit here.');
  state.value=saved.state||'';order.value=saved.order||'';if(extra)extra.value=saved.extra||'';
  function apply(){
@@ -392,7 +392,7 @@ function today(c){
  const hero=add(grid,'article','','wide hero');
  add(hero,'small','Current configuration','eyebrow');
  add(hero,'h2',live.length?live.map(r=>names[c.rows.indexOf(r)]).join(', ')+' · available':'No open companion launches');
- add(hero,'p',live.some(r=>r.mode==='legacy')?'Freya uses a 30-day window for each player. Existing owners keep their gear.':'Check start and end times before announcing a launch.');
+ add(hero,'p',live.some(r=>r.mode==='legacy')?'Legacy launches use a 30-day window for each player. Existing owners keep their gear.':'Check start and end times before announcing a launch.');
  if(data.incident){
    const s=data.incident;
    button(hero,s.ready?(s.paused.length?s.paused.length+' emergency pauses · Review':'Emergency controls'):'Enforcement unverified · Review',()=>go(13))
@@ -728,7 +728,13 @@ function trendPanel(metrics){
        metrics.forEach((m,i)=>{
          const prior=r.history[+select.value].values[i],now=m.value;
          const diff=Number.isSafeInteger(prior)&&Number.isSafeInteger(now)?(now>prior?'+':'')+(now-prior):'Unavailable';
-         add(rows,'p',m.label+' · '+(prior??'—')+' → '+(now??'—')+' · '+diff);
+         const line=add(rows,'div','','ledger');
+         add(line,'strong',m.label);add(line,'span',(prior??'—')+' → '+(now??'—'));
+         add(line,'b',String(diff));
+         if(Number.isSafeInteger(now)&&Number.isSafeInteger(prior)){
+           const bar=add(line,'meter','');bar.min=0;bar.max=Math.max(now,prior,1);bar.value=now;
+           bar.setAttribute('aria-label',m.label+' current count relative to the larger reading');
+         }
        });
      };select.onchange()
    }catch{note.textContent='History unavailable.'}finally{busy=false}
@@ -967,33 +973,50 @@ function showLedger(results,ledger){
  }
 }
 function showPlayer(results,p){
- const wallet=add(results,'article','');
+ const menu=add(results,'div','','wide quick');
+ menu.setAttribute('role','group');menu.setAttribute('aria-label','Player details');
+ const tabs=[];
+ function group(label){
+   const view=add(results,'div','','wide results');
+   const btn=button(menu,label,()=>{
+     for(const item of tabs){
+       item.view.hidden=item.view!==view;
+       item.btn.setAttribute('aria-pressed',String(item.view===view))
+     }
+   });
+   tabs.push({view,btn});btn.setAttribute('aria-pressed',String(tabs.length===1));view.hidden=tabs.length>1;
+   return view
+ }
+ const profile=group('Summary');
+ const wallet=add(profile,'article','');
  add(wallet,'small','Cloud wallet','eyebrow');
  add(wallet,'h2',(p.coins??'—')+' coins · '+(p.gems??'—')+' gems');
  add(wallet,'p',p.companions.join(' · '));
  add(wallet,'p','Last successful wallet sync · '+(p.lastSync?date(p.lastSync):'Not recorded yet'));
  add(wallet,'p','Last attempt · '+(p.lastAttempt?date(p.lastAttempt):'Unknown')+' · Save version '+p.syncVersion,'compact');
+ if(p.care?.pending)add(wallet,'p','Pending safety review. Open the support section.','danger');
  if(p.conflict)add(wallet,'p','Wallet conflict needs review before compensation.','danger');
  if(p.pending)add(wallet,'p','Pending purchases · '+(p.pending>20?'20+':p.pending));
  button(wallet,'Prepare support gift',()=>promotion(true,{audience:'support',emails:[p.email],recipientProof:p.proof}),'primary');
- if(p.care&&data.reasons)carePanel(results,p);
- if(data.analytics)showLedger(results,p.ledger);
- const progress=add(results,'article','');
+ if(p.care&&data.reasons)carePanel(group(p.care.caseType?'Open support case':'Support & safety'),p);
+ if(data.analytics)showLedger(group('Transactions'),p.ledger);
+ const progress=add(profile,'article','');
  add(progress,'h3','Cloud progress');
  add(progress,'p','Profile created · '+(p.created?date(p.created):'Unknown'));
  add(progress,'p','Level '+(p.level??'—')+' · '+(p.xp??'—')+' XP · '+(p.streak??'—')+' day streak');
- add(progress,'p',(p.correct??'—')+' correct · '+(p.solved??'—')+' solved · '+p.inventorySize+' unlocks');
- const holds=add(results,'article','');
+ add(progress,'p',(p.correct??'—')+' correct · '+(p.solved??'—')+' solved · '+(p.inventorySize??'—')+' unlocks');
+ const holds=add(profile,'article','');
  add(holds,'h3','Balance review');
  add(holds,'p','Held · '+(p.heldCoins??'—')+' coins · '+(p.heldGems??'—')+' gems');
  add(holds,'p','Refund debt · '+(p.debtCoins??'—')+' coins · '+(p.debtGems??'—')+' gems');
  add(holds,'small','Refund debt is included in holds. A dash means the value was not recorded.');
- const gifts=add(results,'article','');
+ const rewards=group('Rewards');
+ const gifts=add(rewards,'article','');
  add(gifts,'h3','Unclaimed gifts');
  add(gifts,'small','Current offers only. Check for a pending gift before issuing compensation.');
  if(!p.missed.length)add(gifts,'p','No eligible unclaimed gifts found.');
  for(const g of p.missed)add(gifts,'p',g.id+' · expires '+date(g.expiresAt));
- const history=add(results,'article','','wide');add(history,'h3','Reward history');
+ const history=add(rewards,'article','','wide');add(history,'h3','Reward history');
  add(history,'small','Gift and code claims from the last 25 reward receipts.');
  if(!p.claims.length)add(history,'p','No matching receipts.');
  for(const r of p.claims){
@@ -1109,7 +1132,7 @@ document.addEventListener('keydown',e=>{
  }
 });
 function navigation(){
- const nav=$('nav');nav.classList.remove('searching');
+ const nav=$('nav');nav.classList.remove('searching');nav.scrollTop=0;
  const groups=[
    ['Home',[8,...(data.analytics?[15]:[])]],
    ['Players',[9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[])]],
@@ -1132,6 +1155,10 @@ function navigation(){
    return {heading,links}
  });
  mobile.value=String(tab);mobile.onchange=()=>go(+mobile.value);
+ if(innerWidth>840){
+   const selected=nav.querySelector('[aria-current="page"]');
+   if(selected&&selected.offsetTop+selected.offsetHeight>nav.clientHeight)nav.scrollTop=selected.offsetTop-nav.clientHeight/2;
+ }
  const empty=add(nav,'p','No matching section.','nav-empty');empty.hidden=true;
  search.oninput=()=>{
    const q=search.value.toLowerCase().trim();
@@ -1149,9 +1176,9 @@ function navigation(){
 }
 function render(){
  grid.classList.remove('compact-list');tools.replaceChildren();
- const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
+ const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_','').split('_').map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(' '));grid.replaceChildren();$('nav').replaceChildren();
  navigation();
- $('#workspace h1').textContent=tabs[tab];$('#hint').textContent=location.hostname+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Revision '+c.version;
+ $('#workspace h1').textContent=tabs[tab];$('#hint').textContent=(location.hostname||'Preview')+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Revision '+c.version;
  if(data.events&&tab===21){eventPanel()}else if(data.economy&&tab===20){economyPanel()}else if(data.season&&tab===19){leaguePanel()}else if(data.queues&&tab===18){queuePanel()}else if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
