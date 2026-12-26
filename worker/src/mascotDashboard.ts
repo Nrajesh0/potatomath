@@ -977,8 +977,9 @@ function showLedger(results,ledger){
    ['Play receipts','Latest 10 verified receipts. Check Google Play for current settlement.',ledger.payments,r=>[r.product,
      'Quantity '+(r.quantity??'—'),r.full?'Fully refunded':'Refunded units '+(r.refunded??'—'),
      r.delivery?'Delivery queued':'',r.retry?'Refund retry queued':r.retry===null?'Retry status unknown':''].filter(Boolean).join(' · ')],
-   ['Wallet events','Latest 20 wallet changes. Search by activity or private reference.',ledger.events,r=>[
-     r.mode||r.source,r.status,r.reason,
+   ['Wallet events','Recent wallet changes and older pending rewards. Search by activity or private reference.',ledger.events,r=>[
+     r.mode||r.source,r.status,r.reason,r.originalRef?'Original ref '+r.originalRef:'',
+     r.refundCoins||r.refundGems?'Applied to refund '+r.refundCoins+' coins · '+r.refundGems+' gems':'',
      r.requestedCoins!==r.coins||r.requestedGems!==r.gems?'Requested '+r.requestedCoins+' coins · '+r.requestedGems+' gems':'',(r.coins??0)+' coins · '+(r.gems??0)+' gems',
      r.reviewCoins||r.reviewGems?'Outside verified payout '+r.reviewCoins+' coins · '+r.reviewGems+' gems':'',
      r.waitingCoins||r.waitingGems?'Remaining '+r.waitingCoins+' coins · '+r.waitingGems+' gems':'',

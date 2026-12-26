@@ -4028,6 +4028,7 @@ test("receipt history is redacted, explicit about duplicates and distinguishes p
   assert.equal(result.rows.length,2);
   assert.equal(result.rows.find(r=>r.state==="Credited").coins,20);
   assert.equal(result.rows.find(r=>r.state==="Already counted").coins,0);
+  assert.equal(result.rows.find(r=>r.state==="Already counted").originalRef,result.rows.find(r=>r.state==="Credited").ref);
   assert.doesNotMatch(JSON.stringify(result),/alice|other_high_five|claimKey|userId|metadataJson/);
   assert.equal(new Set(result.rows.map(r=>r.ref)).size,2);
   assert.equal((await db.runTransaction(tx=>receiptMod.history(tx,"bob"))).rows.length,0);
@@ -4184,4 +4185,25 @@ test("legacy evidence uses inclusive 100 ms and excludes future saves",async()=>
     assert.equal((await sync()).heldCoins,eligible?0:15);
     assert.equal((await sync()).sparkCoins,eligible?112:100);
   }
+});
+
+test("history attributes only settled refund debt and leaves unrelated holds alone",async()=>{
+  const {db,sync,gift}=rewardFixture({sparkCoins:0,earnedCoins:0,spentCoins:110,refundDebtCoins:10,heldCoins:15});
+  const settled=await sync(gift);
+  assert.equal(settled.sparkCoins,10);
+  assert.equal(settled.heldCoins,5);
+  await sync(gift);
+  const result=await db.runTransaction(tx=>receiptMod.history(tx,"alice"));
+  assert.equal(result.rows.length,1);
+  assert.equal(result.rows[0].coins,20);
+  assert.equal(result.rows[0].refundCoins,10);
+});
+
+test("reward diagnostics use fixed source names without identifiers and never count retries",async t=>{
+  const log=[];
+  t.mock.method(console,"info",e=>{if(e?.event==="reward_counts_v1")log.push(e.counts)});
+  const {sync,gift}=rewardFixture();
+  await sync(gift);
+  await sync(gift);
+  assert.deepEqual(log,[{"HIGH_FIVE.credited":1}]);
 });

@@ -3,7 +3,8 @@ package com.example.cloud
 internal data class RewardEntry(
     val ref: String, val label: String, val state: String, val at: Long,
     val coins: Long, val gems: Long, val waitingCoins: Long, val waitingGems: Long,
-    val next: Long, val requestedCoins: Long, val requestedGems: Long
+    val next: Long, val requestedCoins: Long, val requestedGems: Long,
+    val refundCoins: Long = 0, val refundGems: Long = 0, val originalRef: String = ""
 ) {
     val pending get() = state in setOf("Daily limit", "Checking progress", "Checking bonus", "Needs review", "Saved on device")
     val amount get() = listOfNotNull(
@@ -11,7 +12,7 @@ internal data class RewardEntry(
         if (gems > 0) "$gems gems" else null
     ).joinToString(" · ")
     val detail get() = when (state) {
-        "Already counted" -> "This reward was already applied."
+        "Already counted" -> if (originalRef.isBlank()) "This reward was already applied." else "Original reward · Ref $originalRef"
         "Daily limit" -> "$waitingCoins coins · $waitingGems gems left to transfer"
         "Checking bonus" -> "Your base reward is in your wallet."
         "Base credited" -> "Only the base reward could be confirmed."
@@ -49,5 +50,7 @@ internal fun rewardEntry(row: Map<*, *>): RewardEntry? {
     fun number(key: String) = (row[key] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L
     return RewardEntry(ref, rewardLabel(row["source"] as? String ?: "", row["mode"] as? String ?: ""),
         state, number("at"), number("coins"), number("gems"), number("waitingCoins"), number("waitingGems"),
-        number("next"), number("requestedCoins"), number("requestedGems"))
+        number("next"), number("requestedCoins"), number("requestedGems"),
+        number("refundCoins"), number("refundGems"),
+        (row["originalRef"] as? String)?.takeIf { it.matches(Regex("[a-f0-9]{12}")) }.orEmpty())
 }

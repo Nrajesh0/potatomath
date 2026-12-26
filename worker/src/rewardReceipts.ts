@@ -9,6 +9,43 @@ const sources = new Set(("SESSION DAILY_MISSION WEEKLY_MISSION DAILY_MILESTONE_C
  "MASCOT_PURCHASE REWARD_PURCHASE STREAK_FREEZE_BUY PRESTIGE_STAR_BUY LEGACY_BALANCE LEGACY_SPEND").split(" "));
 const number=(n:unknown)=>typeof n==="number" && Number.isSafeInteger(n) && n>=0?n:0;
 const attempts=[60000,300000,1800000];
+// Allocate only the actual decrease in refund debt, in settlement order.
+// Stage receipt writes until the final wallet is known, still inside the transaction.
+export class ReceiptBatch {
+  readonly counts:Record<string,number>={};
+  count(source:unknown,outcome:"held"|"credited"|"bonus"|"carry"|"recovered"|"duplicate"|"adjusted"){
+    if(source==="TESTER_COINS"||source==="TESTER_GEMS")return;
+    const key=(typeof source==="string"&&sources.has(source)?source:"OTHER")+"."+outcome;
+    this.counts[key]=(this.counts[key]??0)+1;
+  }
+  private rows: Array<{path:string, fields:DocData, prior:DocData, create:boolean}>=[];
+  constructor(private tx:Pick<FirestoreTx,"create"|"update">){}
+  add(path:string,fields:DocData,prior:DocData={},create=false){
+    this.rows.push({path,fields,prior,create});
+  }
+  flush(before:DocData,after:DocData){
+    let coins=Math.max(0,number(before.refundDebtCoins)-number(after.refundDebtCoins));
+    let gems=Math.max(0,number(before.refundDebtGems)-number(after.refundDebtGems));
+    for(const {path,fields,prior,create} of this.rows){
+      if(fields.direction!=="SPEND"&&fields.syncStatus!=="DUPLICATE_IGNORED"){
+        const source=fields.sourceType??prior.sourceType;
+        if(create)this.count(source,fields.reviewCoins||fields.reviewGems?"adjusted":"credited");
+        else if(fields.previousStatus==="HELD"||fields.reconciledAt)this.count(source,"recovered");
+        if(fields.bonusPending&&!prior.bonusPending)this.count(source,"bonus");
+        if(create&&(fields.carryCoins||fields.carryGems))this.count(source,"carry");
+        const c=Math.min(coins,Math.max(0,number(fields.serverCoinsDelta)-number(prior.serverCoinsDelta)));
+        const g=Math.min(gems,Math.max(0,number(fields.serverGemsDelta)-number(prior.serverGemsDelta)));
+        if(c)fields.refundCoins=number(prior.refundCoins)+c;
+        if(g)fields.refundGems=number(prior.refundGems)+g;
+        coins-=c;gems-=g;
+      }
+      if(create)this.tx.create(path,fields);
+      else this.tx.update(path,fields);
+    }
+    this.rows=[];
+  }
+}
+
 export function retryAt(n:number, now:number) {return n<attempts.length ? now+attempts[n] : 0}
 
 export function proofFor(ev:IncomingCurrencyEvent) {
@@ -25,7 +62,7 @@ export function proofFor(ev:IncomingCurrencyEvent) {
 }
 
 export function receipt(ev:IncomingCurrencyEvent,coins:number,gems:number,at:number){
-  return {receiptVersion:1,requestedCoins:ev.coinsDelta,requestedGems:ev.gemsDelta,
+  return {receiptVersion:1,pricingVersion:1,transferDay:Math.floor(at/DAY),requestedCoins:ev.coinsDelta,requestedGems:ev.gemsDelta,
     serverCoinsDelta:coins,serverGemsDelta:gems,decisionAt:at,checks:0};
 }
 
@@ -46,6 +83,8 @@ export async function describeReward(d:DocData,path:string) {
     d.bonusUnverified===true?"Base credited":d.reconciledAt?"Recovered":
     d.receiptVersion===1&&(d.requestedCoins!==coins||d.requestedGems!==gems)?"Adjusted":"Credited";
   return {source,mode,state,at,coins,gems,waitingCoins,waitingGems,
+    refundCoins:number(d.refundCoins),refundGems:number(d.refundGems),
+    originalRef:typeof d.originalRef==="string"&&/^[a-f0-9]{12}$/.test(d.originalRef)?d.originalRef:"",
     reason:status==="HELD"?(source==="TRAINING_BONUS"?"Practice evidence":source==="TESTER_COINS"?"Tester eligibility":
       source==="SESSION"?"Game evidence":"Reward evidence"):waitingCoins+waitingGems?"Transfer limit":
       d.bonusPending||d.bonusUnverified?"Companion":"",
@@ -70,7 +109,7 @@ export async function history(tx:FirestoreTx,uid:string){
 // Replay only amounts reserved by this Worker. Never infer a debt from the
 // client request, account total or last reason. A row is both receipt and lock.
 export async function drainRewards(tx:FirestoreTx,uid:string,p:DocData,day:number,now:number,
-  transferred:number, transferredGems:number,held:number,heldGems:number) {
+  transferred:number, transferredGems:number,held:number,heldGems:number,batch:ReceiptBatch) {
   const root="users/"+uid;
   const out={coins:0,gems:0,cleared:0,clearedGems:0,queued:false,next:0,cursor:""};
   if(!p.rewardQueued)return out;
@@ -112,10 +151,10 @@ export async function drainRewards(tx:FirestoreTx,uid:string,p:DocData,day:numbe
     out.cleared+=oldCoins-carryCoins;out.clearedGems+=oldGems-carryGems;
     const next=carryCoins+carryGems?(day+1)*DAY:pending?retryAt(checks,now):0;
     if(next)keep(next);
-    tx.update(row.path,{carryCoins,carryGems,checks,rewardPending:!!next,retryAt:next,
+    batch.add(row.path,{transferDay:day,carryCoins,carryGems,checks,rewardPending:!!next,retryAt:next,
       bonusPending:pending,bonusUnverified:unverified||d.bonusUnverified===true,
       verifiedCoins:coins+carryCoins,coinsDelta:coins,gemsDelta:gems,serverCoinsDelta:coins,serverGemsDelta:gems,
-      ...(cap.coins||cap.gems?{reconciledAt:SERVER_TIMESTAMP}:{})});
+      ...(cap.coins||cap.gems?{reconciledAt:SERVER_TIMESTAMP}:{})},d);
   }
   return out;
 }

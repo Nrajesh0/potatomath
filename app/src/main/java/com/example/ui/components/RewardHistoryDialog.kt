@@ -43,11 +43,15 @@ internal fun RewardHistoryDialog(history: RewardHistory, syncing: Boolean, onlin
                             if (row.at > 0L) Text(date.format(Date(row.at)), style = MaterialTheme.typography.labelSmall)
                             Text(row.state, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                             if (row.amount.isNotBlank()) Text(row.amount)
+                            if (row.refundCoins > 0 || row.refundGems > 0) {
+                                Text("Applied to your refund balance · ${row.refundCoins} coins · ${row.refundGems} gems",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
                             row.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                             if (row.next > 0) Text("Next sync check after " + date.format(Date(row.next)),
                                 style = MaterialTheme.typography.bodySmall)
                             if (row.ref.isNotBlank()) SelectionContainer { Text("Ref " + row.ref, style = MaterialTheme.typography.labelSmall) }
-                            if (row.ref.isNotBlank() && row.pending) {
+                            if (row.ref.isNotBlank() && (row.pending || row.state == "Base credited" || row.state == "Adjusted")) {
                                 var missingMail by remember(row.ref) { mutableStateOf(false) }
                                 TextButton(onClick = {
                                     val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:support@potatomath.net?subject=" +

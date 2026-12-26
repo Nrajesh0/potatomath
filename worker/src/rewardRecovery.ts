@@ -1,4 +1,4 @@
-import { retryAt } from "./rewardReceipts";
+import { ReceiptBatch, retryAt } from "./rewardReceipts";
 import { aged } from "./commerceMonitoring";
 import { BOT_REWARD_COINS, DAILY_MEDAL_BONUSES, ALLOWED_GAME_MODES, evaluateIncomingEvent, evidencePaths, IncomingCurrencyEvent, limitOfflineTransfer,
   safeFirestoreDocId, sha256Hex, validateActivity } from "./catalog";
@@ -18,7 +18,7 @@ export const retrySource=(source:string)=>simple.has(source)||linked.has(source)
 // Never guess from the profile's last reason or consume the refund portion.
 export async function reconcileRewardHolds(
   tx: Pick<FirestoreTx,"query"|"getAll"|"create"|"update">, uid: string, backupPath: string, profile: DocData, transferred: number,
-  claimed: Set<string>, transferredGems = 0, pageSize = 20
+  claimed: Set<string>, transferredGems = 0, pageSize = 20, batch?: ReceiptBatch
 ) {
   const result = { bonusDue:0, next:0, solved:0, freeze:false, stale: false, credited: 0, creditedGems: 0, coins: 0, gems: 0, reasons: new Set<string>(),
     cursor: "", resolved: new Set<string>(), duplicates: new Set<string>() };
@@ -196,7 +196,8 @@ export async function reconcileRewardHolds(
     }
     const pendingBonus=!paid&&bonusAmount>payout;
     if(pendingBonus&&!result.bonusDue)result.bonusDue=retryAt(0,Date.now());
-    tx.update(path, {
+    const settlement = {
+      previousStatus:"HELD",transferDay:Math.floor(Date.now()/86400000),
       ...(pendingBonus?{bonusId,bonusAmount:bonusAmount-payout,bonusPending:true,rewardPending:true,
         verifiedCoins:payout,verifiedGems:gemsDue,carryCoins:0,carryGems:0,checks:0,gameAt:ev.metadata.sessionTimestamp}:{}),
       syncStatus: paid ? "DUPLICATE_IGNORED" : "ACCEPTED", claimKey: key,
@@ -204,7 +205,12 @@ export async function reconcileRewardHolds(
       serverGemsDelta: paid ? 0 : gemsDue,
       serverCoinsDelta: paid ? 0 : payout,
       retryAt:pendingBonus?result.bonusDue:0,heldReason: "", reconciledAt: SERVER_TIMESTAMP,
-    });
+    };
+    if(batch){
+      if(paid)batch.count(ev.sourceType,"duplicate");
+      batch.add(path,settlement,{sourceType:ev.sourceType});
+    }
+    else tx.update(path,settlement);
     result.resolved.add(ev.eventId);
     if (paid) result.duplicates.add(ev.eventId);
     result.coins += ev.coinsDelta;

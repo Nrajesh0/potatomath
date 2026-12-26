@@ -13,7 +13,7 @@ import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival } from "./
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
-import { DAY, drainRewards, history, proofFor, receipt, retryAt } from "./rewardReceipts";
+import { DAY, ReceiptBatch, drainRewards, history, proofFor, receipt, retryAt } from "./rewardReceipts";
 import { COIN_REVIEW_THRESHOLD, retrySource, reconcileRewardHolds } from "./rewardRecovery";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
@@ -903,7 +903,7 @@ export async function handleSyncCloudWallet(
   const transferDay = Math.floor(decisionAt / DAY);
   const originalEvents=new Map(parsedEvents.map(e=>[e.eventId,e]));
 
-  const { diagnostics, ...wallet } = await db.runTransaction(async (tx) => {
+  const { diagnostics, rewardCounts, ...wallet } = await db.runTransaction(async (tx) => {
     const diagnostics = new Set<"held" | "training" | "transfer_limit" | "adjusted" |
       "recovered" | "duplicate_cleared" | "unresolved" | "stale">();
     const profileSnapshot = await tx.get(userPath);
@@ -1168,9 +1168,11 @@ export async function handleSyncCloudWallet(
 
     const duplicateEventIds = new Set<string>();
     let resolvedRewardIds = new Set<string>();
+    const batch=new ReceiptBatch(tx);
+    const paidPaths=new Map<string,string>();
     const deferred = uData && !rawRevertIds.length
       ? await drainRewards(tx,uid,uData,transferDay,decisionAt,transferredCoins,transferredGems,
-          heldCoins-Number(uData.refundDebtCoins??0),heldGems-Number(uData.refundDebtGems??0))
+          heldCoins-Number(uData.refundDebtCoins??0),heldGems-Number(uData.refundDebtGems??0),batch)
       : {coins:0,gems:0,cleared:0,clearedGems:0,queued:!!uData?.rewardQueued,next:Number(uData?.rewardNext??0),cursor:String(uData?.rewardQueueCursor??"")};
     earnedCoins+=deferred.coins;earnedGems+=deferred.gems;
     transferredCoins+=deferred.coins;transferredGems+=deferred.gems;
@@ -1181,7 +1183,7 @@ export async function handleSyncCloudWallet(
     if (uData && !rawRevertIds.length &&
         (heldCoins > Number(uData.refundDebtCoins ?? 0) || heldGems > Number(uData.refundDebtGems ?? 0))) {
       const recovery = await reconcileRewardHolds(tx, uid, backupPath, {...uData,heldCoins,heldGems}, transferredCoins,
-        claimedInTx, transferredGems, rawEvents.length>130?8:20);
+        claimedInTx, transferredGems, rawEvents.length>130?8:20,batch);
       if (recovery.credited > 0 || recovery.creditedGems > 0) diagnostics.add("recovered");
       if (recovery.duplicates.size) diagnostics.add("duplicate_cleared");
       if (recovery.stale) diagnostics.add("stale");
@@ -1285,6 +1287,7 @@ export async function handleSyncCloudWallet(
         !unlockedSet.has(wardrobe[ev.sourceId]);
       if (!evalRes.valid || missingMascot || needsOwner) {
         if (ev.direction === "EARN") {
+          batch.count(ev.sourceType,"held");
           diagnostics.add("held");
           heldCoins += Math.max(0, ev.coinsDelta);
           heldGems += Math.max(0, ev.gemsDelta);
@@ -1317,15 +1320,22 @@ export async function handleSyncCloudWallet(
       const duplicateBonus = existingExtraClaim &&
         (ev.sourceType === "LEVEL_UP_BONUS" || ev.sourceType === "BOT_DAILY_WIN");
       if (duplicateBonus || (ev.claimKey && await isClaimUsed(ev.claimKey))) {
-        // Acknowledge the upload, but never pay or count a second copy.
+        // Link to the original without exposing a raw event identifier.
+        const key=duplicateBonus?evalRes.extraClaimKey:ev.claimKey;
+        const refPath=key?await getClaimPath(key):"";
+        const prior=snapByPath.get(refPath)?.data();
+        const originalPath=paidPaths.get(refPath)??(prior?.userId===uid&&typeof prior.eventId==="string"
+          ? userPath+"/currency_events/"+await safeFirestoreDocId(prior.eventId):"");
+        const originalRef=originalPath?(await sha256Hex(originalPath)).slice(0,12):"";
         tx.create(evPath, {
           userId: uid, eventId: ev.eventId, direction: ev.direction,
           sourceType: ev.sourceType, sourceId: ev.sourceId, claimKey: ev.claimKey,
           coinsDelta: 0, gemsDelta: 0, serverCoinsDelta: 0, serverGemsDelta: 0,
           epochDay: ev.epochDay, createdAtMillis: ev.createdAtMillis,
-          requestedCoins:ev.coinsDelta,requestedGems:ev.gemsDelta,receiptVersion:1,
+          ...receipt(ev,0,0,decisionAt),originalRef,
           syncStatus: "DUPLICATE_IGNORED", recordedAt: SERVER_TIMESTAMP,
         });
+        batch.count(ev.sourceType,"duplicate");
         duplicateEventIds.add(ev.eventId);
         acceptedEventIds.push(ev.eventId);
         continue;
@@ -1389,6 +1399,7 @@ export async function handleSyncCloudWallet(
           const totalSolvedCap = Math.max(0, Math.floor(Number(uData?.totalSolved ?? 0)));
           if (trainingSolvedClaimed + solvedCount > totalSolvedCap) {
             heldCoins += Math.max(0, ev.coinsDelta);
+            batch.count(ev.sourceType,"held");
             diagnostics.add("training");
             nextCheck=retryAt(0,decisionAt);
             heldReason = "Training bonus exceeded backed-up solved count.";
@@ -1485,6 +1496,7 @@ export async function handleSyncCloudWallet(
       if (ev.claimKey) {
         const cPath = await getClaimPath(ev.claimKey);
         claimedInTx.add(cPath);
+        paidPaths.set(cPath,evPath);
         tx.create(cPath, {
           userId: uid,
           claimKey: ev.claimKey,
@@ -1496,6 +1508,7 @@ export async function handleSyncCloudWallet(
       if (evalRes.extraClaimKey && !existingExtraClaim) {
         const exPath = await getClaimPath(evalRes.extraClaimKey);
         claimedInTx.add(exPath);
+        paidPaths.set(exPath,evPath);
         tx.create(exPath, {
           userId: uid,
           claimKey: evalRes.extraClaimKey,
@@ -1518,7 +1531,7 @@ export async function handleSyncCloudWallet(
         deferred.queued=true;
         if(!deferred.next||deferred.next>due)deferred.next=due;
       }
-      tx.create(evPath, {
+      batch.add(evPath, {
         ...receipt(ev,finalServerCoins,finalServerGems,decisionAt),
         verifiedCoins:eligibleCoins,verifiedGems:eligibleGems,carryCoins,carryGems,reviewCoins,reviewGems,
         rewardPending:!!due,retryAt:due,
@@ -1537,10 +1550,10 @@ export async function handleSyncCloudWallet(
           migrationAdjustedCoins: ev.coinsDelta - eligibleCoins,
           migrationAdjustedGems: ev.gemsDelta - eligibleGems,
         } : {}),
-        metadataJson: JSON.stringify(ev.metadata ?? {}).slice(0, 1000),
+        metadataJson: JSON.stringify(proofFor(ev)),
         syncStatus: "ACCEPTED",
         recordedAt: SERVER_TIMESTAMP,
-      });
+      },{},true);
       acceptedEventIds.push(ev.eventId);
       if (ev.direction === "EARN" && !existingExtraClaim) newlyEarned.push(ev);
     }
@@ -1557,6 +1570,7 @@ export async function handleSyncCloudWallet(
 
     const holds = settleHolds({ ...uData, heldCoins, heldGems, heldReason },
       maxSpendableCoins - spentCoins, maxSpendableGems - spentGems);
+    batch.flush(uData??{},holds);
     ({ heldCoins, heldGems, heldReason } = holds);
     heldCoins = Math.min(100_000_000, heldCoins);
     heldGems = Math.min(10_000_000, heldGems);
@@ -1708,7 +1722,7 @@ export async function handleSyncCloudWallet(
       diagnostics.add("unresolved");
     }
     return {
-      diagnostics,
+      diagnostics,rewardCounts:batch.counts,
       rewardRetryAt:nextCheck && deferred.next ? Math.min(nextCheck,deferred.next) : nextCheck || deferred.next,
       leagueGain,
       sparkCoins: nextSparkCoins,
@@ -1739,6 +1753,9 @@ export async function handleSyncCloudWallet(
     };
   });
   // The transaction callback may run more than once. Publish only committed signals.
+  try {
+    if(Object.keys(rewardCounts).length) console.info({event:"reward_counts_v1",counts:rewardCounts});
+  } catch { /* Diagnostics must never affect a committed wallet. */ }
   for (const outcome of diagnostics) {
     commerce("reward", outcome, outcome === "recovered" || outcome === "duplicate_cleared" ? "info" : "warn");
   }
