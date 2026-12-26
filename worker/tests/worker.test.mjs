@@ -3445,14 +3445,14 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       [...grid.querySelectorAll('button')].find(b=>b.textContent==='Cancel launch, keep teaser').click();
       if(!fields.textContent.includes("6000 coins")||!fields.textContent.includes('Rio'))throw Error("cancel review");
       modal.close();data.current=prior;
-      Object.assign(data,{analytics:true,season:true,queues:true,privateRoster:true,reasons:{open:['Sync']},announcements:true,
+      Object.assign(data,{analytics:true,economy:true,season:true,queues:true,privateRoster:true,reasons:{open:['Sync']},announcements:true,
         incident:{ready:true,paused:[],revision:1,last:Date.now(),labels:{gifts:'Gift claims'}}});
       tab=13;render();
       const navSearch=document.querySelector("nav input");
       navSearch.value="wallet";navSearch.oninput();
       if(document.querySelector("nav button:not([hidden])")?.textContent!=="Players")throw Error('navigation search');
       navSearch.value="";navSearch.oninput();
-      if(document.querySelector("nav select").options.length!==20)throw Error("mobile destinations");
+      if(document.querySelector("nav select").options.length!==21)throw Error("mobile destinations");
       if((innerWidth<=840)!==!!document.querySelector("nav select").getClientRects().length)throw Error("responsive navigation");
       [...grid.querySelectorAll("button")].find(b=>b.textContent==="Pause").click();
       document.querySelector("#ok").click();
@@ -3469,7 +3469,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       showPlayer(grid.querySelector('.results'),{companions:['Rio'],coins:500,gems:10,claims:[],missed:[],syncVersion:1,
         ledger:{totals:[],payments:[],events:[],cases:[]},care:{tester:{enabled:false},evidence:[],hidden:false}});
       if(!grid.textContent.includes('Open case')||!grid.textContent.includes('Play receipts'))throw Error('player care');
-      for(tab=0;tab<20;tab++){
+      for(tab=0;tab<21;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");

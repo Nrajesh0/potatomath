@@ -1,3 +1,4 @@
+import { reserve } from "./adminEconomy";
 import { sha256Hex } from "./catalog";
 import { devicePath } from "./deviceSession";
 import type { FirestoreTx, DocData } from "./firestoreRest";
@@ -65,15 +66,13 @@ export async function remedy(tx:FirestoreTx,uid:string,p:DocData,b:any){
   const grant=prepareReward(p,coins,gems,item);
   if(!grant||grant.added!==item||grant.patch.pendingSpendConflict||
      grant.patch.sparkCoins!==Number(p.sparkCoins)+coins||grant.patch.sparkGems!==Number(p.sparkGems)+gems)throw Error("Conflict");
-  const day=Math.floor(Date.now()/86400000),budgetPath="admin_budgets/"+day;
-  const budget=(await tx.get(budgetPath)).data()??{grants:0,coins:0,gems:0};
-  if(!count(budget.grants,9)||!count(budget.coins,1000000-coins)||!count(budget.gems,50000-gems))throw Error("Daily limit");
+  const day=Math.floor(Date.now()/86400000);
   const root="users/"+uid,id="support_"+b.operation;
   // Restrict immediate corrections to one per player per UTC day, across reopened cases.
   const limit=root+"/admin_support/grant_"+day;
   if((await tx.get(limit)).exists)throw Error("Daily limit");
+  await reserve(tx,day,coins,gems);
   tx.create(limit,{operation:b.operation});
-  tx.set(budgetPath,{grants:Number(budget.grants)+1,coins:Number(budget.coins)+coins,gems:Number(budget.gems)+gems});
   tx.create(root+"/claimed_rewards/"+id,{eventId:id,claimedAt:SERVER_TIMESTAMP,coins,gems,itemId:item});
   tx.create(root+"/currency_events/"+id,{userId:uid,eventId:id,sourceType:"SUPPORT_GRANT",sourceId:item||id,
     direction:"EARN",syncStatus:"ACCEPTED",coinsDelta:coins,gemsDelta:gems,epochDay:day,

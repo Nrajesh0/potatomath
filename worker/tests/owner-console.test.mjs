@@ -17,6 +17,7 @@ const source = buildSync({stdin:{contents:`
   export {audit,verifyRecent} from './src/adminSecurity';
   export {queueAction} from './src/adminQueues';
   export {seasonAction,groupSettings} from './src/potatoLeague';
+  export {economyAction,reserve} from './src/adminEconomy';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -409,4 +410,39 @@ test('League settings affect only next week, honor emergency limits and never ex
   await assert.rejects(api.seasonAction(tx,body));
   await api.seasonAction(tx,{...body,version:1,operation:crypto.randomUUID(),action:'cancel'});
   assert.deepEqual(await api.groupSettings(tx,opts,r.upcoming),opts);
+});
+test('daily and monthly ceilings include historical reservations, reject stale approvals and honor zero',async t=>{
+  const {tx,docs}=recoveryStore();
+  const now=Date.UTC(2026,11,15);
+  t.mock.method(Date,'now',()=>now);
+  const day=now/86400000;
+  docs.set('admin_budgets/'+(day-1),{grants:1,coins:800,gems:2});
+  docs.set('admin_budgets/'+(day-16),{grants:1,coins:5000,gems:50});
+  const state=await api.economyAction(tx,{action:'read'});
+  assert.equal(state.spent.month.coins,800);
+  const b={action:'save',date:day,revision:0,operation:crypto.randomUUID(),
+    day:{grants:2,coins:300,gems:5},month:{grants:3,coins:1000,gems:7}};
+  await assert.rejects(api.economyAction(tx,{...b,day:{...b.day,grants:20}}));
+  await api.economyAction(tx,b);
+  await assert.rejects(api.economyAction(tx,b));
+  await assert.rejects(api.reserve(tx,day,201,0),/Monthly limit/);
+  await assert.rejects(api.reserve(tx,day,200,6),/Daily limit/);
+  await api.reserve(tx,day,200,5);
+  assert.equal((await api.economyAction(tx,{action:'read'})).spent.month.coins,1000);
+  await api.economyAction(tx,{...b,revision:1,operation:crypto.randomUUID(),day:{...b.day,grants:0}});
+  await assert.rejects(api.reserve(tx,day,0,0));
+});
+
+test('gift campaigns allow only public inventory and reserve their entire currency component',async()=>{
+  const {tx,docs}=recoveryStore();
+  tx.query=async()=>[];
+  const b={kind:'gift',id:'PERK',audience:'all',title:'Prize',message:'Welcome',coins:10,gems:1,
+    maxClaims:20,startsAt:Date.now(),expiresAt:Date.now()+60000};
+  for(const itemId of ['mascot_dev_alpha','mascot_frost_queen','hat_unknown'])
+    await assert.rejects(api.offer({}, {...b,itemId},tx));
+  await api.offer({}, {...b,itemId:'hat_halo'},tx);
+  const gift=docs.get('global_gifts/PERK');
+  assert.equal(gift.itemId,'hat_halo');
+  assert.equal(gift.limitedCode,undefined);
+  assert.equal([...docs].find(([p])=>p.startsWith('admin_budgets/'))[1].coins,200);
 });

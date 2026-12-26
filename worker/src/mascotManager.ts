@@ -1,3 +1,5 @@
+import { reserve, economyAction } from "./adminEconomy";
+import { validItem } from "./redeem";
 import { seasonAction } from "./potatoLeague";
 import { queueAction } from "./adminQueues";
 import { readRoster, editRoster } from "./privateRoster";
@@ -113,11 +115,11 @@ export function activeNotice(current:Plan,now:number){
 
 type OwnerFeatures={
   support?:boolean;emergency?:boolean;announcements?:boolean;analytics?:boolean;
-  privateRoster?:boolean;remedies?:boolean;queueSecret?:string;season?:boolean;
+  privateRoster?:boolean;remedies?:boolean;queueSecret?:string;season?:boolean;economy?:boolean;
 };
 export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,features:OwnerFeatures={}){
   const {support=false,emergency=false,announcements=false,analytics=false,privateRoster=false,
-    remedies=false,queueSecret="",season=false}=features;
+    remedies=false,queueSecret="",season=false,economy=false}=features;
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
   let stage="request";
@@ -212,7 +214,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
       const incident=emergency?await db.runTransaction(emergencyState):undefined;
-      return reply({current,history,offers,incident,announcements,analytics,privateRoster,season,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
+      return reply({current,history,offers,incident,announcements,analytics,privateRoster,season,economy,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -247,6 +249,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         const ledger=analytics?await accountHistory(db,ids[0]).catch(()=>null):undefined;
         return reply({...await playerSummary(db,ids[0],env),email,proof,care,ledger});
       }
+      if(economy&&route==="admin/economy"&&b.op==="finish"&&b.action===route)
+        return reply(await security(db,env,req,b,tx=>economyAction(tx,b.body)));
       if(season&&route==="admin/season"&&b.op==="finish"&&b.action===route)
         return reply(await security(db,env,req,b,tx=>seasonAction(tx,b.body)));
       if(queueSecret&&route==="admin/queue"&&b.op==="finish"&&b.action===route){
@@ -280,6 +284,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
           if(route==="admin/legal")return writeDocument(tx,b.body);
           if(route==="admin/offer"){
             const gift=b.body;
+            if(gift.kind==="gift"&&gift.itemId&&!economy)throw Error("Offer");
             if(gift.kind==="gift" && gift.stop!==true && !gift.audience)throw Error("Recipients");
             if(gift.audience==="support"){
               const {ids,proof}=await resolveRecipients(gift.emails,env,access);
@@ -297,7 +302,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     return reply({},405);
   }catch(e){if(e instanceof Denied)return reply({},403,e.reason);
     if(e instanceof Error && route==="admin/offer"){
-      const codes:Record<string,string>={"Companion":"companion","Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
+      const codes:Record<string,string>={"Companion":"companion","Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Monthly limit":"month","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
       if(Object.hasOwn(codes,e.message))return reply({problem:codes[e.message]},e.message==="Duplicate"?409:422);
     }
     return reply({},e instanceof Error&&e.message==="Conflict"?409:503);}
@@ -364,23 +369,17 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
     }
     if(prior.exists||record.exists)throw Error("Duplicate");
     const itemId = b.itemId === undefined ? "" : b.itemId;
-    if(typeof itemId !== "string" || (itemId && (kind !== "code" || !ids.includes(itemId)))) throw Error("Offer");
+    if(typeof itemId !== "string" || (itemId && (kind==="gift"?!validItem(itemId):!ids.includes(itemId)))) throw Error("Offer");
     if(kind==="code" && !["all","new"].includes(audience)) throw Error("Offer");
     if(b.stop===true||![startsAt,expiresAt,coins,gems].every(Number.isSafeInteger)||
        coins<0||coins>99999||gems<0||gems>9999||(coins+gems===0&&!itemId)||startsAt<1||
        expiresAt<=startsAt||expiresAt<=Date.now()||expiresAt-startsAt>90*86400000)throw Error("Offer");
-    if(itemId && !await openForCode(tx,itemId,expiresAt))throw Error("Companion");
+    if(kind==="code"&&itemId && !await openForCode(tx,itemId,expiresAt))throw Error("Companion");
     if(coins>5000||gems>250)throw Error("Per-account limit");
-    const day="admin_budgets/"+Math.floor(Date.now()/86400000);
-    const spent=(await tx.get(day)).data();
-    const grants=Number(spent?.grants||0)+1;
+    const day=Math.floor(Date.now()/86400000);
     if(!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000)throw Error("Limit");
-    if(spent && ![spent.coins,spent.gems,spent.grants].every(n=>Number.isSafeInteger(n)&&Number(n)>=0))throw Error("Daily limit");
-    const weight=maxClaims;
-    const coinBudget=Number(spent?.coins||0)+coins*weight;
-    const gemBudget=Number(spent?.gems||0)+gems*weight;
-    if(grants>10||coinBudget>1000000||gemBudget>50000)throw Error("Daily limit");
-    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?{itemId,limitedCode:true}:{}),...(kind==="code"&&audience==="new"?{audience}:{}),maxClaims};
+    await reserve(tx,day,coins*maxClaims,gems*maxClaims);
+    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?(kind==="code"?{itemId,limitedCode:true}:{itemId}):{}),...(kind==="code"&&audience==="new"?{audience}:{}),maxClaims};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
       const gifts=await tx.query("global_gifts",[{field:"enabled",op:"EQUAL",value:true}],51);
@@ -399,7 +398,6 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
     }else{
       tx.create(target,{...common,maxClaims,claimedCount:0});
     }
-    tx.set(day,{grants,coins:coinBudget,gems:gemBudget});
     tx.create(log,{...common,kind,id,created:Date.now(),...(kind==="gift"?{title,message,audience}:{maxClaims})});
     return {ok:true};
   };
