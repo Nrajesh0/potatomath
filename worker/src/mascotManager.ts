@@ -5,7 +5,9 @@ import { validItem } from "./redeem";
 import { seasonAction } from "./potatoLeague";
 import { queueAction } from "./adminQueues";
 import { readRoster, editRoster } from "./privateRoster";
-import { accountHistory, insights, websiteChecks } from "./adminInsights";
+import { archiveCheckpoint } from "./adminArchive";
+import { websiteProposal } from "./adminWebsite";
+import { accountHistory, insights, websiteChecks, snapshot, history } from "./adminInsights";
 import { emergencyState, setEmergency } from "./emergency";
 import { supportView, changeSupport, reports, reasons } from "./adminSupport";
 import { operations, playerSummary, remoteFlags } from "./adminOperations";
@@ -116,11 +118,12 @@ export function activeNotice(current:Plan,now:number){
 }
 
 type OwnerFeatures={
+  archive?:R2Bucket;trends?:boolean;websiteToken?:string;
   support?:boolean;playerLimits?:boolean;emergency?:boolean;announcements?:boolean;analytics?:boolean;
   privateRoster?:boolean;remedies?:boolean;queueSecret?:string;season?:boolean;economy?:boolean;events?:boolean;
 };
 export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,features:OwnerFeatures={}){
-  const {support=false,playerLimits=false,emergency=false,announcements=false,analytics=false,privateRoster=false,
+  const {archive,trends=false,websiteToken="",support=false,playerLimits=false,emergency=false,announcements=false,analytics=false,privateRoster=false,
     remedies=false,queueSecret="",season=false,economy=false,events=false}=features;
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
@@ -182,6 +185,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(analytics&&req.method==="GET"&&route==="admin/insights"){
       await sessionInfo(db,env,await sessionHash(req));
       if(new URL(req.url).searchParams.has("site"))return reply({pages:await websiteChecks(),checkedAt:Date.now()});
+      if(trends&&new URL(req.url).searchParams.has("history"))return reply({history:await history(db)});
       return reply(await insights(db));
     }
     if(req.method==="GET" && (route==="admin/operations"||route==="admin/flags")){
@@ -216,7 +220,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
       const incident=emergency?await db.runTransaction(emergencyState):undefined;
-      return reply({current,history,offers,incident,announcements,analytics,privateRoster,season,economy,events,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons,scopes:playerLimits?scopes:undefined}:{}),labels:LIMITED_COMPANIONS,...info,activity});
+      return reply({current,history,offers,incident,announcements,analytics,privateRoster,season,economy,events,archive:!!archive,trends:analytics&&trends,websiteEditor:analytics&&!!websiteToken,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons,scopes:playerLimits?scopes:undefined}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -250,6 +254,28 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         const care=support?await db.runTransaction(tx=>supportView(tx,ids[0],env.TESTER_COIN_UIDS??"",remedies,playerLimits)):undefined;
         const ledger=analytics?await accountHistory(db,ids[0]).catch(()=>null):undefined;
         return reply({...await playerSummary(db,ids[0],env),email,proof,care,ledger});
+      }
+      if(b.op==="finish"&&b.action===route){
+        // Consume the passkey challenge before any external side effect, outside retrying transactions.
+        if(archive&&route==="admin/archive"){
+          await security(db,env,req,b,async()=>({ok:true}));
+          return reply(await archiveCheckpoint(db,archive));
+        }
+        if(analytics&&trends&&route==="admin/snapshot"){
+          await security(db,env,req,b,async()=>({ok:true}));
+          return reply(await snapshot(db));
+        }
+        if(analytics&&websiteToken&&route==="admin/website"){
+          await security(db,env,req,b,async tx=>{
+            if(b.body?.action==="read")return {ok:true};
+            if(b.body?.action!=="propose"||typeof b.body.operation!=="string"||!/^[a-f0-9-]{36}$/.test(b.body.operation))throw Error("Conflict");
+            tx.create("admin_website/"+b.body.operation,{at:Date.now()});
+            return {ok:true};
+          });
+          const result=await websiteProposal(websiteToken,b.body);
+          if("number" in result)await db.runTransaction(tx=>audit(tx,{uid:env.ADMIN_UID!},"Website · Draft #"+result.number));
+          return reply(result);
+        }
       }
       if(events&&route==="admin/events"&&b.op==="finish"&&b.action===route)
         return reply(await security(db,env,req,b,tx=>seriesAction(tx,b.body)));

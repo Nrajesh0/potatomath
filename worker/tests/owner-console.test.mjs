@@ -19,6 +19,9 @@ const source = buildSync({stdin:{contents:`
   export {seasonAction,groupSettings} from './src/potatoLeague';
   export {economyAction,reserve} from './src/adminEconomy';
   export {scopeFor,enforceLimit} from './src/playerLimits';
+  export {archiveCheckpoint} from './src/adminArchive';
+  export {websiteProposal} from './src/adminWebsite';
+  export {snapshot,history} from './src/adminInsights';
   export {seriesAction} from './src/adminEvents';
   export {giftInbox} from './src/giftInbox';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
@@ -533,4 +536,60 @@ test('emergency pause prevents automatic payouts on inbox refresh',async()=>{
   docs.set('live_config/emergency',{revision:2,paused:[]});
   assert.equal((await refresh()).gifts[0].status,'claimed');
   assert.equal(docs.get('users/test').sparkCoins,120);
+});
+
+test('archive verifies incremental batches and rejects rollback, broken links and overwrites',async()=>{
+  const {docs,tx}=recoveryStore(),db={runTransaction:f=>f(tx)},store=new Map();
+  const bucket={list:async()=>({objects:[...store.keys()].sort().map(key=>({key}))}),
+    get:async k=>({json:async()=>JSON.parse(store.get(k))}),
+    put:async(k,v,opt)=>{assert.equal(opt.onlyIf.etagDoesNotMatch,'*');assert(!store.has(k));store.set(k,v);return {}}};
+  for(let n=0;n<103;n++)await api.audit(tx,{uid:'private-owner'},'private-action');
+  const first=await api.archiveCheckpoint(db,bucket);
+  assert.equal(first.remaining,3);
+  docs.get('admin_activity/record_102').action='edited';
+  await assert.rejects(api.archiveCheckpoint(db,bucket));
+  docs.get('admin_activity/record_102').action='private-action';
+  assert.equal((await api.archiveCheckpoint(db,bucket)).sequence,103);
+  assert.equal(store.size,2);
+  assert(!JSON.stringify([...store]).includes('private'));
+  docs.set('admin_security/activity_head',{sequence:first.sequence,digest:first.digest});
+  await assert.rejects(api.archiveCheckpoint(db,bucket));
+});
+test('snapshot stores bounded aggregate totals with unavailable counts and rejects expired rows',async()=>{
+  const {docs,tx}=recoveryStore();
+  const db={runTransaction:f=>f(tx),batchGet:p=>tx.getAll(...p),countCollection:async p=>{
+    if(p==='dev_testers')throw Error('Offline');
+    return 42;
+  }};
+  await api.snapshot(db);
+  const [row]=await api.history(db);
+  assert.equal(row.values[0],42);
+  assert.equal(row.values.at(-1),null);
+  assert(!JSON.stringify(row).includes('test'));
+  const v=docs.get('admin_insights/day_'+row.day%90);
+  v.day-=90;v.checkedAt-=90*86400000;
+  assert.deepEqual(await api.history(db),[]);
+});
+test('homepage proposal pins the revision, escapes text, and only creates a review branch and draft',async t=>{
+  const html="<title>Potato Math — Offline Mental Math App for Android</title>\n<meta name=\"description\" content=\"Potato Math is an offline mental math app for Android. Practice arithmetic with quick games, learn calculation tricks, and review mistakes without ads.\" />\n<h1>Go from math beginner to <span class=\"shimmer-text\">speed pro — the fun way.</span></h1>\n<p class=\"hero-sub\">No dry worksheets. Potato Math builds true calculation instinct through bite-sized sprints, 98 quest stages, 16 exam shortcuts, and 6 arcade games — all offline with zero ads.</p>",calls=[],base='a'.repeat(40);
+  t.mock.method(globalThis,'fetch',async(url,opt)=>{
+    assert(url.startsWith('https://api.github.com/repos/Nrajesh0/potatomath-website/'));
+    assert.equal(opt.redirect,'manual');
+    if(opt.method==='GET')return Response.json(url.endsWith('/main')?{object:{sha:base}}:
+      {content:Buffer.from(html).toString('base64'),encoding:'base64',sha:'b'.repeat(40)});
+    calls.push(JSON.parse(opt.body));return Response.json({number:42});
+  });
+  const {rows}=await api.websiteProposal('test',{action:'read'});
+  const values=rows.map(r=>r.value),operation=crypto.randomUUID();
+  const b={operation,action:'propose',values,base};
+  await assert.rejects(api.websiteProposal('test',b));
+  values[1]='Math " <script> & practice';
+  await assert.rejects(api.websiteProposal('test',{...b,base:'c'.repeat(40)}));
+  assert.equal(calls.length,0);
+  assert.equal((await api.websiteProposal('test',b)).number,42);
+  assert.equal(calls.length,3);
+  assert.equal(calls[0].ref,'refs/heads/codex/homepage-'+operation);
+  assert.equal(calls[1].branch,calls[2].head);
+  assert.equal(calls[2].draft,true);
+  assert.equal(Buffer.from(calls[1].content,'base64').toString(),html.replace(rows[1].value,'Math &quot; &lt;script&gt; &amp; practice'));
 });

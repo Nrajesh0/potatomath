@@ -672,10 +672,85 @@ function privateRivals(){
    finally{busy=false}
  },'primary')
 }
+function websiteEditor(card){
+ const status=add(card,'p','Only homepage text is editable. Changes go to a draft pull request for review.');
+ status.setAttribute('role','status');
+ button(card,'Edit homepage',async()=>{
+   if(busy)return;busy=true;
+   try{
+     const draft=await approve('admin/website',{action:'read'});
+     if(!card.isConnected||!session)return;
+     function edit(values){
+       openForm('Edit homepage',()=>{
+         const next=controls.map(el=>el.value.trim());
+         const changed=draft.rows.flatMap((r,i)=>next[i]===r.value?[]:[{label:r.label,before:r.value,after:next[i]}]);
+         if(!changed.length)throw Error('Change at least one field.');
+         const operation=crypto.randomUUID();
+         openForm('Review homepage proposal',async()=>{
+           busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
+           try{
+             const r=await approve('admin/website',{action:'propose',operation,base:draft.base,values:next});
+             if(!card.isConnected||!session)return;
+             modal.close();status.textContent='Draft created. ';
+             const link=add(status,'a','Review #'+r.number+' on GitHub');
+             link.href='https://github.com/Nrajesh0/potatomath-website/pull/'+r.number;
+             link.target='_blank';link.rel='noopener noreferrer';
+           }catch{
+             modal.close();status.textContent='Proposal unconfirmed. Check website pull requests and branch codex/homepage-'+operation+' before reopening the editor.';
+           }finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
+         },'Verify and create draft');
+         add(fields,'p','The public site stays unchanged until a separate review and release.');
+         for(const c of changed){add(fields,'h3',c.label);add(fields,'p','Current · '+c.before);add(fields,'strong','Proposed · '+c.after)}
+         button(fields,'Continue editing',()=>edit(next));
+       });
+       const controls=draft.rows.map((row,i)=>{
+         const el=add(add(fields,'label',row.label),'textarea','');
+         el.required=true;el.maxLength=row.max;el.rows=row.max>100?4:2;el.value=values[i];return el
+       });
+     }
+     edit(draft.rows.map(r=>r.value));
+   }catch{status.textContent='Could not load homepage. Check repository access and template compatibility.'}
+   finally{busy=false}
+ },'primary');
+}
+function trendPanel(metrics){
+ const a=panel('Compare snapshots','Save fresh totals manually. The latest snapshot replaces today’s UTC entry. Missing readings stay unavailable. Comparison reads 90 daily slots.');
+ const note=add(a,'p','');note.setAttribute('role','status');
+ const list=add(a,'div','','results');
+ button(a,'Verify and save today',async()=>{
+   if(busy)return;busy=true;
+   try{await approve('admin/snapshot',{});if(a.isConnected&&session)go(15)}
+   catch{note.textContent='Could not confirm snapshot. Check history before retrying.'}
+   finally{busy=false}
+ });
+ button(a,'Compare with saved day',async()=>{
+   if(busy)return;busy=true;
+   try{
+     const r=await request('insights?history=1');
+     if(!a.isConnected||!session)return;
+     list.replaceChildren();note.textContent=r.history.length?'Current counts compared with the selected date.':'Save a snapshot to start comparing.';
+     if(!r.history.length)return;
+     const select=add(list,'select','');select.setAttribute('aria-label','Snapshot time');
+     r.history.forEach((row,i)=>select.add(new Option(date(row.checkedAt),i)));
+     const rows=add(list,'div','');
+     select.onchange=()=>{
+       rows.replaceChildren();
+       metrics.forEach((m,i)=>{
+         const prior=r.history[+select.value].values[i],now=m.value;
+         const diff=Number.isSafeInteger(prior)&&Number.isSafeInteger(now)?(now>prior?'+':'')+(now-prior):'Unavailable';
+         add(rows,'p',m.label+' · '+(prior??'—')+' → '+(now??'—')+' · '+diff);
+       });
+     };select.onchange()
+   }catch{note.textContent='History unavailable.'}finally{busy=false}
+ });
+}
 async function insightPanel(site){
  const a=panel(site?'Public website':'Cloud activity',site?'Live HTTP checks of the public website. Redirects are shown separately.':'Current database records. Profiles can include accounts being deleted. Token records include reversals and are not sales or revenue. Counts can overlap.');
  const note=add(a,'small','Checking…');note.setAttribute('role','status');
  button(a,'Refresh',()=>go(site?16:15));
+ if(site&&data.websiteEditor){
+   if(data.keys.length>=2)websiteEditor(a);else add(a,'p','Enroll a backup passkey to edit the homepage.');
+ }
  try{
    const result=await request(site?'insights?site=1':'insights');
    if(!a.isConnected)return;
@@ -692,6 +767,7 @@ async function insightPanel(site){
      const repo=add(links,'a','Website builds on GitHub');
      repo.href='https://github.com/Nrajesh0/potatomath-website/actions';repo.target='_blank';repo.rel='noopener noreferrer'
    }else{
+     if(data.trends)trendPanel(result.metrics);
      for(const row of result.metrics){
        const box=add(grid,'article','');
        add(box,'small',row.label,'eyebrow');
@@ -1096,6 +1172,14 @@ function render(){
  add(integrity,'h3','Activity verification');
  add(integrity,'p','Check the most recent 30 linked records. Save the checkpoint separately for comparison. Older unlinked entries are excluded.');
  const result=add(integrity,'p','','checkpoint');result.setAttribute('role','status');
+ if(data.archive)button(integrity,'Verify and archive checkpoint',async()=>{
+   if(busy)return;busy=true;
+   try{
+     const r=await approve('admin/archive',{});
+     if(integrity.isConnected&&session)result.textContent='Archived through '+r.sequence+' · '+r.digest+(r.remaining?' · '+r.remaining+' remaining. Verify again to continue.':' · Up to date at verification.');
+   }catch{result.textContent='Checkpoint not confirmed. Check archive access and investigate missing or altered activity.'}
+   finally{busy=false}
+ });
  button(integrity,'Verify recent records',async()=>{
    result.textContent='Checking…';
    try{

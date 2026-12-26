@@ -71,6 +71,26 @@ export async function audit(tx:FirestoreTx,s:Pick<State,"uid">,action:string,key
   tx.create("admin_activity/record_"+entry.sequence,{...entry,digest});
   tx.set(headPath,{sequence:entry.sequence,digest});
 }
+// Each checkpoint covers up to 100 more records, including the prior anchor.
+export async function advanceCheckpoint(tx:FirestoreTx,prior:Head){
+  const latest=await head(tx);
+  check(latest.sequence>=prior.sequence);
+  const sequence=Math.min(latest.sequence,prior.sequence+100);
+  const first=Math.max(1,prior.sequence);
+  const paths=Array.from({length:sequence-first+1},(_,i)=>"admin_activity/record_"+(first+i));
+  const rows=paths.length?await tx.getAll(...paths):[];
+  check(rows.length===paths.length);
+  let digest=prior.digest;
+  for(const [i,doc] of rows.entries()){
+    const row=doc.data() as Entry|undefined;
+    check(row&&row.sequence===first+i&&row.digest===await fingerprint(row));
+    check(row.sequence===prior.sequence?row.digest===digest:row.previous===digest);
+    digest=row.digest;
+  }
+  if(sequence===latest.sequence)check(digest===latest.digest);
+  return {sequence,digest,remaining:latest.sequence-sequence};
+}
+
 export async function verifyRecent(tx:FirestoreTx){
   const latest=await head(tx);
   const count=Math.min(30,latest.sequence);
@@ -138,7 +158,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
     const first=!s.keys.length;
     if(b.op==="status")return {first};
     const action=b.action;
-    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal","admin/player","admin/flags","admin/support","admin/emergency","admin/notice","admin/roster","admin/queue","admin/season","admin/economy","admin/events"].includes(action));
+    check(["enroll","login","add","remove","lock","revoke","admin/config","admin/offer","admin/legal","admin/player","admin/flags","admin/support","admin/emergency","admin/notice","admin/roster","admin/queue","admin/season","admin/economy","admin/events","admin/archive","admin/snapshot","admin/website"].includes(action));
     const register=action==="enroll";
     if(first){
       check(register && typeof b.secret==="string" && env.ADMIN_SETUP_SECRET && env.ADMIN_SETUP_SECRET.length>=32 &&
@@ -181,6 +201,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
       if(action==="revoke"||action==="lock"){delete s.session;delete s.last;}
       if(action.startsWith("admin/")){
         check(write);
+        if(action==="admin/website"&&b.body?.action!=="read")check(s.keys.length>=2);
         if(action==="admin/events"&&!["list","status"].includes(b.body?.action))check(s.keys.length>=2);
         if((action==="admin/season"||action==="admin/economy")&&b.body?.action!=="read")check(s.keys.length>=2);
         if(action==="admin/queue"&&b.body?.action==="retry")check(s.keys.length>=2);
@@ -188,6 +209,8 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
         outcome=await write(tx);
       }
       await audit(tx,s,action==="admin/legal"?action+" "+b.body.kind+" "+b.body.operation:action==="admin/offer"?action+" "+b.body.kind+" "+b.body.id+(b.body.stop?" stopped":" created"):
+        action==="admin/website"?"Website · "+(b.body.action==="read"?"Read homepage":"Proposal authorized"):
+        action==="admin/archive"?"Checkpoint authorized":action==="admin/snapshot"?"Aggregate snapshot authorized":
         action==="admin/events"?"Events · "+b.body.action+(b.body.action==="list"?"":" · "+b.body.id):
         action==="admin/economy"?"Issuance limits · "+b.body.action:
         action==="admin/season"?"League · "+b.body.action:

@@ -31,6 +31,31 @@ export async function insights(db:FirestoreRestClient){
   return {metrics,checkedAt:Date.now()};
 }
 
+// One replaceable aggregate per UTC day in a bounded ring. Never store account IDs.
+export async function snapshot(db:FirestoreRestClient){
+  const current=await insights(db);
+  const day=Math.floor(current.checkedAt/86400000);
+  const path="admin_insights/day_"+(day%90);
+  const values=current.metrics.map(m=>amount(m.value));
+  if(values.every(v=>v===null))throw Error("Unavailable");
+  await db.runTransaction(async tx=>{
+    const old=(await tx.get(path)).data();
+    if(old&&Number(old.checkedAt)>=current.checkedAt)throw Error("Conflict");
+    tx.set(path,{day,checkedAt:current.checkedAt,values});
+  });
+  return {ok:true};
+}
+export async function history(db:FirestoreRestClient){
+  const today=Math.floor(Date.now()/86400000);
+  const docs=await db.batchGet(Array.from({length:90},(_,i)=>"admin_insights/day_"+((today-i)%90)));
+  return docs.flatMap(d=>{
+    const v=d.data();
+    if(!v||typeof v.day!=="number"||!Number.isSafeInteger(v.day)||v.day>today||v.day<=today-90||
+      !Array.isArray(v.values)||!amount(v.checkedAt)||Math.floor(Number(v.checkedAt)/86400000)!==v.day)return [];
+    return [{day:v.day,checkedAt:v.checkedAt,values:v.values.slice(0,9).map(amount)}];
+  }).sort((a,b)=>b.day-a.day);
+}
+
 function walletTotals(p:DocData){
   return ["earned","purchased","spent"].map(category=>({
     category,coins:amount(p[category+"Coins"]),gems:amount(p[category+"Gems"])
