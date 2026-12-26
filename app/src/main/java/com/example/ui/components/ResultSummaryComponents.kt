@@ -513,6 +513,15 @@ fun UnifiedResultSummaryScaffold(
                                     }
                                 }
 
+                                if (rewards.isNotEmpty()) {
+                                    LocalRewardActivity.current?.let { open ->
+                                        androidx.compose.material3.TextButton(onClick = open) {
+                                            Text("Saved on device · View reward history", color = palette.heroInk,
+                                                style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                }
+
                                 // Optional Single Callout Banner (Level Up / New Best / Next Star)
                                 if (!bannerText.isNullOrBlank()) {
                                     val bColor = bannerColor ?: palette.amber
@@ -681,3 +690,5 @@ fun UnifiedResultSummaryScaffold(
         }
     }
 }
+
+internal val LocalRewardActivity = androidx.compose.runtime.staticCompositionLocalOf<(() -> Unit)?> { null }

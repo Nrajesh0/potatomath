@@ -32,6 +32,18 @@ class RewardNoticeTest {
         assertEquals(10005, notice(10005, refund = 5)?.heldCoins)
     }
 
+    @Test fun historyWhitelistsStatesAndSeparatesCreditsFromPendingAmounts() {
+        val raw = mapOf("source" to "SESSION", "mode" to "SPEED_DRILL", "ref" to "abc123def456",
+            "state" to "Daily limit", "coins" to 35, "waitingCoins" to 8)
+        val entry = requireNotNull(com.example.cloud.rewardEntry(raw))
+        assertEquals("Speed Sprint", entry.label)
+        assertEquals("35 coins", entry.amount)
+        assertTrue(entry.pending)
+        assertEquals(8L, entry.waitingCoins)
+        assertNull(com.example.cloud.rewardEntry(raw + ("state" to "private details")))
+        assertNull(com.example.cloud.rewardEntry(raw + ("ref" to "private details")))
+    }
+
     @Test fun explanationsAvoidRawServerDetails() {
         assertTrue(rewardExplanation(hold.reason).contains("already counted"))
         assertTrue(rewardExplanation("Reward did not match a backed-up session.").contains("saved game"))

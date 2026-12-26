@@ -244,6 +244,31 @@ class CloudSyncRepository(
     )
 
     private val checkpoints get() = appContext?.getSharedPreferences("confirmed_backups", Context.MODE_PRIVATE)
+    internal val rewardDue = kotlinx.coroutines.flow.MutableStateFlow(
+        accountUid?.let { checkpoints?.getLong("rewardDue:$it", 0L) } ?: 0L
+    )
+
+    internal suspend fun rewardHistory(): List<RewardEntry> {
+        val uid = requireUserId()
+        check(localDao.getProfileOnce()?.ownerUid == uid)
+        val result = WorkerApiClient.callFunction(baseUrl = workerBaseUrl, functionName = "syncCloudWallet",
+            payload = mapOf("action" to "rewardHistory"), auth = auth, expectedUid = uid)
+        requireUserId()
+        check((result["version"] as? Number)?.toInt() == 1)
+        return (result["rows"] as? List<*>)?.take(55)?.mapNotNull { row ->
+            (row as? Map<*, *>)?.let(::rewardEntry)
+        } ?: error("Missing history")
+    }
+
+    internal suspend fun localRewardHistory(): List<RewardEntry> {
+        val uid = requireUserId()
+        check(localDao.getProfileOnce()?.ownerUid == uid)
+        return localDao.getPendingCurrencyEventsOnce().asReversed().filter { it.direction == "EARN" }.take(10).map {
+            RewardEntry("", rewardLabel(it.sourceType, it.sourceId), "Saved on device", it.createdAtMillis,
+                0, 0, 0, 0, 0, it.coinsDelta.toLong(), it.gemsDelta.toLong())
+        }
+    }
+
     internal var rewardAcknowledgement: String?
         get() = accountUid?.let { checkpoints?.getString("rewardNotice:$it", null) }
         set(value) {
@@ -1834,7 +1859,7 @@ class CloudSyncRepository(
             val map = WorkerApiClient.callFunction(
                 baseUrl = workerBaseUrl,
                 functionName = "syncCloudWallet",
-                payload = hashMapOf("events" to serializedEvents, "backupVersion" to backupVersion, "testerRewardIds" to testInventory, "previewCompanions" to previews),
+                payload = hashMapOf("events" to serializedEvents, "rewardProtocol" to 1, "backupVersion" to backupVersion, "testerRewardIds" to testInventory, "previewCompanions" to previews),
                 auth = auth,
                 expectedUid = accountUid
             )
@@ -1869,6 +1894,13 @@ class CloudSyncRepository(
             repository.league?.earned(map["leagueGain"])
         }
 
+        val account = requireUserId()
+        (lastMap["rewardRetryAt"] as? Number)?.toLong()?.let { deadline ->
+            val next = if (deadline > 0) deadline.coerceIn(System.currentTimeMillis() + 60_000,
+                System.currentTimeMillis() + 86_400_000) else 0L
+            checkpoints?.edit()?.putLong("rewardDue:$account", next)?.apply()
+            rewardDue.value = next
+        }
         return WalletUploadOutcome(
             resolvedRewardIds = allResolved,
             duplicateEventIds = allDuplicates,

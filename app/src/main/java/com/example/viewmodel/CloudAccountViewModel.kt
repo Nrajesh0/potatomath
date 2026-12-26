@@ -302,13 +302,13 @@ class CloudAccountViewModel(
             }
             if (automatic) {
                 if (retryDelayMillis() > 0L) return@launchSync
-                if (initialCheckDone && !_retryNeeded.value &&
+                if (initialCheckDone && !_retryNeeded.value && rewardDue.value !in 1L..System.currentTimeMillis() &&
                     recovery.justSynced(now(), syncRepository.backupIsCurrent())) return@launchSync
             }
             if (!initialCheckDone) {
                 proceedWithInitialCloudCheck(announceSuccess = !silent && afterBackup == null)
             } else {
-                val res = syncRepository.pushIncrementalBackupIfInSync(forceRefresh = !silent)
+                val res = syncRepository.pushIncrementalBackupIfInSync(forceRefresh = !silent || rewardDue.value in 1L..System.currentTimeMillis())
                 if (generateSequence(res.exceptionOrNull()) { it.cause }.any { it is com.example.cloud.CloudSyncVersionConflictException }) {
                     initialCheckDone = false
                     proceedWithInitialCloudCheck(announceSuccess = !silent && afterBackup == null)
@@ -325,6 +325,34 @@ class CloudAccountViewModel(
                     _retryNeeded.value = true
                     _syncMessage.value = "Still signed in. Some changes haven’t synced. Try again or choose Sign out anyway."
                 }
+            }
+        }
+    }
+
+    internal val rewardDue get() = syncRepository.rewardDue
+    private val _history = MutableStateFlow(com.example.cloud.RewardHistory())
+    internal val history = _history.asStateFlow()
+
+    internal fun loadRewards(online: Boolean) {
+        if (_history.value.loading || _isDeletingAccount.value || _pendingAccountSwitch.value != null) return
+        _history.value = _history.value.copy(loading = true, message = null)
+        viewModelScope.launch {
+            try {
+                AccountRequests.serial {
+                    if (_isDeletingAccount.value || Firebase.auth.currentUser?.uid != currentUserId) return@serial
+                    val local = syncRepository.localRewardHistory()
+                    val remote = if (online) syncRepository.rewardHistory() else emptyList()
+                    if (Firebase.auth.currentUser?.uid == currentUserId && !_isDeletingAccount.value) {
+                        _history.value = com.example.cloud.RewardHistory(local + remote,
+                            message = if (online) null else "Offline · Showing unsynced activity only.")
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _history.value = com.example.cloud.RewardHistory(message = "Couldn’t refresh rewards. Try again later.")
+            } finally {
+                _history.value = _history.value.copy(loading = false)
             }
         }
     }

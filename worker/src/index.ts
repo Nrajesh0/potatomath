@@ -13,7 +13,8 @@ import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival } from "./
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
-import { COIN_REVIEW_THRESHOLD, reconcileRewardHolds } from "./rewardRecovery";
+import { DAY, drainRewards, history, proofFor, receipt, retryAt } from "./rewardReceipts";
+import { COIN_REVIEW_THRESHOLD, retrySource, reconcileRewardHolds } from "./rewardRecovery";
 import { settleHolds } from "./walletHolds";
 import { issueSprint, submitSprint, settlePreviousWeek, readStandings } from "./league";
 import {
@@ -898,7 +899,9 @@ export async function handleSyncCloudWallet(
     (a, b) => Number(b.sourceType === "LEGACY_BALANCE") - Number(a.sourceType === "LEGACY_BALANCE")
   );
   const evidencePathsForEvents = [...new Set(orderedEvents.flatMap(evidencePaths))];
-  const transferDay = Math.floor(Date.now() / 86_400_000);
+  const decisionAt=Date.now();
+  const transferDay = Math.floor(decisionAt / DAY);
+  const originalEvents=new Map(parsedEvents.map(e=>[e.eventId,e]));
 
   const { diagnostics, ...wallet } = await db.runTransaction(async (tx) => {
     const diagnostics = new Set<"held" | "training" | "transfer_limit" | "adjusted" |
@@ -1165,16 +1168,28 @@ export async function handleSyncCloudWallet(
 
     const duplicateEventIds = new Set<string>();
     let resolvedRewardIds = new Set<string>();
+    const deferred = uData && !rawRevertIds.length
+      ? await drainRewards(tx,uid,uData,transferDay,decisionAt,transferredCoins,transferredGems,
+          heldCoins-Number(uData.refundDebtCoins??0),heldGems-Number(uData.refundDebtGems??0))
+      : {coins:0,gems:0,cleared:0,clearedGems:0,queued:!!uData?.rewardQueued,next:Number(uData?.rewardNext??0),cursor:String(uData?.rewardQueueCursor??"")};
+    earnedCoins+=deferred.coins;earnedGems+=deferred.gems;
+    transferredCoins+=deferred.coins;transferredGems+=deferred.gems;
+    heldCoins-=deferred.cleared;heldGems-=deferred.clearedGems;
+    if(deferred.coins||deferred.gems)diagnostics.add("recovered");
+    let nextCheck=0;
     let recoveryCursor = String(uData?.rewardRecoveryCursor ?? "");
     if (uData && !rawRevertIds.length &&
         (heldCoins > Number(uData.refundDebtCoins ?? 0) || heldGems > Number(uData.refundDebtGems ?? 0))) {
-      const recovery = await reconcileRewardHolds(tx, uid, backupPath, uData, transferredCoins,
-        claimedInTx, transferredGems);
+      const recovery = await reconcileRewardHolds(tx, uid, backupPath, {...uData,heldCoins,heldGems}, transferredCoins,
+        claimedInTx, transferredGems, rawEvents.length>130?8:20);
       if (recovery.credited > 0 || recovery.creditedGems > 0) diagnostics.add("recovered");
       if (recovery.duplicates.size) diagnostics.add("duplicate_cleared");
       if (recovery.stale) diagnostics.add("stale");
       resolvedRewardIds = recovery.resolved;
       recoveryCursor = recovery.cursor;
+      nextCheck=recovery.next;
+      if(recovery.solved){trainingSolvedClaimed+=recovery.solved;trainingSolvedUpdated=true}
+      if(recovery.freeze){streakFreezes=Math.min(2,streakFreezes+1);streakFreezeChanged=true}
       recovery.duplicates.forEach(id => duplicateEventIds.add(id));
       earnedCoins += recovery.credited;
       earnedGems += recovery.creditedGems;
@@ -1270,7 +1285,7 @@ export async function handleSyncCloudWallet(
           heldCoins += Math.max(0, ev.coinsDelta);
           heldGems += Math.max(0, ev.gemsDelta);
         }
-        heldReason = evalRes.heldReason || "Suspicious offline currency event held for review.";
+        heldReason = evalRes.heldReason || "Reward details could not be confirmed.";
         tx.create(evPath, {
           userId: uid,
           eventId: ev.eventId,
@@ -1280,11 +1295,11 @@ export async function handleSyncCloudWallet(
           claimKey: ev.claimKey,
           coinsDelta: ev.coinsDelta,
           gemsDelta: ev.gemsDelta,
-          serverCoinsDelta: 0,
-          serverGemsDelta: 0,
           epochDay: ev.epochDay,
           createdAtMillis: ev.createdAtMillis,
           syncStatus: "HELD",
+          ...receipt(ev,0,0,decisionAt),proof:proofFor(originalEvents.get(ev.eventId)!),
+          retryAt:ev.direction==="EARN" && retrySource(ev.sourceType) ? (nextCheck=retryAt(0,decisionAt)) : 0,
           heldReason,
           recordedAt: SERVER_TIMESTAMP,
         });
@@ -1304,6 +1319,7 @@ export async function handleSyncCloudWallet(
           sourceType: ev.sourceType, sourceId: ev.sourceId, claimKey: ev.claimKey,
           coinsDelta: 0, gemsDelta: 0, serverCoinsDelta: 0, serverGemsDelta: 0,
           epochDay: ev.epochDay, createdAtMillis: ev.createdAtMillis,
+          requestedCoins:ev.coinsDelta,requestedGems:ev.gemsDelta,receiptVersion:1,
           syncStatus: "DUPLICATE_IGNORED", recordedAt: SERVER_TIMESTAMP,
         });
         duplicateEventIds.add(ev.eventId);
@@ -1359,6 +1375,7 @@ export async function handleSyncCloudWallet(
 
       const eligibleCoins = finalServerCoins;
       const eligibleGems = finalServerGems;
+      let carryCoins=0,carryGems=0,reviewCoins=0,reviewGems=0;
       if (ev.sourceType === "TESTER_COINS") {
         // Authorized test grants are separate from the daily practice allowance.
         earnedCoins += finalServerCoins;
@@ -1369,6 +1386,7 @@ export async function handleSyncCloudWallet(
           if (trainingSolvedClaimed + solvedCount > totalSolvedCap) {
             heldCoins += Math.max(0, ev.coinsDelta);
             diagnostics.add("training");
+            nextCheck=retryAt(0,decisionAt);
             heldReason = "Training bonus exceeded backed-up solved count.";
             tx.create(evPath, {
               userId: uid,
@@ -1384,6 +1402,7 @@ export async function handleSyncCloudWallet(
               epochDay: ev.epochDay,
               createdAtMillis: ev.createdAtMillis,
               syncStatus: "HELD",
+              receiptVersion:1,requestedCoins:ev.coinsDelta,requestedGems:0,proof:proofFor(ev),checks:0,retryAt:nextCheck,
               heldReason,
               recordedAt: SERVER_TIMESTAMP,
             });
@@ -1395,6 +1414,8 @@ export async function handleSyncCloudWallet(
         }
         const capped = limitOfflineTransfer(finalServerCoins, finalServerGems, transferredCoins, transferredGems);
         const hitTransferLimit = capped.coins < finalServerCoins || capped.gems < finalServerGems;
+        carryCoins=finalServerCoins-capped.coins;
+        carryGems=finalServerGems-capped.gems;
         finalServerCoins = capped.coins;
         finalServerGems = capped.gems;
         transferredCoins += finalServerCoins;
@@ -1413,15 +1434,16 @@ export async function handleSyncCloudWallet(
         // Still track any amount withheld by the daily transfer limit.
         const settleSession = ev.sourceType === "SESSION" && ev.gemsDelta === 0 &&
           ev.coinsDelta > 0 && ev.coinsDelta < COIN_REVIEW_THRESHOLD;
-        const excessCoins = Math.max(0, (settleSession ? eligibleCoins : expectedCoins) - finalServerCoins);
-        const excessGems = Math.max(0, (legacy ? eligibleGems :
+        const excessCoins = Math.max(carryCoins, (settleSession ? eligibleCoins : expectedCoins) - finalServerCoins);
+        const excessGems = Math.max(carryGems, (legacy ? eligibleGems :
           existingExtraClaim ? Math.max(0, ev.gemsDelta - evalRes.serverGems) : ev.gemsDelta) - finalServerGems);
+        reviewCoins=excessCoins-carryCoins;reviewGems=excessGems-carryGems;
         if (excessCoins > 0 || excessGems > 0) {
           heldCoins += excessCoins;
           heldGems += excessGems;
           diagnostics.add(hitTransferLimit ? "transfer_limit" : "adjusted");
           heldReason = hitTransferLimit
-            ? "Some offline rewards exceeded the daily cloud transfer limit. Contact support if you need help."
+            ? "Some offline rewards exceeded the daily cloud transfer limit. Verified amounts transfer on a later sync."
             : `Adjusted offline reward (${ev.sourceType}) to match official values.`;
         }
         earnedCoins += finalServerCoins;
@@ -1479,7 +1501,24 @@ export async function handleSyncCloudWallet(
         });
       }
 
+      const original=originalEvents.get(ev.eventId)!;
+      const bonusId=String(original.metadata.mascotId??"");
+      const gameAt=Number(original.metadata.sessionTimestamp);
+      const bonusAmount=ev.sourceType==="SESSION" && ev.metadata.mascotId==="mascot_pip" &&
+        original.metadata.mode===ev.sourceId && original.metadata.sessionMode===ev.sourceId &&
+        bonusId!=="mascot_pip" && /^mascot_[a-z0-9_]{1,50}$/.test(bonusId) &&
+        Number.isSafeInteger(gameAt)&&gameAt>0&&gameAt<=decisionAt
+        ? Math.max(0,Math.min(ev.coinsDelta,evaluateIncomingEvent(original).serverCoins)-eligibleCoins):0;
+      const due=carryCoins+carryGems?(transferDay+1)*DAY:bonusAmount?retryAt(0,decisionAt):0;
+      if(due){
+        deferred.queued=true;
+        if(!deferred.next||deferred.next>due)deferred.next=due;
+      }
       tx.create(evPath, {
+        ...receipt(ev,finalServerCoins,finalServerGems,decisionAt),
+        verifiedCoins:eligibleCoins,verifiedGems:eligibleGems,carryCoins,carryGems,reviewCoins,reviewGems,
+        rewardPending:!!due,retryAt:due,
+        ...(bonusAmount?{bonusPending:true,bonusAmount,bonusId,gameAt}:{}),
         userId: uid,
         eventId: ev.eventId,
         direction: ev.direction,
@@ -1594,6 +1633,11 @@ export async function handleSyncCloudWallet(
       offlineTransferGems: transferredGems,
       updatedAt: SERVER_TIMESTAMP,
     };
+    if(deferred.queued || uData?.rewardQueued){
+      userPatch.rewardQueued=deferred.queued;
+      userPatch.rewardQueueCursor=deferred.cursor;
+      userPatch.rewardNext=deferred.next;
+    }
     if (recoveryCursor || uData?.rewardRecoveryCursor) {
       userPatch.rewardRecoveryCursor = heldCoins > holds.refundDebtCoins || heldGems > holds.refundDebtGems
         ? recoveryCursor : "";
@@ -1661,6 +1705,7 @@ export async function handleSyncCloudWallet(
     }
     return {
       diagnostics,
+      rewardRetryAt:nextCheck && deferred.next ? Math.min(nextCheck,deferred.next) : nextCheck || deferred.next,
       leagueGain,
       sparkCoins: nextSparkCoins,
       sparkGems: nextSparkGems,
@@ -2347,6 +2392,11 @@ const handlers = {
           result = await handleRedeemCode(db, user, data);
           break;
         case "syncCloudWallet":
+          if(data.action==="rewardHistory"){
+            await enforceRateLimit(db,user.uid,"syncCloudWallet",15,60000);
+            result=await db.runTransaction(tx=>history(tx,user.uid));
+            break;
+          }
           try {
             result = await handleSyncCloudWallet(db, user.uid, data, env.TESTER_COIN_UIDS, user.emailVerified ? league:undefined);
             // Update only an existing rate document. Never recreate deleted account data.
@@ -2390,7 +2440,8 @@ const handlers = {
           ? data.action : "other";
         console.info("db-usage", {route, action, ...db.usage});
       }
-      return jsonResponse({ result: playerWalletNotice(result) });
+      return jsonResponse({ result: route==="syncCloudWallet" && data.rewardProtocol===1
+        ? result : playerWalletNotice(result) });
     } catch (err) {
       if (err instanceof ApiError && err.code === "unavailable") {
         return jsonResponse({error:{code:"unavailable", message:"Cloud storage is unavailable. Try again later."}},503);

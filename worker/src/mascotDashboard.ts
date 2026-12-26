@@ -355,6 +355,11 @@ function timeline(parent,rows,format,label){
  const box=add(parent,'div','','tools');
  const search=add(box,'input','');search.type='search';search.placeholder='Search '+label;search.setAttribute('aria-label',search.placeholder);search.autocomplete='off';
  const sort=chooser(box,'Sort '+label,[['new','Newest first'],['old','Oldest first']]);
+ const wallet=label==='wallet events';
+ const sources=wallet?chooser(box,'Filter activity',[['','All activities'],...[...new Set(rows.map(r=>r.mode||r.source))].map(v=>[v,v])]):null;
+ const age=wallet?chooser(box,'Filter age',[['','All dates'],['recent','Last 24 hours'],['old','Older than 24 hours'],['pending','Pending only'],['repeat','Repeat issues']]):null;
+ const pending=r=>['Checking progress','Checking bonus','Needs review','Daily limit'].includes(r.state);
+ const repeated=rows.filter(r=>pending(r)||r.resolved).length>1;
  const statuses=[...new Set(rows.map(r=>r.status).filter(Boolean))];
  const status=statuses.length?chooser(box,'Filter '+label,[['','All statuses'],...statuses.map(v=>[v,v])]):null;
  const count=add(box,'small','');count.setAttribute('role','status');
@@ -362,13 +367,17 @@ function timeline(parent,rows,format,label){
  function draw(){
    out.replaceChildren();
    const q=search.value.toLowerCase().trim();
-   const visible=rows.filter(r=>(!status?.value||status.value===r.status)&&format(r).toLowerCase().includes(q));
+   const visible=rows.filter(r=>(!status?.value||status.value===r.status)&&format(r).toLowerCase().includes(q)&&
+     (!sources?.value||sources.value===(r.mode||r.source))&&
+     (!age?.value||(age.value==='pending'?pending(r):age.value==='repeat'?repeated&&(pending(r)||r.resolved):
+       r.at&&(Date.now()-r.at>=86400000)===(age.value==='old'))));
    visible.sort((a,b)=>!a.at||!b.at?Number(!!b.at)-Number(!!a.at):(sort.value==='old'?1:-1)*(a.at-b.at));
    count.textContent=visible.length+' of '+rows.length;
    if(!visible.length)add(out,'p',rows.length?'No matching records.':'No recorded activity.');
    for(const row of visible){const line=add(out,'div','','ledger');add(line,'span',format(row));add(line,'small',row.at?date(row.at):'Date unknown')}
  }
- search.oninput=sort.onchange=draw;if(status)status.onchange=draw;draw()
+ search.oninput=sort.onchange=draw;if(status)status.onchange=draw;
+ if(sources)sources.onchange=draw;if(age)age.onchange=draw;draw()
 }
 function simulate(c){
  openForm('Player preview',()=>modal.close(),'Close preview');
@@ -889,7 +898,7 @@ function carePanel(results,p){
        const reason=input('Reason',data.reasons.revoke,'select')
      },'danger');
      if(s.caseType==='Reward'){
-       if(r)button(a,'Review held rewards',()=>reviewAction('recover','Credit '+r.credit+' coins and '+r.creditGems+' gems. Clear '+r.clearedCoins+' held coins and '+r.clearedGems+' held gems, including '+r.duplicates+' duplicate events. Other holds remain.',data.reasons.recover[0]));
+       if(r)button(a,'Review held rewards',()=>reviewAction('recover','Credit '+r.credit+' coins and '+r.creditGems+' gems. '+(r.freeze?'Apply the streak freeze within the inventory limit. ':'')+'Clear '+r.clearedCoins+' held coins and '+r.clearedGems+' held gems, including '+r.duplicates+' duplicate events. Other holds remain.',data.reasons.recover[0]));
        if(recovery.grant)button(a,'Prepare direct grant',()=>{
          openForm('Direct compensation',()=>{
            const c=+coins.value,g=+gems.value,id=item.value==='None'?'':item.value;
@@ -968,12 +977,26 @@ function showLedger(results,ledger){
    ['Play receipts','Latest 10 verified receipts. Check Google Play for current settlement.',ledger.payments,r=>[r.product,
      'Quantity '+(r.quantity??'—'),r.full?'Fully refunded':'Refunded units '+(r.refunded??'—'),
      r.delivery?'Delivery queued':'',r.retry?'Refund retry queued':r.retry===null?'Retry status unknown':''].filter(Boolean).join(' · ')],
-   ['Wallet events','Latest 20 recorded changes. Held amounts have not been awarded.',ledger.events,r=>r.source+' · '+r.status+' · '+(r.coins??'—')+' coins · '+(r.gems??'—')+' gems'],
+   ['Wallet events','Latest 20 wallet changes. Search by activity or private reference.',ledger.events,r=>[
+     r.mode||r.source,r.status,r.reason,
+     r.requestedCoins!==r.coins||r.requestedGems!==r.gems?'Requested '+r.requestedCoins+' coins · '+r.requestedGems+' gems':'',(r.coins??0)+' coins · '+(r.gems??0)+' gems',
+     r.reviewCoins||r.reviewGems?'Outside verified payout '+r.reviewCoins+' coins · '+r.reviewGems+' gems':'',
+     r.waitingCoins||r.waitingGems?'Remaining '+r.waitingCoins+' coins · '+r.waitingGems+' gems':'',
+     r.next?'Next check '+date(r.next):'',r.resolved?'Settled '+date(r.resolved):'',
+     r.at?Math.max(0,Math.floor((Date.now()-r.at)/3600000))+'h ago':'',r.attempt?'Checks '+r.attempt:'',
+     r.ref?'Ref '+r.ref:''].filter(Boolean).join(' · ')],
    ['Support history','Latest 10 decisions for this player.',ledger.cases,r=>'Revision '+r.revision+' · '+r.action]
  ];
  for(const [title,hint,rows,format] of sections){
    const a=add(results,'article','','wide'),list=add(a,'details','');
    add(list,'summary',title+' · '+rows.length);add(list,'small',hint);
+   if(title==='Wallet events'){
+     const open=rows.filter(r=>['Daily limit','Checking progress','Checking bonus','Needs review'].includes(r.state));
+     const old=open.filter(r=>r.at&&Date.now()-r.at>=86400000);
+     const recovered=rows.filter(r=>r.resolved&&r.at&&r.resolved>=r.at).map(r=>r.resolved-r.at).sort((a,b)=>a-b);
+     const percentile=q=>recovered.length?Math.round(recovered[Math.ceil(q*recovered.length)-1]/60000)+' min':'—';
+     add(a,'small',open.length+' pending · '+old.length+' over 24h · '+recovered.length+' resolved · Median '+percentile(.5)+' · P95 '+percentile(.95));
+   }
    timeline(list,rows,format,title.toLowerCase())
  }
 }
