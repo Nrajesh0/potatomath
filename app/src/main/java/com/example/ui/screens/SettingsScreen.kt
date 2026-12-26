@@ -823,7 +823,7 @@ fun SettingsScreen(
 
                 item {
                     Text(
-                        text = "By Rj · Potato Math v${BuildConfig.VERSION_NAME}",
+                        text = "Crafted by Rj and Ny · Potato Math v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.bodySmall.copy(
                             fontFamily = NunitoFontFamily
                         ),
