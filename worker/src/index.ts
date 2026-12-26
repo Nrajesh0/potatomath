@@ -1,3 +1,4 @@
+import { featureFor, guardFeature, heartbeat } from "./emergency";
 import * as campaigns from "./mascotManager";
 import { wardrobe } from "./catalog";
 import { testerAccess, activeKits, developerCode } from "./developers";
@@ -54,6 +55,7 @@ declare const POTATO_WORKER_SOURCE: string | undefined;
 export interface Env {
   ADMIN_HOST?: string;
   ADMIN_EXTERNAL_ONLY?: string;
+  EMERGENCY_V1?: string;
   ADMIN_REMOTE_CONFIG_JSON?: string;
   ADMIN_EMAIL?: string;
   ADMIN_UID?: string;
@@ -2268,7 +2270,12 @@ const handlers = {
         }
         return jsonResponse({ result });
       }
-      const guard = await deviceGuard(user.uid, user.authTime, data.deviceKey);
+      const device = await deviceGuard(user.uid, user.authTime, data.deviceKey);
+      const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
+      const guard=async (tx:Parameters<typeof device>[0])=>{
+        await device(tx);
+        if(feature)await guardFeature(tx,feature);
+      };
       // Recheck inside the transaction on every attempt, including retries.
       const db = new FirestoreRestClient(env.FIREBASE_PROJECT_ID, env.FIRESTORE_DATABASE_ID, getToken, guard);
 
@@ -2363,6 +2370,11 @@ const handlers = {
     // transactional retries within the per-invocation subrequest budget.
     if (controller.cron === "* * * * *") {
       const minute = new Date(controller.scheduledTime).getUTCMinutes();
+      if(env.EMERGENCY_V1==="true"&&minute%10===6){
+        ctx.waitUntil(db.setDoc(heartbeat,{at:controller.scheduledTime}).catch(()=>{
+          console.warn("Incident control heartbeat delayed");
+        }));
+      }
       const verify = (uid: string, productId: string, purchaseToken: string) =>
         handleVerifyPlayPurchase(env, db, getToken, uid, { productId, purchaseToken });
       if (minute % 15 === 1) track("voided_purchases", runReconcileVoidedPlayPurchases(env, db, getToken));

@@ -1,3 +1,4 @@
+import { emergencyState, setEmergency } from "./emergency";
 import { supportView, changeSupport, reports, reasons } from "./adminSupport";
 import { operations, playerSummary, remoteFlags } from "./adminOperations";
 declare const POTATO_WORKER_SOURCE:string|undefined;
@@ -79,7 +80,7 @@ export async function save(db:FirestoreRestClient,body:any,existing?:FirestoreTx
   };
   return existing?apply(existing):db.runTransaction(apply);
 }
-export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false){
+export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false,emergency=false){
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
   let stage="request";
@@ -161,7 +162,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const recent=await db.queryCollection("admin_offers",[],40,undefined,["created"]);
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
-      return reply({current,history,offers,...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
+      const incident=emergency?await db.runTransaction(emergencyState):undefined;
+      return reply({current,history,offers,incident,...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -194,6 +196,9 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         if(!query.includes("@")&&ids[0]!==query)return reply({},404);
         const care=support?await db.runTransaction(tx=>supportView(tx,ids[0],env.TESTER_COIN_UIDS??"")):undefined;
         return reply({...await playerSummary(db,ids[0],env),email,proof,care});
+      }
+      if(emergency&&route==="admin/emergency"&&b.op==="finish"&&b.action===route){
+        return reply(await security(db,env,req,b,tx=>setEmergency(tx,b.body)));
       }
       if(support&&route==="admin/support"&&b.op==="finish"&&b.action===route){
         return reply(await security(db,env,req,b,tx=>changeSupport(tx,b.body,env.TESTER_COIN_UIDS??"")));

@@ -74,7 +74,7 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -130,7 +130,7 @@ function review(summary,body,path='config',back){
  if(path==='config')body.version=data.current.version;
  openForm('Review changes',async()=>{
  busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
- try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='support'?'Saved. Find the player again to review the new state.':path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
+ try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='emergency'?'Incident settings saved. Check affected services.':path==='support'?'Saved. Find the player again to review the new state.':path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
  finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
  },path==='legal'&&body.operation!=='publish'?'Verify passkey and '+(body.operation==='draft'?'save draft':'discard draft'):'Verify passkey and publish');
  add(fields,'pre',summary);if(back)button(fields,'Edit draft',back);
@@ -399,6 +399,10 @@ function today(c){
  add(hero,'small','Production · Current configuration','eyebrow');
  add(hero,'h2',live.length?live.map(r=>names[c.rows.indexOf(r)]).join(', ')+' · available':'No open companion launches');
  add(hero,'p',live.some(r=>r.mode==='legacy')?'Freya uses a 30-day window for each player. Existing owners keep their gear.':'Check start and end times before announcing a launch.');
+ if(data.incident){
+   const s=data.incident;
+   button(hero,s.ready?(s.paused.length?s.paused.length+' emergency pauses · Review':'Emergency controls'):'Enforcement unverified · Review',()=>go(13))
+ }
  const shortcuts=add(hero,'div','','row');
  button(shortcuts,'View calendar',()=>go(1));button(shortcuts,'Create gift',()=>promotion(true));button(shortcuts,'Preview as player',()=>simulate(c));button(shortcuts,'Refresh',()=>load());
  const metrics=add(grid,'div','','wide metrics');
@@ -429,6 +433,28 @@ async function verifyCampaign(kind,id,el){
 function panel(title,description){
  const a=add(grid,'article','','wide');
  add(a,'h2',title);add(a,'p',description,'compact');return a
+}
+function incidentPanel(){
+ const state=data.incident;
+ const a=panel('Incident response','Changes apply to new server transactions. Offline activity, payment recovery, account deletion and active matches continue.');
+ add(a,'p',state.ready?'Enforcement heartbeat · '+date(state.last):'Enforcement unverified. Check API configuration and scheduled jobs.',state.ready?'compact':'danger');
+ button(a,'Refresh status',()=>load());
+ button(a,'Checkout and league settings',()=>go(10));
+ for(const [key,label] of Object.entries(state.labels)){
+   const paused=state.paused.includes(key),card=add(grid,'article','');
+   add(card,'small',paused?'Paused':'No incident pause',paused?'danger':'eyebrow');
+   add(card,'h3',label);
+   const action=paused?'Resume':'Pause';
+   button(card,action,()=>{
+     openForm(action+' · '+label,()=>{
+       review(action+' '+label+' for all accounts · '+reason.value+
+         (key==='submissions'&&!paused?' · In-flight scores may expire.':'')+
+         (paused?' · All other launch settings still apply.':''),
+         {key,pause:!paused,revision:state.revision,reason:reason.value,operation:crypto.randomUUID()},'emergency')
+     });
+     const reason=input('Reason',paused?['Review complete','Maintenance']:['Incident','Maintenance'],'select')
+   },paused?'primary':'danger').disabled=!state.ready
+ }
 }
 function moderation(){
  const card=panel('Name reports','Review League and Rivals reports. Player block lists stay private.');
@@ -624,12 +650,12 @@ async function appControls(){
 function render(){
  tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- for(const i of [8,1,0,9,...(data.reasons?[12]:[]),4,3,10,2,7,11,5,6]){
+ for(const i of [8,1,0,9,...(data.reasons?[12]:[]),4,3,10,2,7,11,...(data.incident?[13]:[]),5,6]){
   if([8,9,10,11].includes(i))add($('nav'),'small',i===8?'Plan':i===9?'Player support':i===10?'Publish':'Manage');
   button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
  }
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 

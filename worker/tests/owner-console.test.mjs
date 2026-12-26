@@ -10,6 +10,7 @@ import { buildSync } from 'esbuild';
 const source = buildSync({stdin:{contents:`
   export {accessAllowed,ownerQuota,default as owner} from './src/owner';
   export {changeSupport,supportView,reports} from './src/adminSupport';
+  export {featureFor,guardFeature,emergencyState,setEmergency} from './src/emergency';
   export {offer} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -131,4 +132,32 @@ test('report queue keeps block references private and returns a continuation',as
   assert.equal(page.rows.length,10);
   assert(!JSON.stringify(page).includes('secret'));
   await assert.rejects(api.reports(db,'../invalid'));
+});
+test('pauses spare recovery, privacy, reports, live duels and wallet sync',()=>{
+  for(const route of ['verifyPlayPurchase','reconcilePlayPurchases','deleteUserAccountData','syncCloudWallet','claimDevice','readStandings','giftInbox'])
+    assert.equal(api.featureFor(route,{}),undefined);
+  for(const action of ['answer','state','report','block','cancel','leave']){
+    for(const route of ['rivals','potatoLeague'])assert.equal(api.featureFor(route,{action}),undefined);
+  }
+  assert.equal(api.featureFor('rivals',{action:'invite'}),'rivals');
+  assert.equal(api.featureFor('giftInbox',{claimId:'id'}),'gifts');
+  assert.equal(api.featureFor('potatoLeague',{action:'join'}),'league');
+  assert.equal(api.featureFor('redeemCode',{}),'codes');
+  assert.equal(api.featureFor('developerCode',{}),'testing');
+  assert.equal(api.featureFor('startLeaderboardChallenge',{}),'challenges');
+  assert.equal(api.featureFor('publishWeeklyLeaderboard',{}),'submissions');
+});
+test('incident changes require fresh enforcement, guard transactions and reject stale decisions',async()=>{
+  const docs=new Map();
+  const tx={get:async p=>({data:()=>docs.get(p)}),getAll:(...paths)=>Promise.all(paths.map(p=>tx.get(p))),
+    set:(p,v)=>docs.set(p,v),create:(p,v)=>{assert(!docs.has(p));docs.set(p,v)}};
+  const body={key:'gifts',pause:true,reason:'Incident',revision:0,operation:crypto.randomUUID()};
+  await assert.rejects(api.setEmergency(tx,body),/Conflict/);
+  docs.set('admin_health/controls',{at:Date.now()});
+  await api.setEmergency(tx,body);
+  await assert.rejects(api.guardFeature(tx,'gifts'),/paused/);
+  await api.guardFeature(tx,'rivals');
+  await assert.rejects(api.setEmergency(tx,body),/Conflict/);
+  await api.setEmergency(tx,{...body,operation:crypto.randomUUID(),pause:false,revision:1,reason:'Review complete'});
+  await api.guardFeature(tx,'gifts');
 });
