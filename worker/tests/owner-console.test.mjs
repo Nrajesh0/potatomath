@@ -35,11 +35,12 @@ test('public gifts need an explicit cap before any reservation or publication',a
   const writes=new Map();
   const tx={getAll:async()=>[{},{}],get:async()=>({data:()=>undefined}),query:async()=>[],
     create:(p,v)=>writes.set(p,v),set:(p,v)=>writes.set(p,v)};
-  for(const maxClaims of [undefined,null,0,-1,1.2,'10',201])
+  for(const maxClaims of [undefined,null,0,-1,1.2,'10',1000001])
     await assert.rejects(api.offer({}, {...b,maxClaims},tx),/Limit|Daily limit/);
   assert.equal(writes.size,0);
-  await api.offer({}, {...b,maxClaims:200},tx);
-  assert.deepEqual([...writes].find(([p])=>p.startsWith('admin_budgets/'))[1],{coins:1000000,gems:50000,grants:1});
+  await api.offer({}, {...b,maxClaims:201},tx);
+  assert.equal(writes.get('global_gifts/SAFE-01').maxClaims,201);
+  assert.deepEqual([...writes].find(([p])=>p.startsWith('admin_budgets/'))[1],{coins:0,gems:0,grants:1});
   assert.equal(writes.get('global_gifts/SAFE-01').claimedCount,0);
 });
 
@@ -444,9 +445,14 @@ test('daily and monthly ceilings include historical reservations, reject stale a
   await assert.rejects(api.reserve(tx,day,0,0));
 });
 
-test('gift campaigns allow only public inventory and reserve their entire currency component',async()=>{
+test('shared-budget gifts allow only public inventory and reserve their entire currency component',async()=>{
   const {tx,docs}=recoveryStore();
   tx.query=async()=>[];
+  const state=await api.economyAction(tx,{action:'read'});
+  assert.equal(state.current.perAccount,true);
+  await api.economyAction(tx,{action:'save',revision:0,date:state.day,operation:crypto.randomUUID(),
+    perAccount:false,day:state.caps,month:state.monthly});
+  assert.equal((await api.economyAction(tx,{action:'read'})).current.perAccount,false);
   const b={kind:'gift',id:'PERK',audience:'all',title:'Prize',message:'Welcome',coins:10,gems:1,
     maxClaims:20,startsAt:Date.now(),expiresAt:Date.now()+60000};
   for(const itemId of ['mascot_dev_alpha','mascot_frost_queen','hat_unknown'])
