@@ -18,6 +18,7 @@ const source = buildSync({stdin:{contents:`
   export {queueAction} from './src/adminQueues';
   export {seasonAction,groupSettings} from './src/potatoLeague';
   export {economyAction,reserve} from './src/adminEconomy';
+  export {scopeFor,enforceLimit} from './src/playerLimits';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -445,4 +446,45 @@ test('gift campaigns allow only public inventory and reserve their entire curren
   assert.equal(gift.itemId,'hat_halo');
   assert.equal(gift.limitedCode,undefined);
   assert.equal([...docs].find(([p])=>p.startsWith('admin_budgets/'))[1].coins,200);
+});
+test('player limits require an active moderation case, expire, and spare safety and recovery',async t=>{
+  const {tx,docs}=recoveryStore();
+  const now=Date.now();
+  t.mock.method(Date,'now',()=>now);
+  docs.set('admin_health/player_limits',{at:now});
+  const current=docs.get('users/test/admin_support/current');
+  const body=async()=>({uid:'test',action:'restrict',scope:'ranked',days:1,reason:'Unfair play',
+    operation:crypto.randomUUID(),version:(await api.supportView(tx,'test','',false,true)).version});
+  await assert.rejects(api.changeSupport(tx,await body(),'',false,true));
+  current.caseType='Moderation';
+  await assert.rejects(api.changeSupport(tx,{...await body(),days:365},'',false,true));
+  await assert.rejects(api.changeSupport(tx,{...await body(),scope:'billing'},'',false,true));
+  const request=await body();
+  await api.changeSupport(tx,request,'',false,true);
+  await assert.rejects(api.enforceLimit(tx,'test','ranked'));
+  await api.enforceLimit(tx,'test','rivals');
+  await assert.rejects(api.changeSupport(tx,request,'',false,true));
+  for(const route of ['deleteUserAccountData','verifyPlayPurchase','reconcilePlayPurchases','syncCloudWallet','claimDevice','giftInbox'])
+    assert.equal(api.scopeFor(route,{}),undefined);
+  for(const action of ['state','answer','report','block','unblock','leave','cancel']){
+    for(const route of ['rivals','potatoLeague'])assert.equal(api.scopeFor(route,{action}),undefined);
+  }
+  assert.equal(api.scopeFor('rivals',{action:'invite'}),'rivals');
+  assert.equal(api.scopeFor('redeemCode',{}),'codes');
+  assert.equal(api.scopeFor('startLeaderboardChallenge',{}),'ranked');
+  Date.now.mock.mockImplementation(()=>now+86400000);
+  await api.enforceLimit(tx,'test','ranked');
+});
+
+test('a fresh moderation case can lift a restriction without resetting another one',async()=>{
+  const {tx,docs}=recoveryStore();
+  docs.set('admin_health/player_limits',{at:Date.now()});
+  const until=Date.now()+60000;
+  docs.set('users/test/admin_support/restrictions',{ranked:until,codes:until});
+  docs.get('users/test/admin_support/current').caseType='Moderation';
+  const version=(await api.supportView(tx,'test','',false,true)).version;
+  await api.changeSupport(tx,{uid:'test',action:'lift',scope:'codes',reason:'Appeal accepted',version,
+    operation:crypto.randomUUID()},'',false,true);
+  await api.enforceLimit(tx,'test','codes');
+  await assert.rejects(api.enforceLimit(tx,'test','ranked'));
 });

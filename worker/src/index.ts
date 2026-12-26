@@ -1,4 +1,5 @@
 import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
+import { enforceLimit, limitsHealth, scopeFor } from "./playerLimits";
 import { featureFor, guardFeature, heartbeat } from "./emergency";
 import * as campaigns from "./mascotManager";
 import { wardrobe } from "./catalog";
@@ -57,6 +58,7 @@ export interface Env {
   ADMIN_HOST?: string;
   ADMIN_EXTERNAL_ONLY?: string;
   EMERGENCY_V1?: string;
+  PLAYER_LIMITS_V1?: string;
   LEAGUE_SCHEDULE_V1?: string;
   ADMIN_REMOTE_CONFIG_JSON?: string;
   ADMIN_EMAIL?: string;
@@ -2276,11 +2278,13 @@ const handlers = {
         return jsonResponse({ result });
       }
       const device = await deviceGuard(user.uid, user.authTime, data.deviceKey);
+      const scope=env.PLAYER_LIMITS_V1==="true"?scopeFor(route,data):undefined;
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
       const guard=async (tx:Parameters<typeof device>[0])=>{
         await device(tx);
         if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
           await checkRoster(tx,privateIds);
+        if(scope)await enforceLimit(tx,user.uid,scope);
         if(feature)await guardFeature(tx,feature);
       };
       // Recheck inside the transaction on every attempt, including retries.
@@ -2377,6 +2381,8 @@ const handlers = {
     // transactional retries within the per-invocation subrequest budget.
     if (controller.cron === "* * * * *") {
       const minute = new Date(controller.scheduledTime).getUTCMinutes();
+      if(env.PLAYER_LIMITS_V1==="true"&&minute%10===1)
+        ctx.waitUntil(db.setDoc(limitsHealth,{at:controller.scheduledTime}).catch(()=>console.warn("Player restrictions heartbeat delayed")));
       if(env.LEAGUE_SCHEDULE_V1==="true"&&minute%10===9){
         const defaults=trialOptions(env,"settle");
         ctx.waitUntil(db.setDoc("admin_health/league",{at:controller.scheduledTime,

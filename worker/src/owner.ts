@@ -15,6 +15,7 @@ type OwnerEnv = Omit<Env,"GOOGLE_SERVICE_ACCOUNT_JSON"|"PLAY_PACKAGE_NAME"> & {
   ADMIN_QUEUE_KEY?:string;
   ADMIN_LEAGUE_V1?:string;
   ADMIN_ECONOMY_V1?:string;
+  ADMIN_PLAYER_LIMITS_V1?:string;
   ADMIN_SERVICE_ACCOUNT_JSON:string;
 };
 type SigningKey = JsonWebKey & {kid:string};
@@ -85,7 +86,7 @@ export default {
       const adapter:Env={...env,GOOGLE_SERVICE_ACCOUNT_JSON:env.ADMIN_SERVICE_ACCOUNT_JSON,PLAY_PACKAGE_NAME:""};
       return await manage(request,adapter,route,()=>db,()=>readRequestData(request,
         route==="admin/legal"||route==="admin/security"?98304:32768),token,{
-          support:env.ADMIN_SUPPORT_V1==="true",emergency:env.ADMIN_EMERGENCY_V1==="true",
+          support:env.ADMIN_SUPPORT_V1==="true",playerLimits:env.ADMIN_PLAYER_LIMITS_V1==="true",emergency:env.ADMIN_EMERGENCY_V1==="true",
           announcements:env.ADMIN_ANNOUNCEMENTS_V1==="true",analytics:env.ADMIN_INSIGHTS_V1==="true",
           privateRoster:env.ADMIN_ROSTER_V1==="true",remedies:env.ADMIN_RECOVERY_V1==="true",
           queueSecret:env.ADMIN_QUEUE_KEY,economy:env.ADMIN_ECONOMY_V1==="true",season:env.ADMIN_LEAGUE_V1==="true"

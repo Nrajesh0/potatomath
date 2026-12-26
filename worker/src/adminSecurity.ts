@@ -183,7 +183,7 @@ export async function security(db:FirestoreRestClient,env:Env,req:Request,b:any,
         check(write);
         if((action==="admin/season"||action==="admin/economy")&&b.body?.action!=="read")check(s.keys.length>=2);
         if(action==="admin/queue"&&b.body?.action==="retry")check(s.keys.length>=2);
-        if(action==="admin/support"&&["grant","recover","revoke"].includes(b.body?.action))check(s.keys.length>=2);
+        if(action==="admin/support"&&["grant","recover","revoke","restrict","lift"].includes(b.body?.action))check(s.keys.length>=2);
         outcome=await write(tx);
       }
       await audit(tx,s,action==="admin/legal"?action+" "+b.body.kind+" "+b.body.operation:action==="admin/offer"?action+" "+b.body.kind+" "+b.body.id+(b.body.stop?" stopped":" created"):

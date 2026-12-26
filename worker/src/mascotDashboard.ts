@@ -782,6 +782,28 @@ function carePanel(results,p){
      }
    }
  }
+ if(s.limits&&data.scopes){
+   const access=add(results,'article','');
+   add(access,'h3','Feature restrictions');
+   if(s.caseType!=='Moderation')add(access,'small','Open a Moderation case and look up the player again to make a change.');
+   else if(data.keys.length<2)add(access,'small','Register a second passkey to change restrictions.');
+   for(const [scope,title] of Object.entries(data.scopes)){
+     const until=s.limits[scope],active=until>Date.now();
+     add(access,'p',title+' · '+(active?'Restricted until '+date(until):'Available'),active?'danger':'compact');
+     if(s.caseType!=='Moderation'||data.keys.length<2)continue;
+     const action=active?'lift':'restrict';
+     button(access,active?'Lift restriction':'Restrict',()=>{
+       openForm(title,()=>{
+         const days=active?0:Number(duration.value);
+         review((active?'Restore access':'Restrict for '+days+' day(s)')+' · '+title+'\\n'+p.email+' · '+reason.value+
+           '\\nThis closes the case. Reports, blocks, deletion and purchase recovery remain available.',
+           {uid:s.uid,version:s.version,operation:crypto.randomUUID(),action,scope,days,reason:reason.value},'support')
+       });
+       const duration=active?null:input('Days from approval',['1','7','30'],'select');
+       const reason=input('Reason',data.reasons[action],'select')
+     },active?'primary':'danger')
+   }
+ }
  const caseAction=s.caseType?'resolve':'open';
  button(a,names[caseAction],()=>editCare(caseAction));
  const m=add(results,'article','');

@@ -1,3 +1,4 @@
+import { readLimits, limitsPath } from "./playerLimits";
 import { leagueSafety } from "./playerSafety";
 import { ApiError } from "./googleAuth";
 import { serverUtcWeekNumber, type IncomingCurrencyEvent } from "./catalog";
@@ -22,7 +23,7 @@ const choices = [...new Set([...names,...adjectives.flatMap(a=>nouns.map(n=>a+" 
 
 export function controls(env:Partial<Env>) {
   const size = Number(env.LEAGUE_GROUP_SIZE);
-  return { ...(env.LEAGUE_SCHEDULE_V1==="true"?{scheduled:true}:{}),size:Number.isInteger(size) && size>=10 && size<=30 ? size:20,
+  return { ...(env.PLAYER_LIMITS_V1==="true"?{playerLimits:true}:{}),...(env.LEAGUE_SCHEDULE_V1==="true"?{scheduled:true}:{}),size:Number.isInteger(size) && size>=10 && size<=30 ? size:20,
     simulated:env.LEAGUE_SIMULATED_PLAYERS==="true", demotion:env.LEAGUE_DEMOTION==="true",
     rewards:env.LEAGUE_REWARDS==="true" };
 }
@@ -249,7 +250,8 @@ async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Option
 
 export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,events:IncomingCurrencyEvent[],opts:Options) {
   if(!events.some(e=>e.metadata.leagueTicket)) return null;
-  const [p,s]=await tx.getAll(profile(uid),"device_sessions/"+uid);
+  const [p,s,restrictions]=await tx.getAll(profile(uid),"device_sessions/"+uid,...(opts.playerLimits?[limitsPath(uid)]:[]));
+  if(readLimits(restrictions?.data()).ranked>Date.now())return null;
   const m=member(p.data()),now=Date.now(),week=serverUtcWeekNumber(now);
   if(!m.joined || (m.installation && s.data()?.deviceHash!==m.installation)) return null;
   // Enforce the cap on the UTC day played, even for delayed, out-of-order

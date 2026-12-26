@@ -68,7 +68,7 @@ export async function accountHistory(db:FirestoreRestClient,uid:string){
     }),
     cases:actions.filter(d=>d.id!=="current").slice(0,10).map(d=>{
       const v=d.data()??{};
-      const action=["open","resolve","hide","restore","dismiss","tester","recover","grant","revoke"].find(k=>k===v.action);
+      const action=["open","resolve","hide","restore","dismiss","tester","recover","grant","revoke","restrict","lift"].find(k=>k===v.action);
       return {action:action??"Review",revision:amount(v.revision),at:amount(v.at)};
     })
   };
