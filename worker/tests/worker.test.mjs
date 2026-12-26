@@ -3408,7 +3408,15 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
       modal.close();
-      for(tab=0;tab<8;tab++){
+      tab=8;render();
+      if(!grid.textContent.includes("30-day window")||!grid.querySelector(".metrics"))throw Error("overview");
+      tab=0;render();
+      const find=tools.querySelector("input");find.value="Rio";find.oninput();
+      if(grid.querySelectorAll("article:not([hidden])").length!==1)throw Error("filter");
+      promotion(true,{maxClaims:10,coins:50,gems:2});
+      if(!fields.querySelector(".preview").textContent.includes("500 coins"))throw Error("payout");
+      modal.close();
+      for(tab=0;tab<9;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");
@@ -3688,4 +3696,18 @@ test("new server companions default hidden when loading an older saved plan",()=
  assert.equal(manager.plan(old).rows.length,manager.ids.length);
  assert.ok(manager.plan(old).rows.slice(8).every(r=>r.mode==="hidden"));
  assert.throws(()=>manager.validate(current.rows.slice(0,-1)));
+});
+
+test("capped gifts budget the whole campaign and archive expired records without touching claims", async()=>{
+  const db=memoryFirestore({"global_gifts/PAST":{enabled:true,expiresAt:1,claimedCount:5},"admin_offers/gift_PAST":{enabled:true}});
+  const item={kind:"gift",id:"HELLO",title:"Thanks",message:"Enjoy",startsAt:Date.now()-5,expiresAt:Date.now()+60000,coins:500,gems:10,maxClaims:10};
+  await assert.rejects(manager.offer(db,{...item,maxClaims:5000}),/Daily limit/);
+  await assert.rejects(manager.offer(db,{...item,maxClaims:0}),/Limit/);
+  await manager.offer(db,item);
+  assert.equal(db.docs.get("global_gifts/PAST").enabled,false);
+  assert.equal(db.docs.get("global_gifts/PAST").claimedCount,5);
+  assert.equal(db.docs.get("admin_offers/gift_PAST").enabled,false);
+  assert.equal(db.docs.get("global_gifts/HELLO").maxClaims,10);
+  assert.equal(db.docs.get("global_gifts/HELLO").claimedCount,0);
+  assert.equal([...db.docs.entries()].find(([p])=>p.startsWith("admin_budgets/"))[1].coins,5000);
 });

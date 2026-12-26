@@ -138,6 +138,15 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     }
     if(route==="admin/config" && req.method==="GET"){
       const info=await sessionInfo(db,env,await sessionHash(req));
+      const params=new URL(req.url).searchParams;
+      if(params.has("campaign")){
+        const id=params.get("campaign")||"",kind=params.get("kind");
+        if(!/^[A-Z0-9-]{4,24}$/.test(id)||(kind!=="code"&&kind!=="gift"))return reply({},400);
+        const saved=(await db.getDoc("admin_offers/"+kind+"_"+id)).data();
+        if(!saved)return reply({found:false});
+        const current=(await db.getDoc((kind==="gift"?"global_gifts/":"redeem_codes/")+id)).data();
+        return reply({found:true,enabled:current?.enabled===true,claimed:current?.claimedCount??null,limit:current?.maxClaims??null});
+      }
       const activity=(await db.queryCollection("admin_activity",[],30,undefined,["at"])).map(d=>d.data());
       const current=plan((await db.getDoc(path)).data());
       const history=await Promise.all(Array.from({length:Math.min(10,current.version)},async (_,i)=>plan((await db.getDoc(path+"/history/"+(current.version-i-1))).data())));
@@ -164,6 +173,10 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     }
     return reply({},405);
   }catch(e){if(e instanceof Denied)return reply({},403,e.reason);
+    if(e instanceof Error && route==="admin/offer"){
+      const codes:Record<string,string>={"Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
+      if(Object.hasOwn(codes,e.message))return reply({problem:codes[e.message]},e.message==="Duplicate"?409:422);
+    }
     return reply({},e instanceof Error&&e.message==="Conflict"?409:503);}
 }
 
@@ -181,25 +194,32 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx){
       tx.update(log,{enabled:false,stopped:Date.now()});
       return {ok:true};
     }
-    if(prior.exists||record.exists||![startsAt,expiresAt,coins,gems].every(Number.isSafeInteger)||
+    if(prior.exists||record.exists)throw Error("Duplicate");
+    if(b.stop===true||![startsAt,expiresAt,coins,gems].every(Number.isSafeInteger)||
        coins<0||coins>99999||gems<0||gems>9999||coins+gems===0||startsAt<1||
        expiresAt<=startsAt||expiresAt<=Date.now()||expiresAt-startsAt>90*86400000)throw Error("Offer");
     if(coins>5000||gems>250)throw Error("Per-account limit");
     const day="admin_budgets/"+Math.floor(Date.now()/86400000);
     const spent=(await tx.get(day)).data();
     const grants=Number(spent?.grants||0)+1;
-    const weight=kind==="gift"?1:maxClaims;
+    if((kind==="code"||maxClaims!==undefined) && (!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000))throw Error("Limit");
+    const weight=maxClaims??1;
     const coinBudget=Number(spent?.coins||0)+coins*weight;
     const gemBudget=Number(spent?.gems||0)+gems*weight;
     if(grants>10||coinBudget>1000000||gemBudget>50000)throw Error("Daily limit");
-    const common={enabled:true,coins,gems,startsAt,expiresAt};
+    const common={enabled:true,coins,gems,startsAt,expiresAt,...(maxClaims===undefined?{}:{maxClaims})};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
       const gifts=await tx.query("global_gifts",[{field:"enabled",op:"EQUAL",value:true}],51);
-      if(gifts.length>=50)throw Error("Disable old gifts first");
-      tx.create(target,{...common,title,message,audience:"all",delivery:"claim"});
+      const ended=gifts.filter(g=>Number(g.data()?.expiresAt)>0 && Number(g.data()?.expiresAt)<=Date.now());
+      if(gifts.length>=51||gifts.length-ended.length>=50)throw Error("Disable old gifts first");
+      const records=ended.length?await tx.getAll(...ended.map(g=>"admin_offers/gift_"+g.id)):[];
+      ended.forEach((g,i)=>{
+        tx.update(g.path,{enabled:false});
+        if(records[i].exists)tx.update("admin_offers/gift_"+g.id,{enabled:false,archivedAt:Date.now()});
+      });
+      tx.create(target,{...common,...(maxClaims===undefined?{}:{claimedCount:0}),title,message,audience:"all",delivery:"claim"});
     }else{
-      if(!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000)throw Error("Limit");
       tx.create(target,{...common,maxClaims,claimedCount:0});
     }
     tx.set(day,{grants,coins:coinBudget,gems:gemBudget});
