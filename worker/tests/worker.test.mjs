@@ -262,8 +262,9 @@ function memoryFirestore(initial, createdAt = {}) {
       return (await this.queryCollection(collection,filter?[filter]:[],Number.MAX_SAFE_INTEGER)).length;
     },
     queryCollection: async (collection, filters, limit, descending = [], afterId) => {
+      if(Array.isArray(afterId))descending=afterId;
       const matched = [...docs.keys()].filter((path) =>
-        path.slice(0, path.lastIndexOf("/")) === collection && (!afterId || path > collection+"/"+afterId) &&
+        path.slice(0, path.lastIndexOf("/")) === collection && (typeof afterId !== "string" || path > collection+"/"+afterId) &&
         filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : op === "GREATER_THAN" ? docs.get(path)[field] > value : docs.get(path)[field] <= value)
       );
       if (Array.isArray(descending) && descending.length > 0) {
@@ -4075,13 +4076,20 @@ test("exact late session evidence pays base with no raw client notes in proof",a
 
 test("a delayed companion claim credits only the earned bonus, never a later purchase",async t=>{
   let clock=Date.now();t.mock.method(Date,"now",()=>clock);
-  for(const prior of [true,false]){
+  for(const prior of [true,false])for(const delayed of [false,true]){
     const {db,sync,gift,day}=rewardFixture();
     const now=clock;
     const info={sessionTimestamp:now,sessionMode:"SPEED_DRILL",mode:"SPEED_DRILL",difficulty:"EASY",elapsedSeconds:30,
       correctCount:10,wrongCount:0,maxCombo:10,mascotId:"mascot_frost_queen"};
     db.docs.set("users/alice/sessions/s_"+now+"_SPEED_DRILL",{...info,durationSeconds:30,timestampMillis:now,epochDay:day});
     const e={...gift,sourceType:"SESSION",sourceId:info.mode,coinsDelta:15,metadataJson:JSON.stringify(info)};
+    if(delayed){
+      const path="users/alice/sessions/s_"+now+"_SPEED_DRILL";
+      const saved=db.docs.get(path);
+      db.docs.delete(path);
+      assert.equal((await sync(e)).sparkCoins,100);
+      db.docs.set(path,saved);
+    }
     assert.equal((await sync(e)).sparkCoins,112);
     const key="unlock:"+info.mascotId;
     db.docs.set("users/alice/claimed_rewards/"+key,{userId:"alice",claimKey:key,sourceType:"MASCOT_PURCHASE",claimedAt:now+(prior?-1000:1000)});
@@ -4161,4 +4169,19 @@ test("older unresolved records cannot starve a later duplicate or consume its un
   assert.equal((await sync()).heldCoins,40);
   assert.equal((await sync()).heldCoins,20);
   assert.equal((await sync()).sparkCoins,100);
+});
+
+test("legacy evidence uses inclusive 100 ms and excludes future saves",async()=>{
+  for(const delta of [-1,0,5,17,100,101]){
+    const heldReason="Session companion bonus did not match unlocked companions.";
+    const {db,sync,day,gift}=rewardFixture({heldCoins:15,heldReason});
+    const time=gift.createdAtMillis-delta;
+    db.docs.set("users/alice/currency_events/"+gift.eventId,{...gift,userId:"alice",coinsDelta:15,
+      sourceType:"SESSION",sourceId:"SPEED_DRILL",syncStatus:"HELD",heldReason,serverCoinsDelta:0,serverGemsDelta:0});
+    db.docs.set("users/alice/sessions/s_"+time+"_SPEED_DRILL",{timestampMillis:time,mode:"SPEED_DRILL",
+      difficulty:"EASY",correctCount:10,wrongCount:0,maxCombo:10,durationSeconds:30,epochDay:day});
+    const eligible=delta>=0&&delta<=100;
+    assert.equal((await sync()).heldCoins,eligible?0:15);
+    assert.equal((await sync()).sparkCoins,eligible?112:100);
+  }
 });

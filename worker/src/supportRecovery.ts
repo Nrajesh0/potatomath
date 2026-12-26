@@ -29,6 +29,7 @@ async function recovery(tx:FirestoreTx,uid:string,p:DocData,commit:boolean){
   if(!count(patch.sparkCoins,100000000)||!count(patch.sparkGems,10000000)||!count(patch.earnedGems,2147483647)||!count(patch.earnedCoins,2147483647)||
     patch.pendingSpendConflict)throw Error("Conflict");
   if(commit)tx.update(root,{...patch,
+    ...(r.bonusDue?{rewardQueued:true,rewardNext:Math.min(r.bonusDue,Number(p.rewardNext)||r.bonusDue)}:{}),
     ...(r.solved?{trainingSolvedClaimed:Number(p.trainingSolvedClaimed??0)+r.solved}:{}),
     ...(r.freeze?{streakFreezes:Math.min(2,Number(p.streakFreezes??1)+1)}:{}),offlineTransferDay:day,offlineTransferCoins:transferred+r.credited,
     offlineTransferGems:gems+r.creditedGems,rewardRecoveryCursor:r.cursor});

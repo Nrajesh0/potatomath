@@ -20,7 +20,7 @@ export async function reconcileRewardHolds(
   tx: Pick<FirestoreTx,"query"|"getAll"|"create"|"update">, uid: string, backupPath: string, profile: DocData, transferred: number,
   claimed: Set<string>, transferredGems = 0, pageSize = 20
 ) {
-  const result = { next:0, solved:0, freeze:false, stale: false, credited: 0, creditedGems: 0, coins: 0, gems: 0, reasons: new Set<string>(),
+  const result = { bonusDue:0, next:0, solved:0, freeze:false, stale: false, credited: 0, creditedGems: 0, coins: 0, gems: 0, reasons: new Set<string>(),
     cursor: "", resolved: new Set<string>(), duplicates: new Set<string>() };
   const coins = Number(profile.heldCoins ?? 0) - Number(profile.refundDebtCoins ?? 0);
   const gems = Number(profile.heldGems ?? 0) - Number(profile.refundDebtGems ?? 0);
@@ -68,12 +68,18 @@ export async function reconcileRewardHolds(
     }
     let key = mastery ? `mastery:${ev.sourceIdHash}` : String(data.claimKey ?? "");
     let payout = ev.coinsDelta;
-    let extra="",solved=0;
+    let extra="",solved=0,bonusId="",bonusAmount=0;
     if (retry) {
       if(data.receiptVersion===1 && data.proof && typeof data.proof==="object")ev.metadata=data.proof as DocData;
       if(ev.sourceType==="SESSION"){
         if(!ALLOWED_GAME_MODES.has(ev.sourceId)||ev.metadata.sessionMode!==ev.sourceId||
           ev.metadata.mode!==ev.sourceId||!Number.isSafeInteger(ev.metadata.sessionTimestamp))continue;
+        const id=String(ev.metadata.mascotId??"");
+        if(/^mascot_[a-z0-9_]{1,50}$/.test(id)&&id!=="mascot_pip"&&
+          Number(ev.metadata.sessionTimestamp)>0&&Number(ev.metadata.sessionTimestamp)<=Date.now()){
+          const full=evaluateIncomingEvent(ev);
+          if(full.valid){bonusId=id;bonusAmount=Math.min(full.serverCoins,ev.coinsDelta)}
+        }
         // Never upgrade an old session based on a later unlock.
         ev.metadata={...ev.metadata,mascotId:"mascot_pip"};
       }
@@ -120,7 +126,7 @@ export async function reconcileRewardHolds(
     }
     const proof = mastery ? evidencePaths(ev)[0] : undefined;
     if (proof) paths.add(`${backupPath}/${proof}`);
-    candidates.push({ev, reason, path: row.path, key, proof, mastery, session:nearby, payout, retry, extra, solved});
+    candidates.push({ev, reason, path: row.path, key, proof, mastery, session:nearby, payout, retry, extra, solved,bonusId,bonusAmount});
   }
   const evidence = new Map<string,DocData>();
   if (progress.size) for (const doc of await tx.getAll(...progress)) {
@@ -156,7 +162,7 @@ export async function reconcileRewardHolds(
     verified.push({...candidate, key, claimPath,extraPath,group});
   }
   const docs = new Map((await tx.getAll(...paths)).map(doc => [doc.path, doc.data()]));
-  for (const {ev, reason, path, claimPath, key, proof, mastery, session, payout:basePayout, retry,extra,extraPath,solved,group} of verified) {
+  for (const {ev, reason, path, claimPath, key, proof, mastery, session, payout:basePayout, retry,extra,extraPath,solved,group,bonusId,bonusAmount} of verified) {
     if (ev.coinsDelta + result.coins > coins || ev.gemsDelta + result.gems > gems) continue;
     const prior = docs.get(claimPath);
     if (prior && (prior.claimKey !== key || prior.userId !== uid || prior.eventId === ev.eventId)) continue;
@@ -188,12 +194,16 @@ export async function reconcileRewardHolds(
       if(ev.sourceType==="STREAK_MILESTONE"&&ev.sourceId==="30")result.freeze=true;
       result.creditedGems += gemsDue;
     }
+    const pendingBonus=!paid&&bonusAmount>payout;
+    if(pendingBonus&&!result.bonusDue)result.bonusDue=retryAt(0,Date.now());
     tx.update(path, {
+      ...(pendingBonus?{bonusId,bonusAmount:bonusAmount-payout,bonusPending:true,rewardPending:true,
+        verifiedCoins:payout,verifiedGems:gemsDue,carryCoins:0,carryGems:0,checks:0,gameAt:ev.metadata.sessionTimestamp}:{}),
       syncStatus: paid ? "DUPLICATE_IGNORED" : "ACCEPTED", claimKey: key,
       coinsDelta: paid ? 0 : payout, gemsDelta: paid ? 0 : gemsDue,
       serverGemsDelta: paid ? 0 : gemsDue,
       serverCoinsDelta: paid ? 0 : payout,
-      retryAt:0,heldReason: "", reconciledAt: SERVER_TIMESTAMP,
+      retryAt:pendingBonus?result.bonusDue:0,heldReason: "", reconciledAt: SERVER_TIMESTAMP,
     });
     result.resolved.add(ev.eventId);
     if (paid) result.duplicates.add(ev.eventId);

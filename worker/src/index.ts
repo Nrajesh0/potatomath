@@ -1188,6 +1188,10 @@ export async function handleSyncCloudWallet(
       resolvedRewardIds = recovery.resolved;
       recoveryCursor = recovery.cursor;
       nextCheck=recovery.next;
+      if(recovery.bonusDue){
+        deferred.queued=true;
+        if(!deferred.next||recovery.bonusDue<deferred.next)deferred.next=recovery.bonusDue;
+      }
       if(recovery.solved){trainingSolvedClaimed+=recovery.solved;trainingSolvedUpdated=true}
       if(recovery.freeze){streakFreezes=Math.min(2,streakFreezes+1);streakFreezeChanged=true}
       recovery.duplicates.forEach(id => duplicateEventIds.add(id));
@@ -1508,7 +1512,7 @@ export async function handleSyncCloudWallet(
         original.metadata.mode===ev.sourceId && original.metadata.sessionMode===ev.sourceId &&
         bonusId!=="mascot_pip" && /^mascot_[a-z0-9_]{1,50}$/.test(bonusId) &&
         Number.isSafeInteger(gameAt)&&gameAt>0&&gameAt<=decisionAt
-        ? Math.max(0,Math.min(ev.coinsDelta,evaluateIncomingEvent(original).serverCoins)-eligibleCoins):0;
+        ? Math.max(0,Math.min(ev.coinsDelta,evaluateIncomingEvent(original,rates.get(bonusId)).serverCoins)-eligibleCoins):0;
       const due=carryCoins+carryGems?(transferDay+1)*DAY:bonusAmount?retryAt(0,decisionAt):0;
       if(due){
         deferred.queued=true;
@@ -2393,7 +2397,7 @@ const handlers = {
           break;
         case "syncCloudWallet":
           if(data.action==="rewardHistory"){
-            await enforceRateLimit(db,user.uid,"syncCloudWallet",15,60000);
+            await enforceRateLimit(db,user.uid,"rewardHistory",6,60000);
             result=await db.runTransaction(tx=>history(tx,user.uid));
             break;
           }
