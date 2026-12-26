@@ -84,7 +84,7 @@ async function request(path,body){
  if(!auth?.currentUser)throw Error('Sign in again.');
  const token=await auth.currentUser.getIdToken();
  const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Publish':'reviewed'},body:JSON.stringify(body),redirect:'error'}:{redirect:'error'};
- const r=await fetch('/admin/'+path,{...options,credentials:'omit',cache:'no-store',
+ const r=await fetch('/admin/'+path,{...options,credentials:'same-origin',cache:'no-store',
    headers:{...options.headers,'X-Session':session,Authorization:'Bearer '+token}});
  if(path==='security'&&!r.ok){
    const ref=r.headers.get('X-Admin-Reference');

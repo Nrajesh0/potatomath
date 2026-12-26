@@ -53,6 +53,7 @@ declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
   ADMIN_HOST?: string;
+  ADMIN_EXTERNAL_ONLY?: string;
   ADMIN_REMOTE_CONFIG_JSON?: string;
   ADMIN_EMAIL?: string;
   ADMIN_UID?: string;
@@ -2404,6 +2405,7 @@ const handlers = {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
+    if(env.ADMIN_EXTERNAL_ONLY==="true"&&(route==="admin"||route.startsWith("admin/")))return new Response(null,{status:404});
     if(route==="admin/player"||route==="admin/operations"||route==="admin/flags"||route==="admin/legal"||route==="legal/privacy"||route==="legal/terms"||route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
       return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,route==="admin/legal"||route==="admin/security"?98304:32768),()=>createClients(env).getToken());
     }

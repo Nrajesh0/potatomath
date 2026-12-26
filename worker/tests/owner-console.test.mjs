@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildSync } from 'esbuild';
 
 const source = buildSync({stdin:{contents:`
+  export {accessAllowed,ownerQuota,default as owner} from './src/owner';
   export {offer} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -50,4 +51,34 @@ test('aggregation requires a complete numeric count',async t=>{
   await assert.rejects(db.countCollection('play_delivery_jobs'));
   rows=[];
   await assert.rejects(db.countCollection('play_delivery_jobs'));
+});
+test('Access requires the configured owner, team, audience and a verified application assertion',async t=>{
+  const env={ADMIN_ACCESS_ISSUER:'https://example.cloudflareaccess.com',ADMIN_ACCESS_AUD:'app',ADMIN_EMAIL:'owner@example.test'};
+  const now=Math.floor(Date.now()/1000);
+  const claims={iss:env.ADMIN_ACCESS_ISSUER,aud:['app'],email:env.ADMIN_EMAIL,exp:now+600,iat:now,sub:'owner',type:'app'};
+  const key=await crypto.subtle.generateKey({name:'RSASSA-PKCS1-v1_5',modulusLength:2048,publicExponent:new Uint8Array([1,0,1]),hash:'SHA-256'},true,['sign','verify']);
+  const pub=await crypto.subtle.exportKey('jwk',key.publicKey);
+  t.mock.method(globalThis,'fetch',async url=>{
+    assert.equal(url,env.ADMIN_ACCESS_ISSUER+'/cdn-cgi/access/certs');
+    return Response.json({keys:[{...pub,kid:'test'}]});
+  });
+  const encode=o=>Buffer.from(JSON.stringify(o)).toString('base64url');
+  async function check(change={},corrupt=false){
+    const input=encode({alg:'RS256',kid:'test'})+'.'+encode({...claims,...change});
+    const signature=Buffer.from(await crypto.subtle.sign('RSASSA-PKCS1-v1_5',key.privateKey,Buffer.from(input)));
+    if(corrupt)signature[0]^=1;
+    return api.accessAllowed(new Request('https://example.test/admin',{headers:{'Cf-Access-Jwt-Assertion':input+'.'+signature.toString('base64url')}}),env);
+  }
+  assert.equal(await check(),true);
+  for(const change of [{aud:['other']},{type:'org'},{email:'other@example.test'},{iss:'https://example.test'},{exp:now-5},{nbf:now+200}])assert.equal(await check(change),false);
+  assert.equal(await check({},true),false);
+  assert.equal((await api.owner.fetch(new Request('https://example.test/admin'),{...env,ADMIN_HOST:'example.test',ADMIN_UID:'test',ADMIN_SERVICE_ACCOUNT_JSON:'invalid'})).status,403);
+});
+
+test('owner quota is shared across requests and reopens on the next minute',async()=>{
+  let state;
+  const db={runTransaction:f=>f({get:async()=>({data:()=>state}),set:(_,s)=>state=s})};
+  for(let i=0;i<60;i++)assert.equal(await api.ownerQuota(db,1),true);
+  assert.equal(await api.ownerQuota(db,2),false);
+  assert.equal(await api.ownerQuota(db,60000),true);
 });

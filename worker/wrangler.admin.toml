@@ -1,0 +1,6 @@
+name = "potatomath-owner"
+main = "src/owner.ts"
+compatibility_date = "2025-04-01"
+workers_dev = false
+preview_urls = false
+# Bind only the existing admin hostname after Access and recovery are verified.

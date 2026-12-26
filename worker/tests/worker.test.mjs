@@ -256,10 +256,13 @@ function memoryFirestore(initial, createdAt = {}) {
     docs,
     getDoc: async (path) => snapshot(path),
     batchGet: async (paths) => paths.map(snapshot),
+    async countCollection(collection, filter) {
+      return (await this.queryCollection(collection,filter?[filter]:[],Number.MAX_SAFE_INTEGER)).length;
+    },
     queryCollection: async (collection, filters, limit, descending = []) => {
       const matched = [...docs.keys()].filter((path) =>
         path.slice(0, path.lastIndexOf("/")) === collection &&
-        filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : docs.get(path)[field] <= value)
+        filters.every(({ field, op, value }) => op === "EQUAL" ? docs.get(path)[field] === value : op === "GREATER_THAN" ? docs.get(path)[field] > value : docs.get(path)[field] <= value)
       );
       if (Array.isArray(descending) && descending.length > 0) {
         matched.sort((a, b) => {
