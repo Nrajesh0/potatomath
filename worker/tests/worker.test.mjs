@@ -3608,7 +3608,7 @@ test("inactivity, lockdown, logout and reward limits are enforced",async()=>{
  assert.equal(securityModule.limited("test",1001),true);
  const offer={id:"TEST1",kind:"code",maxClaims:1000,startsAt:1,expiresAt:Date.now()+1000,coins:5001,gems:0};
  await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now()}));
- await assert.rejects(manager.offer(db,{...offer,startsAt:Date.now(),coins:2000}));
+ await manager.offer(db,{...offer,startsAt:Date.now(),coins:2000});
 });
 
 test("Chrome virtual passkey enrollment, login, step-up, replay and lockdown", {skip:process.env.GITHUB_ACTIONS!=="true",timeout:60000},async()=>{
@@ -3787,10 +3787,33 @@ test("new server companions default hidden when loading an older saved plan",()=
  assert.throws(()=>manager.validate(current.rows.slice(0,-1)));
 });
 
-test("capped gifts budget the whole campaign and archive expired records without touching claims", async()=>{
+test("a fully reserved code budget cannot block a per-account New Year gift",async()=>{
+  const day=Math.floor(Date.now()/86400000),path="admin_budgets/"+day;
+  const budget={grants:1,coins:1000000,gems:20000};
+  const db=memoryFirestore({[path]:budget});
+  const gift={kind:"gift",id:"NEW-YEAR",title:"Happy New Year",message:"Enjoy",audience:"all",
+    startsAt:Date.now()-5,expiresAt:Date.now()+60000,coins:500,gems:0,maxClaims:100};
+  await manager.offer(db,gift);
+  assert.deepEqual(db.docs.get(path),{...budget,grants:2});
+  assert.equal(db.docs.get("global_gifts/NEW-YEAR").coins,500);
+  await assert.rejects(manager.offer(db,gift),/Duplicate/);
+  await assert.rejects(manager.offer(db,{...gift,id:"MORE",gems:251}),/Per-account limit/);
+  await assert.rejects(manager.offer(db,{...gift,id:"HELP",audience:"support",maxClaims:1},undefined,["alice"]),/Daily limit/);
+  db.docs.set(path,{...budget,grants:10});
+  await assert.rejects(manager.offer(db,{...gift,id:"FULL"}),/Daily limit/);
+  db.docs.set(path,budget);
+  const policy={revision:1,day:{grants:10,coins:1000000,gems:50000},month:{grants:310,coins:31000000,gems:1550000}};
+  db.docs.set("live_config/issuance_limits",policy);
+  await assert.rejects(manager.offer(db,{...gift,id:"SAFE",perAccount:true}),/Daily limit/);
+  db.docs.set("live_config/issuance_limits",{...policy,perAccount:true});
+  await manager.offer(db,{...gift,id:"SAFE"});
+  assert.equal(db.docs.get(path).coins,1000000);
+});
+
+test("capped gifts count once and archive expired records without touching claims", async()=>{
   const db=memoryFirestore({"global_gifts/PAST":{enabled:true,expiresAt:1,claimedCount:5},"admin_offers/gift_PAST":{enabled:true}});
   const item={kind:"gift",id:"HELLO",title:"Thanks",message:"Enjoy",startsAt:Date.now()-5,expiresAt:Date.now()+60000,coins:500,gems:10,maxClaims:10};
-  await assert.rejects(manager.offer(db,{...item,maxClaims:5000}),/Daily limit/);
+  await assert.rejects(manager.offer(db,{...item,coins:5001}),/Per-account limit/);
   await assert.rejects(manager.offer(db,{...item,maxClaims:0}),/Limit/);
   await assert.rejects(manager.offer(db,{...item,audience:"invalid"}),/Gift/);
   await manager.offer(db,{...item,audience:"testers"});
@@ -3800,7 +3823,7 @@ test("capped gifts budget the whole campaign and archive expired records without
   assert.equal(db.docs.get("admin_offers/gift_PAST").enabled,false);
   assert.equal(db.docs.get("global_gifts/HELLO").maxClaims,10);
   assert.equal(db.docs.get("global_gifts/HELLO").claimedCount,0);
-  assert.equal([...db.docs.entries()].find(([p])=>p.startsWith("admin_budgets/"))[1].coins,5000);
+  assert.equal([...db.docs.entries()].find(([p])=>p.startsWith("admin_budgets/"))[1].coins,0);
 });
 
 test("support gifts bind one verified account per address and fail the entire selection on errors",async t=>{

@@ -409,7 +409,7 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
     if(coins>5000||gems>250)throw Error("Per-account limit");
     const day=Math.floor(Date.now()/86400000);
     if(!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000)throw Error("Limit");
-    await reserve(tx,day,coins*maxClaims,gems*maxClaims);
+    await reserve(tx,day,coins*maxClaims,gems*maxClaims,1,!direct);
     const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?(kind==="code"?{itemId,limitedCode:true}:{itemId}):{}),...(kind==="code"&&audience==="new"?{audience}:{}),maxClaims};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
