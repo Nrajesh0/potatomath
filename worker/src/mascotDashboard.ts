@@ -1,85 +1,8 @@
+import {adminStyles} from "./adminStyles";
 export const dashboard = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Potato Math · Operations</title>
-<style nonce="NONCE">
-[hidden]{display:none!important}*{box-sizing:border-box}body{background:#f4f6fa;color:#1a2741;font:16px/1.5 system-ui;margin:0}
-header{background:#172441;color:white;padding:20px 5%;display:flex;justify-content:space-between;flex-wrap:wrap}
-main{max-width:1090px;margin:auto;padding:24px}nav,.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-button,input,select,textarea{font:inherit;color:inherit;padding:11px 15px;border:1px solid #cad2dd;border-radius:12px;background:white}
-button{font-weight:600;cursor:pointer}button:hover{border-color:#4741c7}button:disabled{opacity:.5}
-.primary,[aria-pressed=true]{background:#413aba;color:white;border-color:transparent}
-.danger{color:#ab2243}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(295px,100%),1fr));gap:16px}
-article,dialog{border:1px solid #dde2ee;border-radius:20px;padding:22px;background:white;box-shadow:0 4px 12px #13234707}
-h1,h2,h3,p{margin:0 0 12px}h1{margin-top:26px;font-size:30px}h2{font-size:22px}p,small{color:#536078}
-article b{display:inline-block;padding:4px 11px;border-radius:20px;background:#eef1f7;margin-bottom:10px;font-size:14px}
-.live{color:#00664c;background:#daf8ef}.soon{background:#fff0ce;color:#804307}
-dialog{width:min(510px,95vw);max-height:90dvh;color:inherit}dialog::backdrop{background:#11193696}
-label{display:block;margin-bottom:14px;font-weight:600}input,select,textarea{display:block;width:100%;margin-top:5px;font-weight:400}
-#note{margin:12px 0;color:#842745}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;background:#f1f4fb;padding:14px;border-radius:14px}
-a{color:inherit}button:focus-visible{outline:3px solid #e39113}
-body{background:#f6f7fb}header{align-items:center;background:linear-gradient(115deg,#142343,#34297c)}
-main{max-width:1210px}#login{max-width:620px;margin-top:6vh}nav{padding:8px;background:white;border:1px solid #dfe3ee;border-radius:18px;gap:4px}
-nav button{border-color:transparent;font-size:.92rem;flex:auto}#note{color:#275440;font-weight:600}
-h1{letter-spacing:-.035em}article{min-width:0;overflow-wrap:anywhere}article>a{display:block;margin-top:14px;color:#413aba}
-button{min-height:44px}button:enabled:hover{box-shadow:0 3px 10px #27246420}
-:focus-visible{outline:3px solid #1e57b7;outline-offset:3px}dialog{width:min(680px,95vw);padding:clamp(14px,3vw,28px)}
-dialog::backdrop{background:#0d1632a8}form>.row{position:sticky;bottom:0;padding:10px 0;background:white}
-fieldset{min-width:0;border:1px solid #d1d7e7;border-radius:14px;margin:16px 0;padding:14px}legend,summary{font-weight:700}
-details{margin:14px 0}summary{cursor:pointer;padding:8px}textarea{resize:vertical}.wide{grid-column:1/-1}
-.days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;margin:18px 0;text-align:center}
-.days button{position:relative;padding:8px 0;min-width:0}.days .marked:after{content:"";background:currentColor;position:absolute;bottom:3px;left:48%;border-radius:50%;width:5px;height:5px}
-.days [aria-current]{border:2px solid #8679e0}.agenda{border-top:1px solid #dae0ed;margin-top:14px;padding-top:14px}
-.row h3{margin:0 auto}section>button{align-self:start}#error{color:#9e1638}
-@media(max-width:600px){main{padding:12px}article{padding:14px}.days{gap:3px}.days small{font-size:12px}.row{gap:6px}button{padding:10px}nav button{flex:1 0 40%}dialog{max-width:96vw}}
-
-:root{--ink:#16253c;--indigo:#4239b8;--line:#dae2ed}
-body{background:#f5f7fb;color:var(--ink)}
-header{background:#142342;align-items:center;padding:14px max(4%,calc((100vw - 1320px)/2));gap:10px}
-header strong{font-size:18px;letter-spacing:-.4px}header small{color:#bfe6df;font-weight:650}
-#workspace{max-width:1380px;padding:24px clamp(14px,3vw,34px)}
-#workspace:not([hidden]){display:grid;grid-template-columns:214px minmax(0,1fr);column-gap:32px;align-items:start}
-#workspace>*{grid-column:2;min-width:0}
-#workspace nav{grid-column:1;grid-row:1/10;position:sticky;top:18px;display:grid;align-content:start;gap:4px;padding:12px;border-radius:18px;max-height:90vh;overflow:auto}
-nav button{text-align:left;border-radius:10px;padding:11px 14px}
-nav [aria-pressed=true]{background:#eceaff;color:#38308d}
-nav small,.eyebrow{display:block;color:#556780;letter-spacing:1.4px;font-size:11px;font-weight:750;text-transform:uppercase;margin:12px 12px 4px}
-#workspace h1{margin:0 0 4px}#note:empty{display:none}#note:not(:empty){background:#e1f6ee;padding:14px;border-radius:14px}
-#hint{font-size:14px;margin-bottom:20px}
-#workspace section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,304px),1fr));gap:16px}
-article{min-width:0;padding:20px;border-radius:17px;box-shadow:0 3px 10px #152d5106}
-article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#373480);color:white;padding:24px}
-.hero p,.hero small{color:#e4e5ff}.hero h2{font-size:26px;letter-spacing:-.6px}
-.hero button{color:#242051}.hero .eyebrow{margin:0 0 12px}
-.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:10px}
-.metrics button{text-align:left;white-space:normal;line-height:1.4}.metrics strong{display:block;font-size:26px;color:#38308d}
-.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
-.tools input,.tools select{margin:0;min-width:0;width:auto;max-width:100%}.tools input{flex:1 1 210px}
-.tools:empty{display:none}.tools small{margin:0}.tools button{margin-left:auto}
-.ended,.stopped{color:#773f2a;background:#fff1e6}.scheduled{background:#e7edff;color:#314390}
-.agenda strong{display:block}.preview{background:#eeefff;padding:16px;border-radius:12px;color:#27265e;white-space:pre-wrap}
-.chip{margin-bottom:10px}.compact{font-size:14px}.danger{color:#a41b36}
-#workspace button:focus-visible,dialog button:focus-visible{outline:3px solid #1377b6;outline-offset:2px}
-@media(max-width:840px){#workspace:not([hidden]){display:block}#workspace nav{display:flex;position:static;overflow:visible;gap:4px;margin-bottom:20px}nav small{display:none}nav button{text-align:center;font-size:14px;padding:9px}#workspace h1{font-size:25px}.hero{padding:16px}}
-@media(max-width:420px){#workspace section{grid-template-columns:minmax(0,1fr)}.metrics{grid-template-columns:1fr 1fr}.metrics button{padding:10px}.tools select{flex:1}.row button{max-width:100%}}
-.results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr));gap:16px}
-.lookup,.ledger{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
-.lookup label{min-width:0;flex:1 1 220px}.lookup input{box-sizing:border-box;width:100%}
-.ledger{justify-content:space-between;border-top:1px solid #dde4f0;padding:14px 0}
-.ledger:first-of-type{margin-top:18px}article{overflow-wrap:anywhere}
-@media(max-width:840px){#workspace nav{flex-wrap:wrap}#workspace nav button{flex:1 1 116px}}
-#workspace nav{grid-template-columns:minmax(0,1fr)}
-#workspace nav input,#workspace nav select{width:100%;min-width:0;box-sizing:border-box}
-#workspace nav select{display:none}
-nav [aria-pressed=true]{box-shadow:inset 3px 0 #6354df}
-nav .nav-empty{font-size:14px;margin:10px 4px}
-#workspace .quick{display:flex;flex-wrap:wrap;gap:8px}
-#workspace .checkpoint{font:13px/1.6 monospace;overflow-wrap:anywhere;user-select:all}
-@media(max-width:840px){
- #workspace nav>button,#workspace nav>small,#workspace nav>input,#workspace nav>.nav-empty{display:none}
- #workspace nav select{display:block;font-weight:650}
- #workspace nav{padding:6px;position:static}
-}
-</style>
-<header><strong>Potato Math Admin</strong><small>PRODUCTION</small><button hidden id="logout" class="primary">Sign out</button></header>
+<style nonce="NONCE">${adminStyles}</style>
+<header><strong>Potato Math Admin</strong><small>OWNER CONSOLE</small><button hidden id="logout" class="primary">Sign out</button></header>
 <main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Sign in with Google, then verify your administrator passkey. Sessions close after 15 minutes of inactivity or 30 minutes total.</p><button id="google" class="primary" disabled>Continue with Google</button><div id="factor" hidden><label id="seed" hidden>First-time setup secret<input id="secret" type="password" autocomplete="off"></label><button id="key" class="primary">Verify passkey</button></div><p role="status" id="message">Preparing secure sign-in…</p></article></main>
 <main hidden id="workspace"><nav aria-label="Operations"></nav><div id="note" role="status"></div><h1 tabindex="-1">Loading…</h1><p id="hint"></p><div id="tools" class="tools"></div><section></section></main>
 <dialog aria-labelledby="dialogTitle"><form><h2 id="dialogTitle"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Review</button></div></form></dialog>
@@ -384,20 +307,68 @@ function launchState(r,now=Date.now()){
  return r.mode==='scheduled'?now<r.start?'soon':now<r.end?'live':'ended':r.mode==='legacy'?'live':r.mode
 }
 function go(i){tab=i;$('#note').textContent='';render();$('#workspace h1').focus()}
+const browse=new Map();
+function chooser(parent,label,choices){
+ const el=add(parent,'select','');el.setAttribute('aria-label',label);
+ for(const [key,title] of choices)el.add(new Option(title,key));
+ return el
+}
 function filterCards(label,options){
- const search=add(tools,'input','');search.type='search';search.placeholder=label;search.setAttribute('aria-label',label);
- const state=add(tools,'select','');state.setAttribute('aria-label','Filter by status');
- for(const s of ['All statuses',...options])state.add(new Option(s,s));
+ const items=Array.from(grid.querySelectorAll('[data-state]'));
+ const search=add(tools,'input','');search.type='search';search.placeholder=label;search.setAttribute('aria-label',label);search.autocomplete='off';
+ const state=chooser(tools,'Filter by status',[['','All statuses'],...options.map(s=>[s,s[0].toUpperCase()+s.slice(1)])]);
+ const extra=tab!==0?chooser(tools,'Filter by claim limit',[['','All limits'],['capped','Capped'],['uncapped','Uncapped']]):null;
+ const order=chooser(tools,'Sort results',[['','Default order'],['az','Name A–Z'],['za','Name Z–A'],['end','Ends soonest'],['start','Latest start'],['coins',tab===0?'Highest price':'Most coins'],...(extra?[['gems','Most gems'],['limit','Highest limit']]:[])]);
  const count=add(tools,'small','');count.setAttribute('role','status');
+ const saved=browse.get(tab)||{};
+ let compact=!!saved.compact;
+ const toggle=button(tools,'List view',()=>{compact=!compact;apply()});
+ button(tools,'Reset',()=>{search.value=state.value=order.value='';if(extra)extra.value='';apply()});
+ const empty=items.length?add(tools,'p','','compact'):add(grid,'article','','wide');add(empty,'strong',items.length?'No matches':tab===3?'No redeem codes yet':'No campaigns yet');
+ add(empty,'span',items.length?' · Try a shorter search or reset your filters.':'Create a campaign to see its timing and claim limit here.');
+ state.value=saved.state||'';order.value=saved.order||'';if(extra)extra.value=saved.extra||'';
  function apply(){
-  let n=0;
-  for(const el of grid.querySelectorAll('[data-state]')){
-    el.hidden=!(state.selectedIndex===0||el.dataset.state===state.value)||!el.textContent.toLowerCase().includes(search.value.toLowerCase().trim());
-    if(!el.hidden)n++
-  }
-  count.textContent=n?n+' shown':'No matching items';
+   const key=order.value,q=search.value.toLowerCase().trim();
+   const sorted=items.slice().sort((a,b)=>{
+     if(!key)return 0;
+     if(key==='az'||key==='za')return (key==='az'?1:-1)*a.dataset.name.localeCompare(b.dataset.name,undefined,{numeric:true});
+     const x=+a.dataset[key],y=+b.dataset[key];
+     if(key==='end'){
+       const now=Date.now(),end=n=>n>now?n:Number.MAX_SAFE_INTEGER;
+       return end(x)-end(y)
+     }
+     return y-x
+   });
+   let n=0;
+   for(const el of sorted){
+     el.hidden=!!((state.value&&state.value!==el.dataset.state)||(extra?.value&&extra.value!==el.dataset.cap)||!el.dataset.search.includes(q));
+     if(!el.hidden)n++;
+     grid.append(el)
+   }
+   count.textContent=n+' of '+items.length;empty.hidden=n>0;
+   grid.classList.toggle('compact-list',compact);toggle.textContent=compact?'Card view':'List view';
+   browse.set(tab,{state:state.value,order:order.value,extra:extra?.value,compact})
  }
- search.oninput=state.onchange=apply;apply()
+ search.oninput=state.onchange=order.onchange=apply;if(extra)extra.onchange=apply;apply()
+}
+function timeline(parent,rows,format,label){
+ const box=add(parent,'div','','tools');
+ const search=add(box,'input','');search.type='search';search.placeholder='Search '+label;search.setAttribute('aria-label',search.placeholder);search.autocomplete='off';
+ const sort=chooser(box,'Sort '+label,[['new','Newest first'],['old','Oldest first']]);
+ const statuses=[...new Set(rows.map(r=>r.status).filter(Boolean))];
+ const status=statuses.length?chooser(box,'Filter '+label,[['','All statuses'],...statuses.map(v=>[v,v])]):null;
+ const count=add(box,'small','');count.setAttribute('role','status');
+ const out=add(parent,'div','');
+ function draw(){
+   out.replaceChildren();
+   const q=search.value.toLowerCase().trim();
+   const visible=rows.filter(r=>(!status?.value||status.value===r.status)&&format(r).toLowerCase().includes(q));
+   visible.sort((a,b)=>!a.at||!b.at?Number(!!b.at)-Number(!!a.at):(sort.value==='old'?1:-1)*(a.at-b.at));
+   count.textContent=visible.length+' of '+rows.length;
+   if(!visible.length)add(out,'p',rows.length?'No matching records.':'No recorded activity.');
+   for(const row of visible){const line=add(out,'div','','ledger');add(line,'span',format(row));add(line,'small',row.at?date(row.at):'Date unknown')}
+ }
+ search.oninput=sort.onchange=draw;if(status)status.onchange=draw;draw()
 }
 function simulate(c){
  openForm('Player preview',()=>modal.close(),'Close preview');
@@ -419,7 +390,7 @@ function simulate(c){
 function today(c){
  const now=Date.now(),live=c.rows.filter(r=>launchState(r,now)==='live'),active=data.offers.filter(o=>stateOf(o,now)==='live');
  const hero=add(grid,'article','','wide hero');
- add(hero,'small','Production · Current configuration','eyebrow');
+ add(hero,'small','Current configuration','eyebrow');
  add(hero,'h2',live.length?live.map(r=>names[c.rows.indexOf(r)]).join(', ')+' · available':'No open companion launches');
  add(hero,'p',live.some(r=>r.mode==='legacy')?'Freya uses a 30-day window for each player. Existing owners keep their gear.':'Check start and end times before announcing a launch.');
  if(data.incident){
@@ -427,10 +398,10 @@ function today(c){
    button(hero,s.ready?(s.paused.length?s.paused.length+' emergency pauses · Review':'Emergency controls'):'Enforcement unverified · Review',()=>go(13))
  }
  const shortcuts=add(hero,'div','','row');
- button(shortcuts,'View calendar',()=>go(1));button(shortcuts,'Create gift',()=>promotion(true));button(shortcuts,'Preview as player',()=>simulate(c));button(shortcuts,'Refresh',()=>load());
+ button(shortcuts,'View calendar',()=>go(1));button(shortcuts,'Create gift',()=>promotion(true),'primary');button(shortcuts,'Preview as player',()=>simulate(c));button(shortcuts,'Refresh',()=>load());
  const quick=add(grid,'div','','wide quick');
  for(const i of [9,11,...(data.reasons?[12]:[]),...(data.announcements?[14]:[]),6])button(quick,tabs[i],()=>go(i));
- const metrics=add(grid,'div','','wide metrics');
+ const metrics=add(grid,'div','','wide metrics');grid.prepend(metrics);
  for(const [n,t,i] of [[live.length,'Available',0],[c.rows.filter(r=>launchState(r,now)==='soon').length,'Coming soon',0],[active.filter(o=>o.kind==='gift').length,'Active gifts',4],[active.filter(o=>o.kind==='code').length,'Active codes',3]]){
    const b=button(metrics,'',()=>go(i));add(b,'strong',String(n));add(b,'span',t)
  }
@@ -992,7 +963,7 @@ function showLedger(results,ledger){
  for(const [title,hint,rows,format] of sections){
    const a=add(results,'article','','wide'),list=add(a,'details','');
    add(list,'summary',title+' · '+rows.length);add(list,'small',hint);
-   for(const row of rows){const line=add(list,'div','','ledger');add(line,'span',format(row));add(line,'small',row.at?date(row.at):'Date unknown')}
+   timeline(list,rows,format,title.toLowerCase())
  }
 }
 function showPlayer(results,p){
@@ -1101,23 +1072,59 @@ async function appControls(){
  }catch{note.textContent='Controls locked. Check Firebase access and conditional rules. Refresh to confirm current values.'}
 }
 
+const icons=[
+ 'M12 3a4 4 0 1 0 .01 8A4 4 0 0 0 12 3M5 21v-3a7 5 0 0 1 14 0v3',
+ 'M4 5h16v16H4zM8 3v4m8-4v4M4 10h16',
+ 'M12 20V4m-7 7 7-7 7 7',
+ 'M8 6l-6 6 6 6m8-12 6 6-6 6',
+ 'M3 8h18v4H3zM5 12v9h14v-9M12 8v13m0-13C3 8 5-2 12 8c7-10 9 0 0 0',
+ 'M4 11a8 8 0 1 1 1 6M3 5v6h6m3-4v5l4 2',
+ 'M12 2l8 4v6q0 6-8 10-8-4-8-10V6zM9 12l2 2 4-5',
+ 'M5 3h10l4 4v14H5zM9 11h6m-6 5h6',
+ 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+ 'M3 20a6 6 0 0 1 12 0m-6-16a4 4 0 1 0 .01 8A4 4 0 0 0 9 4M16 5a4 4 0 0 1 0 7m1 2q4 1 4 6',
+ 'M3 7h5m4 0h9M3 17h11m4 0h3M8 5h4v4H8zM14 15h4v4h-4z',
+ 'M2 12h5l3-8 4 16 3-8h5',
+ 'M5 21V4h8v2h7v10h-8v-2H5',
+ 'M12 3l10 18H2zM12 10v4m0 3v.1',
+ 'M4 9h6l10-5v15l-10-5H4zM7 14l2 6h3l-2-6',
+ 'M4 20V11m8 9V4m8 16V8',
+ 'M3 12a9 9 0 1 0 18 0 9 9 0 0 0-18 0m0 0h18M12 3q-8 9 0 18 8-9 0-18',
+ 'M4 4l16 16M4 20L20 4M4 9V4h5m6 0h5v5',
+ 'M16 16l5 5M3 10a7 7 0 1 0 14 0 7 7 0 1 0-14 0',
+ 'M7 4h10v6a5 5 0 0 1-10 0zM12 15v5m-4 0h8M7 6H3q0 6 5 6m9-6h4q0 6-5 6',
+ 'M3 5h17v15H3zM20 10h-7v5h7',
+ 'M12 2l3 7 7 1-5 5 1 7-6-4-6 4 1-7-5-5 7-1z'
+];
+function navIcon(item,i){
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),p=document.createElementNS(ns,'path');
+ svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');p.setAttribute('d',icons[i]);
+ p.setAttribute('stroke','currentColor');p.setAttribute('stroke-width','1.7');p.setAttribute('stroke-linejoin','round');p.setAttribute('stroke-linecap','round');p.setAttribute('fill','none');
+ svg.append(p);item.prepend(svg);
+}
+document.addEventListener('keydown',e=>{
+ if(!data||modal.open||e.isComposing||busy)return;
+ if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){
+   e.preventDefault();$('nav input').focus();$('nav input').select();
+ }
+});
 function navigation(){
- const nav=$('nav');
+ const nav=$('nav');nav.classList.remove('searching');
  const groups=[
    ['Home',[8,...(data.analytics?[15]:[])]],
    ['Players',[9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[])]],
    ['Economy',[4,3,...(data.economy?[20]:[])]],['Game',[0,1,...(data.events?[21]:[]),...(data.season?[19]:[])]],['Publishing',[...(data.announcements?[14]:[]),2,7]],
    ['Platform',[10,11,...(data.queues?[18]:[]),...(data.analytics?[16]:[]),5]],['Security',[6,...(data.incident?[13]:[])]]
  ];
- const labels={9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite',18:'payments refunds retries pending deletion queue'};
- const search=add(nav,'input','');search.type='search';search.placeholder='Find a section';search.autocomplete='off';
+ const labels={0:'price launches schedule',3:'coupons reward',4:'campaign inbox',15:'compare totals snapshots analytics',16:'homepage edit proposal publish',20:'uncapped limits budget inventory',21:'daily events reward campaign',9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite',18:'payments refunds retries pending deletion queue'};
+ const search=add(nav,'input','');search.type='search';search.placeholder='Find a section';search.title='Search sections (Ctrl or ⌘ K)';search.autocomplete='off';
  search.setAttribute('aria-label','Find a section');
  const mobile=add(nav,'select','');mobile.setAttribute('aria-label','Dashboard section');
  const rows=groups.map(([title,ids])=>{
    const group=add(mobile,'optgroup','');group.label=title;
    const heading=add(nav,'small',title);
    const links=ids.map(i=>{
-     const item=button(nav,tabs[i],()=>go(i));
+     const item=button(nav,tabs[i],()=>go(i));navIcon(item,i);if(i===tab)item.setAttribute('aria-current','page');
      item.setAttribute('aria-pressed',String(i===tab));
      group.append(new Option(tabs[i],String(i),false,i===tab));
      return {item,words:(title+' '+tabs[i]+' '+(labels[i]||'')).toLowerCase()}
@@ -1128,6 +1135,7 @@ function navigation(){
  const empty=add(nav,'p','No matching section.','nav-empty');empty.hidden=true;
  search.oninput=()=>{
    const q=search.value.toLowerCase().trim();
+   nav.classList.toggle('searching',!!q);
    for(const group of rows){
      for(const link of group.links)link.item.hidden=!link.words.includes(q);
      group.heading.hidden=group.links.every(l=>l.item.hidden)
@@ -1140,15 +1148,16 @@ function navigation(){
  };
 }
 function render(){
- tools.replaceChildren();
+ grid.classList.remove('compact-list');tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
  navigation();
- $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
+ $('#workspace h1').textContent=tabs[tab];$('#hint').textContent=location.hostname+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Revision '+c.version;
  if(data.events&&tab===21){eventPanel()}else if(data.economy&&tab===20){economyPanel()}else if(data.season&&tab===19){leaguePanel()}else if(data.queues&&tab===18){queuePanel()}else if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 
  const a=add(grid,'article',''),state=launchState(r);a.dataset.state=state;
+ Object.assign(a.dataset,{name:names[i],search:(names[i]+' '+r.id).toLowerCase(),coins:r.price,start:r.start||0,end:r.mode==='scheduled'?r.end:0});
  add(a,'b',state.toUpperCase(),state);add(a,'h3',names[i]);add(a,'p',summary(r,i).split(' · ').slice(1).join(' · '));
  if(r.mode==='legacy')add(a,'p','30 days per player · owners keep gear','compact');
  const row=add(a,'div','','row');button(row,'Manage',()=>edit(i,r),'primary');
@@ -1169,7 +1178,8 @@ function render(){
  }else if(tab<=4){
  const gift=tab===4;if(gift)button(tools,'Support gift',()=>promotion(true,{audience:'support'}));button(tools,gift?'Create gift':'Create code',()=>promotion(gift),'primary');
  for(const o of data.offers.filter(o=>o.kind===(gift?'gift':'code'))){
- const a=add(grid,'article','');const status=stateOf(o);a.dataset.state=status;add(a,'b',status.toUpperCase(),status);add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems · '+(o.title||o.maxClaims+' claims'));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
+ const a=add(grid,'article','');const status=stateOf(o);a.dataset.state=status;
+ Object.assign(a.dataset,{name:o.id,search:[o.id,o.title,o.audience,o.itemId].join(' ').toLowerCase(),cap:o.maxClaims?'capped':'uncapped',limit:o.maxClaims||0,coins:o.coins||0,gems:o.gems||0,start:o.startsAt||0,end:o.enabled?o.expiresAt:0});add(a,'b',status.toUpperCase(),status);add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems'+(o.title?' · '+o.title:''));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
  add(a,'p',audiences[o.audience||'all'],'compact');if(o.itemId)add(a,'b','Permanent item · '+(giftItems[o.itemId]||data.labels[o.itemId]||o.itemId));
  const info=add(a,'p',o.maxClaims?'Up to '+o.maxClaims+' claims':'Uncapped · once per eligible account','compact');info.setAttribute('role','status');
  button(a,'Check status',()=>verifyCampaign(o.kind,o.id,info));
@@ -1207,8 +1217,8 @@ function render(){
      result.textContent=checkpoint.count?checkpoint.count+' verified · Sequence '+checkpoint.sequence+' · '+checkpoint.digest:'No linked records yet.'
    }catch{result.textContent='Could not verify history. Check access and compare with an independent checkpoint.'}
  });
- const log=add(grid,'article','');add(log,'h3','Recent activity');
- for(const entry of data.activity)add(log,'p',date(entry.at)+' · '+entry.action+(entry.key?' · …'+entry.key:''));
+ const log=add(grid,'article','','wide');add(log,'h3','Recent activity');
+ timeline(log,data.activity,e=>e.action+(e.key?' · …'+e.key:''),'activity');
  }else{
  add(grid,'article','Last ten configurations. Restoring changes schedules, prices and update prompts only. Gifts and codes are separate.');
  for(const v of data.history){const a=add(grid,'article','');add(a,'h3','Revision '+v.version);add(a,'p',v.at?date(v.at):'Original defaults');const changes=v.rows.map((r,i)=>({r,i})).filter(({r,i})=>summary(r,i)!==summary(c.rows[i],i));
@@ -1290,7 +1300,7 @@ $('#key').onclick=async()=>{
 };
 const config=/*FIREBASE*/null;
 async function clearSession(message){
- session='';clearTimeout(idleTimer);showFactor(false);$('#factor').hidden=true;$('#google').hidden=false;
+ browse.clear();session='';clearTimeout(idleTimer);showFactor(false);$('#factor').hidden=true;$('#google').hidden=false;
  clearTimeout(timer);data=null;tools.replaceChildren();tab=0;modal.close();fields.replaceChildren();form.onsubmit=null;
  grid.replaceChildren();$('nav').replaceChildren();$('#note').textContent='';
  $('#workspace').hidden=true;$('#logout').hidden=true;$('#login').hidden=false;

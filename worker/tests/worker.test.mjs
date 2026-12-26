@@ -3479,6 +3479,24 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       showPlayer(grid.querySelector('.results'),{companions:['Rio'],coins:500,gems:10,claims:[],missed:[],syncVersion:1,
         ledger:{totals:[],payments:[],events:[],cases:[]},care:{tester:{enabled:false},evidence:[],hidden:false}});
       if(!grid.textContent.includes('Open case')||!grid.textContent.includes('Play receipts'))throw Error('player care');
+      data.offers=[{id:"WEEKEND",title:"Weekend gift",coins:20,gems:1,maxClaims:5},{id:"BONUS",coins:100,gems:2}].map(o=>({...o,kind:"gift",enabled:true,startsAt:Date.now()-1000,expiresAt:Date.now()+3600000}));
+      tab=4;render();
+      const sortBy=tools.querySelector('[aria-label="Sort results"]');
+      sortBy.value="coins";sortBy.onchange();
+      if(grid.querySelector('h3').textContent!=='BONUS')throw Error('sort coins');
+      const limits=tools.querySelector('[aria-label="Filter by claim limit"]');
+      limits.value="capped";limits.onchange();
+      if(grid.querySelectorAll('article:not([hidden])').length!==1||grid.querySelector('article:not([hidden]) h3').textContent!=='WEEKEND')throw Error('filter limits');
+      const find=tools.querySelector('input');find.value="notpresent";find.oninput();
+      if(!tools.textContent.includes('0 of 2'))throw Error('zero results');
+      [...tools.querySelectorAll('button')].find(b=>b.textContent==='Reset').click();
+      [...tools.querySelectorAll('button')].find(b=>b.textContent==='List view').click();
+      if(!grid.classList.contains('compact-list')||grid.querySelectorAll('article:not([hidden])').length!==2)throw Error('list toggle');
+      data.activity=[{at:1000,action:'Login'},{at:2000,action:'Published'}];
+      tab=6;render();
+      const auditSearch=grid.querySelector('[aria-label="Search activity"]');
+      auditSearch.value='login';auditSearch.oninput();
+      if(grid.querySelectorAll('.ledger').length!==1||!grid.querySelector('.ledger').textContent.includes('Login'))throw Error('activity search');
       for(tab=0;tab<22;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
@@ -3493,14 +3511,21 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector("pre")?.textContent.includes("Updated support@potatomath.net"))throw Error("document review");
       modal.close();
+      tab=8;render();window.scrollTo(0,0);
       document.body.dataset.checked="passed";
     </script>`);
     const file=path.join(dir,"test.html");
     writeFileSync(file,mock);
-    for(const width of [320,390,1280]){
+    for(const width of [320,390,768,1024,1280]){
       const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
         "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
       assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);
+      if(width===1280||width===390){
+        const dest=path.join(dir,"view.png");
+        execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking","--user-data-dir="+dir+"/shot"+width,"--window-size="+width+",920","--screenshot="+dest,"file://"+file],{timeout:30000});
+        const pic=(await import('node:fs')).readFileSync(dest).toString('base64');
+        for(const chunk of pic.match(/.{1,5000}/g))console.log('OwnerPreview'+width+' '+chunk);
+      }
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 });
