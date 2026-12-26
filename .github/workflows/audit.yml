@@ -68,7 +68,42 @@ jobs:
       - name: Validate release and audit workflow syntax and job dependencies
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12 -shellcheck="" .github/workflows/release.yml .github/workflows/audit.yml .github/workflows/worker.yml .github/workflows/rules-tests.yml .github/workflows/uptime.yml .github/workflows/monitoring.yml
 
+  android-scope:
+    runs-on: ubuntu-latest
+    outputs:
+      required: ${{ steps.scope.outputs.required }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check whether the Android app can be affected
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          # Compare the tested merge result with its base, including deletions.
+          # Unknown paths, unavailable history and manual runs retain full checks.
+          required=true
+          if [[ "$GITHUB_EVENT_NAME" == pull_request && -n "$BASE_SHA" ]] &&
+             [[ "$(git rev-parse HEAD^1)" == "$BASE_SHA" ]] &&
+             git diff --no-renames --name-only -z "$BASE_SHA" HEAD > "$RUNNER_TEMP/changed-files" &&
+             [[ -s "$RUNNER_TEMP/changed-files" ]]; then
+            required=false
+            while IFS= read -r -d '' file; do
+              case "$file" in
+                firestore.indexes.json|worker/OWNER.md|worker/wrangler.admin.toml|worker/verify-restore.mjs|worker/tests/owner-console.test.mjs) ;;
+                worker/src/mascotDashboard.ts|worker/src/adminStyles.ts|worker/src/adminWebsite.ts|worker/src/adminArchive.ts|worker/src/owner.ts|worker/src/adminInsights.ts) ;;
+                *) required=true; break ;;
+              esac
+            done < "$RUNNER_TEMP/changed-files"
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   android:
+    needs: android-scope
+    if: needs.android-scope.outputs.required == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
