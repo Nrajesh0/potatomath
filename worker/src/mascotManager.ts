@@ -1,3 +1,4 @@
+import { queueAction } from "./adminQueues";
 import { readRoster, editRoster } from "./privateRoster";
 import { accountHistory, insights, websiteChecks } from "./adminInsights";
 import { emergencyState, setEmergency } from "./emergency";
@@ -109,7 +110,7 @@ export function activeNotice(current:Plan,now:number){
   return n&&n.start<=now&&now<n.end?n:undefined;
 }
 
-export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false,emergency=false,announcements=false,analytics=false,privateRoster=false,remedies=false){
+export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,support=false,emergency=false,announcements=false,analytics=false,privateRoster=false,remedies=false,queueSecret=""){
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
   let stage="request";
@@ -204,7 +205,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
       const incident=emergency?await db.runTransaction(emergencyState):undefined;
-      return reply({current,history,offers,incident,announcements,analytics,privateRoster,...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
+      return reply({current,history,offers,incident,announcements,analytics,privateRoster,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -238,6 +239,10 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         const care=support?await db.runTransaction(tx=>supportView(tx,ids[0],env.TESTER_COIN_UIDS??"",remedies)):undefined;
         const ledger=analytics?await accountHistory(db,ids[0]).catch(()=>null):undefined;
         return reply({...await playerSummary(db,ids[0],env),email,proof,care,ledger});
+      }
+      if(queueSecret&&route==="admin/queue"&&b.op==="finish"&&b.action===route){
+        const session=await sessionHash(req);
+        return reply(await security(db,env,req,b,tx=>queueAction(tx,b.body,session,queueSecret)));
       }
       if(privateRoster&&route==="admin/roster"&&b.op==="finish"&&b.action===route){
         return reply(await security(db,env,req,b,tx=>b.body?.action==="read"?readRoster(tx):editRoster(tx,b.body)));

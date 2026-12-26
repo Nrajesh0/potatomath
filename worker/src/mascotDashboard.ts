@@ -86,7 +86,7 @@ nav .nav-empty{font-size:14px;margin:10px 4px}
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website','Private Rivals'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website','Private Rivals','Job investigation'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -114,6 +114,7 @@ async function request(path,body){
   const hints={companion:'Choose a live companion and end the code by the launch closing time.',recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily campaign budget exceeded. Lower the reward or claim limit, or wait until midnight UTC.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
   throw Error(hints[code]||'Review your changes and refresh.')
  }
+ if(path==='queue'&&!r.ok)throw Error('Refresh the queue. Check eligibility, account status and whether this job has changed.');
  if(path==='support'&&!r.ok)throw Error('Could not confirm the change. Look up the player again and check case status, daily limits, ownership and wallet holds.');
  if(path==='roster'&&r.status===409)throw Error('Verify the roster again. Check account, duplicate slots, current invitations, matches and API heartbeat.');
  if(path==='flags'&&!r.ok)throw Error('Could not confirm Firebase settings. Close and refresh status before trying again.');
@@ -144,7 +145,7 @@ function review(summary,body,path='config',back){
  if(path==='config')body.version=data.current.version;
  openForm('Review changes',async()=>{
  busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
- try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='emergency'?'Incident settings saved. Check affected services.':path==='support'?'Saved. Find the player again to review the new state.':path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
+ try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='queue'?'Retry queued. Verify the outcome after the next scheduled check.':path==='emergency'?'Incident settings saved. Check affected services.':path==='support'?'Saved. Find the player again to review the new state.':path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
  finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
  },path==='legal'&&body.operation!=='publish'?'Verify passkey and '+(body.operation==='draft'?'save draft':'discard draft'):'Verify passkey and publish');
  add(fields,'pre',summary);if(back)button(fields,'Edit draft',back);
@@ -450,6 +451,48 @@ function panel(title,description){
  const a=add(grid,'article','','wide');
  add(a,'h2',title);add(a,'p',description,'compact');return a
 }
+function queuePanel(){
+ const a=panel('Investigate jobs','Read ten records at a time. A retry returns a flagged payment to its scheduled processor. It never marks an order paid or issues a refund.');
+ const controls=add(a,'div','','row');
+ const picker=add(controls,'select','');picker.setAttribute('aria-label','Job queue');
+ const labels={delivery:'Purchase deliveries',pending:'Pending payments',refund:'Refund retries',deletion:'Account deletions'};
+ for(const [k,v] of Object.entries(labels))picker.add(new Option(v,k));
+ const mode=add(controls,'select','');mode.setAttribute('aria-label','Which jobs');
+ mode.add(new Option('Needs review','review'));mode.add(new Option('All jobs','all'));
+ const note=add(a,'p','');note.setAttribute('role','status');
+ const list=add(grid,'div','','wide results');
+ picker.onchange=mode.onchange=()=>{list.replaceChildren();note.textContent='';if(picker.value==='deletion')mode.value='all';mode.disabled=picker.value==='deletion'};
+ async function page(cursor=''){
+   if(busy)return;
+   const q=picker.value,filter=mode.value;
+   busy=true;picker.disabled=mode.disabled=true;note.textContent='Confirm with your passkey…';
+   try{
+     const r=await approve('admin/queue',{action:'read',queue:q,mode:filter,cursor});
+     if(!a.isConnected||!session)return;
+     list.replaceChildren();
+     note.textContent=(r.rows.length?'Checked '+date(r.checkedAt)+' · Job references expire in 5 minutes.':'No matching jobs.');
+     for(const row of r.rows){
+       const card=add(list,'article','');
+       add(card,'small','Reference '+row.ref,'eyebrow');
+       add(card,'h3',row.purge?'Waiting for purge':row.review?'Needs review':row.next===null?'Schedule unknown':row.next<=r.checkedAt?'Due':'Scheduled');
+       add(card,'p','Created · '+(row.created?date(row.created):'Unknown'));
+       add(card,'p','Attempts · '+(row.attempts??'—'));
+       if(row.next&&!row.review)add(card,'p','Next check · '+date(row.next));
+       if(row.retry&&data.keys.length>=2)button(card,'Review retry',()=>{
+         openForm('Retry one job',()=>{
+           review(labels[q]+' · '+row.ref+' · '+reason.value+'\\nReturn to the next scheduled check. Previous attempts are preserved. Google Play remains authoritative.',
+             {action:'retry',queue:q,mode:filter,reason:reason.value,handle:row.retry,operation:crypto.randomUUID()},'queue')
+         });
+         const reason=input('Reason',['Provider status checked','Configuration corrected','Incident resolved'],'select')
+       });
+       else if(row.review)add(card,'small','View only. Check the retry cooldown and backup passkey.')
+     }
+     if(r.next)button(list,'Next page',()=>page(r.next))
+   }catch{list.replaceChildren();note.textContent='Could not load jobs. Verify your passkey or refresh from the first page.'}
+   finally{busy=false;picker.disabled=false;mode.disabled=q==='deletion'}
+ }
+ button(controls,'Verify and load',()=>page(),'primary')
+}
 function privateRivals(){
  const a=panel('Private Rivals','Invite-only · Five slots. Review the current list before adding or removing a player.');
  const note=add(a,'p','','compact');
@@ -733,6 +776,7 @@ function cancelLaunch(i){
 async function operationsPanel(){
  const a=panel('Production health','Worker and database checks run on demand. Counts cover each full queue. Jobs can move between individual checks.');
  button(a,'Refresh health',()=>go(11));
+ if(data.queues)button(a,'Investigate jobs',()=>go(18));
  const note=add(a,'p','Checking production…');note.setAttribute('role','status');
  try{
    const value=await request('operations');
@@ -798,9 +842,9 @@ function navigation(){
    ['Home',[8,...(data.analytics?[15]:[])]],
    ['Players',[9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[])]],
    ['Economy',[4,3]],['Game',[0,1]],['Publishing',[...(data.announcements?[14]:[]),2,7]],
-   ['Platform',[10,11,...(data.analytics?[16]:[]),5]],['Security',[6,...(data.incident?[13]:[])]]
+   ['Platform',[10,11,...(data.queues?[18]:[]),...(data.analytics?[16]:[]),5]],['Security',[6,...(data.incident?[13]:[])]]
  ];
- const labels={9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite'};
+ const labels={9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite',18:'payments refunds retries pending deletion queue'};
  const search=add(nav,'input','');search.type='search';search.placeholder='Find a section';search.autocomplete='off';
  search.setAttribute('aria-label','Find a section');
  const mobile=add(nav,'select','');mobile.setAttribute('aria-label','Dashboard section');
@@ -835,7 +879,7 @@ function render(){
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
  navigation();
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(data.queues&&tab===18){queuePanel()}else if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 

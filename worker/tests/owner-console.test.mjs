@@ -15,6 +15,7 @@ const source = buildSync({stdin:{contents:`
   export {prepareRoster,rosterFor,checkRoster,readRoster,editRoster,forgetSeat} from './src/privateRoster';
   export {claimDevice,deviceGuard} from './src/deviceSession';
   export {audit,verifyRecent} from './src/adminSecurity';
+  export {queueAction} from './src/adminQueues';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -328,4 +329,57 @@ test('owner activity checkpoints detect altered and missing entries in the recen
   record.action='Config revision 10';
   docs.delete('admin_activity/record_11');
   await assert.rejects(api.verifyRecent(tx));
+});
+test('payment retry uses a private session reference, preserves attempts and cannot settle orders',async()=>{
+  for(const queue of ['pending','delivery','refund']){
+    const secret='1'.repeat(64),session='session',uid='secret-player',token='sensitive-purchase';
+    const hash=Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(token))).toString('hex');
+    const id=hash+(queue==='refund'?'_10':'');
+    const path='play_'+(queue==='refund'?'refund_retry':queue)+'_jobs/'+id;
+    const job={needsReview:true,attempts:4,nextAttemptMillis:Number.MAX_SAFE_INTEGER,userId:uid,
+      productId:'pack_gems_starter',purchaseToken:token,tokenHash:hash,voidedMillis:10};
+    const source={userId:uid,purchaseToken:token,productId:job.productId};
+    const profile={sparkCoins:15},writes=[];
+    const doc={path,id,exists:true,data:()=>job};
+    const tx={query:async()=>[doc],get:async p=>{assert.equal(p,path);return doc},
+      getAll:async()=>[{exists:true,data:()=>profile},{data:()=>source}],
+      update:(p,v)=>{assert.equal(p,path);writes.push(v);Object.assign(job,v)},create:(p,v)=>writes.push(v)};
+    const read={queue,action:'read',mode:'review'};
+    const r=await api.queueAction(tx,read,session,secret);
+    assert(!JSON.stringify(r).includes(hash));
+    assert.doesNotMatch(JSON.stringify(r),/secret-player|sensitive-purchase/);
+    const b={...read,action:'retry',operation:crypto.randomUUID(),reason:'Incident resolved',handle:r.rows[0].retry};
+    await assert.rejects(api.queueAction(tx,b,'other',secret));
+    await assert.rejects(api.queueAction(tx,{...b,mode:'all'},session,secret));
+    profile.deletingAccount=true;
+    await assert.rejects(api.queueAction(tx,b,session,secret));
+    delete profile.deletingAccount;
+    job.attempts++;
+    await assert.rejects(api.queueAction(tx,b,session,secret));
+    job.attempts--;
+    assert.equal(writes.length,0);
+    await api.queueAction(tx,b,session,secret);
+    assert.equal(writes.length,2);
+    assert.equal(job.needsReview,false);
+    assert.equal(job.attempts,4);
+    assert.equal(profile.sparkCoins,15);
+    assert.doesNotMatch(JSON.stringify(writes),/secret-player|sensitive-purchase/);
+    await assert.rejects(api.queueAction(tx,b,session,secret));
+    job.needsReview=true;
+    job.nextAttemptMillis=Number.MAX_SAFE_INTEGER;
+    assert.equal((await api.queueAction(tx,read,session,secret)).rows[0].retry,null);
+  }
+});
+
+test('deletion pages are private, bounded and never requeued',async()=>{
+  const rows=Array.from({length:11},(_,i)=>({id:'private_player_'+i,path:'account_deletion_jobs/private_player_'+i,
+    data:()=>({needsReview:true,nextAttemptMillis:Number.MAX_SAFE_INTEGER,attempts:8,purgeAfterMillis:1})}));
+  const tx={query:async(path,filters,n,sort,after)=>{assert.equal(n,11);return after?rows.slice(10):rows}};
+  const b={action:'read',queue:'deletion',mode:'all'},secret='2'.repeat(64);
+  const page=await api.queueAction(tx,b,'session',secret);
+  assert.equal(page.rows.length,10);
+  assert.equal(page.rows[0].retry,null);
+  assert(!JSON.stringify(page).includes('private_player'));
+  assert.equal((await api.queueAction(tx,{...b,cursor:page.next},'session',secret)).rows.length,1);
+  await assert.rejects(api.queueAction(tx,{...b,action:'retry',handle:page.next},'session',secret));
 });
