@@ -66,8 +66,20 @@ article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#37348
 .ledger{justify-content:space-between;border-top:1px solid #dde4f0;padding:14px 0}
 .ledger:first-of-type{margin-top:18px}article{overflow-wrap:anywhere}
 @media(max-width:840px){#workspace nav{flex-wrap:wrap}#workspace nav button{flex:1 1 116px}}
+#workspace nav{grid-template-columns:minmax(0,1fr)}
+#workspace nav input,#workspace nav select{width:100%;min-width:0;box-sizing:border-box}
+#workspace nav select{display:none}
+nav [aria-pressed=true]{box-shadow:inset 3px 0 #6354df}
+nav .nav-empty{font-size:14px;margin:10px 4px}
+#workspace .quick{display:flex;flex-wrap:wrap;gap:8px}
+#workspace .checkpoint{font:13px/1.6 monospace;overflow-wrap:anywhere;user-select:all}
+@media(max-width:840px){
+ #workspace nav>button,#workspace nav>small,#workspace nav>input,#workspace nav>.nav-empty{display:none}
+ #workspace nav select{display:block;font-weight:650}
+ #workspace nav{padding:6px;position:static}
+}
 </style>
-<header><strong>Potato Math　 /　 Operations</strong><small>PRODUCTION</small><button hidden id="logout" class="primary">Sign out</button></header>
+<header><strong>Potato Math Admin</strong><small>PRODUCTION</small><button hidden id="logout" class="primary">Sign out</button></header>
 <main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Sign in with Google, then verify your administrator passkey. Sessions close after 15 minutes of inactivity or 30 minutes total.</p><button id="google" class="primary" disabled>Continue with Google</button><div id="factor" hidden><label id="seed" hidden>First-time setup secret<input id="secret" type="password" autocomplete="off"></label><button id="key" class="primary">Verify passkey</button></div><p role="status" id="message">Preparing secure sign-in…</p></article></main>
 <main hidden id="workspace"><nav aria-label="Operations"></nav><div id="note" role="status"></div><h1 tabindex="-1">Loading…</h1><p id="hint"></p><div id="tools" class="tools"></div><section></section></main>
 <dialog aria-labelledby="dialogTitle"><form><h2 id="dialogTitle"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Review</button></div></form></dialog>
@@ -407,6 +419,8 @@ function today(c){
  }
  const shortcuts=add(hero,'div','','row');
  button(shortcuts,'View calendar',()=>go(1));button(shortcuts,'Create gift',()=>promotion(true));button(shortcuts,'Preview as player',()=>simulate(c));button(shortcuts,'Refresh',()=>load());
+ const quick=add(grid,'div','','wide quick');
+ for(const i of [9,11,...(data.reasons?[12]:[]),...(data.announcements?[14]:[]),6])button(quick,tabs[i],()=>go(i));
  const metrics=add(grid,'div','','wide metrics');
  for(const [n,t,i] of [[live.length,'Available',0],[c.rows.filter(r=>launchState(r,now)==='soon').length,'Coming soon',0],[active.filter(o=>o.kind==='gift').length,'Active gifts',4],[active.filter(o=>o.kind==='code').length,'Active codes',3]]){
    const b=button(metrics,'',()=>go(i));add(b,'strong',String(n));add(b,'span',t)
@@ -778,13 +792,48 @@ async function appControls(){
  }catch{note.textContent='Controls locked. Check Firebase access and conditional rules. Refresh to confirm current values.'}
 }
 
+function navigation(){
+ const nav=$('nav');
+ const groups=[
+   ['Home',[8,...(data.analytics?[15]:[])]],
+   ['Players',[9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[])]],
+   ['Economy',[4,3]],['Game',[0,1]],['Publishing',[...(data.announcements?[14]:[]),2,7]],
+   ['Platform',[10,11,...(data.analytics?[16]:[]),5]],['Security',[6,...(data.incident?[13]:[])]]
+ ];
+ const labels={9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite'};
+ const search=add(nav,'input','');search.type='search';search.placeholder='Find a section';search.autocomplete='off';
+ search.setAttribute('aria-label','Find a section');
+ const mobile=add(nav,'select','');mobile.setAttribute('aria-label','Dashboard section');
+ const rows=groups.map(([title,ids])=>{
+   const group=add(mobile,'optgroup','');group.label=title;
+   const heading=add(nav,'small',title);
+   const links=ids.map(i=>{
+     const item=button(nav,tabs[i],()=>go(i));
+     item.setAttribute('aria-pressed',String(i===tab));
+     group.append(new Option(tabs[i],String(i),false,i===tab));
+     return {item,words:(title+' '+tabs[i]+' '+(labels[i]||'')).toLowerCase()}
+   });
+   return {heading,links}
+ });
+ mobile.value=String(tab);mobile.onchange=()=>go(+mobile.value);
+ const empty=add(nav,'p','No matching section.','nav-empty');empty.hidden=true;
+ search.oninput=()=>{
+   const q=search.value.toLowerCase().trim();
+   for(const group of rows){
+     for(const link of group.links)link.item.hidden=!link.words.includes(q);
+     group.heading.hidden=group.links.every(l=>l.item.hidden)
+   }
+   empty.hidden=rows.some(g=>!g.heading.hidden)
+ };
+ search.onkeydown=e=>{
+   if(e.key==='Enter'){e.preventDefault();nav.querySelector('button:not([hidden])')?.click()}
+   if(e.key==='Escape'){search.value='';search.oninput()}
+ };
+}
 function render(){
  tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- for(const i of [8,...(data.analytics?[15]:[]),1,0,9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[]),4,3,10,2,...(data.announcements?[14]:[]),7,11,...(data.analytics?[16]:[]),...(data.incident?[13]:[]),5,6]){
-  if([8,9,10,11].includes(i))add($('nav'),'small',i===8?'Plan':i===9?'Player support':i===10?'Publish':'Manage');
-  button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
- }
+ navigation();
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
  if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
@@ -829,6 +878,18 @@ function render(){
  const access=add(grid,'article','');add(access,'h3','Session controls');add(access,'p','Only one session can be active. Signing in again replaces it.');
  button(access,'Revoke session',()=>control('revoke','End the active session now?'));
  button(access,'Lock dashboard',()=>control('lock','Block all dashboard access until you unlock it in the Firestore console. Player services will continue.'),'danger');
+ const integrity=add(grid,'article','');
+ add(integrity,'h3','Activity verification');
+ add(integrity,'p','Check the most recent 30 linked records. Save the checkpoint separately for comparison. Older unlinked entries are excluded.');
+ const result=add(integrity,'p','','checkpoint');result.setAttribute('role','status');
+ button(integrity,'Verify recent records',async()=>{
+   result.textContent='Checking…';
+   try{
+     const checkpoint=await request('config?audit=1');
+     if(!integrity.isConnected)return;
+     result.textContent=checkpoint.count?checkpoint.count+' verified · Sequence '+checkpoint.sequence+' · '+checkpoint.digest:'No linked records yet.'
+   }catch{result.textContent='Could not verify history. Check access and compare with an independent checkpoint.'}
+ });
  const log=add(grid,'article','');add(log,'h3','Recent activity');
  for(const entry of data.activity)add(log,'p',date(entry.at)+' · '+entry.action+(entry.key?' · …'+entry.key:''));
  }else{

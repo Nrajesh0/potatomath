@@ -3448,6 +3448,12 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       Object.assign(data,{analytics:true,privateRoster:true,reasons:{open:['Sync']},announcements:true,
         incident:{ready:true,paused:[],revision:1,last:Date.now(),labels:{gifts:'Gift claims'}}});
       tab=13;render();
+      const navSearch=document.querySelector("nav input");
+      navSearch.value="wallet";navSearch.oninput();
+      if(document.querySelector("nav button:not([hidden])")?.textContent!=="Players")throw Error('navigation search');
+      navSearch.value="";navSearch.oninput();
+      if(document.querySelector("nav select").options.length!==18)throw Error("mobile destinations");
+      if((innerWidth<=840)!==!!document.querySelector("nav select").getClientRects().length)throw Error("responsive navigation");
       [...grid.querySelectorAll("button")].find(b=>b.textContent==="Pause").click();
       document.querySelector("#ok").click();
       if(!fields.querySelector('pre')?.textContent.includes('Gift claims'))throw Error('incident preview');

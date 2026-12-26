@@ -4,7 +4,7 @@ import { emergencyState, setEmergency } from "./emergency";
 import { supportView, changeSupport, reports, reasons } from "./adminSupport";
 import { operations, playerSummary, remoteFlags } from "./adminOperations";
 declare const POTATO_WORKER_SOURCE:string|undefined;
-import { Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
+import { audit, verifyRecent, Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
 import type { FirestoreTx } from "./firestoreRest";
 import { verifyFirebaseIdToken } from "./googleAuth";
 import { sha256Hex, MASCOT_COSTS, LIMITED_COMPANIONS } from "./catalog";
@@ -116,6 +116,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
   let upstream:number|undefined;
   const fail=(reason:string,status?:number):false=>{stage=reason;upstream=status;return false;};
   const reply=(data:unknown,status=200,reason=stage)=>{
+    if(status>=400&&route.startsWith("admin/")&&route!=="admin/security")
+      console.warn(JSON.stringify({event:"admin_request_denied",route,status,reason}));
     if(status>=400 && route==="admin/security"){
       const reference=crypto.randomUUID();
       console.warn(JSON.stringify({event:"admin_security_failure",reference,status,reason,upstream}));
@@ -182,6 +184,11 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(route==="admin/config" && req.method==="GET"){
       const info=await sessionInfo(db,env,await sessionHash(req));
       const params=new URL(req.url).searchParams;
+      if(params.has("audit")){
+        const checkpoint=await db.runTransaction(verifyRecent);
+        console.info(JSON.stringify({event:"admin_activity_checkpoint",...checkpoint}));
+        return reply(checkpoint);
+      }
       if(params.has("campaign")){
         const id=params.get("campaign")||"",kind=params.get("kind");
         if(!/^[A-Z0-9-]{4,24}$/.test(id)||(kind!=="code"&&kind!=="gift"))return reply({},400);
@@ -208,7 +215,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
           if(!b.body?.values||!b.body?.etag||!env.ADMIN_REMOTE_CONFIG_JSON)return reply({},422);
           const applied=await remoteFlags(db,env,b.body);
           const states=["weekly","league","checkout"].map(k=>k+(b.body.values[k]?" on":" off")).join(", ");
-          await db.setDoc("admin_activity/"+crypto.randomUUID(),{at:Date.now(),action:"Published · "+states,key:""});
+          await db.runTransaction(tx=>audit(tx,{uid:env.ADMIN_UID!},"Published · "+states));
           return reply(applied);
         }
         if(support&&b.body?.queue===true)return reply(await reports(db,b.body.after??""));

@@ -14,6 +14,7 @@ const source = buildSync({stdin:{contents:`
   export {accountHistory,websiteChecks,insights} from './src/adminInsights';
   export {prepareRoster,rosterFor,checkRoster,readRoster,editRoster,forgetSeat} from './src/privateRoster';
   export {claimDevice,deviceGuard} from './src/deviceSession';
+  export {audit,verifyRecent} from './src/adminSecurity';
   export {offer,publishNotice,activeNotice,save,plan} from './src/mascotManager';
   export {operations} from './src/adminOperations';
   export {FirestoreRestClient} from './src/firestoreRest';
@@ -313,4 +314,18 @@ test('device revocation requires a newer sign in, never a missing session',async
   await assert.rejects((await api.deviceGuard('test',10,data.deviceKey))(tx));
   assert.equal((await api.claimDevice(db,'test',session.revokedThrough,data)).status,'reauth');
   assert.equal((await api.claimDevice(db,'test',session.revokedThrough+1,data)).status,'active');
+});
+test('owner activity checkpoints detect altered and missing entries in the recent window',async()=>{
+  const {tx,docs}=recoveryStore();
+  for(let i=1;i<=31;i++)await api.audit(tx,{uid:'owner'},'Config revision '+i);
+  const head=await api.verifyRecent(tx);
+  assert.equal(head.count,30);
+  assert.equal(head.sequence,31);
+  assert.equal(head.digest.length,44);
+  const record=docs.get('admin_activity/record_10');
+  record.action='Changed';
+  await assert.rejects(api.verifyRecent(tx));
+  record.action='Config revision 10';
+  docs.delete('admin_activity/record_11');
+  await assert.rejects(api.verifyRecent(tx));
 });
