@@ -132,6 +132,8 @@ jobs:
               if int(suite.get("skipped", 0)):
                   print("Skipped in", suite.get("name"), suite.get("skipped"))
           PY
+      - name: Full release lint
+        run: bash ./gradlew :app:lintRelease --no-daemon --max-workers=2
       - name: Check optimized developer and Play builds with synthetic resources
         env:
           STORE_PASSWORD: android

@@ -310,24 +310,26 @@ fun VaultProfileScreen(
 
     if (showNameDialog) {
         AlertDialog(
-            onDismissRequest = { showNameDialog = false },
-            title = { Text("Display Name") },
+            onDismissRequest = { nameDraft = profile.displayName; showNameDialog = false },
+            title = { Text("Edit nickname") },
             text = {
                 OutlinedTextField(
                     value = nameDraft,
                     onValueChange = { if (it.length <= 20) nameDraft = it },
                     singleLine = true,
-                    label = { Text("Your name") }
+                    label = { Text("Nickname") },
+                    isError = !safeNickname(nameDraft),
+                    supportingText = { Text(if (safeNickname(nameDraft)) "Rivals friends see the first word. Leave blank for Speedster." else "Leave out contact details and links.") }
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextButton(enabled = safeNickname(nameDraft), onClick = {
                     onUpdateDisplayName(nameDraft)
                     showNameDialog = false
                 }) { Text("Save") }
             },
             dismissButton = {
-                TextButton(onClick = { showNameDialog = false }) { Text("Cancel") }
+                TextButton(onClick = { nameDraft = profile.displayName; showNameDialog = false }) { Text("Cancel") }
             }
         )
     }
@@ -426,7 +428,7 @@ fun VaultProfileScreen(
                                         )
                                         Icon(
                                             Icons.Rounded.Edit,
-                                            contentDescription = "Edit name",
+                                            contentDescription = "Edit nickname",
                                             tint = palette.heroMutedInk,
                                             modifier = Modifier.size(14.dp)
                                         )

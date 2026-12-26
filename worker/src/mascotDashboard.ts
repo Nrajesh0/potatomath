@@ -30,15 +30,46 @@ details{margin:14px 0}summary{cursor:pointer;padding:8px}textarea{resize:vertica
 .days [aria-current]{border:2px solid #8679e0}.agenda{border-top:1px solid #dae0ed;margin-top:14px;padding-top:14px}
 .row h3{margin:0 auto}section>button{align-self:start}#error{color:#9e1638}
 @media(max-width:600px){main{padding:12px}article{padding:14px}.days{gap:3px}.days small{font-size:12px}.row{gap:6px}button{padding:10px}nav button{flex:1 0 40%}dialog{max-width:96vw}}
+
+:root{--ink:#16253c;--indigo:#4239b8;--line:#dae2ed}
+body{background:#f5f7fb;color:var(--ink)}
+header{background:#142342;align-items:center;padding:14px max(4%,calc((100vw - 1320px)/2));gap:10px}
+header strong{font-size:18px;letter-spacing:-.4px}header small{color:#bfe6df;font-weight:650}
+#workspace{max-width:1380px;padding:24px clamp(14px,3vw,34px)}
+#workspace:not([hidden]){display:grid;grid-template-columns:214px minmax(0,1fr);column-gap:32px;align-items:start}
+#workspace>*{grid-column:2;min-width:0}
+#workspace nav{grid-column:1;grid-row:1/10;position:sticky;top:18px;display:grid;align-content:start;gap:4px;padding:12px;border-radius:18px;max-height:90vh;overflow:auto}
+nav button{text-align:left;border-radius:10px;padding:11px 14px}
+nav [aria-pressed=true]{background:#eceaff;color:#38308d}
+nav small,.eyebrow{display:block;color:#556780;letter-spacing:1.4px;font-size:11px;font-weight:750;text-transform:uppercase;margin:12px 12px 4px}
+#workspace h1{margin:0 0 4px}#note:empty{display:none}#note:not(:empty){background:#e1f6ee;padding:14px;border-radius:14px}
+#hint{font-size:14px;margin-bottom:20px}
+#workspace section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,304px),1fr));gap:16px}
+article{min-width:0;padding:20px;border-radius:17px;box-shadow:0 3px 10px #152d5106}
+article h3{margin-top:6px}.hero{background:linear-gradient(115deg,#142644,#373480);color:white;padding:24px}
+.hero p,.hero small{color:#e4e5ff}.hero h2{font-size:26px;letter-spacing:-.6px}
+.hero button{color:#242051}.hero .eyebrow{margin:0 0 12px}
+.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(132px,100%),1fr));gap:10px}
+.metrics button{text-align:left;white-space:normal;line-height:1.4}.metrics strong{display:block;font-size:26px;color:#38308d}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-bottom:16px}
+.tools input,.tools select{margin:0;min-width:0;width:auto;max-width:100%}.tools input{flex:1 1 210px}
+.tools:empty{display:none}.tools small{margin:0}.tools button{margin-left:auto}
+.ended,.stopped{color:#773f2a;background:#fff1e6}.scheduled{background:#e7edff;color:#314390}
+.agenda strong{display:block}.preview{background:#eeefff;padding:16px;border-radius:12px;color:#27265e;white-space:pre-wrap}
+.chip{margin-bottom:10px}.compact{font-size:14px}.danger{color:#a41b36}
+#workspace button:focus-visible,dialog button:focus-visible{outline:3px solid #1377b6;outline-offset:2px}
+@media(max-width:840px){#workspace:not([hidden]){display:block}#workspace nav{display:flex;position:static;overflow:visible;gap:4px;margin-bottom:20px}nav small{display:none}nav button{text-align:center;font-size:14px;padding:9px}#workspace h1{font-size:25px}.hero{padding:16px}}
+@media(max-width:420px){#workspace section{grid-template-columns:minmax(0,1fr)}.metrics{grid-template-columns:1fr 1fr}.metrics button{padding:10px}.tools select{flex:1}.row button{max-width:100%}}
 </style>
-<header><strong>Potato Math　 /　 Operations</strong><button hidden id="logout" class="primary">Sign out</button></header>
+<header><strong>Potato Math　 /　 Operations</strong><small>PRODUCTION</small><button hidden id="logout" class="primary">Sign out</button></header>
 <main id="login"><article><small>PRIVATE WORKSPACE</small><h1>Manage Potato Math</h1><p>Sign in with Google, then verify your administrator passkey. Sessions close after 15 minutes of inactivity or 30 minutes total.</p><button id="google" class="primary" disabled>Continue with Google</button><div id="factor" hidden><label id="seed" hidden>First-time setup secret<input id="secret" type="password" autocomplete="off"></label><button id="key" class="primary">Verify passkey</button></div><p role="status" id="message">Preparing secure sign-in…</p></article></main>
-<main hidden id="workspace"><nav aria-label="Operations"></nav><div id="note" role="status"></div><h1 tabindex="-1">Loading…</h1><p id="hint"></p><section></section></main>
+<main hidden id="workspace"><nav aria-label="Operations"></nav><div id="note" role="status"></div><h1 tabindex="-1">Loading…</h1><p id="hint"></p><div id="tools" class="tools"></div><section></section></main>
 <dialog aria-labelledby="dialogTitle"><form><h2 id="dialogTitle"></h2><div id="fields"></div><p id="error" role="alert"></p><div class="row"><button type="button" id="cancel">Cancel</button><button class="primary" id="ok">Review</button></div></form></dialog>
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview'];
+const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
 function add(parent,tag,label,cls=''){const el=document.createElement(tag);el.textContent=label;el.className=cls;parent.append(el);return el}
@@ -60,6 +91,11 @@ async function request(path,body){
  }
  if(r.status===403){await clearSession('Access denied or session expired. Sign in with the approved account.');throw Error('Access denied.');}
  if(r.status===429)throw Error("Too many requests. Wait one minute.");
+ if((r.status===422||r.status===409)&&path==='offer'){
+  const code=(await r.json()).problem;
+  const hints={recipients:'Check every email. Use 1–10 different verified accounts with a completed sync. If an account changed, review again. No partial delivery.',duplicate:'This ID already exists. Check publication before creating another campaign.',window:'Check start and end times, reward amounts and the 90-day maximum.',id:'Choose another ID. Use 4–24 letters, digits or hyphens.',cap:'Use a whole claim limit from 1 to 1,000,000.',budget:'Daily campaign budget exceeded. Lower the reward or claim limit, or wait until midnight UTC.',reward:'Maximum per account is 5,000 coins and 250 gems.',copy:'Enter a short title and a message up to 400 characters.',capacity:'Gift capacity reached. Stop an old campaign first.'};
+  throw Error(hints[code]||'Review your changes and refresh.')
+ }
  if(!r.ok)throw Error(r.status===409?'Someone saved changes. Reload before editing.':'Could not save or load. Check your access, dates and unique campaign ID. Reload to verify.');
  return r.json()
 }
@@ -67,7 +103,7 @@ async function load(){
  try{
   const result=await request('config');
   if(!auth.currentUser)return;
-  data=result;render();$('#login').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false
+  if(!data)tab=8;data=result;render();$('#login').hidden=true;$('#workspace').hidden=false;$('#logout').hidden=false
  }catch(e){if(auth.currentUser)await clearSession('Unable to load the dashboard. Try again.');}
 }
 function openForm(title,submit,ok='Review'){
@@ -75,6 +111,7 @@ function openForm(title,submit,ok='Review'){
  form.onsubmit=async e=>{e.preventDefault();if(busy)return;try{await submit()}catch(e){$('#error').textContent=e.message}};
  if(!modal.open)modal.showModal();modal.scrollTop=0;$('h2').tabIndex=-1;$('h2').focus()
 }
+modal.addEventListener('close',()=>{if(!modal.open){fields.replaceChildren();form.onsubmit=null;$('#error').textContent=''}});
 $('#cancel').onclick=()=>modal.close();
 function input(label,value,type='text',min=0,max=99999){
  const wrap=add(fields,'label',label),el=add(wrap,type==='select'?'select':'input','');
@@ -89,7 +126,11 @@ function review(summary,body,path='config',back){
  try{await approve('admin/'+path,body);modal.close();$('#note').textContent=path==='legal'?(body.operation==='draft'?'Private draft saved.':body.operation==='discard'?'Draft discarded.':'Published. Verify the public page after the cache refreshes.'):'Saved. Online apps refresh shortly.';await load()}
  finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
  },path==='legal'&&body.operation!=='publish'?'Verify passkey and '+(body.operation==='draft'?'save draft':'discard draft'):'Verify passkey and publish');
- add(fields,'pre',summary);if(back)button(fields,'Edit draft',back)
+ add(fields,'pre',summary);if(back)button(fields,'Edit draft',back);
+ if(path==='offer'){
+  const status=add(fields,'p','');status.setAttribute('role','status');
+  button(fields,'Check publication',()=>verifyCampaign(body.kind,body.id,status))
+ }
 }
 modal.oncancel=e=>{if(busy)e.preventDefault()};
 function summary(r,i){return names[i]+' · '+r.price+' coins · '+(r.mode==='scheduled'?date(r.start)+' → '+date(r.end):r.mode==='legacy'?'Original 30-day window':r.mode)}
@@ -100,7 +141,8 @@ function edit(i,r){
  if(next.mode!=='scheduled'){next.start=0;next.end=0}
  if(next.mode==='scheduled'&&(!(next.end>next.start)||next.end-next.start>90*86400000))throw Error('Choose a window up to 90 days.');
  const rows=c.rows.slice();rows[i]=next;
- review('Before: '+summary(old,i)+'\\nAfter: '+summary(next,i)+'\\nOwners keep all wardrobe access.',{...c,rows},'config',()=>edit(i,next))
+ const overlaps=mode.value==='scheduled'?rows.filter((o,j)=>j!==i&&o.mode==='scheduled'&&o.start<next.end&&o.end>next.start).map(o=>names[rows.indexOf(o)]):[];
+ review((overlaps.length?'Also scheduled: '+overlaps.join(', ')+'\\n':'')+'Before: '+summary(old,i)+'\\nAfter: '+summary(next,i)+(next.mode==='scheduled'?'\\nUTC: '+new Date(next.start).toISOString()+' → '+new Date(next.end).toISOString():'')+'\\nOwners keep all wardrobe access.',{...c,rows},'config',()=>edit(i,next))
  });
  const mode=input('Visibility',i?['hidden','soon','scheduled']:['legacy','hidden','soon','scheduled'],'select');mode.value=r.mode;
  const price=input('Price in coins',r.price,'number',1);
@@ -108,19 +150,57 @@ function edit(i,r){
  mode.onchange=()=>{for(const f of [start,end])f.parentNode.hidden=f.disabled=mode.value!=='scheduled'};mode.onchange();
  add(fields,'p','Scheduled launches show a teaser before the start, then open Studio, gear and Store themes. Hidden stops new unlocks. Legacy keeps Freya’s original window.')
 }
+const audiences={support:'Specific players',all:'All eligible accounts',testers:'Approved testers',existing:'Cloud profiles created before launch',new:'Cloud profiles created from launch onward'};
 function promotion(gift,draft={}){
- openForm(gift?'Gift for all synced accounts':'New redeem code',()=>{
- const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{title:title.value,message:message.value}:{maxClaims:+limit.value})};
+ openForm(gift?'Create gift':'New redeem code',async()=>{
+ const body={kind:gift?'gift':'code',id:id.value.trim().toUpperCase(),coins:+coins.value,gems:+gems.value,startsAt:new Date(start.value).getTime(),expiresAt:new Date(end.value).getTime(),...(gift?{audience:audience.value,title:title.value,message:message.value,...(+limit.value?{maxClaims:+limit.value}:{})}:{maxClaims:+limit.value})};
  if(!/^[A-Z0-9-]{4,24}$/.test(body.id)||/^(DEV-|GETLIMITED|TESTGEMS|FRENCHFRIES|GETALLMASCOTS|GETFREYA)/.test(body.id))throw Error('Use a non-reserved ID with 4–24 letters, numbers or hyphens.');
  if(data.offers.some(o=>o.id===body.id&&o.kind===body.kind))throw Error('That ID has already been used.');
  if(!body.coins&&!body.gems||body.expiresAt<=body.startsAt||body.expiresAt<=Date.now()||body.expiresAt-body.startsAt>90*86400000)throw Error('Set a reward and valid dates up to 90 days.');
- review(body.id+' · '+(gift?'All accounts, once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
+ if(gift&&audience.value==='support'){
+   body.emails=addresses();
+   if(!body.emails.length||body.emails.length>10||new Set(body.emails).size!==body.emails.length)throw Error('Enter 1 to 10 different account email addresses.');
+   if(busy)return;
+   busy=true;$('#ok').disabled=true;$('#cancel').disabled=true;
+   try{
+     const result=await request('offer',{op:'recipients',emails:body.emails});
+     if(!data||!modal.open||!result.proof||result.count!==body.emails.length)throw Error('Recipients could not be confirmed. Review again.');
+     body.proof=result.proof;body.maxClaims=result.count;
+   }finally{busy=false;$('#ok').disabled=false;$('#cancel').disabled=false}
+ }
+ review(body.id+' · '+(gift?audiences[body.audience]+' · '+(body.emails?body.emails.length+' verified · '+body.emails.join(', '):body.maxClaims?'First '+body.maxClaims+' claims':'Uncapped')+' · once per account\\n'+body.title+'\\n'+body.message:body.maxClaims+' total claims, once per account')+'\\n'+body.coins+' coins + '+body.gems+' gems each\\n'+(body.emails?'Total: '+(body.coins*body.maxClaims)+' coins and '+(body.gems*body.maxClaims)+' gems':total.textContent)+'\\n'+date(body.startsAt)+' → '+date(body.expiresAt)+'\\nClaimed rewards cannot be recalled.',body,'offer',()=>promotion(gift,body))
  });
  const id=input(gift?'Gift ID · 4–24 letters, digits or hyphens':'Code · 4–24 letters, digits or hyphens',draft.id||'');id.pattern='[a-zA-Z0-9\\\\-]{4,24}';id.title='4–24 letters, numbers or hyphens. No spaces.';
- const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=!gift&&input('Total claim limit',draft.maxClaims||100,'number',1,1000000);
+ const audience=gift&&input('Audience',[],'select');
+ if(gift){for(const [key,label] of Object.entries(audiences))audience.add(new Option(label,key));audience.value=draft.audience||'all'}
+ const title=gift&&input('Title',draft.title||'','text',0,80),message=gift&&input('Message',draft.message||'','text',0,400),limit=input(gift?'Claim limit · 0 for uncapped':'Total claim limit',draft.maxClaims??(gift?0:100),'number',gift?0:1,1000000);
  const coins=input('Coins · up to 5,000',draft.coins||0,'number',0,5000),gems=input('Gems · up to 250',draft.gems||0,'number',0,250),start=input('Starts · local',iso(draft.startsAt||Date.now()),'datetime-local'),end=input('Expires · local',iso(draft.expiresAt||Date.now()+7*86400000),'datetime-local')
+ const recipients=gift&&add(fields,'label','Verified account emails · up to 10, one per line');
+ const entries=gift&&add(recipients,'textarea','');
+ function addresses(){return entries.value.split(/[\\s,;]+/).filter(Boolean).map(x=>x.toLowerCase())}
+ if(gift){
+   entries.rows=3;entries.maxLength=2600;entries.autocomplete='off';entries.spellcheck=false;
+   entries.value=(draft.emails||[]).join('\\n');
+   add(recipients,'small','Use the email from the signed-in account. Check it against the support request. Keep names, emails and case details out of the title and message.');
+   audience.onchange=()=>{
+     const direct=audience.value==='support';
+     recipients.hidden=entries.disabled=!direct;entries.required=direct;
+     limit.parentNode.hidden=limit.disabled=direct;
+     if(!direct)entries.value='';
+     project()
+   };
+   entries.oninput=project
+ }
+ const total=add(fields,'p','','preview');total.setAttribute('role','status');
+ function project(){
+   const direct=gift&&audience.value==='support';
+   const n=direct?addresses().length:(+limit.value||1000);
+   total.textContent=(direct?'Only these players · '+n+' recipients':+limit.value?'Maximum payout':'Uncapped · example for 1,000 claims')+' · '+(n*+coins.value).toLocaleString()+' coins and '+(n*+gems.value).toLocaleString()+' gems'
+ }
+ for(const field of [coins,gems,limit])field.oninput=project;if(gift)audience.onchange();else project()
 }
 
+let agendaDays=1;
 function calendar(){
  const pane=add(grid,'article','','wide');
  const top=add(pane,'div','','row');
@@ -150,7 +230,7 @@ function calendar(){
  const start=Math.max(day.getTime(),Date.now());
  add(pane,'h3',day.toLocaleDateString(undefined,{dateStyle:'full'}));
  const actions=add(pane,'div','','row');
- if(start<day.getTime()+86400000){
+ if(start<new Date(day.getFullYear(),day.getMonth(),day.getDate()+1).getTime()){
   button(actions,'Schedule launch',()=>{
     openForm('Choose companion',()=>{
       const i=names.indexOf(which.value);
@@ -160,10 +240,15 @@ function calendar(){
   },'primary');
   for(const gift of [true,false])button(actions,gift?'Schedule gift':'Schedule code',()=>promotion(gift,{startsAt:start,expiresAt:start+7*86400000}))
  }
- const agenda=onDay(day).sort((a,b)=>a.start-b.start);
- if(!agenda.length)add(pane,'p','No campaigns on this day.');
+ const range=add(actions,'select','');range.setAttribute('aria-label','Agenda range');
+ for(const [label,n] of [['Day',1],['Next 7 days',7],['Next 30 days',30]])range.add(new Option(label,n));
+ range.value=String(agendaDays);range.onchange=()=>{agendaDays=+range.value;render();$('#range').focus()};range.id='range';
+ const until=new Date(day.getFullYear(),day.getMonth(),day.getDate()+agendaDays).getTime();
+ const agenda=events.filter(e=>e.start<until&&e.end>day.getTime()).sort((a,b)=>a.start-b.start);
+ if(!agenda.length)add(pane,'p','No campaigns in this period.');
  for(const e of agenda){
   const row=add(pane,'div','','agenda');add(row,'strong',e.name);add(row,'p',date(e.start)+' → '+date(e.end));
+  add(row,'small',new Date(e.start).toISOString().slice(0,16).replace('T',' ')+' → '+new Date(e.end).toISOString().slice(0,16).replace('T',' ')+' UTC · end excluded');
   button(row,e.offer?'Stop campaign':'Edit schedule',e.edit,e.offer?'danger':'primary')
  }
 }
@@ -191,7 +276,8 @@ function editor(kind,title,doc,source){
   const body={kind,base,version,operation};
   if(operation==='discard')return review('Discard the saved draft? The public copy stays unchanged.',body,'legal',back);
   body.sections=rows;
-  if(rows.length<(kind==='privacy'?11:1)||rows.length>40||rows.some(r=>!r.title.trim()||!r.body.trim()||/[<>]/.test(r.title+r.body)))throw Error('Use plain text, complete every section and keep the required section count.');
+  if(kind==='terms'&&rows.some(r=>r.body.trimEnd().endsWith(':')))throw Error('A section ends in a colon. Include the missing list before continuing.');
+  if(rows.length<(kind==='privacy'?11:9)||rows.length>40||rows.some(r=>!r.title.trim()||!r.body.trim()||/[<>]/.test(r.title+r.body)))throw Error('Use plain text, complete every section and keep the required section count.');
   if(new TextEncoder().encode(JSON.stringify(rows)).length>64000)throw Error('Document exceeds the 64 KB limit.');
   const text=rows.map(r=>r.body).join('\\n');
   const required=['support@potatomath.net'];
@@ -206,7 +292,7 @@ function editor(kind,title,doc,source){
  }
  openForm(title,()=>prepare('publish'),'Preview publication');
  add(fields,'p','Current revision '+base+' · '+doc.live.date+(doc.draft?.sections?' · Draft saved '+date(doc.draft.at):''));
- add(fields,'p','Plain text only. '+(kind==='privacy'?'11':'1')+'–40 sections. Up to 140 characters per heading and 8,000 per body.');
+ add(fields,'p','Plain text only. '+(kind==='privacy'?'11':'9')+'–40 sections. Up to 140 characters per heading and 8,000 per body.');
  const tools=add(fields,'div','','row');
  button(tools,'Save draft',()=>{try{prepare('draft')}catch(e){$('#error').textContent=e.message}});
  if(doc.draft?.sections)button(tools,'Discard saved draft',()=>prepare('discard'),'danger');
@@ -229,7 +315,7 @@ function editor(kind,title,doc,source){
    for(const n of [-1,1])button(controls,n<0?'Move up':'Move down',()=>{
     rows.splice(i,1);rows.splice(i+n,0,r);draw(i+n)
    }).disabled=!rows[i+n];
-   button(controls,'Remove',()=>{if(confirm('Remove this section from the draft?')){rows.splice(i,1);draw(Math.max(0,i-1))}},'danger').disabled=rows.length<=(kind==='privacy'?11:1);
+   button(controls,'Remove',()=>{if(confirm('Remove this section from the draft?')){rows.splice(i,1);draw(Math.max(0,i-1))}},'danger').disabled=rows.length<=(kind==='privacy'?11:9);
   });
   if(focus!==undefined)list.children[focus]?.querySelector('input').focus()
  }
@@ -237,20 +323,99 @@ function editor(kind,title,doc,source){
  button(fields,'Add section',()=>{if(rows.length<40){rows.push({title:'',body:''});draw(rows.length-1)}})
 }
 
+
+function stateOf(o,now=Date.now()){
+ return !o.enabled?'stopped':now>=o.expiresAt?'ended':now<o.startsAt?'scheduled':'live'
+}
+function launchState(r,now=Date.now()){
+ return r.mode==='scheduled'?now<r.start?'soon':now<r.end?'live':'ended':r.mode==='legacy'?'live':r.mode
+}
+function go(i){tab=i;$('#note').textContent='';render();$('#workspace h1').focus()}
+function filterCards(label,options){
+ const search=add(tools,'input','');search.type='search';search.placeholder=label;search.setAttribute('aria-label',label);
+ const state=add(tools,'select','');state.setAttribute('aria-label','Filter by status');
+ for(const s of ['All statuses',...options])state.add(new Option(s,s));
+ const count=add(tools,'small','');count.setAttribute('role','status');
+ function apply(){
+  let n=0;
+  for(const el of grid.querySelectorAll('[data-state]')){
+    el.hidden=!(state.selectedIndex===0||el.dataset.state===state.value)||!el.textContent.toLowerCase().includes(search.value.toLowerCase().trim());
+    if(!el.hidden)n++
+  }
+  count.textContent=n?n+' shown':'No matching items';
+ }
+ search.oninput=state.onchange=apply;apply()
+}
+function simulate(c){
+ openForm('Player preview',()=>modal.close(),'Close preview');
+ const when=input('Preview time · local',iso(Date.now()),'datetime-local');
+ const who=input('Player state',['New player','Existing owner'],'select');
+ const out=add(fields,'div','','preview');out.setAttribute('role','status');
+ function draw(){
+  out.replaceChildren();const at=new Date(when.value).getTime();if(!Number.isFinite(at))return;
+  for(const [i,r] of c.rows.entries()){
+   const state=launchState(r,at);
+   const released=r.mode==='legacy'||c.released?.includes(r.id)||(r.mode==='scheduled'&&r.start<=at&&c.at<r.end);
+   const label=who.selectedIndex&&released?'Owned · gear retained':state==='live'?(r.mode==='legacy'?'Personal window · ':'Available · ')+r.price+' coins':state==='soon'?'Coming soon':'Hidden';
+   add(out,'p',names[i]+' · '+label)
+  }
+  add(out,'small','Schedule preview only. Installed assets, actual ownership and device refresh may differ.')
+ }
+ when.oninput=who.onchange=draw;draw()
+}
+function today(c){
+ const now=Date.now(),live=c.rows.filter(r=>launchState(r,now)==='live'),active=data.offers.filter(o=>stateOf(o,now)==='live');
+ const hero=add(grid,'article','','wide hero');
+ add(hero,'small','Production · Current configuration','eyebrow');
+ add(hero,'h2',live.length?live.map(r=>names[c.rows.indexOf(r)]).join(', ')+' · available':'No open companion launches');
+ add(hero,'p',live.some(r=>r.mode==='legacy')?'Freya uses a 30-day window for each player. Existing owners keep their gear.':'Check start and end times before announcing a launch.');
+ const shortcuts=add(hero,'div','','row');
+ button(shortcuts,'View calendar',()=>go(1));button(shortcuts,'Create gift',()=>promotion(true));button(shortcuts,'Preview as player',()=>simulate(c));button(shortcuts,'Refresh',()=>load());
+ const metrics=add(grid,'div','','wide metrics');
+ for(const [n,t,i] of [[live.length,'Available',0],[c.rows.filter(r=>launchState(r,now)==='soon').length,'Coming soon',0],[active.filter(o=>o.kind==='gift').length,'Active gifts',4],[active.filter(o=>o.kind==='code').length,'Active codes',3]]){
+   const b=button(metrics,'',()=>go(i));add(b,'strong',String(n));add(b,'span',t)
+ }
+ const a=add(grid,'article','');add(a,'h3','Next changes');
+ const events=[];
+ for(const [i,r] of c.rows.entries())if(r.mode==='scheduled')events.push([r.start,names[i]+' opens',0],[r.end,names[i]+' ends',0]);
+ for(const o of data.offers)if(o.enabled)events.push([o.startsAt,o.id+' starts',o.kind==='gift'?4:3],[o.expiresAt,o.id+' ends',o.kind==='gift'?4:3]);
+ const upcoming=events.filter(e=>e[0]>now).sort((a,b)=>a[0]-b[0]).slice(0,6);
+ if(!upcoming.length)add(a,'p','No scheduled changes in the loaded records.');
+ for(const [at,label,i] of upcoming){const row=add(a,'div','','agenda');button(row,label,()=>go(i));add(row,'p',date(at))}
+ const checks=add(grid,'article','');add(checks,'h3','Before you publish');
+ add(checks,'p',data.keys.length<2?'Add a backup passkey to protect access.':'Backup passkey registered.');
+ add(checks,'p',c.update?.targetCode>1?'Update prompt targets builds below '+c.update.targetCode+'. Confirm Play availability.':c.update?'Update reminder suppressed.':'Update reminders use Firebase defaults.');
+ add(checks,'p','Campaign counts use saved time windows. Device refresh, eligibility and remaining claims can differ.');
+ button(checks,'Security',()=>go(6));button(checks,'Review documents',()=>go(7))
+}
+async function verifyCampaign(kind,id,el){
+ el.textContent='Checking saved campaign…';
+ try{
+ const v=await request('config?campaign='+encodeURIComponent(id)+'&kind='+kind);
+ el.textContent=!v.found?'No saved record found. Refresh before trying again.':(v.enabled?'Saved · enabled':'Saved · stopped')+(v.limit==null?' · No aggregate claim counter':' · '+v.claimed+' of '+v.limit+' claimed');
+ }catch(e){el.textContent='Status unavailable. Refresh before retrying.'}
+}
+
 function render(){
+ tools.replaceChildren();
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_',''));grid.replaceChildren();$('nav').replaceChildren();
- tabs.forEach((t,i)=>button($('nav'),t,()=>{tab=i;$('#note').textContent='';render();$('#workspace h1').focus()}).setAttribute('aria-pressed',String(i===tab)));
+ for(const i of [8,1,0,4,3,2,7,5,6]){
+  if([8,4,7].includes(i))add($('nav'),'small',i===8?'Plan':i===4?'Publish':'Manage');
+  button($('nav'),tabs[i],()=>go(i)).setAttribute('aria-pressed',String(i===tab))
+ }
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent='Revision '+c.version+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Dashboard changes require confirmation.';
- if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 
- const a=add(grid,'article',''),state=r.mode==='scheduled'?Date.now()<r.start?'soon':Date.now()<r.end?'live':'ended':r.mode==='legacy'?'live':r.mode;
+ const a=add(grid,'article',''),state=launchState(r);a.dataset.state=state;
  add(a,'b',state.toUpperCase(),state);add(a,'h3',names[i]);add(a,'p',summary(r,i).split(' · ').slice(1).join(' · '));
+ if(r.mode==='legacy')add(a,'p','30 days per player · owners keep gear','compact');
  const row=add(a,'div','','row');button(row,'Manage',()=>edit(i,r),'primary');
  if(state==='live'||state==='soon')button(row,'Hide now',()=>review('Stop new unlocks for '+names[i]+'? Existing owners keep access.',{...c,rows:c.rows.map(x=>x===r?{...r,mode:'hidden'}:x)}),'danger')
  }
 
+ filterCards("Search companions",["live","soon","hidden","ended"])
  }else if(tab===2){
  const a=add(grid,'article',''),u=c.update||{};add(a,'p','Supported from Play build 56 (1.1.45). Set a target only after it is available to all intended players.');
  add(a,'h3',u.title||'Using Firebase defaults');add(a,'p',u.message||'Show a dismissible Google Play reminder to older builds with dashboard support.');
@@ -261,11 +426,15 @@ function render(){
  const n=input('Published Play version code',u.targetCode>1?u.targetCode:'','number',57,2100000000),t=input('Title',u.title||'Update available','text',0,60),m=input('Message',u.message||'','text',0,240),h=input('Remind after hours',u.reminderHours||24,'number',24,720)},'primary');
  button(a,'Turn off',()=>review('Suppress the Play update reminder.',{...c,update:{targetCode:1,title:'Off',message:'Off',reminderHours:24}}))
  }else if(tab<=4){
- const gift=tab===4;button(grid,gift?'Create gift for everyone':'Create code',()=>promotion(gift),'primary');
+ const gift=tab===4;if(gift)button(tools,'Support gift',()=>promotion(true,{audience:'support'}));button(tools,gift?'Create gift':'Create code',()=>promotion(gift),'primary');
  for(const o of data.offers.filter(o=>o.kind===(gift?'gift':'code'))){
- const a=add(grid,'article','');add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems · '+(o.title||o.maxClaims+' claims'));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
+ const a=add(grid,'article','');const status=stateOf(o);a.dataset.state=status;add(a,'b',status.toUpperCase(),status);add(a,'h3',o.id);add(a,'p',o.coins+' coins · '+o.gems+' gems · '+(o.title||o.maxClaims+' claims'));add(a,'p',!o.enabled?'Stopped':date(o.startsAt)+' → '+date(o.expiresAt));
+ if(gift)add(a,'p',audiences[o.audience||'all'],'compact');
+ const info=add(a,'p',o.maxClaims?'Up to '+o.maxClaims+' claims':'Uncapped · once per eligible account','compact');info.setAttribute('role','status');
+ button(a,'Check status',()=>verifyCampaign(o.kind,o.id,info));
  button(a,"Duplicate",()=>promotion(gift,{...o,id:"",startsAt:Date.now(),expiresAt:Date.now()+7*86400000}));if(o.enabled)button(a,'Stop',()=>review('Stop '+o.id+'? Previous claims are final.',{kind:o.kind,id:o.id,stop:true},'offer'),'danger')
  }
+ filterCards("Search campaigns",["live","scheduled","ended","stopped"])
  }else if(tab===6){
  const keys=add(grid,'article','');add(keys,'h3','Administrator passkeys');
  add(keys,'p','Keep a second key on a separate device or hardware security key. Use a different key to remove one.');
@@ -281,7 +450,14 @@ function render(){
  for(const entry of data.activity)add(log,'p',date(entry.at)+' · '+entry.action+(entry.key?' · …'+entry.key:''));
  }else{
  add(grid,'article','Last ten configurations. Restoring changes schedules, prices and update prompts only. Gifts and codes are separate.');
- for(const v of data.history){const a=add(grid,'article','');add(a,'h3','Revision '+v.version);add(a,'p',v.at?date(v.at):'Original defaults');button(a,'Review restore',()=>review(v.rows.map(summary).join('\\n')+'\\nReminder: '+(v.update?.title||'Firebase defaults'),{...v}))}
+ for(const v of data.history){const a=add(grid,'article','');add(a,'h3','Revision '+v.version);add(a,'p',v.at?date(v.at):'Original defaults');const changes=v.rows.map((r,i)=>({r,i})).filter(({r,i})=>summary(r,i)!==summary(c.rows[i],i));
+  for(const {r,i} of changes){
+    const change=summary(c.rows[i],i)+' → '+summary(r,i);
+    add(a,'p',change,'compact');
+    button(a,'Restore only '+names[i],()=>review(change+'\\nOther launches and update prompts stay unchanged.',{...c,rows:c.rows.map((x,j)=>i===j?r:x)}))
+  }
+  if(JSON.stringify(c.update)!==JSON.stringify(v.update))add(a,'p','Update reminder will change to '+(v.update?.title||'Firebase defaults'));
+  button(a,'Review full restore',()=>review(v.rows.map(summary).join('\\n')+'\\nReminder: '+(v.update?.title||'Firebase defaults'),{...v}))}
  }
 }
 let auth,timer,idleTimer,session='',first=false,lastTouch=0;
@@ -354,7 +530,7 @@ $('#key').onclick=async()=>{
 const config=/*FIREBASE*/null;
 async function clearSession(message){
  session='';clearTimeout(idleTimer);showFactor(false);$('#factor').hidden=true;$('#google').hidden=false;
- clearTimeout(timer);data=null;tab=0;modal.close();fields.replaceChildren();form.onsubmit=null;
+ clearTimeout(timer);data=null;tools.replaceChildren();tab=0;modal.close();fields.replaceChildren();form.onsubmit=null;
  grid.replaceChildren();$('nav').replaceChildren();$('#note').textContent='';
  $('#workspace').hidden=true;$('#logout').hidden=true;$('#login').hidden=false;
  $('#message').textContent=message;

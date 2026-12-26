@@ -10,7 +10,7 @@ kt = Path("app/src/main/java/com/example/ui/components/LegalDocuments.kt").read_
 web = Path("docs/privacy-policy.html").read_text()
 deletion = Path("docs/delete-account.html").read_text()
 date = re.search(r"Last updated [^*\n]+", md)[0]
-if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2026122501L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
+if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2026122601L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
     raise SystemExit("Privacy dates differ")
 expected = re.findall(r"^## (\d+)\. (.+?)\n\n([\s\S]+?)(?=\n\n## |\Z)", md.strip(), re.M)
 android = [(num, json.loads(title), json.loads(body)) for num, title, body in

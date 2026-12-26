@@ -79,10 +79,10 @@ const mascot = (value:unknown) => typeof value==="string" && Object.hasOwn(MASCO
 const releasedMascots=new Set(["mascot_pip","mascot_mochi","mascot_kibo","mascot_astro","mascot_bloop","mascot_frost_queen"]);
 const friendMascot=(value:unknown)=>typeof value==="string" && releasedMascots.has(value)?value:"mascot_pip";
 
-// Only an accepted friend receives a profile first name. Never fall back to auth data.
+// Only an accepted friend receives the first word of the game nickname. Never fall back to auth data.
 function friendName(profile?:DocData) {
   const name=profile?.displayName;
-  if (typeof name!=="string" || name.includes("@")) return "";
+  if (typeof name!=="string" || name.includes("@") || /[.:/\\]/u.test(name) || (name.match(/\p{N}/gu)?.length??0)>=7) return "";
   const first=name.trim().split(/\s+/u)[0];
   return /^[\p{L}\p{M}][\p{L}\p{M}\p{N}_.’'-]{0,29}$/u.test(first) ? first : "";
 }

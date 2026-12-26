@@ -1972,7 +1972,7 @@ test("A fifth private player can duel the fourth without blocking a separate pai
   assert.equal((await call(c)).friends.length,0);
 });
 
-test("Rivals shows profile first names and equipped companions only after acceptance", async()=>{
+test("Rivals shows nickname prefixes and equipped companions only after acceptance", async()=>{
   const {db,call}=privateRoom();
   db.docs.set("users/"+bob,{displayName:"Neha Rao",equippedMascotId:"mascot_frost_queen"});
   db.docs.set("users/"+alice,{displayName:"Mira Shah",equippedMascotId:"mascot_wukong"});
@@ -1996,6 +1996,10 @@ test("Rivals shows profile first names and equipped companions only after accept
   assert.equal(a.friends[0].mascot,"mascot_frost_queen");
   db.docs.set("users/"+bob,{displayName:"private@example.com",equippedMascotId:"invalid"});
   assert.equal((await call(alice)).friends[0].name,"");
+  for(const displayName of ["contact.example","Name1234567","Name 123 456 789"]){
+    db.docs.set("users/"+bob,{displayName,equippedMascotId:"invalid"});
+    assert.equal((await call(alice)).friends[0].name,"");
+  }
   assert.equal((await call(alice)).peerMascot,"mascot_pip");
   await call(bob,"block",{code:"123456",linkId:accepted.friends[0].linkId});
   assert.deepEqual((await call(alice)).friends,[]);
@@ -3408,14 +3412,32 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector('pre')?.textContent.includes("Rio"))throw Error("review");
       modal.close();
-      for(tab=0;tab<8;tab++){
+      tab=8;render();
+      simulate(data.current);
+      if(!fields.textContent.includes("Coming soon"))throw Error("preview");
+      modal.close();
+      if(!grid.textContent.includes("30-day window")||!grid.querySelector(".metrics"))throw Error("overview");
+      tab=0;render();
+      const find=tools.querySelector("input");find.value="Rio";find.oninput();
+      if(grid.querySelectorAll("article:not([hidden])").length!==1)throw Error("filter");
+      promotion(true,{audience:"support",coins:50,gems:2});
+      const recipients=fields.querySelector("textarea");
+      if(!recipients.required||recipients.disabled||!recipients.getClientRects().length)throw Error("support audience");
+      recipients.value="one@example.org,two@example.org";recipients.oninput();
+      if(!fields.querySelector(".preview").textContent.includes("100 coins"))throw Error("recipient total");
+      modal.close();
+      promotion(true,{maxClaims:10,coins:50,gems:2});
+      if(!fields.querySelector(".preview").textContent.includes("500 coins"))throw Error("payout");
+      modal.close();
+      for(tab=0;tab<9;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");
         if(document.documentElement.scrollWidth>innerWidth+2)throw Error("horizontal overflow");
       }
       tab=7;render();
-      editor("terms","Terms of Service",{live:{revision:2026122501,date:"December 25, 2026",sections:[{title:"Contact",body:"support@potatomath.net"}]},history:[]},[{title:"Contact",body:"support@potatomath.net"}]);
+      const sections=Array.from({length:9},(_,i)=>({title:"Section "+i,body:"support@potatomath.net"}));
+      editor("terms","Terms of Service",{live:{revision:2026122601,date:"December 26, 2026",sections},history:[]},sections);
       fields.querySelector("textarea").value="Updated support@potatomath.net";
       fields.querySelector("textarea").oninput();
       document.querySelector("#ok").click();
@@ -3425,7 +3447,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
     </script>`);
     const file=path.join(dir,"test.html");
     writeFileSync(file,mock);
-    for(const width of [390,1280]){
+    for(const width of [320,390,1280]){
       const result=execFileSync("google-chrome",["--headless","--disable-gpu","--no-first-run","--disable-background-networking",
         "--user-data-dir="+dir+"/profile"+width,"--window-size="+width+",840","--dump-dom","file://"+file],{encoding:"utf8",timeout:30000});
       assert.ok(result.includes('data-checked="passed"'),width+"px: "+result.match(/<body[^>]*>/)?.[0]);
@@ -3661,13 +3683,17 @@ test("private drafts, immutable publication snapshots, stale writes and safe leg
  const write=body=>db.runTransaction(tx=>api.writeDocument(tx,body,now));
  for(const kind of ["privacy","terms"]){
   const source=api.original[kind];
+  if(kind==="terms"){
+    assert.match(source.sections[1].body,/harass/);
+    assert.throws(()=>api.sectionsOf(kind,source.sections.map((s,i)=>i===1?{...s,body:"You agree not to:"}:s)));
+  }
   const draft={base:source.revision,version:0,kind,sections:source.sections,operation:"draft"};
   await write(draft);
   assert.equal(db.docs.has("legal_live/"+kind),false);
   assert.equal((await api.publicDocument(db,kind)).status,404);
   await assert.rejects(write(draft),/Conflict/);
   await write({...draft,version:1,operation:"publish"});
-  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122601);
+  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122602);
   const published=await (await api.publicDocument(db,kind)).json();
   assert.equal(published.date,"December 26, 2026");
   assert.deepEqual(published.sections,source.sections);
@@ -3684,4 +3710,69 @@ test("new server companions default hidden when loading an older saved plan",()=
  assert.equal(manager.plan(old).rows.length,manager.ids.length);
  assert.ok(manager.plan(old).rows.slice(8).every(r=>r.mode==="hidden"));
  assert.throws(()=>manager.validate(current.rows.slice(0,-1)));
+});
+
+test("capped gifts budget the whole campaign and archive expired records without touching claims", async()=>{
+  const db=memoryFirestore({"global_gifts/PAST":{enabled:true,expiresAt:1,claimedCount:5},"admin_offers/gift_PAST":{enabled:true}});
+  const item={kind:"gift",id:"HELLO",title:"Thanks",message:"Enjoy",startsAt:Date.now()-5,expiresAt:Date.now()+60000,coins:500,gems:10,maxClaims:10};
+  await assert.rejects(manager.offer(db,{...item,maxClaims:5000}),/Daily limit/);
+  await assert.rejects(manager.offer(db,{...item,maxClaims:0}),/Limit/);
+  await assert.rejects(manager.offer(db,{...item,audience:"invalid"}),/Gift/);
+  await manager.offer(db,{...item,audience:"testers"});
+  assert.equal(db.docs.get("global_gifts/HELLO").audience,"testers");
+  assert.equal(db.docs.get("global_gifts/PAST").enabled,false);
+  assert.equal(db.docs.get("global_gifts/PAST").claimedCount,5);
+  assert.equal(db.docs.get("admin_offers/gift_PAST").enabled,false);
+  assert.equal(db.docs.get("global_gifts/HELLO").maxClaims,10);
+  assert.equal(db.docs.get("global_gifts/HELLO").claimedCount,0);
+  assert.equal([...db.docs.entries()].find(([p])=>p.startsWith("admin_budgets/"))[1].coins,5000);
+});
+
+test("support gifts bind one verified account per address and fail the entire selection on errors",async t=>{
+  const env={FIREBASE_PROJECT_ID:"demo"};
+  const access=async()=>"synthetic";
+  const alice={localId:"alice",email:"a@example.org",emailVerified:true};
+  const bob={localId:"bob",email:"b@example.org",emailVerified:true};
+  let users=[bob,alice];
+  t.mock.method(globalThis,"fetch",async(_url,init)=>{
+    assert.equal(init.redirect,"manual");
+    assert.equal(init.method,"POST");
+    return Response.json({users});
+  });
+  const emails=["a@example.org","B@example.org"];
+  const resolve=values=>manager.resolveRecipients(values,env,access);
+  const match=await resolve(emails);
+  assert.deepEqual(match.ids,["alice","bob"]);
+  assert.equal(match.proof,(await resolve([...emails].reverse())).proof);
+  for(const bad of [[],["bad"],["b@example.org","B@example.org"],Array(11).fill("b@example.org")])await assert.rejects(resolve(bad));
+  for(const group of [[alice],[alice,{...bob,disabled:true}],[alice,{...bob,emailVerified:false}],[alice,{...bob,localId:"alice"}]]){
+    users=group;
+    await assert.rejects(resolve(emails),/Recipients/);
+  }
+  users=[alice,{...bob,localId:"different"}];
+  assert.notEqual(match.proof,(await resolve(emails)).proof);
+});
+test("support gifts are private, once per verified recipient, and stop without revoking claims",async()=>{
+  const {db,inbox}=giftsFixture();
+  const gift={kind:"gift",audience:"support",id:"THANKS",coins:30,gems:2,maxClaims:1,
+    startsAt:Date.now()-1000,expiresAt:Date.now()+100000,title:"Thank you",message:"Thanks for helping",emails:["a@example.org"]};
+  await assert.rejects(manager.offer(db,gift),/Recipients/);
+  await assert.rejects(manager.offer(db,{...gift,audience:"all"}),/Recipients/);
+  await assert.rejects(manager.offer(db,{...gift,maxClaims:2},undefined,["alice","missing"]),/Recipients/);
+  assert.equal(db.docs.has("global_gifts/THANKS"),false);
+  await manager.offer(db,gift,undefined,["alice"]);
+  for(const path of ["global_gifts/THANKS","admin_offers/gift_THANKS"]){
+    assert.doesNotMatch(JSON.stringify(db.docs.get(path)),/alice|example.org/);
+  }
+  const [card]=(await inbox()).gifts;
+  assert.equal(card.id,"THANKS");
+  assert.deepEqual((await inbox({},"bob")).gifts,[]);
+  const claim={claimId:card.id,revision:card.revision};
+  assert.equal((await inbox(claim,"bob")).result,"unavailable");
+  assert.equal((await inbox(claim)).result,"granted");
+  assert.equal((await inbox(claim)).result,"claimed");
+  assert.equal(db.docs.get("global_gifts/THANKS").claimedCount,1);
+  await manager.offer(db,{kind:"gift",id:"THANKS",stop:true});
+  assert.deepEqual((await inbox()).gifts,[]);
+  assert.equal(db.docs.get("users/alice").earnedCoins,30);
 });

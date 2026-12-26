@@ -234,7 +234,8 @@ fun OnboardingTourScreen(
         }
     }
 
-    val resolvedName = nameDraft.trim().ifBlank { "Speedster" }
+    val nicknameOk = safeNickname(nameDraft)
+    val resolvedName = nameDraft.trim().takeIf { nicknameOk && it.isNotBlank() } ?: "Speedster"
     val recommendedDifficulty = remember(calCorrect, calTotalMs, calDone) {
         val avgMs = if (calCorrect > 0) calTotalMs / calCorrect else 5000L
         when {
@@ -442,8 +443,9 @@ fun OnboardingTourScreen(
                         reactionNonce = mascotReaction,
                         nameDraft = nameDraft,
                         resolvedName = resolvedName,
-                        onNameChange = { if (it.length <= 18) nameDraft = it },
-                        onDoneIme = {
+                        onNameChange = { if (it.length <= 20) nameDraft = it },
+                        onDoneIme = done@{
+                            if (!nicknameOk) return@done
                             focusManager.clearFocus()
                             SoundEffectEngine.playLessonStep()
                             mascotReaction++
@@ -538,6 +540,7 @@ fun OnboardingTourScreen(
                                 mascotReaction++
                                 step = 1
                             },
+                            enabled = nicknameOk,
                             testTag = "tour_next_step_0",
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -679,7 +682,7 @@ private fun TourWelcomeStep(
             mood = activeMood,
             reactionNonce = reactionNonce,
             headline = if (nameDraft.isBlank()) "Hey! I'm $companionName." else "Hey $resolvedName!",
-            subtitle = if (nameDraft.isBlank()) "What should I call you?" else "Ready to build lightning reflexes?",
+            subtitle = if (nameDraft.isBlank()) "Pick a nickname or keep Speedster." else "Ready to build lightning reflexes?",
             avatarSizeDp = 128
         )
 
@@ -688,11 +691,13 @@ private fun TourWelcomeStep(
         // Open, border-light input directly on the canvas (no claustrophobic outer card)
         OutlinedTextField(
             value = nameDraft,
+            isError = !safeNickname(nameDraft),
+            supportingText = { Text(if (safeNickname(nameDraft)) "Keep your real name and contact details private." else "Use a nickname without contact details or links.") },
             onValueChange = onNameChange,
             singleLine = true,
             placeholder = {
                 Text(
-                    text = "Your name",
+                    text = "Nickname (optional)",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
                 )
@@ -702,7 +707,7 @@ private fun TourWelcomeStep(
                 fontWeight = FontWeight.Bold
             ),
             keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Words,
+                capitalization = KeyboardCapitalization.None,
                 imeAction = ImeAction.Done
             ),
             keyboardActions = KeyboardActions(onDone = { onDoneIme() }),

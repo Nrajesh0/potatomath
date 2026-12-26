@@ -1673,6 +1673,7 @@ const KNOWN_USER_SUBCOLLECTIONS = [
   "currency_events",
   "pending_purchases",
   "claimed_rewards",
+  "support_gifts",
   "rate_limits",
   "leaderboard_sessions",
   "leaderboard_challenges",

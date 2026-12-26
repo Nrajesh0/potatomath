@@ -79,8 +79,8 @@ internal fun RestoreProgressDialog(
 
 @Composable
 internal fun GuestDeletionCheck() {
-    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity ?: return
-    val context = activity.applicationContext
+    val activity = androidx.activity.compose.LocalActivity.current
+    val context = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val scope = rememberCoroutineScope()
     var pending by remember { mutableStateOf(emptyList<String>()) }
     var busy by remember { mutableStateOf(false) }
@@ -97,7 +97,7 @@ internal fun GuestDeletionCheck() {
                     try {
                         for (uid in pending) {
                             if (DeletionRecovery.confirmReceipt(context, uid, deferCleanup = true)) {
-                                activity.recreate()
+                                if (activity != null) activity.recreate() else message = "Deletion confirmed. Reopen Potato Math to finish local cleanup."
                                 return@launch
                             }
                         }

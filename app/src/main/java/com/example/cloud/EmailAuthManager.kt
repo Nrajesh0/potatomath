@@ -11,7 +11,6 @@ import com.google.firebase.auth.FirebaseAuthInvalidUserException
 import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.auth
-import com.google.firebase.auth.userProfileChangeRequest
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -58,7 +57,6 @@ fun signInWithEmailAccount(
 fun createAccountWithEmail(
     email: String,
     password: String,
-    displayName: String?,
     scope: CoroutineScope,
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit
@@ -74,17 +72,12 @@ fun createAccountWithEmail(
     }
     scope.launch {
         try {
-            val cleanName = displayName?.trim()?.take(30).orEmpty()
             if (SignInAttempt.submit {
                 val user = Firebase.auth.createUserWithEmailAndPassword(cleanEmail, password).await().user
                 if (user != null && Firebase.auth.currentUser?.uid == user.uid) {
                     user.sendEmailVerification().addOnFailureListener {
                         if (Firebase.auth.currentUser?.uid == user.uid) verificationDeliveryFailure.value = user.uid
                         Log.w(EMAIL_AUTH_TAG, "Initial verification email could not be sent.")
-                    }
-                    if (cleanName.isNotBlank()) {
-                        user.updateProfile(userProfileChangeRequest { this.displayName = cleanName })
-                            .addOnFailureListener { Log.w(EMAIL_AUTH_TAG, "Profile update failed.") }
                     }
                 }
                 user

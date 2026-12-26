@@ -1,6 +1,6 @@
 # Potato Math Terms of Service
 
-**Last updated December 25, 2026**
+**Last updated December 26, 2026**
 
 Clear rules for offline practice, cloud accounts, and Play Store purchases.
 
