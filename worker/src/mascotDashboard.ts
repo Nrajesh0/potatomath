@@ -486,7 +486,7 @@ function eventPanel(){
  }
 }
 function economyPanel(){
- const card=panel('Issuance limits','Each gift or code allows one claim per account, up to 5,000 coins and 250 gems. Direct grants and events always reserve their full payout. All campaigns count toward approval limits.');
+ const card=panel('Issuance limits','Inbox gifts (including specific players) and codes allow one claim per account, up to 5,000 coins and 250 gems. Direct wallet grants and events always reserve their full payout. All campaigns count toward approval limits.');
  const note=add(card,'p','');note.setAttribute('role','status');
  const list=add(grid,'div','','wide results');
  async function inspect(kind,after){
