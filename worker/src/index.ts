@@ -1330,7 +1330,7 @@ export async function handleSyncCloudWallet(
         tx.create(evPath, {
           userId: uid, eventId: ev.eventId, direction: ev.direction,
           sourceType: ev.sourceType, sourceId: ev.sourceId, claimKey: ev.claimKey,
-          coinsDelta: 0, gemsDelta: 0, serverCoinsDelta: 0, serverGemsDelta: 0,
+          coinsDelta: 0, gemsDelta: 0,
           epochDay: ev.epochDay, createdAtMillis: ev.createdAtMillis,
           ...receipt(ev,0,0,decisionAt),originalRef,
           syncStatus: "DUPLICATE_IGNORED", recordedAt: SERVER_TIMESTAMP,
