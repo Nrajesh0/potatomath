@@ -1,3 +1,4 @@
+import { readLimits, limitsPath } from "./playerLimits";
 import { leagueSafety } from "./playerSafety";
 import { ApiError } from "./googleAuth";
 import { serverUtcWeekNumber, type IncomingCurrencyEvent } from "./catalog";
@@ -22,11 +23,58 @@ const choices = [...new Set([...names,...adjectives.flatMap(a=>nouns.map(n=>a+" 
 
 export function controls(env:Partial<Env>) {
   const size = Number(env.LEAGUE_GROUP_SIZE);
-  return { size:Number.isInteger(size) && size>=10 && size<=30 ? size:20,
+  return { ...(env.PLAYER_LIMITS_V1==="true"?{playerLimits:true}:{}),...(env.LEAGUE_SCHEDULE_V1==="true"?{scheduled:true}:{}),size:Number.isInteger(size) && size>=10 && size<=30 ? size:20,
     simulated:env.LEAGUE_SIMULATED_PLAYERS==="true", demotion:env.LEAGUE_DEMOTION==="true",
     rewards:env.LEAGUE_REWARDS==="true" };
 }
 type Options = ReturnType<typeof controls>;
+
+const seasonPath=(week:number)=>"league_schedule/"+week;
+export async function groupSettings(tx:FirestoreTx,opts:Options,week:number){
+  if(!opts.scheduled)return opts;
+  const config=(await tx.get(seasonPath(week))).data();
+  if(!config||config.cancelled===true)return opts;
+  if(config.week!==week||!Number.isSafeInteger(config.size)||Number(config.size)<10||Number(config.size)>30||
+    typeof config.rewards!=="boolean"||typeof config.demotion!=="boolean")throw Error("Invalid League configuration");
+  return {...opts,size:Number(config.size),rewards:opts.rewards&&config.rewards,demotion:opts.demotion&&config.demotion};
+}
+
+export async function seasonAction(tx:FirestoreTx,b:any){
+  const now=Date.now(),week=serverUtcWeekNumber(now),upcoming=week+1;
+  const [signal,config,...markers]=await tx.getAll("admin_health/league",seasonPath(upcoming),
+    ...["Bronze","Silver","Gold"].map(d=>"league_settlements/w_"+(week-1)+"_"+d));
+  const health=signal.data(),record=config.data();
+  const age=now-Number(health?.at),ready=age>=0&&age<900000&&health?.enabled===true;
+  const defaults={size:Number(health?.size)||20,rewards:health?.rewards===true&&!health?.trial,
+    demotion:health?.demotion===true&&!health?.trial};
+  const version=Number(record?.revision??0);
+  if(!Number.isSafeInteger(version)||version<0)throw Error("Conflict");
+  if(b?.action==="read"){
+    if(b.after!==undefined&&b.after!==""&&(typeof b.after!=="string"||!/^[a-f0-9-]{36}$/.test(b.after)))throw Error("Conflict");
+    const groups=await tx.query("potato_groups",[],11,[],b.after||undefined);
+    return {week,upcoming,boundary:start(upcoming),checkedAt:now,ready,defaults,version,trial:health?.trial===true,
+      plan:record&&!record.cancelled?{size:record.size,rewards:record.rewards,demotion:record.demotion}:null,
+      settled:markers.map(doc=>doc.exists),next:groups.length>10?groups[9].id:null,
+      groups:groups.slice(0,10).map(doc=>{
+        const g=doc.data() as Group;
+        const active=g.rows.filter(r=>r.xp>0).sort(order);
+        return {week:g.week,tier:tiers[g.tier],due:g.due,size:g.size,seats:g.rows.length,active:active.length,
+          prizeThresholdMet:prizes(active),rewards:g.rewards,demotion:g.demotion,
+          scores:active.map(r=>({xp:Number(r.xp),best:Number(r.best)}))};
+      })};
+  }
+  if(!ready||b.week!==upcoming||b.version!==version||!["schedule","cancel"].includes(b.action)||
+     typeof b.operation!=="string"||!/^[a-f0-9-]{36}$/.test(b.operation))throw Error("Conflict");
+  const cancelled=b.action==="cancel";
+  if(cancelled&&(!record||record.cancelled))throw Error("Conflict");
+  if(!cancelled&&(!Number.isSafeInteger(b.size)||b.size<10||b.size>30||typeof b.rewards!=="boolean"||
+    typeof b.demotion!=="boolean"||(b.rewards&&!defaults.rewards)||(b.demotion&&!defaults.demotion)))throw Error("Conflict");
+  const next={week:upcoming,revision:version+1,at:now,cancelled,
+    ...(cancelled?defaults:{size:b.size,rewards:b.rewards,demotion:b.demotion})};
+  tx.set(seasonPath(upcoming),next);
+  tx.create("admin_season_log/"+b.operation,{at:now,before:record??null,after:next});
+  return {ok:true};
+}
 
 // During developer testing, Play keeps its own board. Submissions always
 // follow the server-stored ticket, never a client-selected destination.
@@ -177,8 +225,9 @@ async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Option
       m.group=open;
     } else {
       m.group=crypto.randomUUID();
-      g={week,tier:m.tier,size:opts.size,seed:crypto.getRandomValues(new Uint32Array(1))[0],
-        rows:[],due:start(week+1)+120000,demotion:opts.demotion,rewards:opts.rewards};
+      const policy=await groupSettings(tx,opts,week);
+      g={week,tier:m.tier,size:policy.size,seed:crypto.getRandomValues(new Uint32Array(1))[0],
+        rows:[],due:start(week+1)+120000,demotion:policy.demotion,rewards:policy.rewards};
       if(!batch) tx.set(pointer,{id:m.group,expires:start(week+1)+day});
     }
     batch?.pools.set(pointer,m.group);
@@ -201,7 +250,8 @@ async function place(tx:FirestoreTx,m:Member,uid:string,user:DocData,opts:Option
 
 export async function creditPractice(tx:FirestoreTx,uid:string,user:DocData,events:IncomingCurrencyEvent[],opts:Options) {
   if(!events.some(e=>e.metadata.leagueTicket)) return null;
-  const [p,s]=await tx.getAll(profile(uid),"device_sessions/"+uid);
+  const [p,s,restrictions]=await tx.getAll(profile(uid),"device_sessions/"+uid,...(opts.playerLimits?[limitsPath(uid)]:[]));
+  if(readLimits(restrictions?.data()).ranked>Date.now())return null;
   const m=member(p.data()),now=Date.now(),week=serverUtcWeekNumber(now);
   if(!m.joined || (m.installation && s.data()?.deviceHash!==m.installation)) return null;
   // Enforce the cap on the UTC day played, even for delayed, out-of-order
@@ -402,8 +452,9 @@ export async function settleGroup(db:FirestoreRestClient,id:string,now:number,op
 
 export async function sweepGroups(db:FirestoreRestClient,opts:Options,now=Date.now()) {
   // Six groups at up to seven calls each (including rollback), two scans
-  // and one pool cleanup commit. Contention retries on the next scheduled pass.
-  const due=await db.queryCollection("potato_groups",[{field:"due",op:"LESS_THAN_OR_EQUAL",value:now}],6);
+  // and one pool cleanup commit. Scheduled settings can add a read per group,
+  // so cap that mode at five groups. Contention retries on the next scheduled pass.
+  const due=await db.queryCollection("potato_groups",[{field:"due",op:"LESS_THAN_OR_EQUAL",value:now}],opts.scheduled?5:6);
   let failed=0;
   for(const g of due) {
     try { await settleGroup(db,g.id,now,opts,true); }

@@ -1,3 +1,6 @@
+import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
+import { enforceLimit, limitsHealth, scopeFor } from "./playerLimits";
+import { featureFor, guardFeature, heartbeat } from "./emergency";
 import * as campaigns from "./mascotManager";
 import { wardrobe } from "./catalog";
 import { testerAccess, activeKits, developerCode } from "./developers";
@@ -6,7 +9,7 @@ import { redeemPublicCode } from "./redeem";
 import { commerce, aged } from "./commerceMonitoring";
 import { PLAY_ACCOUNTS, PENDING_JOBS, playAccountId, pollPending, pullPlayOrders } from "./playNotifications";
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
-import { settleDueDuels, pruneRivals, eraseRival, roster, rivals, notifyRival } from "./rivals";
+import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival } from "./rivals";
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
@@ -53,6 +56,10 @@ declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
   ADMIN_HOST?: string;
+  ADMIN_EXTERNAL_ONLY?: string;
+  EMERGENCY_V1?: string;
+  PLAYER_LIMITS_V1?: string;
+  LEAGUE_SCHEDULE_V1?: string;
   ADMIN_REMOTE_CONFIG_JSON?: string;
   ADMIN_EMAIL?: string;
   ADMIN_UID?: string;
@@ -61,6 +68,7 @@ export interface Env {
   FIREBASE_WEB_API_KEY?: string;
   LOG_DB_USAGE?: string;
   RIVALS_ACCESS?: string;
+  RIVALS_ROSTER_SOURCE?: string;
   RIVALS_REWARDS?: string;
   RIVALS_ROSTER?: string;
   RIVALS_THIRD?: string;
@@ -781,11 +789,11 @@ function purchaseItems(id: string): string[] {
 }
 
 export async function handleGiftInbox(
-  db: FirestoreRestClient, user: { uid: string; emailVerified: boolean }, data: DocData, testers = ""
+  db: FirestoreRestClient, user: { uid: string; emailVerified: boolean }, data: DocData, testers = "", checkPause=false
 ) {
   if (!user.emailVerified) throw new ApiError("permission-denied", "Verify your email to collect gifts.");
   await enforceRateLimit(db, user.uid, "giftInbox", 15, 60_000);
-  return giftInbox(db, user.uid, data, testers);
+  return giftInbox(db, user.uid, data, testers,checkPause);
 }
 
 export async function handleRedeemCode(
@@ -1663,6 +1671,7 @@ export async function handleSyncCloudWallet(
 
 const KNOWN_USER_SUBCOLLECTIONS = [
   "player_safety",
+  "admin_support",
   "backup_snapshots",
   "quests",
   "sessions",
@@ -1759,6 +1768,7 @@ export async function advanceAccountDeletion(
   try {
     if (purgeAfter > 0) {
       await guarded(tx => {
+        tx.delete("dev_testers/"+uid);
         tx.delete(userPath);
         tx.delete(jobPath);
         tx.delete(devicePath(uid));
@@ -1766,7 +1776,7 @@ export async function advanceAccountDeletion(
       return { deleted: true, continuationRequired: false };
     }
 
-    await guarded(async tx => { await eraseRival(tx,uid); await eraseLeague(tx,uid); });
+    await guarded(async tx => { await forgetSeat(tx,uid); await eraseRival(tx,uid); await eraseLeague(tx,uid); });
     if (!(await cleanDeletedAccountData(db, uid, guarded))) {
       await guarded(tx => tx.update(jobPath, { nextAttemptMillis: 0 }));
       return { deleted: false, continuationRequired: true };
@@ -2243,7 +2253,9 @@ const handlers = {
       );
 
       const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
-      if (route === "rivals" && (!user.emailVerified || !roster(env).has(user.uid))) return jsonResponse({ result: { enabled: false } });
+      const privateIds=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="private"
+        ? await rosterFor(createClients(env).db,env):undefined;
+      if(route==="rivals"&&!privateIds?.has(user.uid))return jsonResponse({result:{enabled:false}});
 
       const league=env.WEEKLY_LEAGUE_ENABLED==="true" ? trialOptions(env,route,data.leagueVersion) : undefined;
       if (route === "potatoLeague" && !league) throw new ApiError("failed-precondition","Potato League is paused.");
@@ -2265,7 +2277,16 @@ const handlers = {
         }
         return jsonResponse({ result });
       }
-      const guard = await deviceGuard(user.uid, user.authTime, data.deviceKey);
+      const device = await deviceGuard(user.uid, user.authTime, data.deviceKey);
+      const scope=env.PLAYER_LIMITS_V1==="true"?scopeFor(route,data):undefined;
+      const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
+      const guard=async (tx:Parameters<typeof device>[0])=>{
+        await device(tx);
+        if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
+          await checkRoster(tx,privateIds);
+        if(scope)await enforceLimit(tx,user.uid,scope);
+        if(feature)await guardFeature(tx,feature);
+      };
       // Recheck inside the transaction on every attempt, including retries.
       const db = new FirestoreRestClient(env.FIREBASE_PROJECT_ID, env.FIRESTORE_DATABASE_ID, getToken, guard);
 
@@ -2276,7 +2297,7 @@ const handlers = {
           if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
           else if (data.action !== "state" && data.action !== "answer")
             await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
-          const response = await rivals(db, roster(env), user.uid, data, env.RIVALS_REWARDS==="true");
+          const response = await rivals(db, privateIds!, user.uid, data, env.RIVALS_REWARDS==="true");
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
           break;
@@ -2292,7 +2313,7 @@ const handlers = {
           result = await developerCode(db, user.uid, data, env.TESTER_COIN_UIDS ?? "");
           break;
         case "giftInbox":
-          result = await handleGiftInbox(db, user, data, env.TESTER_COIN_UIDS);
+          result = await handleGiftInbox(db, user, data, env.TESTER_COIN_UIDS,env.EMERGENCY_V1==="true");
           break;
         case "redeemCode":
           result = await handleRedeemCode(db, user, data);
@@ -2360,6 +2381,22 @@ const handlers = {
     // transactional retries within the per-invocation subrequest budget.
     if (controller.cron === "* * * * *") {
       const minute = new Date(controller.scheduledTime).getUTCMinutes();
+      if(env.PLAYER_LIMITS_V1==="true"&&minute%10===1)
+        ctx.waitUntil(db.setDoc(limitsHealth,{at:controller.scheduledTime}).catch(()=>console.warn("Player restrictions heartbeat delayed")));
+      if(env.LEAGUE_SCHEDULE_V1==="true"&&minute%10===9){
+        const defaults=trialOptions(env,"settle");
+        ctx.waitUntil(db.setDoc("admin_health/league",{at:controller.scheduledTime,
+          enabled:env.WEEKLY_LEAGUE_ENABLED==="true"&&!!defaults,
+          trial:env.POTATO_LEAGUE_ENABLED==="trial",...(defaults??controls(env))
+        }).catch(()=>console.warn("League settings heartbeat delayed")));
+      }
+      if(env.RIVALS_ROSTER_SOURCE&&minute%10===8)
+        ctx.waitUntil(prepareRoster(db,env,controller.scheduledTime).catch(()=>console.warn("Check private roster settings")));
+      if(env.EMERGENCY_V1==="true"&&minute%10===6){
+        ctx.waitUntil(db.setDoc(heartbeat,{at:controller.scheduledTime}).catch(()=>{
+          console.warn("Incident control heartbeat delayed");
+        }));
+      }
       const verify = (uid: string, productId: string, purchaseToken: string) =>
         handleVerifyPlayPurchase(env, db, getToken, uid, { productId, purchaseToken });
       if (minute % 15 === 1) track("voided_purchases", runReconcileVoidedPlayPurchases(env, db, getToken));
@@ -2404,6 +2441,7 @@ const handlers = {
 export default {
   async fetch(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
     const route = new URL(request.url).pathname.replace(/^\/+|\/+$/g, "");
+    if(env.ADMIN_EXTERNAL_ONLY==="true"&&(route==="admin"||route.startsWith("admin/")))return new Response(null,{status:404});
     if(route==="admin/player"||route==="admin/operations"||route==="admin/flags"||route==="admin/legal"||route==="legal/privacy"||route==="legal/terms"||route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
       return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,route==="admin/legal"||route==="admin/security"?98304:32768),()=>createClients(env).getToken());
     }
@@ -2429,7 +2467,14 @@ export async function runMaintenanceSlot(env:Env,db:FirestoreRestClient,getToken
   if(minute%10===4) {
     if(await runAccountDeletionJobs(env,db,getToken)) return;
   } else {
-    const active=await settleDueDuels(db,roster(env),env.RIVALS_REWARDS==="true");
+    // An unavailable roster must not starve Play delivery.
+    let active=false;
+    try {
+      active=await settleDueDuels(db,await rosterFor(db,env),env.RIVALS_REWARDS==="true");
+    }catch(error){
+      await runPlayDeliveryJobs(db,getToken,env.PLAY_PACKAGE_NAME);
+      throw error;
+    }
     if(minute===9 && tick.getUTCHours()%6===0) {
       await pruneRivals(db);
       return;

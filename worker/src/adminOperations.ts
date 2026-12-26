@@ -48,27 +48,39 @@ export async function playerSummary(db:FirestoreRestClient,uid:string,env:Env) {
       at:recent(d.data()?.claimedAt),coins:number(event?.coinsDelta),gems:number(event?.gemsDelta),
       companion:Object.hasOwn(companions,id)?companions[id]:null};
   });
-  return {coins:number(p.sparkCoins),gems:number(p.sparkGems),syncVersion:number(p.syncVersion),
+  return {
+    created:recent(created),level:number(p.level),xp:number(p.xp),streak:number(p.currentStreak),
+    solved:number(p.totalSolved),correct:number(p.totalCorrect),inventorySize:inventory.size,
+    heldCoins:number(p.heldCoins),heldGems:number(p.heldGems),
+    debtCoins:number(p.refundDebtCoins),debtGems:number(p.refundDebtGems),
+    coins:number(p.sparkCoins),gems:number(p.sparkGems),syncVersion:number(p.syncVersion),
     lastSync:recent(sync.data()?.successAt),lastAttempt:recent(sync.data()?.updatedAt),
     conflict:p.pendingSpendConflict===true,pending:pending.length,claims,missed,
     companions:Object.entries(companions).filter(([id])=>inventory.has(id)||id==="mascot_pip").map(([,name])=>name)};
 }
 
 export async function operations(db:FirestoreRestClient) {
+  const now=Date.now();
   const queues=await Promise.all(Object.entries({
     "Purchase deliveries":"play_delivery_jobs","Pending payments":"play_pending_jobs",
     "Refund retries":"play_refund_retry_jobs","Account deletions":"account_deletion_jobs"
   }).map(async ([name,path])=>{
-    const rows=await db.queryCollection(path,[],51);
-    const sample=rows.slice(0,50).map(d=>d.data());
-    return {name,count:sample.length,more:rows.length>50,
-      retries:sample.filter(x=>Number(x?.attempts)>0).length,
-      due:sample.filter(x=>Number(x?.nextAttemptMillis)<=Date.now()).length,
-      review:sample.filter(x=>x?.needsReview===true).length};
+    try {
+      const [count,retries,due,review]=await Promise.all([
+        db.countCollection(path),
+        db.countCollection(path,{field:"attempts",op:"GREATER_THAN",value:0}),
+        db.countCollection(path,{field:"nextAttemptMillis",op:"LESS_THAN_OR_EQUAL",value:now}),
+        db.countCollection(path,{field:"needsReview",op:"EQUAL",value:true})
+      ]);
+      return {name,count,retries,due,review};
+    } catch { return {name,unavailable:true}; }
   }));
   const failures=(await db.queryCollection("admin_sync_health",[],24,undefined,["at"]))
     .flatMap(doc=>{const at=Number(doc.data()?.at);return at>Date.now()-86400000&&at<=Date.now()?[at]:[]});
-  return {queues,failures,checkedAt:Date.now()};
+  const budget=await db.getDoc("admin_budgets/"+Math.floor(now/86400000));
+  const spent=budget.data();
+  const reserved=budget.exists?{coins:number(spent?.coins),gems:number(spent?.gems),grants:number(spent?.grants)}:{coins:0,gems:0,grants:0};
+  return {queues,failures,checkedAt:now,reserved};
 }
 
 const keys = {weekly:"weekly_league_v2_enabled",league:"potato_league_v3_enabled",checkout:"play_checkout_v3_enabled"};
@@ -122,14 +134,14 @@ export async function remoteFlags(db:FirestoreRestClient,env:Env,change?:{etag:s
     ["https://www.googleapis.com/auth/firebase.remoteconfig"]);
   const url="https://firebaseremoteconfig.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/remoteConfig";
   const headers={Authorization:"Bearer "+token,"Accept-Encoding":"gzip"};
-  const response=await fetch(url,{headers,redirect:"error"});
+  const response=await fetch(url,{headers,redirect:"manual"});
   const etag=response.headers.get("etag");
   if(!response.ok||!etag||etag==="*")throw Error("Firebase");
   const template=await response.json<Template>();
   if(!change)return {ready,etag,values:readFlags(template)};
   if(change.etag!==etag)throw Error("Conflict");
   const update=applyFlags(template,change.values,ready);
-  const write=await fetch(url,{method:"PUT",redirect:"error",headers:{...headers,"If-Match":etag,
+  const write=await fetch(url,{method:"PUT",redirect:"manual",headers:{...headers,"If-Match":etag,
     "Content-Type":"application/json"},body:JSON.stringify(update)});
   if(!write.ok)throw Error(write.status===412?"Conflict":"Firebase");
   const applied=readFlags(await write.json<Template>());

@@ -20,10 +20,14 @@ export async function claimDevice(db: FirestoreRestClient, uid: string, authTime
     const [session, account] = await tx.getAll(path, `users/${uid}`);
     const active = session.data();
     if (account.data()?.deletingAccount === true) return { status: "deleting" };
+    if (active?.revokedThrough!==undefined) {
+      if(authTime<=Number(active.revokedThrough)||Math.floor(Date.now()/1000)-authTime>RECENT_AUTH_MAX_AGE_SECONDS)
+        return {status:"reauth"};
+    }
     if (active?.deviceHash === hash && active.authTime === authTime) {
       return { status: "active", generation: active.generation };
     }
-    if (active && active.deviceHash !== hash) {
+    if (active && active.revokedThrough===undefined && active.deviceHash !== hash) {
       if (data.resume === true) return { status: "moved" };
       // Consent is for the specific session shown. A concurrent switch must
       // never be silently overridden by a delayed retry.

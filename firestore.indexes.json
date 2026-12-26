@@ -73,5 +73,15 @@
       ]
     }
   ],
-  "fieldOverrides": []
+  "fieldOverrides": [
+    {
+      "collectionGroup": "player_safety",
+      "fieldPath": "pending",
+      "indexes": [
+        {"order": "ASCENDING", "queryScope": "COLLECTION_GROUP"},
+        {"order": "ASCENDING", "queryScope": "COLLECTION"},
+        {"order": "DESCENDING", "queryScope": "COLLECTION"}
+      ]
+    }
+  ]
 }

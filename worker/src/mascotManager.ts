@@ -1,6 +1,18 @@
+import { scopes } from "./playerLimits";
+import { seriesAction } from "./adminEvents";
+import { reserve, economyAction } from "./adminEconomy";
+import { validItem } from "./redeem";
+import { seasonAction } from "./potatoLeague";
+import { queueAction } from "./adminQueues";
+import { readRoster, editRoster } from "./privateRoster";
+import { archiveCheckpoint } from "./adminArchive";
+import { websiteProposal } from "./adminWebsite";
+import { accountHistory, insights, websiteChecks, snapshot, history } from "./adminInsights";
+import { emergencyState, setEmergency } from "./emergency";
+import { supportView, changeSupport, reports, reasons } from "./adminSupport";
 import { operations, playerSummary, remoteFlags } from "./adminOperations";
 declare const POTATO_WORKER_SOURCE:string|undefined;
-import { Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
+import { audit, verifyRecent, Denied, firebaseActive, limited, security, sessionHash, sessionInfo } from "./adminSecurity";
 import type { FirestoreTx } from "./firestoreRest";
 import { verifyFirebaseIdToken } from "./googleAuth";
 import { sha256Hex, MASCOT_COSTS, LIMITED_COMPANIONS } from "./catalog";
@@ -13,7 +25,8 @@ export const path = "live_config/companions";
 export const ids = Object.keys(LIMITED_COMPANIONS);
 type Row = {id:string; price:number; mode:string; start:number; end:number};
 type Prompt={targetCode:number;title:string;message:string;reminderHours:number};
-type Plan = {released?:string[];update?:Prompt;version:number; rows:Row[]; at:number};
+export type Notice={id:string;title:string;message:string;start:number;end:number;minBuild:number;maxBuild:number};
+type Plan = {notice?:Notice;released?:string[];update?:Prompt;version:number; rows:Row[]; at:number};
 export const initial:Plan = {version:0, at:0, rows:ids.map((id,i)=>({id,price:MASCOT_COSTS[id],mode:i===0?"legacy":i===1?"soon":"hidden",start:0,end:0}))};
 export function validate(rows:Row[]):Row[] {
   if (!Array.isArray(rows)||rows.length!==ids.length) throw Error("Invalid roster");
@@ -39,7 +52,7 @@ export function plan(data:any):Plan {
   // Extend previously saved plans without accepting a partial write from an editor.
   if(!Array.isArray(data.rows)||data.rows.length<8||data.rows.length>ids.length)throw Error("Roster");
   const rows=data.rows.concat(initial.rows.slice(data.rows.length));
-  return {...(data.update?{update:data.update}:{}),released:ids.filter(id=>Array.isArray(data.released)&&data.released.includes(id)),version:data.version,at:data.at,rows:validate(rows)};
+  return {...(data.notice?{notice:data.notice}:{}),...(data.update?{update:data.update}:{}),released:ids.filter(id=>Array.isArray(data.released)&&data.released.includes(id)),version:data.version,at:data.at,rows:validate(rows)};
 }
 
 function adminHost(req:Request,env:Partial<Env>) {
@@ -71,20 +84,55 @@ export async function save(db:FirestoreRestClient,body:any,existing?:FirestoreTx
     const current=plan((await tx.get(path)).data());
     if(current.version!==body.version)return false;
     const at=Date.now();
-    const next={at,released:released(current,at),...(update?{update:{title:update.title,message:update.message,targetCode:update.targetCode,reminderHours:update.reminderHours}}:{}),version:current.version+1,rows};
+    // Ordinary restores must never re-publish an old announcement.
+    const next={at,...(current.notice?{notice:current.notice}:{}),released:released(current,at),...(update?{update:{title:update.title,message:update.message,targetCode:update.targetCode,reminderHours:update.reminderHours}}:{}),version:current.version+1,rows};
     tx.create(path+"/history/"+current.version,{...current});
     tx.set(path,next);
     return true;
   };
   return existing?apply(existing):db.runTransaction(apply);
 }
-export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>){
+export async function publishNotice(tx:FirestoreTx,b:any){
+  const current=plan((await tx.get(path)).data());
+  if(current.version!==b?.version)throw Error("Conflict");
+  const at=Date.now();
+  const next={...current,version:current.version+1,at};
+  if(b.stop===true){
+    if(!current.notice)throw Error("Conflict");
+    delete next.notice;
+  }else{
+    const {title,message,start,end,minBuild,maxBuild}=b;
+    if(!validText(title,60)||!validText(message,280)||/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/.test(title+message)||
+       ![start,end,minBuild,maxBuild].every(Number.isSafeInteger)||start<=0||end<=Math.max(start,at)||
+       end-start>30*86400000||end>at+365*86400000||minBuild<1||maxBuild<minBuild||maxBuild>2100000000)throw Error("Invalid notice");
+    next.notice={id:crypto.randomUUID(),title:title.trim(),message:message.trim(),start,end,minBuild,maxBuild};
+  }
+  tx.create(path+"/history/"+current.version,{...current});
+  tx.set(path,next);
+  return {ok:true};
+}
+
+export function activeNotice(current:Plan,now:number){
+  const n=current.notice;
+  return n&&n.start<=now&&now<n.end?n:undefined;
+}
+
+type OwnerFeatures={
+  archive?:R2Bucket;trends?:boolean;websiteToken?:string;
+  support?:boolean;playerLimits?:boolean;emergency?:boolean;announcements?:boolean;analytics?:boolean;
+  privateRoster?:boolean;remedies?:boolean;queueSecret?:string;season?:boolean;economy?:boolean;events?:boolean;
+};
+export async function manage(req:Request,env:Env,route:string,client:()=>FirestoreRestClient,read:()=>Promise<unknown>,access?:()=>Promise<string>,features:OwnerFeatures={}){
+  const {archive,trends=false,websiteToken="",support=false,playerLimits=false,emergency=false,announcements=false,analytics=false,privateRoster=false,
+    remedies=false,queueSecret="",season=false,economy=false,events=false}=features;
   const headers={"cache-control":"private, no-store","x-content-type-options":"nosniff","referrer-policy":"strict-origin-when-cross-origin"};
   // Only server-selected stages and numeric status codes may reach live logs.
   let stage="request";
   let upstream:number|undefined;
   const fail=(reason:string,status?:number):false=>{stage=reason;upstream=status;return false;};
   const reply=(data:unknown,status=200,reason=stage)=>{
+    if(status>=400&&route.startsWith("admin/")&&route!=="admin/security")
+      console.warn(JSON.stringify({event:"admin_request_denied",route,status,reason}));
     if(status>=400 && route==="admin/security"){
       const reference=crypto.randomUUID();
       console.warn(JSON.stringify({event:"admin_security_failure",reference,status,reason,upstream}));
@@ -108,7 +156,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       if(hit)return hit;
       const current=plan((await client().getDoc(path)).data());
       const now=Date.now();
-      const res=Response.json({now,released:released(current,now),update:current.update,version:current.version,rows:current.rows.slice(0,expanded?64:8).map(r=>({...r,mode:status(r,now)})).filter(r=>r.mode!=="hidden")},
+      const res=Response.json({now,...(expanded?{notice:activeNotice(current,now)}:{}),released:released(current,now),update:current.update,version:current.version,rows:current.rows.slice(0,expanded?64:8).map(r=>({...r,mode:status(r,now)})).filter(r=>r.mode!=="hidden")},
         {headers:{"Cache-Control":"public, max-age=30"}});
       await caches.default.put(cacheKey,res.clone());
       return res;
@@ -134,6 +182,12 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(!await authorized(req,env,access,fail))return reply({},403);
     stage="request_body";
     const db=client();
+    if(analytics&&req.method==="GET"&&route==="admin/insights"){
+      await sessionInfo(db,env,await sessionHash(req));
+      if(new URL(req.url).searchParams.has("site"))return reply({pages:await websiteChecks(),checkedAt:Date.now()});
+      if(trends&&new URL(req.url).searchParams.has("history"))return reply({history:await history(db)});
+      return reply(await insights(db));
+    }
     if(req.method==="GET" && (route==="admin/operations"||route==="admin/flags")){
       await sessionInfo(db,env,await sessionHash(req));
       if(route==="admin/flags")return reply(await remoteFlags(db,env));
@@ -146,6 +200,11 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     if(route==="admin/config" && req.method==="GET"){
       const info=await sessionInfo(db,env,await sessionHash(req));
       const params=new URL(req.url).searchParams;
+      if(params.has("audit")){
+        const checkpoint=await db.runTransaction(verifyRecent);
+        console.info(JSON.stringify({event:"admin_activity_checkpoint",...checkpoint}));
+        return reply(checkpoint);
+      }
       if(params.has("campaign")){
         const id=params.get("campaign")||"",kind=params.get("kind");
         if(!/^[A-Z0-9-]{4,24}$/.test(id)||(kind!=="code"&&kind!=="gift"))return reply({},400);
@@ -160,7 +219,8 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
       const recent=await db.queryCollection("admin_offers",[],40,undefined,["created"]);
       const active=await db.queryCollection("admin_offers",[{field:"enabled",op:"EQUAL",value:true}],250);
       const offers=Array.from(new Map([...recent,...active].map(d=>[d.id,d.data()])).values());
-      return reply({current,history,offers,labels:LIMITED_COMPANIONS,...info,activity});
+      const incident=emergency?await db.runTransaction(emergencyState):undefined;
+      return reply({current,history,offers,incident,announcements,analytics,privateRoster,season,economy,events,archive:!!archive,trends:analytics&&trends,websiteEditor:analytics&&!!websiteToken,queues:/^[0-9a-f]{64}$/.test(queueSecret),...(support?{reasons,scopes:playerLimits?scopes:undefined}:{}),labels:LIMITED_COMPANIONS,...info,activity});
     }
     if(req.method==="POST"){
       const b=await read() as any;
@@ -171,16 +231,17 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
           if(!b.body?.values||!b.body?.etag||!env.ADMIN_REMOTE_CONFIG_JSON)return reply({},422);
           const applied=await remoteFlags(db,env,b.body);
           const states=["weekly","league","checkout"].map(k=>k+(b.body.values[k]?" on":" off")).join(", ");
-          await db.setDoc("admin_activity/"+crypto.randomUUID(),{at:Date.now(),action:"Published · "+states,key:""});
+          await db.runTransaction(tx=>audit(tx,{uid:env.ADMIN_UID!},"Published · "+states));
           return reply(applied);
         }
+        if(support&&b.body?.queue===true)return reply(await reports(db,b.body.after??""));
         const query=b.body?.query;
         if(typeof query!=="string"||!query||query.length>255)return reply({},422);
         let email=query;
         if(!query.includes("@")){
           if(!/^[a-zA-Z0-9_-]{1,128}$/.test(query))return reply({},422);
           const response=await fetch("https://identitytoolkit.googleapis.com/v1/projects/"+env.FIREBASE_PROJECT_ID+"/accounts:lookup",{
-            method:"POST",redirect:"error",headers:{Authorization:"Bearer "+await access(),"Content-Type":"application/json"},
+            method:"POST",redirect:"manual",headers:{Authorization:"Bearer "+await access(),"Content-Type":"application/json"},
             body:JSON.stringify({localId:[query]})
           });
           if(!response.ok)return reply({},503);
@@ -190,7 +251,53 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
         }
         const {ids,proof}=await resolveRecipients([email],env,access);
         if(!query.includes("@")&&ids[0]!==query)return reply({},404);
-        return reply({...await playerSummary(db,ids[0],env),email,proof});
+        const care=support?await db.runTransaction(tx=>supportView(tx,ids[0],env.TESTER_COIN_UIDS??"",remedies,playerLimits)):undefined;
+        const ledger=analytics?await accountHistory(db,ids[0]).catch(()=>null):undefined;
+        return reply({...await playerSummary(db,ids[0],env),email,proof,care,ledger});
+      }
+      if(b.op==="finish"&&b.action===route){
+        // Consume the passkey challenge before any external side effect, outside retrying transactions.
+        if(archive&&route==="admin/archive"){
+          await security(db,env,req,b,async()=>({ok:true}));
+          return reply(await archiveCheckpoint(db,archive));
+        }
+        if(analytics&&trends&&route==="admin/snapshot"){
+          await security(db,env,req,b,async()=>({ok:true}));
+          return reply(await snapshot(db));
+        }
+        if(analytics&&websiteToken&&route==="admin/website"){
+          await security(db,env,req,b,async tx=>{
+            if(b.body?.action==="read")return {ok:true};
+            if(b.body?.action!=="propose"||typeof b.body.operation!=="string"||!/^[a-f0-9-]{36}$/.test(b.body.operation))throw Error("Conflict");
+            tx.create("admin_website/"+b.body.operation,{at:Date.now()});
+            return {ok:true};
+          });
+          const result=await websiteProposal(websiteToken,b.body);
+          if("number" in result)await db.runTransaction(tx=>audit(tx,{uid:env.ADMIN_UID!},"Website · Draft #"+result.number));
+          return reply(result);
+        }
+      }
+      if(events&&route==="admin/events"&&b.op==="finish"&&b.action===route)
+        return reply(await security(db,env,req,b,tx=>seriesAction(tx,b.body)));
+      if(economy&&route==="admin/economy"&&b.op==="finish"&&b.action===route)
+        return reply(await security(db,env,req,b,tx=>economyAction(tx,b.body)));
+      if(season&&route==="admin/season"&&b.op==="finish"&&b.action===route)
+        return reply(await security(db,env,req,b,tx=>seasonAction(tx,b.body)));
+      if(queueSecret&&route==="admin/queue"&&b.op==="finish"&&b.action===route){
+        const session=await sessionHash(req);
+        return reply(await security(db,env,req,b,tx=>queueAction(tx,b.body,session,queueSecret)));
+      }
+      if(privateRoster&&route==="admin/roster"&&b.op==="finish"&&b.action===route){
+        return reply(await security(db,env,req,b,tx=>b.body?.action==="read"?readRoster(tx):editRoster(tx,b.body)));
+      }
+      if(announcements&&route==="admin/notice"&&b.op==="finish"&&b.action===route){
+        return reply(await security(db,env,req,b,tx=>publishNotice(tx,b.body)));
+      }
+      if(emergency&&route==="admin/emergency"&&b.op==="finish"&&b.action===route){
+        return reply(await security(db,env,req,b,tx=>setEmergency(tx,b.body)));
+      }
+      if(support&&route==="admin/support"&&b.op==="finish"&&b.action===route){
+        return reply(await security(db,env,req,b,tx=>changeSupport(tx,b.body,env.TESTER_COIN_UIDS??"",remedies,playerLimits)));
       }
       if(route==="admin/offer" && b.op==="recipients"){
         await sessionInfo(db,env,await sessionHash(req));
@@ -207,6 +314,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
           if(route==="admin/legal")return writeDocument(tx,b.body);
           if(route==="admin/offer"){
             const gift=b.body;
+            if(gift.kind==="gift"&&gift.itemId&&!economy)throw Error("Offer");
             if(gift.kind==="gift" && gift.stop!==true && !gift.audience)throw Error("Recipients");
             if(gift.audience==="support"){
               const {ids,proof}=await resolveRecipients(gift.emails,env,access);
@@ -224,7 +332,7 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     return reply({},405);
   }catch(e){if(e instanceof Denied)return reply({},403,e.reason);
     if(e instanceof Error && route==="admin/offer"){
-      const codes:Record<string,string>={"Companion":"companion","Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
+      const codes:Record<string,string>={"Companion":"companion","Recipients":"recipients","Duplicate":"duplicate","Offer":"window","ID":"id","Limit":"cap","Daily limit":"budget","Monthly limit":"month","Per-account limit":"reward","Gift":"copy","Disable old gifts first":"capacity"};
       if(Object.hasOwn(codes,e.message))return reply({problem:codes[e.message]},e.message==="Duplicate"?409:422);
     }
     return reply({},e instanceof Error&&e.message==="Conflict"?409:503);}
@@ -285,28 +393,24 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
   const apply=async(tx:FirestoreTx)=>{
     const [prior,record]=await tx.getAll(target,log);
     if(b.stop===true&&prior.exists&&record.exists){
+      if(record.data()?.series)throw Error("Conflict");
       tx.update(target,{enabled:false});
       tx.update(log,{enabled:false,stopped:Date.now()});
       return {ok:true};
     }
     if(prior.exists||record.exists)throw Error("Duplicate");
     const itemId = b.itemId === undefined ? "" : b.itemId;
-    if(typeof itemId !== "string" || (itemId && (kind !== "code" || !ids.includes(itemId)))) throw Error("Offer");
+    if(typeof itemId !== "string" || (itemId && (kind==="gift"?!validItem(itemId):!ids.includes(itemId)))) throw Error("Offer");
     if(kind==="code" && !["all","new"].includes(audience)) throw Error("Offer");
     if(b.stop===true||![startsAt,expiresAt,coins,gems].every(Number.isSafeInteger)||
        coins<0||coins>99999||gems<0||gems>9999||(coins+gems===0&&!itemId)||startsAt<1||
        expiresAt<=startsAt||expiresAt<=Date.now()||expiresAt-startsAt>90*86400000)throw Error("Offer");
-    if(itemId && !await openForCode(tx,itemId,expiresAt))throw Error("Companion");
+    if(kind==="code"&&itemId && !await openForCode(tx,itemId,expiresAt))throw Error("Companion");
     if(coins>5000||gems>250)throw Error("Per-account limit");
-    const day="admin_budgets/"+Math.floor(Date.now()/86400000);
-    const spent=(await tx.get(day)).data();
-    const grants=Number(spent?.grants||0)+1;
-    if((kind==="code"||maxClaims!==undefined) && (!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000))throw Error("Limit");
-    const weight=maxClaims??1;
-    const coinBudget=Number(spent?.coins||0)+coins*weight;
-    const gemBudget=Number(spent?.gems||0)+gems*weight;
-    if(grants>10||coinBudget>1000000||gemBudget>50000)throw Error("Daily limit");
-    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?{itemId,limitedCode:true}:{}),...(kind==="code"&&audience==="new"?{audience}:{}),...(maxClaims===undefined?{}:{maxClaims})};
+    const day=Math.floor(Date.now()/86400000);
+    if(!Number.isSafeInteger(maxClaims)||maxClaims<1||maxClaims>1000000)throw Error("Limit");
+    await reserve(tx,day,coins*maxClaims,gems*maxClaims);
+    const common={enabled:true,coins,gems,startsAt,expiresAt,...(itemId?(kind==="code"?{itemId,limitedCode:true}:{itemId}):{}),...(kind==="code"&&audience==="new"?{audience}:{}),maxClaims};
     if(kind==="gift"){
       if(!validText(title,80)||!validText(message,400))throw Error("Gift");
       const gifts=await tx.query("global_gifts",[{field:"enabled",op:"EQUAL",value:true}],51);
@@ -321,11 +425,10 @@ export async function offer(db:FirestoreRestClient,b:any,existing?:FirestoreTx,r
         tx.update(g.path,{enabled:false});
         if(records[i].exists)tx.update("admin_offers/gift_"+g.id,{enabled:false,archivedAt:Date.now()});
       });
-      tx.create(target,{...common,...(maxClaims===undefined?{}:{claimedCount:0}),title,message,audience,delivery:"claim"});
+      tx.create(target,{...common,claimedCount:0,title,message,audience,delivery:"claim"});
     }else{
       tx.create(target,{...common,maxClaims,claimedCount:0});
     }
-    tx.set(day,{grants,coins:coinBudget,gems:gemBudget});
     tx.create(log,{...common,kind,id,created:Date.now(),...(kind==="gift"?{title,message,audience}:{maxClaims})});
     return {ok:true};
   };

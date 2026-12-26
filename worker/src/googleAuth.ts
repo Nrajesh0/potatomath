@@ -150,6 +150,7 @@ export async function getGoogleAccessToken(
   const assertion = `${signingInput}.${base64UrlEncode(sig)}`;
 
   const res = await fetch("https://oauth2.googleapis.com/token", {
+    redirect: "manual",
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
@@ -179,7 +180,7 @@ async function fetchFirebaseJwks(forceRefresh = false): Promise<Map<string, Json
   // Bound forced refreshes on unknown key IDs, while honoring normal key expiry.
   const unavailable = () => new ApiError("unavailable", "Signing keys temporarily unavailable.", 503);
   const res = await fetch(
-    "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com"
+    "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com", { redirect: "manual" }
   ).catch(() => { throw unavailable(); });
   if (!res.ok) throw unavailable();
   const cacheControl = res.headers.get("cache-control") ?? "";
