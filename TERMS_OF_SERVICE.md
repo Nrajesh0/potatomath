@@ -6,11 +6,11 @@ Clear rules for offline practice, cloud accounts, and Play Store purchases.
 
 ## 01. Acceptance & scope
 
-These Terms of Service ("Terms") govern your use of the **Potato Math** Android application (`com.byrj.potato` and `com.byrj.potato.dev`), provided by **By Rj**. By installing or using Potato Math, or by creating or signing into an optional cloud account, you agree to these Terms and our [Privacy Policy](PRIVACY_POLICY.md). If you do not agree, please do not use the app.
+These Terms of Service ("Terms") govern your use of the **Potato Math** Android application (`com.byrj.potato` and `com.byrj.potato.dev`), provided by **RuN labs**. By installing or using Potato Math, or by creating or signing into an optional cloud account, you agree to these Terms and our [Privacy Policy](PRIVACY_POLICY.md). If you do not agree, please do not use the app.
 
 ## 02. License & acceptable use
 
-By Rj grants you a personal, non-exclusive, non-transferable, revocable license to use Potato Math for non-commercial mental math practice and gameplay. You agree not to:
+RuN labs grants you a personal, non-exclusive, non-transferable, revocable license to use Potato Math for non-commercial mental math practice and gameplay. You agree not to:
 
 - Reverse engineer, decompile, or tamper with the app, Firestore rules, or API endpoints;
 - Automate, script, or forge gameplay sessions, currency events, purchase tokens, or leaderboard scores;
@@ -38,7 +38,7 @@ To request deletion, choose Delete cloud account in Settings or email support@po
 
 ## 08. Disclaimer & limitation of liability
 
-Potato Math is provided **"as is"** and **"as available"** for educational practice and entertainment. To the fullest extent permitted by applicable law, By Rj disclaims all implied warranties and shall not be liable for indirect, incidental, or consequential damages, lost progress due to device loss while playing offline, or exam performance outcomes.
+Potato Math is provided **"as is"** and **"as available"** for educational practice and entertainment. To the fullest extent permitted by applicable law, RuN labs disclaims all implied warranties and shall not be liable for indirect, incidental, or consequential damages, lost progress due to device loss while playing offline, or exam performance outcomes.
 
 ## 09. Updates to these terms & contact
 
