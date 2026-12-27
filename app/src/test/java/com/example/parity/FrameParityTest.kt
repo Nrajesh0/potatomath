@@ -43,27 +43,27 @@ import org.robolectric.annotation.GraphicsMode
 class FrameParityTest {
     @get:Rule val ui = createComposeRule()
     private lateinit var host: View
+    private var drawn = ""
     private val reference = mutableStateOf(false)
-    private val scene = mutableIntStateOf(-1)
+    private val scene = mutableIntStateOf(0)
     private val clock = mutableFloatStateOf(0f)
 
     private fun render(n: Int, old: Boolean, ms: Long): IntArray {
-        ui.runOnIdle { reference.value = old; scene.intValue = n }
+        ui.waitForIdle()
+        ui.mainClock.autoAdvance = false
+        ui.runOnUiThread { reference.value = old; scene.intValue = n }
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
         ui.mainClock.advanceTimeByFrame()
         ui.mainClock.advanceTimeBy(ms)
         ui.waitForIdle()
         return ui.runOnIdle {
-            val width = 824
-            val height = 1784
-            host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
-            host.layout(0,0,width,height)
+            check(drawn == "$n/$old") { "Expected $n/$old but composed $drawn" }
             val image = Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
             host.draw(Canvas(image))
             val pixels = IntArray(host.width*host.height)
             image.getPixels(pixels,0,host.width,0,0,host.width,host.height)
             image.recycle()
-            check(pixels.any { it != pixels[0] })
+            check(pixels.any { it != pixels[0] }) { "Blank n=$n old=$old dimensions=${host.width}x${host.height}" }
             pixels
         }
     }
@@ -77,13 +77,13 @@ class FrameParityTest {
     }
 
     @Test fun compareArtwork() {
-        ui.mainClock.autoAdvance = false
         val mascots = GameCatalog.mascots
         ui.setContent {
             host = LocalView.current
             Spacer(Modifier.fillMaxSize())
             val n = scene.intValue
             val old = reference.value
+            SideEffect { drawn = "$n/$old" }
             if (n >= 0) key(n,old) {
                 val i = n % mascots.size
                 val id = mascots[i].id
@@ -133,13 +133,13 @@ class FrameParityTest {
         fun field(name: String) = GameSessionViewModel::class.java.getDeclaredField(name).apply { isAccessible = true }.get(vm)
         val state = field("_uiState") as MutableStateFlow<GameSessionUiState>
         val progress = field("_survivalProgress") as MutableStateFlow<Float>
-        ui.mainClock.autoAdvance = false
         try {
             ui.setContent {
                 host = LocalView.current
             Spacer(Modifier.fillMaxSize())
                 val n = scene.intValue
                 val old = reference.value
+            SideEffect { drawn = "$n/$old" }
                 if (n >= 0) key(n,old) {
                     val theme = if(n%2==0) SurfaceThemePreset.LIGHT_PAPER else SurfaceThemePreset.DARK_NAVY
                     NumSparkTheme(surfaceThemeId = theme.id) {
