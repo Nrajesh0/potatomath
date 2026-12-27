@@ -33,6 +33,8 @@ import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.*
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Composable
 fun PrivateRivals(uid: String?, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): RivalsEntry? {
@@ -52,7 +54,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     var historyPeer by remember { mutableStateOf("") }
     var historyLink by remember { mutableStateOf("") }
     var history by remember { mutableStateOf<List<StateMap>>(emptyList()) }
-    var tokenChecked by remember { mutableStateOf(false) }
+    val registrationLock = remember { Mutex() }
+    var tokenReceipt by remember { mutableStateOf<RivalTokenReceipt?>(null) }
+    var retryTokenAfter by remember { mutableLongStateOf(0L) }
     var verifiedTap by remember { mutableStateOf("") }
     val destination by pendingInvite.collectAsState()
     var state by remember { mutableStateOf<StateMap>(emptyMap()) }
@@ -151,6 +155,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         if (action == "state" && (busy || pending.isNotEmpty())) return false
         val ticket = ++revision
         try {
+            val tokenVersion = rivalTokenVersion.value
             val payload = if (action == "alerts" && extra["token"] != "") {
                 val token = withTimeoutOrNull(3000L) { FirebaseMessaging.getInstance().token.await() }
                     ?: throw WorkerApiException("failed-precondition", "Couldn’t enable notifications. In-app invites still work.")
@@ -211,7 +216,10 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 page = ""
                 history = emptyList()
             }
-            if (action == "alerts") tokenChecked = true
+            if (action == "alerts") {
+                tokenReceipt = if (reply["alerts"] == true) RivalTokenReceipt(tokenVersion, received) else null
+                retryTokenAfter = 0L
+            }
             if (action == "state" && wakeAtStart == refreshInvites.value) {
                 verifiedTap = tapAtStart?.takeIf { it.first == uid }?.second.orEmpty()
                 if (reminders.isNotEmpty() && response["friends"] is List<*> &&
@@ -272,7 +280,10 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         val params = extra + ("id" to id) + if (action == "invite")
             mapOf("focusInvite" to true, "linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
         scope.launch {
-            val readBack = try { request(action, params) } finally { busy = false }
+            val readBack = try {
+                if (action == "alerts") registrationLock.withLock { request(action, params) }
+                else request(action, params)
+            } finally { busy = false }
             // Never repeat a control after an ambiguous reply. A queued answer
             // will itself read back the latest frame when the control finishes.
             if (readBack && connected && state["enabled"] == true) {
@@ -308,8 +319,39 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         }
     }
     val refresh by refreshInvites.collectAsState()
-    LaunchedEffect(owner, refresh) {
-        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) { tokenChecked = false }
+    // Maintenance must not take the UI busy flag or replace newer game state.
+    // Serialize only with explicit notification changes, which always go last.
+    fun maintainAlerts() {
+        if (registrationLock.isLocked || busy || pending.isNotEmpty() ||
+            state["alerts"] != true || state.text("phase").isNotEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        val version = rivalTokenVersion.value
+        val permitted = context.canNotifyRivals()
+        if (now < retryTokenAfter || !needsTokenRenewal(tokenReceipt, version, permitted, now)) return
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            registrationLock.withLock {
+                retryTokenAfter = now + 60_000L
+                try {
+                    val token = if (permitted) withTimeoutOrNull(3000L) {
+                        FirebaseMessaging.getInstance().token.await()
+                    } ?: return@withLock else ""
+                    if (!connected || busy || state["alerts"] != true || state.text("phase").isNotEmpty() ||
+                        version != rivalTokenVersion.value || permitted != context.canNotifyRivals()) return@withLock
+                    val reply = withTimeoutOrNull(9000L) {
+                        context.rivalCall(uid, mapOf("action" to "alerts", "token" to token))
+                    } ?: return@withLock
+                    if (reply["enabled"] == true && reply["alerts"] == permitted) {
+                        tokenReceipt = if (permitted) RivalTokenReceipt(version, SystemClock.elapsedRealtime()) else null
+                        retryTokenAfter = 0L
+                        if (!permitted && state["alerts"] == true) state = state + ("alerts" to false)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Keep in-app polling and retry on a later successful state check.
+                }
+            }
+        }
     }
     LaunchedEffect(online, owner, refresh, opened, phase) {
         if (!online) return@LaunchedEffect
@@ -342,11 +384,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                         delay(maxOf(2000L, rivalRetryDelay(pollFailures)))
                         continue
                     }
-                    if (!tokenChecked && !busy && pending.isEmpty() && state["alerts"] == true &&
-                        state.text("phase").isEmpty()) {
-                        tokenChecked = true
-                        send("alerts",if (context.canNotifyRivals()) emptyMap() else mapOf("token" to ""))
-                    }
+                    if (pollFailures == 0) maintainAlerts()
                     val currentPhase = state.text("phase")
                     val age = SystemClock.elapsedRealtime() - lastRoundReply
                     val pollPhase = if (currentPhase == "result" && hiddenResult == state.text("id")) "" else currentPhase

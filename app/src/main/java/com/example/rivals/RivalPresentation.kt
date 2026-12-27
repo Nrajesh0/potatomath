@@ -237,3 +237,8 @@ internal fun rivalSeconds(left: Long) = ((left + 999L) / 1000L).coerceAtLeast(0L
 internal fun handledReminders(reminders: Set<String>, incoming: List<String>,
     dismissed: Set<String>, showingFriends: Boolean): Set<String> =
     reminders.filterTo(mutableSetOf()) { it in dismissed || (showingFriends && it in incoming) }
+
+internal data class RivalTokenReceipt(val version: Long, val checkedAt: Long)
+
+internal fun needsTokenRenewal(receipt: RivalTokenReceipt?, version: Long, permitted: Boolean, now: Long) =
+    !permitted || receipt == null || receipt.version != version || now - receipt.checkedAt >= 86_400_000L

@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun renewOnlyForRotationPermissionLossNewSessionOrDailyRefresh() {
+        val receipt = RivalTokenReceipt(3L, 100L)
+        assertFalse(needsTokenRenewal(receipt, 3L, true, 10000L))
+        assertTrue(needsTokenRenewal(receipt, 4L, true, 10000L))
+        assertTrue(needsTokenRenewal(receipt, 3L, false, 10000L))
+        assertTrue(needsTokenRenewal(null, 3L, true, 10000L))
+        assertTrue(needsTokenRenewal(receipt, 3L, true, 86400100L))
+    }
+
     @Test fun preserveUnreviewedRemindersAcrossFailedRefreshAndUnrelatedDismissal() {
         val refs = setOf("first", "second")
         assertTrue(handledReminders(refs, emptyList(), emptySet(), false).isEmpty())

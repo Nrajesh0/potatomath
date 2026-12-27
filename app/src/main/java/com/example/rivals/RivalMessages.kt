@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 
+internal val rivalTokenVersion = MutableStateFlow(0L)
 internal val refreshInvites = MutableStateFlow(0L)
 internal val pendingInvite = MutableStateFlow<Pair<String,String>?>(null)
 internal fun captureInvite(intent: Intent) {
@@ -39,7 +40,8 @@ internal suspend fun Context.rivalCall(uid: String, payload: Map<String, Any?>) 
 
 class RivalMessages : FirebaseMessagingService() {
     override fun onNewToken(token: String) {
-        // Reconcile with the current account on its next authenticated refresh.
+        // Ordinary invite pushes must not invalidate the token receipt.
+        rivalTokenVersion.value++
         refreshInvites.value++
     }
 
