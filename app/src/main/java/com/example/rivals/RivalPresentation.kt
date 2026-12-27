@@ -79,6 +79,14 @@ internal fun rivalReadBack(action: String, code: String) =
 // Only live frames omit lobby metadata. A full reply always replaces the
 // previous state, including on account removal, cancellation and settlement.
 internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
+    if (reply["inviteOnly"] == true) {
+        val peer = reply.text("opponent")
+        val link = reply.text("frameLink")
+        check(peer.isNotBlank() && link.isNotBlank() && reply.friendFor(peer)?.text("linkId") == link)
+        check(reply.text("phase") in setOf("waiting","invited","ready"))
+        val others = records("friends").filterNot { it.text("code") == peer }
+        return reply + ("friends" to (reply.records("friends") + others))
+    }
     if (reply["frameOnly"] == true) {
         val peer = text("opponent")
         check(peer.isNotBlank() && peer == reply.text("opponent"))

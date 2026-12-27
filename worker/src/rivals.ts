@@ -181,6 +181,17 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
     return {target,members,pair,paths:pairPaths(pair)};
   }));
   if (choices.length===1) return choices[0];
+  if(open && data.action==="invite" && data.focusInvite===true){
+    const chosen=choices.find(c=>ids.get(c.target)===data.code);
+    if(!chosen)invalid("Check your friend's six-digit code.");
+    // Check for active games on all pairs, without pulling unrelated link metadata.
+    const paths=choices.filter(c=>c!==chosen).flatMap(c=>c.paths.slice(1,3));
+    const otherGames=await tx.getAll(...paths);
+    const now=Date.now();
+    if(otherGames.some((doc,i)=>Number(doc.data()?.[i%2?"end":"expires"])>now))
+      invalid("A player has another duel open. Finish it first.");
+    return chosen;
+  }
   // A hint only selects an existing directory member. Verify the invitation
   // or match in this transaction, and fall back on cancellation or replacement.
   if(open && data.frameId && ["state","join","ready","answer"].includes(String(data.action))){
@@ -300,6 +311,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         return {result:{enabled:true,liveOnly:true,...liveRound(current,side,at)} as DocData,push:null};
       }
     }
+    const focusedInvite=open && action==="invite" && data.focusInvite===true && data.code===opponent;
     const wantsFrame=open && typeof data.frameId==="string" && !!data.frameId &&
       data.frameCode===opponent && typeof data.frameLink==="string" && !!data.frameLink &&
       ["state","join","ready","answer"].includes(action);
@@ -527,7 +539,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
     const friends=available && !compact ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
-    const extras=compact?[]:[...ids.keys()].filter(id=>!members.includes(id));
+    const extras=compact||focusedInvite?[]:[...ids.keys()].filter(id=>!members.includes(id));
     // Batch the rest of the lobby. Keep the same link visibility checks before
     // fetching profiles, even for blocked or deleted peers.
     if(extras.length){
@@ -587,6 +599,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     Object.assign(result,{opponent,peerMascot:friendMascot(peer.data()?.equippedMascotId)});
     if (showHistory) result.history=recent.map(g=>({...summary(g,side),review:review(g,side)}));
     if (invite) {
+      if(focusedInvite)Object.assign(result,{inviteOnly:true,frameLink:link.id});
       Object.assign(result,settings({...invite}),{id:invite.id,phase:invite.joined?"ready":invite.from===side?"waiting":"invited",
         remaining:invite.expires-now,ready:ready(side),peerReady:ready(other)});
       // A new invitation can arrive before the second phone sees the final

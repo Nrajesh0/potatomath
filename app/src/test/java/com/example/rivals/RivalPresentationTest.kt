@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun inviteRefreshesOnlySelectedFriend() {
+        val peer = mapOf("code" to "111111","linkId" to "edge","status" to "friend")
+        val prior: StateMap = mapOf("friends" to listOf(peer, peer + ("code" to "222222")))
+        val update: StateMap = mapOf("friends" to listOf(peer + ("alias" to "New")),
+            "inviteOnly" to true, "opponent" to "111111", "frameLink" to "edge", "phase" to "waiting")
+        val merged = prior.withRivalReply(update)
+        assertEquals("New", merged.friendName("111111"))
+        assertEquals(2, merged.records("friends").size)
+        assertTrue(runCatching { prior.withRivalReply(update + ("frameLink" to "bad")) }.isFailure)
+    }
+
     @Test fun freshRepliesSuppressDuplicateRequestsButNeverHidePushOrDeadline() {
         assertEquals(1090L, rivalPollWait("ready",10L,12000L,true,true,false))
         assertEquals(11990L, rivalPollWait("result",10L,0L,true,true,false))

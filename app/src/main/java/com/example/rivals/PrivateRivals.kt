@@ -130,7 +130,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val hint = if (live) mapOf("liveId" to state.text("id"), "liveCode" to state.text("opponent")) else emptyMap()
             // Bound authentication waits as well as the underlying HTTP calls.
             val response = withTimeoutOrNull(if (live) 9_000L else 15_000L) {
-                val liveReply = if (live && SystemClock.elapsedRealtime() < deadline)
+                val liveReply = if (live && (state.text("phase") == "countdown" || SystemClock.elapsedRealtime() < deadline))
                     room?.exchange(action, payload, state.text("id")) else null
                 liveReply ?: context.rivalCall(uid, payload + hint + state.frameHint(action) + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
             } ?: throw WorkerApiException("deadline-exceeded", "Rivals took too long to respond.")
@@ -219,7 +219,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         problem = ""
         busy = true
         val params = extra + ("id" to id) + if (action == "invite")
-            mapOf("linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
+            mapOf("focusInvite" to true, "linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
         scope.launch {
             val readBack = try { request(action, params) } finally { busy = false }
             // Never repeat a control after an ambiguous reply. A queued answer
