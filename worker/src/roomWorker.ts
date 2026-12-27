@@ -1,10 +1,10 @@
-import {lobbyFetch,cleanLobby} from "./rivalLobbyRoom";
+import {watchSeat,lobbyFetch,cleanLobby} from "./rivalLobbyRoom";
 import {liveRound, submit, type Match} from "./rivalGame";
 import type {DocData} from "./firestoreRest";
 
 // Only the API's namespace binding can enter a room. No public fetch proxy.
 export default {fetch(){return new Response(null,{status:404});}};
-type Lease = {side:number; until:number; last:number; count:number};
+type Lease = {binding?:string; watch?:boolean; credit?:number;side:number; until:number; last:number; count:number};
 const frame=(game:Match,side:number,now:number)=>({
   enabled:true,roomV1:true,liveOnly:true,...liveRound(game,side,now)
 });
@@ -34,17 +34,18 @@ export class DuelRoom {
     }
   }
 
-  private connect(side:number,until:number){
+  private connect(side:number,until:number,binding?:string){
     const tag=String(side);
     for(const old of this.ctx.getWebSockets(tag))old.close(4000,"Replaced");
     const [client,server]=Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server,[tag]);
-    server.serializeAttachment({side,until,last:0,count:0});
+    server.serializeAttachment({side,until,binding,last:0,count:0,credit:4});
     return new Response(null,{status:101,webSocket:client});
   }
 
   async fetch(request:Request):Promise<Response>{
     if(request.method==="POST")return lobbyFetch(this.ctx,request);
+    if(request.headers.has("X-Seat"))return watchSeat(this.ctx,request);
     const ticket=request.headers.get("X-Pass");
     if(ticket){
       const pass=this.passes.get(ticket);
@@ -54,7 +55,7 @@ export class DuelRoom {
       this.passes.delete(ticket);
       const game=await this.ctx.storage.get<Match>("game");
       if(!game||game.end<=Date.now())return new Response(null,{status:410});
-      return this.connect(pass.side,Math.min(game.end,pass.issued+35000));
+      return this.connect(pass.side,Math.min(game.end,pass.issued+35000),pass.binding);
     }
     const {game:initial,side,data}=JSON.parse(decodeURIComponent(request.headers.get("X-Room")!)) as {game:Match;side:number;data:DocData};
     if(side!==0&&side!==1)return new Response(null,{status:403});
@@ -74,7 +75,7 @@ export class DuelRoom {
       return Response.json(game.runs);
     }
     if(now>=game.end)return new Response(null,{status:410});
-    if(data.action==="connect")return this.connect(side,Math.min(game.end,now+35000));
+    if(data.action==="connect")return this.connect(side,Math.min(game.end,now+35000),String(data.binding??""));
     if(data.action==="admit" && typeof data.binding==="string"){
       for(const [key,value] of this.passes)if(value.side===side)this.passes.delete(key);
       const pass=crypto.randomUUID();
@@ -91,15 +92,25 @@ export class DuelRoom {
   async webSocketMessage(ws:WebSocket,raw:string|ArrayBuffer){
     const a=ws.deserializeAttachment() as Lease;
     const now=Date.now();
+    if(a.watch){ws.close(1008,"Read only");return;}
+    const credit=Math.min(4,(a.credit??4)+Math.max(0,now-a.last)/40);
     if(typeof raw!=="string"||raw.length>512||now>=a.until||++a.count>250||
-        now-a.last<40||ws.readyState!==1){ws.close(4001,"Refresh");return;}
+        credit<1||ws.readyState!==1){ws.close(4001,"Refresh");return;}
+    a.credit=credit-1;
     a.last=now;
     ws.serializeAttachment(a);
     const game=await this.ctx.storage.get<Match>("game");
     if(!game||now>=game.end){ws.close(4001,"Finished");return;}
     try {
       const msg=JSON.parse(raw);
-      if(!Number.isSafeInteger(msg.seq)||msg.id!==game.id||!["state","answer"].includes(msg.action))throw Error();
+      if(!Number.isSafeInteger(msg.seq)||msg.id!==game.id||!["state","answer","renew"].includes(msg.action))throw Error();
+      if(msg.action==="renew"){
+        const pass=this.passes.get(msg.ticket);
+        if(!pass || !a.binding || pass.binding!==a.binding || pass.side!==a.side || now-pass.issued>=5000)throw Error();
+        this.passes.delete(msg.ticket);
+        a.until=Math.min(game.end,pass.issued+35000);
+        ws.serializeAttachment(a);
+      }
       if(msg.action==="answer")await this.answer(game,a.side,msg,now);
       ws.send(JSON.stringify({seq:msg.seq,result:frame(game,a.side,now)}));
     } catch {ws.close(4002,"Resync");}
