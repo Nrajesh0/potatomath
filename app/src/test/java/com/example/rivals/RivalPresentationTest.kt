@@ -4,6 +4,54 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun closedChecksOnlySendAcceptedLinkIdentityAndMuteState() {
+        val peer = mapOf("status" to "friend", "linkId" to "a", "name" to "hidden", "muted" to true)
+        val state: StateMap = mapOf("enabled" to true, "friends" to listOf(peer))
+        assertEquals(listOf(mapOf("id" to "a", "muted" to true)), state.idleHint()["idleLinks"])
+        assertTrue((state + ("phase" to "playing")).idleHint().isEmpty())
+        assertTrue((state + ("lobbyV1" to true)).idleHint().isEmpty())
+        assertTrue((state + ("friends" to listOf(peer + ("status" to "received")))).idleHint().isEmpty())
+    }
+
+    @Test fun renewOnlyForRotationPermissionLossNewSessionOrDailyRefresh() {
+        val receipt = RivalTokenReceipt(3L, 100L)
+        assertFalse(needsTokenRenewal(receipt, 3L, true, 10000L))
+        assertTrue(needsTokenRenewal(receipt, 4L, true, 10000L))
+        assertTrue(needsTokenRenewal(receipt, 3L, false, 10000L))
+        assertTrue(needsTokenRenewal(null, 3L, true, 10000L))
+        assertTrue(needsTokenRenewal(receipt, 3L, true, 86400100L))
+    }
+
+    @Test fun preserveUnreviewedRemindersAcrossFailedRefreshAndUnrelatedDismissal() {
+        val refs = setOf("first", "second")
+        assertTrue(handledReminders(refs, emptyList(), emptySet(), false).isEmpty())
+        assertEquals(setOf("first"), handledReminders(refs, refs.toList(), setOf("first"), false))
+        assertEquals(setOf("second"), handledReminders(refs, listOf("second"), emptySet(), true))
+    }
+
+    @Test fun clockRecomputesAfterPauseWithoutReplayingSkippedSeconds() {
+        assertEquals(6, rivalSeconds(5001L))
+        assertEquals(5, rivalSeconds(5000L))
+        assertEquals(1, rivalSeconds(1L))
+        assertEquals(0, rivalSeconds(-5000L))
+    }
+
+    @Test fun expiredPhasesAndRecapsBackOffOnlyAfterFailure() {
+        for (phase in listOf("ready","waiting","invited","playing","countdown","result")) {
+            assertEquals(60000L, rivalNextPoll(phase, 2400L, 6, -1L))
+            assertEquals(2400L, rivalNextPoll(phase, 2400L, 0, 0L))
+            assertEquals(0L, rivalPollWait(phase, 4L, 0L, true, true, true))
+        }
+        assertEquals(60000L, rivalNextPoll("result", 24000L, 6, 120000L))
+    }
+
+    @Test fun displayLeaseExpiresEvenWhenTheLastFrameNeverChanges() {
+        assertEquals(0L, rivalScreenHold("ready", 5000L))
+        assertEquals(7000L, rivalScreenHold("countdown", 5000L))
+        assertEquals(1000L, rivalScreenHold("playing", -1000L))
+        assertEquals(0L, rivalScreenHold("playing", -5000L))
+    }
+
     @Test fun connectedIntervalsFallBackAndClockAligns() {
         assertEquals(15000L, rivalWatchInterval("",true,false,3000L))
         assertEquals(1100L, rivalWatchInterval("ready",false,false,1100L))
