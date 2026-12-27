@@ -11,7 +11,7 @@ export async function roomCall(ns:DurableObjectNamespace|undefined,entry:Entry,d
   const game:Match={mode:g.mode,format:g.format,seconds:g.seconds,level:g.level,
     seed:g.seed,start:g.start,end:g.end,id:g.id,left:g.left,rewards:g.rewards,runs:g.runs};
   const action=data.action;
-  const input=action==="answer"?{action,index:data.index,answers:data.answers,answer:data.answer}:action==="admit"?{action,binding:data.binding}:{action};
+  const input=action==="answer"?{action,index:data.index,answers:data.answers,answer:data.answer}:(action==="admit"||action==="connect")?{action,binding:data.binding}:{action};
   const payload=encodeURIComponent(JSON.stringify({game,side,data:input}));
   if(payload.length>16384)throw new ApiError("invalid-argument","Invalid room action.");
   const headers=new Headers({"X-Room":payload});

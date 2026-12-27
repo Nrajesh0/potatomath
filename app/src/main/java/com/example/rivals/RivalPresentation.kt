@@ -172,10 +172,10 @@ internal fun StateMap.keepOpenRecap(next: StateMap): StateMap {
 internal fun rivalNextPoll(phase: String, normal: Long, failures: Int, remaining: Long): Long {
     if (failures == 0) return normal
     val retry = rivalRetryDelay(failures)
-    if (phase !in setOf("ready","waiting","invited","countdown","playing","result"))
+    if (remaining <= 0L || phase !in setOf("ready","waiting","invited","countdown","playing"))
         return maxOf(normal, retry)
     val delay = minOf(4000L, retry)
-    return if (remaining > 0) minOf(delay, remaining + 80L) else delay
+    return minOf(delay, remaining + 80L)
 }
 
 internal fun rivalProblem(action: String, code: String, message: String, failures: Int): String = when (code) {
@@ -216,4 +216,41 @@ internal fun rivalPollWait(phase: String, age: Long, remaining: Long, opened: Bo
     val wait = (interval - age).coerceAtLeast(0L)
     return if (phase in setOf("ready","waiting","invited","countdown","playing"))
         minOf(wait, if (remaining <= 0) 0L else remaining + 80L) else wait
+}
+
+internal fun rivalTickDelay(left: Long) = if (left <= 0L) 1L else (left - 1L) % 1000L + 1L
+
+internal fun rivalWatchInterval(phase: String, watching: Boolean, live: Boolean, normal: Long) = when {
+    watching && phase.isEmpty() -> 15000L
+    watching && phase in listOf("invited", "waiting", "ready") -> 3000L
+    live && phase == "playing" -> 9000L
+    else -> normal
+}
+
+// A short handoff to the next server frame. Never use this to decide a result.
+internal fun rivalScreenHold(phase: String, remaining: Long): Long =
+    if (phase == "playing" || phase == "countdown") (remaining + 2000L).coerceAtLeast(0L)
+    else 0L
+
+internal fun rivalSeconds(left: Long) = ((left + 999L) / 1000L).coerceAtLeast(0L).toInt()
+
+internal fun handledReminders(reminders: Set<String>, incoming: List<String>,
+    dismissed: Set<String>, showingFriends: Boolean): Set<String> =
+    reminders.filterTo(mutableSetOf()) { it in dismissed || (showingFriends && it in incoming) }
+
+internal data class RivalTokenReceipt(val version: Long, val checkedAt: Long)
+
+internal fun needsTokenRenewal(receipt: RivalTokenReceipt?, version: Long, permitted: Boolean, now: Long) =
+    !permitted || receipt == null || receipt.version != version || now - receipt.checkedAt >= 86_400_000L
+
+// Never send names, aliases or profiles in a closed-screen check.
+internal fun StateMap.idleHint(): StateMap {
+    if (this["enabled"] != true || text("phase").isNotEmpty() || this["lobbyV1"] == true)
+        return emptyMap()
+    val contacts = records("friends")
+    if (contacts.isEmpty() || contacts.any { it.text("status") != "friend" || it.text("linkId").isBlank() })
+        return emptyMap()
+    return mapOf("idleAlerts" to (this["alerts"] == true), "idleLinks" to contacts.map {
+        mapOf("id" to it.text("linkId"), "muted" to (it["muted"] == true))
+    })
 }

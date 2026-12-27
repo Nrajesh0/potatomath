@@ -4416,11 +4416,15 @@ test("Public live refresh reuses the device guard and validates the hinted peer 
     await tx.getAll(...initialRivalsPaths(alice,"state",false,false,false,true));
     return fn(tx);
   }};
-  const {result}=await rivals(service,roster(privateConfig),alice,{action:"state",liveId:id,liveCode:"654321"},false,true);
-  assert.equal(result.liveOnly,true);
-  assert.equal(batches.length,2);
-  assert.ok(!batches.flat().some(p=>p.startsWith("rivals_devices/")));
-  assert.ok(batches.flat().includes("device_sessions/"+bob));
+  for(const frame of [{},{frameId:id,frameCode:"654321",frameLink:link}]){
+    batches.length=0;
+    const {result}=await rivals(service,roster(privateConfig),alice,
+      {action:"state",liveId:id,liveCode:"654321",...frame},false,true);
+    assert.equal(result.liveOnly,true);
+    assert.equal(batches.length,2);
+    assert.ok(!batches.flat().some(p=>/^rivals_(devices|invites)\//.test(p)));
+    assert.ok(batches.flat().includes("device_sessions/"+bob));
+  }
 });
 
 test("Rivals starts with a guarded batch and retries with fresh snapshots after contention",async t=>{
@@ -4905,18 +4909,20 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   let id;
   async function call(uid,label,extra={}){
     stage=label;actor=uid;
-    const upgrade=label==="connect" || label==="renew";
-    const action=upgrade||label==="result"||label==="incoming"?"state":label;
+    const upgrade=label==="connect";
+    const renewing=label==="renew";
+    const action=upgrade||renewing||label==="result"||label==="incoming"?"state":label;
     const code=uid===alice?"654321":"123456";
     const data={action,entryVersion:1,entryFee:[alice,bob].slice(0,paidPlayers).includes(uid)?50:0,foreground:true,roomVersion:1,rewardVersion:1,id,...extra};
     if(id && !upgrade && label!=="incoming")Object.assign(data,{frameCode:code,frameId:id,frameLink:linkId});
-    if(upgrade||label==="result")Object.assign(data,{liveId:id,liveCode:code});
+    if(renewing)data.renewSocket=true;
+    if(upgrade||renewing||label==="result")Object.assign(data,{liveId:id,liveCode:code});
     const c={rooms,uid,binding:uid,paid:true,rewards:true,limits:true,emergency:true};
     if(label==="result"){
       const saved=await finishLobby(c,id);
       if(saved)return saved;
     }
-    if(!upgrade && label!=="result"){
+    if(!upgrade && !renewing && label!=="result"){
       const frame=await lobbyAction(c,db,{...data,lobbyOpen:true});
       assert.ok(frame,"expected lobby reply for "+label);
       return frame;
@@ -4925,6 +4931,7 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
       tx=>workerMod.chargeRequest(tx,uid,action==="invite"?"rivals":"rivalControls",action==="invite"?6:45,60000):undefined;
     const response=await rivals(db,roster(privateConfig),uid,data,true,true,charge,{onReceipt:(self,r)=>shareReceipt(c,self,r),binding:uid,rooms,enabled:true,paid:true,upgrade});
     if(upgrade)assert.equal(response.socket.status,101);
+    if(renewing)assert.equal(response.result.socketPass,"issued");
     return response.result;
   }
   for(const uid of [alice,bob]){
@@ -5003,4 +5010,51 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   t.diagnostic(JSON.stringify({lobbyDay:day}));
   assert.equal(day.games,1000);
   assert.ok(day.lookups<=41000 && day.writes<=12000 && day.deletes===1000);
+});
+
+test("Closed public lobby checks every pair and presence without loading peer profiles",async()=>{
+  const {call,db,connect,invite,third}=publicRoom();
+  const link=await connect(alice,bob);
+  await connect(alice,third);
+  const lobby=await call(alice);
+  const hint={action:"state",foreground:true,lobbyOpen:false,idleAlerts:false,
+    idleLinks:lobby.friends.map(f=>({id:f.linkId,muted:f.muted}))};
+  const batches=[];
+  const service={runTransaction:async fn=>{
+    const tx=new firestoreMod.FirestoreTx({
+      docResourceName:p=>p,
+      batchGet:paths=>{ batches.push(paths); return db.batchGet(paths); }
+    },"idle");
+    const response=await fn(tx);
+    assert.deepEqual(tx.getPendingWrites().map(w=>w.update?.name),["rivals_players/"+alice]);
+    return response;
+  }};
+  const {result}=await rivals(service,roster(privateConfig),alice,hint,false,true);
+  assert.deepEqual(result,{enabled:true,quietContacts:true});
+  assert.equal(batches.flat().length,15);
+  assert.equal(batches.length,2);
+  assert.ok(!batches.flat().includes("rivals_players/"+bob));
+  assert.equal((await call(alice,"state",hint)).quietContacts,true);
+  assert.ok(db.docs.get("rivals_players/"+alice).seen>0);
+  for(const change of [{lobbyOpen:true},{forceRefresh:true},{idleLinks:[]},{idleAlerts:true}]){
+    assert.equal((await call(alice,"state",{...hint,...change})).friends.length,2);
+  }
+  db.docs.delete("device_sessions/"+bob);
+  assert.equal((await call(alice,"state",hint)).friends.length,1);
+  db.docs.set("device_sessions/"+bob,{generation:"2"});
+  const {id}=await invite(bob,"123456",link);
+  const incoming=await call(alice,"state",hint);
+  assert.equal(incoming.phase,"invited");
+  assert.equal(incoming.id,id);
+});
+
+test("Closed lobby falls back for new requests and removed friendships",async()=>{
+  const {call,connect,third}=publicRoom();
+  const link=await connect(alice,bob);
+  const hint={foreground:true,lobbyOpen:false,idleAlerts:false,idleLinks:[{id:link,muted:false}]};
+  assert.equal((await call(alice,"state",hint)).quietContacts,true);
+  await call(third,"add",{code:"123456"});
+  assert.ok((await call(alice,"state",hint)).friends.some(f=>f.status==="received"));
+  await call(bob,"unfriend",{code:"123456",linkId:link});
+  assert.ok(!(await call(alice,"state",hint)).friends.some(f=>f.linkId===link));
 });

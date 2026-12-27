@@ -85,9 +85,11 @@ internal fun RoundAction(icon: ImageVector, label: String, color: Color = Color.
 @Composable
 internal fun Arena(modifier: Modifier = Modifier, celebrate: Boolean = false, content: @Composable BoxScope.() -> Unit) {
     val motion = !LocalBatterySaver.current && rememberIsLifecycleStarted()
-    val orbit = if (motion) rememberInfiniteTransition(label = "arena").animateFloat(
-        0f, 1f, infiniteRepeatable(tween(8400, easing = LinearEasing)), label = "orbit"
-    ) else remember { mutableFloatStateOf(.35f) }
+    // Settle after the entrance instead of redrawing every idle frame.
+    val orbit = remember { Animatable(.35f) }
+    LaunchedEffect(motion) {
+        if (motion && orbit.value < .5f) orbit.animateTo(.5f, tween(1260, easing = LinearEasing))
+    }
     val burst = remember { Animatable(0f) }
     LaunchedEffect(celebrate, motion) {
         if (celebrate && motion) burst.animateTo(1f, tween(2700, easing = LinearEasing))
@@ -138,7 +140,7 @@ internal fun Arena(modifier: Modifier = Modifier, celebrate: Boolean = false, co
 }
 
 @Composable
-internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE, mascot: String = "") {
+internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE, mascot: String = "", animateFace: Boolean = true) {
     val color = if (mine) Mint else Peach
     Box(Modifier.size(diameter).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
         Canvas(Modifier.matchParentSize()) {
@@ -156,7 +158,7 @@ internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE
             else -> mascot
         }
         MascotAvatar2D(visibleMascot, mood = mood, size = diameter*.96f,
-            animated = diameter >= 70.dp, modifier = Modifier.graphicsLayer { rotationZ = if (mine) 7f else -7f })
+            animated = diameter >= 70.dp && animateFace && !LocalBatterySaver.current, modifier = Modifier.graphicsLayer { rotationZ = if (mine) 7f else -7f })
     }
 }
 
@@ -189,7 +191,7 @@ fun RivalsCard(entry: RivalsEntry, mascot: String) {
             }
             Box(Modifier.width(116.dp).height(98.dp)) {
                 Box(Modifier.align(Alignment.TopEnd)) { RivalFace(false,74.dp) }
-                Box(Modifier.align(Alignment.BottomStart)) { RivalFace(true,80.dp,PipMood.CHEER,mascot) }
+                Box(Modifier.align(Alignment.BottomStart)) { RivalFace(true,80.dp,PipMood.CHEER,mascot, animateFace = false) }
             }
         }
     }
