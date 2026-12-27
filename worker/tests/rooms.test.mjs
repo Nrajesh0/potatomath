@@ -51,6 +51,7 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
       fee:0,left:10,seen:Date.now(),until:Date.now()+35000});
   }
   const request={mode:"+",level:"Easy",code:"654321",linkId:"link",readyWithAction:true,entryVersion:1,entryFee:0};
+  assert.equal((await call("watch",{headers:{Upgrade:"websocket","X-Seat":"b","X-Binding":"wrong"}})).status,403);
   const watcher=await call("watch",{headers:{Upgrade:"websocket","X-Seat":"b","X-Binding":"b"}});
   assert.equal(watcher.status,101);
   watcher.webSocket.accept();

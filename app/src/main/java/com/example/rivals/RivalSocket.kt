@@ -42,7 +42,7 @@ internal class RivalSocket(private val uid: String, private val match: String,
             if (watch != null) {
                 withTimeoutOrNull(29_000L) { ended.await() }
             } else {
-                while (withTimeoutOrNull(31_000L) { ended.await() } == null) {
+                while (withTimeoutOrNull(31_500L) { ended.await() } == null) {
                     if (!available) break
                     val lease = withTimeoutOrNull(3000L) {
                         context.rivalCall(uid, mapOf("action" to "state", "liveId" to match,
@@ -50,6 +50,11 @@ internal class RivalSocket(private val uid: String, private val match: String,
                     } ?: break
                     val ticket = lease.text("socketPass")
                     if (ticket.isBlank() || exchange("renew", mapOf("ticket" to ticket), match) == null) break
+                    // No second authentication when this lease covers the final bell.
+                    if (lease.text("phase") == "playing" && lease.number("remaining") in 1..34000) {
+                        withTimeoutOrNull(34_000L) { ended.await() }
+                        break
+                    }
                 }
             }
         } catch (cancel: CancellationException) { throw cancel }

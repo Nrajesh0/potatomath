@@ -119,6 +119,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var attempts = 0
             while (isActive && attempts++ < 5) {
+                if (state.text("phase") == "playing" && deadline - SystemClock.elapsedRealtime() <= 0L) break
                 val current = RivalSocket(uid, id) { index, score ->
                     launch {
                         if (state.text("id") == id && state.text("phase") == "playing" &&
@@ -336,7 +337,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     val baseInterval = if (opened && state["lobbyV1"] == true && currentPhase.isEmpty()) 3000L
                         else if (currentPhase == "playing" && lastRoundReply >= 0L && age in 0L until LIVE_INTERVAL)
                         LIVE_INTERVAL - age else rivalPollInterval(pollPhase, opened, state["alerts"] == true)
-                    val interval = rivalWatchInterval(currentPhase, watching && useWatch,
+                    val interval = if (currentPhase == "result" && pollPhase == "result" && opened) 24000L else rivalWatchInterval(currentPhase, watching && useWatch,
                         room?.available == true, baseInterval)
                     val untilChange = deadline - SystemClock.elapsedRealtime()
                     val normalDelay = if (state.text("phase") in listOf("playing","countdown","waiting","invited","ready") && untilChange > 0)
