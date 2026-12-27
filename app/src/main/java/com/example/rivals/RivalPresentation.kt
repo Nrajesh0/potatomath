@@ -1,6 +1,19 @@
 package com.example.rivals
 
 internal typealias StateMap = Map<String, Any?>
+// Keep a stable slot in Games. Only a confirmed session carries a launch action.
+data class RivalsEntry(val label: String, val open: (() -> Unit)? = null)
+
+internal fun rivalEntry(state: StateMap, online: Boolean, retrying: Boolean, open: () -> Unit): RivalsEntry =
+    when {
+        !online -> RivalsEntry("Waiting for connection")
+        state["enabled"] == true -> RivalsEntry("Play a friend", open)
+        state["updateRequired"] == true -> RivalsEntry("Update to play")
+        state["enabled"] == false -> RivalsEntry("Currently unavailable")
+        retrying -> RivalsEntry("Reconnecting…")
+        else -> RivalsEntry("Connecting…")
+    }
+
 internal typealias Send = (String, StateMap) -> Unit
 internal fun StateMap.text(name: String) = this[name] as? String ?: ""
 internal fun StateMap.number(name: String) = (this[name] as? Number)?.toInt() ?: 0
@@ -46,7 +59,7 @@ internal fun StateMap.previousDuel(): StateMap? {
 
 internal fun StateMap.earnedRoundId(): String {
     val round = if (text("phase") == "result") this else previousDuel()
-    return round?.takeIf { it.text("reason") == "earned" }?.text("id").orEmpty()
+    return round?.takeIf { it.text("reason") == "earned" || it.number("entryPaid") > 0 }?.text("id").orEmpty()
 }
 
 // Only advance the local queue by indices confirmed for this particular duel.
@@ -66,6 +79,31 @@ internal fun rivalReadBack(action: String, code: String) =
 // Only live frames omit lobby metadata. A full reply always replaces the
 // previous state, including on account removal, cancellation and settlement.
 internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
+    if (reply["lobbyCancelled"] == true) return filterKeys { it in lobbyFields } + ("enabled" to true)
+    if (reply["lobbyFrame"] == true) {
+        val peer = reply.text("opponent")
+        val link = reply.text("frameLink")
+        check(peer.isNotBlank() && link.isNotBlank() && friendFor(peer)?.text("linkId") == link)
+        check(reply.text("id").isNotBlank())
+        if (text("phase") in setOf("waiting","invited","ready")) check(reply.text("id") == text("id"))
+        return filterKeys { it in lobbyFields } + reply
+    }
+    if (reply["inviteOnly"] == true) {
+        val peer = reply.text("opponent")
+        val link = reply.text("frameLink")
+        check(peer.isNotBlank() && link.isNotBlank() && reply.friendFor(peer)?.text("linkId") == link)
+        check(reply.text("phase") in setOf("waiting","invited","ready"))
+        val others = records("friends").filterNot { it.text("code") == peer }
+        return reply + ("friends" to (reply.records("friends") + others))
+    }
+    if (reply["frameOnly"] == true) {
+        val peer = text("opponent")
+        check(peer.isNotBlank() && peer == reply.text("opponent"))
+        check(text("id").isNotBlank() && text("id") == reply.text("id"))
+        check(reply.text("frameLink").isNotBlank() && friendFor(peer)?.text("linkId") == reply.text("frameLink"))
+        check(reply.text("phase") in setOf("waiting","invited","ready","countdown","playing","result"))
+        return filterKeys { it == "friends" || it == "alerts" } + reply
+    }
     if (reply["liveOnly"] != true) return reply
     check(text("id").isNotEmpty() && text("id") == reply.text("id"))
     check(reply.text("phase") in listOf("playing", "countdown"))
@@ -73,7 +111,7 @@ internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
 }
 
 private val lobbyFields = setOf("code", "friends", "alerts", "opponent", "mascot", "peerMascot",
-    "rewards", "rewardCount", "rewardDays")
+    "quickFree", "xpOnly", "entryFee", "extraFee", "gamesLeft", "gameLimit", "rewards", "rewardCount", "rewardDays")
 
 internal const val LIVE_INTERVAL = 3500L
 
@@ -82,7 +120,7 @@ internal fun rivalPollInterval(phase: String, opened: Boolean, alerts: Boolean):
     "countdown" -> 5000L // the server deadline wakes us for the first question
     "playing" -> LIVE_INTERVAL
     "waiting", "invited" -> 2400L
-    "result" -> if (opened) 2400L else if (alerts) 40000L else 30000L
+    "result" -> if (opened) 12000L else if (alerts) 40000L else 30000L
     else -> when {
         opened -> 12000L
         alerts -> 40000L // FCM wakes immediately, fallback fits the 55s presence window
@@ -152,7 +190,30 @@ internal fun rivalProblem(action: String, code: String, message: String, failure
         failures < 2 -> ""
         code == "already-exists" -> "Both players updated the duel. Syncing scores…"
         code == "internal" -> "Rivals is slow to respond. Retrying…"
-        else -> "Connection interrupted. Reconnecting…"
+        else -> "Rivals hasn’t responded yet. Reconnecting…"
     }
     else -> "Couldn’t update Rivals. Please try again."
+}
+
+internal fun StateMap.duelAward(): String =
+    "+${number("xp")} XP" + if (number("coins") > 0) "  ·  +${number("coins")} coins" else ""
+
+internal fun StateMap.frameHint(action: String): StateMap {
+    if (action !in setOf("state", "join", "ready", "answer") ||
+        text("phase") !in setOf("waiting","invited","ready","playing","countdown")) return emptyMap()
+    val peer = text("opponent")
+    val link = friendFor(peer)?.text("linkId").orEmpty()
+    return if (peer.isBlank() || link.isBlank() || text("id").isBlank()) emptyMap()
+    else mapOf("frameId" to text("id"), "frameCode" to peer, "frameLink" to link)
+}
+
+// Compose restarts the effect when the reply changes phase. Do not immediately
+// request the state we just received. Notification wakes and timers take priority.
+internal fun rivalPollWait(phase: String, age: Long, remaining: Long, opened: Boolean,
+    alerts: Boolean, wake: Boolean): Long {
+    if (wake || age < 0L) return 0L
+    val interval = rivalPollInterval(phase, opened, alerts)
+    val wait = (interval - age).coerceAtLeast(0L)
+    return if (phase in setOf("ready","waiting","invited","countdown","playing"))
+        minOf(wait, if (remaining <= 0) 0L else remaining + 80L) else wait
 }

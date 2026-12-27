@@ -77,7 +77,10 @@ def publish(module):
         "main_module": "index.js", "compatibility_date": config["compatibility_date"],
         "compatibility_flags": config.get("compatibility_flags", []),
         **({"placement": {"mode": "smart"}} if config.get("placement", {}).get("mode") == "smart" else {}),
-        "bindings": [], "keep_bindings": ["plain_text", "json", "secret_text", "secret_key"],
+        "bindings": ([{"name": "RIVAL_ROOMS", "type": "durable_object_namespace",
+                       "class_name": "DuelRoom", "script_name": "potatomath-rival-rooms"}]
+                     if "RIVAL_ROOMS" in current else []),
+        "keep_bindings": ["plain_text", "json", "secret_text", "secret_key"],
         "annotations": {"workers/tag": "v" + version, "workers/message": message}
     })
     if bindings(candidate) != current or active() != previous:

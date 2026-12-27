@@ -31,18 +31,18 @@ export async function awardDuel(tx:FirestoreTx,game:Match,players:FirestoreDocSn
     if(existing) return {xp:Number(existing.xpAdded),coins:Number(existing.coinsDelta),reason:"earned"};
     const p=user.data()!;
     const {today,week,count,days}=rewardProgress(p,game.end);
-    if(count>=3 || Number(p.rivalDay??-1)>today) return {xp:0,coins:0,reason:"limit"};
+    if(count>=(game.xpOnly?10:3) || Number(p.rivalDay??-1)>today) return {xp:0,coins:0,reason:"limit"};
     const won=game.runs[i].score>game.runs[1-i].score;
     const xpBefore=Number(p.xp??0);
     const xp=Math.min(100000000-xpBefore,(count===0?30:10)+(won?5:0));
-    const coins=count===0?20:5;
+    const coins=game.xpOnly?0:count===0?20:5;
     const total=xpBefore+xp;
     // GameCatalog uses 120 + 80 * (level - 1) XP for each level.
     const level=Math.floor(Math.sqrt(1+total/40));
     const version=Number(p.syncVersion??1)+1;
     const base=p.rivalRewardVersion===version-1 ? Number(p.rivalBaseXp??xpBefore) : xpBefore;
     tx.update(user.path,{
-      ...prizeBalance(p,coins,0),xp:total,level:Math.max(level,Number(p.level??1)),
+      ...(coins?prizeBalance(p,coins,0):{}),xp:total,level:Math.max(level,Number(p.level??1)),
       syncVersion:version,...(p.backupSnapshotId?{backupSnapshotVersion:version}:{}),
       rivalRewardVersion:version,rivalBaseXp:base,
       rivalDay:today,rivalCount:count+1,rivalWeek:week,rivalDays:days+(count===0?1:0)

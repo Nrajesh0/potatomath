@@ -727,7 +727,7 @@ internal fun NumSparkApp(
             currentRoute?.startsWith("arcade/") == true ||
             currentRoute?.startsWith("sub/") == true
 
-        val openRivals = com.example.rivals.PrivateRivals(
+        val rivalsEntry = com.example.rivals.PrivateRivals(
             currentUser?.uid?.takeIf { emailVerified == true && !isDeletingAccount },
             loadedProfile?.onboardingCompleted == true && !showAppTour && pendingConflict == null &&
                 currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
@@ -820,7 +820,9 @@ internal fun NumSparkApp(
             if (currentUser == null || emailVerified != true || deviceAccess.requiresAccountAction) openAuth()
             else {
                 giftsOpen = true
-                if (giftsReady && !isCloudSyncing) cloudViewModel?.refreshGifts()
+                if (giftsReady && !isCloudSyncing) {
+                    if (!inbox.freshForOpen(android.os.SystemClock.elapsedRealtime())) cloudViewModel?.refreshGifts()
+                }
                 else if (!isCloudSyncing && internetAvailable) retryBackup()
             }
         }
@@ -1238,7 +1240,14 @@ internal fun NumSparkApp(
 
                         composable(ROUTE_GAMES) {
                             GamesHubScreen(
-                                onRivals = openRivals,
+                                rivalsEntry = when {
+                                    isDeletingAccount -> com.example.rivals.RivalsEntry("Account unavailable")
+                                    currentUser == null -> com.example.rivals.RivalsEntry("Sign in to play", openSettings)
+                                    emailVerified == false -> com.example.rivals.RivalsEntry("Verify email to play", openSettings)
+                                    !internetAvailable -> com.example.rivals.RivalsEntry("Offline")
+                                    !accountReady || rivalsEntry == null -> com.example.rivals.RivalsEntry("Checking account…")
+                                    else -> rivalsEntry
+                                },
                                 profile = profile,
                                 modeRecords = modeRecords,
                                 onOpenBotArena = { navController.navigate(ROUTE_BOT_ARENA) { launchSingleTop = true } },

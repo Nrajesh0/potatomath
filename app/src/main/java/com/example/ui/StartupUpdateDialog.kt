@@ -5,8 +5,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -102,32 +108,40 @@ internal fun StartupUpdateDialog(
 internal fun UpdateReminderDialog(active: UpdatePrompt, prefs: SharedPreferences, dismiss: () -> Unit) {
     val context = LocalContext.current
     var failed by remember(active.targetCode) { mutableStateOf(false) }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        icon = { Icon(Icons.Rounded.SystemUpdate, contentDescription = null) },
-        title = { Text(active.title) },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(active.message)
-                if (BuildConfig.DEVELOPER_FEATURES) {
-                    Text("Google Play installs the Play edition separately. This developer app will stay installed.",
-                        style = MaterialTheme.typography.bodySmall)
+    val colors = MaterialTheme.colorScheme
+    Dialog(onDismissRequest = dismiss) {
+        Surface(shape = RoundedCornerShape(30.dp), color = colors.surface, tonalElevation = 4.dp) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Box(Modifier.fillMaxWidth().background(Brush.linearGradient(
+                    listOf(colors.primaryContainer, colors.tertiaryContainer)
+                )).padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+                    Surface(shape = RoundedCornerShape(22.dp), color = colors.primary) {
+                        Icon(Icons.Rounded.SystemUpdate, null, Modifier.padding(13.dp).size(34.dp))
+                    }
                 }
-                if (failed) Text("Couldn’t open Google Play. Search for Potato Math in the Play Store.",
-                    color = MaterialTheme.colorScheme.error)
+                Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(active.title, style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center)
+                    Text(active.message, color = colors.onSurfaceVariant, textAlign = TextAlign.Center)
+                    if (BuildConfig.DEVELOPER_FEATURES) {
+                        Text("Google Play installs the Play edition separately. This developer app will stay installed.",
+                            style = MaterialTheme.typography.bodySmall)
+                    }
+                    if (failed) Text("Couldn’t open Google Play. Search for Potato Math in the Play Store.",
+                        color = colors.error)
+                    Button(onClick = {
+                        if (context.openPlayListing()) dismiss() else failed = true
+                    }, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Open Google Play") }
+                    OutlinedButton(onClick = dismiss, modifier = Modifier.fillMaxWidth()) { Text("Maybe later") }
+                    TextButton(onClick = {
+                        prefs.edit().putBoolean(active.skipKey, true).apply()
+                        dismiss()
+                    }) { Text("Skip this version") }
+                }
             }
-        },
-        confirmButton = {
-            Button(onClick = {
-                if (context.openPlayListing()) dismiss() else failed = true
-            }) { Text("Open Google Play") }
-        },
-        dismissButton = {
-            TextButton(onClick = {
-                prefs.edit().putBoolean(active.skipKey, true).apply()
-                dismiss()
-            }) { Text("Skip this version") }
-            TextButton(onClick = dismiss) { Text("Maybe later") }
         }
-    )
+    }
 }

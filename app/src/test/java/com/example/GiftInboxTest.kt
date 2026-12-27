@@ -6,6 +6,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GiftInboxTest {
+    @Test fun openingInboxOnlyReusesRecentSuccessfulResponses() {
+        val inbox = GiftInbox(checkedAt = 100L)
+        assertTrue(inbox.freshForOpen(30_099L))
+        assertFalse(inbox.freshForOpen(30_100L))
+        assertFalse(inbox.freshForOpen(99L))
+        assertFalse(inbox.copy(error = "retry").freshForOpen(101L))
+        assertFalse(GiftInbox().freshForOpen(101L))
+    }
+
     private fun gift(id: String, status: String, delivery: String, expiry: Long = 2000L) = mapOf(
         "id" to id, "revision" to "r", "title" to "Thanks", "message" to "Welcome",
         "status" to status, "delivery" to delivery, "expiresAt" to expiry, "coins" to 10,
