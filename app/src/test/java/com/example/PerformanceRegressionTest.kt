@@ -79,6 +79,14 @@ class PerformanceRegressionTest {
         } finally { db.close() }
     }
 
+    @Test fun mutedProfilesDoNotWarmSoundSamples() {
+        val audio = com.example.audio.SoundEffectEngine
+        assertFalse(audio.audible(false, 1f))
+        assertFalse(audio.audible(true, 0f))
+        assertFalse(audio.audible(true, 0.005f))
+        assertTrue(audio.audible(true, 0.006f))
+    }
+
     @Test fun documentIdsUseIdenticalLowercasePrefixes() {
         for (offset in 0..255 step 12) {
             val bytes = ByteArray(32) { (offset + it).toByte() }

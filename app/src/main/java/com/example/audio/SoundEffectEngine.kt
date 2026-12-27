@@ -49,6 +49,10 @@ enum class SoundPackPreset(
  * with an AudioTrack streaming fallback.
  */
 object SoundEffectEngine {
+    internal fun audible(enabled: Boolean, volume: Float) = enabled && volume > 0.005f
+
+    private fun canPreload() = audible(enabled, sfxVolume)
+
     private const val SAMPLE_RATE = 44100
     private const val CACHE_DIR_NAME = "numspark_sfx_v10"
     private const val MAX_FALLBACK_VOICES = 4
@@ -200,6 +204,18 @@ object SoundEffectEngine {
                 pool.setOnLoadCompleteListener { _, sampleId, status ->
                     if (status == 0) {
                         loadedSampleIds.add(sampleId)
+                    } else {
+                        // Queue after load() publishes its ID. Do not remove a newer sample.
+                        packLoadExecutor.execute {
+                            val key = clipIds.entries.firstOrNull { it.value == sampleId }?.key
+                            if (key != null && clipIds.remove(key, sampleId)) {
+                                when {
+                                    key.startsWith("voice_") ->
+                                        loadedMascots.remove(key.removePrefix("voice_").substringBeforeLast('_'))
+                                    key.startsWith("unlock_") -> loadedMascots.remove(key.removePrefix("unlock_"))
+                                }
+                            }
+                        }
                     }
                 }
                 soundPool = pool
@@ -224,7 +240,7 @@ object SoundEffectEngine {
     fun preloadMascotVoices(mascotId: String) {
         val resolvedId = resolveAllowedMascotId(mascotId)
         preferredMascotId = resolvedId
-        if (loadedMascots.contains(resolvedId)) return
+        if (!canPreload() || loadedMascots.contains(resolvedId)) return
         val pool = soundPool ?: return
         val dir = appCacheDir ?: return
         packLoadExecutor.execute {
@@ -253,14 +269,22 @@ object SoundEffectEngine {
 
     // Redemption and equip share the same serialized registry, even when queued together.
     private fun loadMascotSamples(pool: SoundPool, dir: File, resolvedId: String) {
-        if (!enabled || sfxVolume <= 0.005f || resolvedId in loadedMascots) return
+        if (!canPreload() || resolvedId in loadedMascots) return
         try {
+            val voices = mascotVoicesEnabled
             val maxVariant = if (isFourVariantPrincess(resolvedId)) 3 else 2
-            for (variant in 0..maxVariant) {
-                preloadClip(pool, dir, "voice_${resolvedId}_$variant") { synthMascotVoice(resolvedId, variant) }
+            if (voices) {
+                for (variant in 0..maxVariant) {
+                    preloadClip(pool, dir, "voice_${resolvedId}_$variant") { synthMascotVoice(resolvedId, variant) }
+                }
             }
-            preloadClip(pool, dir, "unlock_$resolvedId") { synthMascotUnlockFanfare(resolvedId) }
-            loadedMascots.add(resolvedId)
+            val unlock = "unlock_$resolvedId"
+            preloadClip(pool, dir, unlock) { synthMascotUnlockFanfare(resolvedId) }
+            // Re-enabling speech must still load voices even if the fanfare is ready.
+            if (voices && clipIds.containsKey(unlock) &&
+                (0..maxVariant).all { clipIds.containsKey("voice_${resolvedId}_$it") }) {
+                loadedMascots.add(resolvedId)
+            }
         } catch (_: Throwable) {
             loadedMascots.remove(resolvedId)
         }
@@ -294,7 +318,7 @@ object SoundEffectEngine {
         currentPack = next
         val pool = soundPool
         val dir = appCacheDir
-        if (pool != null && dir != null && !loadedPacks.contains(next.id)) {
+        if (canPreload() && pool != null && dir != null && !loadedPacks.contains(next.id)) {
             packLoadExecutor.execute {
                 preloadPackInternal(pool, dir, next)
                 trimInactivePacks(pool, activePackId = currentPack.id)
@@ -307,7 +331,7 @@ object SoundEffectEngine {
      * (e.g., when a hidden limited mascot is unlocked mid-session via promo code).
      */
     fun preloadMascotClips(mascotId: String) {
-        if (mascotId !in mascotIds) return
+        if (!canPreload() || mascotId !in mascotIds) return
         val pool = soundPool ?: return
         val dir = appCacheDir ?: return
         packLoadExecutor.execute {
@@ -342,7 +366,7 @@ object SoundEffectEngine {
     }
 
     private fun preloadPackInternal(pool: SoundPool, dir: File, pack: SoundPackPreset) {
-        if (!enabled || sfxVolume <= 0.005f || pack.id in loadedPacks) return
+        if (!canPreload() || pack.id in loadedPacks) return
         try {
             val prefix = pack.id
             preloadClip(pool, dir, "${prefix}_tap") { PackSoundPresets.synthTap(pack) }
