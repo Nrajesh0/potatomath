@@ -67,6 +67,7 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
         Headline(if (countdown) "Race the clock" else "Friendly duel",20)
         Text("Both players get the same questions. Earn 2 points for each correct answer and lose ${if (s["format"] == "Accuracy") 3 else 1} for a mistake.",color = Mist)
         Text(if (countdown) "Stay here. The clock keeps running if you leave the app."
+            else if(s["rewards"]==true && s["xpOnly"]==true) "10 games daily. Both players need 3 correct answers for XP. No coin prizes."
             else if(s["rewards"]==true) "Finish with 3 correct answers each. Only the first 3 qualifying duels each day earn rewards."
             else "No coins or weekly ranking points are at stake.",color = Gold)
     }
@@ -75,17 +76,24 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
             Caption("LAST DUEL", Mint)
             Headline("You ${last.number("score")}  ·  ${s.friendName()} ${last.number("rival")}", 18)
             if (last.text("reason") == "earned") {
-                Text("+${last.number("xp")} XP  ·  +${last.number("coins")} coins", color = Gold)
+                Text(last.duelAward(), color = Gold)
             }
         }
     }
     if (ready) {
+        val fee = s.number("entryFee")
+        if (s.number("extraFee") > 0) {
+            Text(if (fee > 0) "Your entry · $fee coins" else "Your entry · Free", color = Gold)
+            Text("Both ready starts the duel. Failed starts and unrecoverable server errors return your entry and game. Quit after the start and only your friend gets a refund. Rejoin before time runs out if disconnected.",color = Mist)
+        }
         Text("Both players must tap Ready within 12 seconds of each other. Stay here for the countdown.",color = Mist)
-        RivalButton(if (s["ready"] == true) "Ready · waiting…" else "Ready", Icons.Rounded.Check,
-            Modifier.fillMaxWidth(),enabled = s["ready"] != true && !busy && seconds > 0) { send("ready",emptyMap()) }
+        RivalButton(if (s["ready"] == true) "Ready · waiting…" else if (fee > 0) "Ready · Pay $fee coins" else "Ready", Icons.Rounded.Check,
+            Modifier.fillMaxWidth(),enabled = s["ready"] != true && !busy && seconds > 0) { send("ready",mapOf("entryFee" to fee, "entryVersion" to 1)) }
     }
-    if (invited) RivalButton("Accept invitation", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
-        send("join",emptyMap())
+    val freeJoin = s["quickFree"] == true && s.number("entryFee") == 0
+    if (invited && freeJoin) Text("Stay here for the countdown. Ready lasts 12 seconds.",color = Mint)
+    if (invited) RivalButton(if (freeJoin) "Accept & Ready · Free" else "Accept invitation", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
+        send("join",mapOf("readyWithAction" to freeJoin,"entryVersion" to 1,"entryFee" to 0))
     }
     if (!countdown) RivalButton(if (invited) "Decline" else "Cancel invitation",Icons.Rounded.Close,
         Modifier.fillMaxWidth(),Panel,!busy && seconds>0) { send("cancel",emptyMap()) }
@@ -218,7 +226,7 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
     val rival = s.number("rival")
     val left = s.text("left")
     val win = left.isEmpty() && score > rival
-    val title = when { s["transferred"]==true -> "Duel ended · device changed"; left == "you" -> "You left the duel"; left == "friend" -> "Your friend left"
+    val title = when { s["voided"]==true -> "Duel cancelled"; s["transferred"]==true -> "Duel ended · device changed"; left == "you" -> "You left the duel"; left == "friend" -> "Your friend left"
         win -> "You won!"; score == rival -> "It’s a draw"; else -> "Your friend won" }
     Arena(Modifier.fillMaxWidth(),celebrate = win) {
         Column(Modifier.fillMaxWidth().padding(vertical = 24.dp),horizontalAlignment = Alignment.CenterHorizontally,
@@ -239,12 +247,15 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
             Text(s.rules(),color = Color.White)
         }
     }
+    if (s["entryReturned"] == true) {
+        Text(if (s.number("entryPaid") > 0) "${s.number("entryPaid")} coins refunded · game returned" else "Free game returned",color = Mint)
+    } else if (s.number("entryPaid") > 0) Text("Entry · ${s.number("entryPaid")} coins",color = Mist)
     DuelComparison(s,s.friendName())
-    if(s["rewards"]==true || s.text("reason").isNotEmpty()) Tile {
+    if(s["voided"]!=true && (s["rewards"]==true || s.text("reason").isNotEmpty())) Tile {
         Caption("DUEL REWARDS",Mint)
         when(s.text("reason")) {
             "earned" -> {
-                Headline("+${s.number("xp")} XP  ·  +${s.number("coins")} coins",21,Gold)
+                Headline(s.duelAward(),21,Gold)
                 Text("Added to your account. No weekly league XP.",color=Mist)
             }
             "limit" -> Text("Daily rewards complete. Play again after 00:00 UTC.",color=Mist)
@@ -326,7 +337,7 @@ internal fun History(s: StateMap) {
             if (mine != null && peer != null) Text("Accuracy   ${mine.accuracy}  ·  ${peer.accuracy}",color = Mint)
             if (g["transferred"]==true) Text("Device changed · no reward",color=Gold)
             else if (g.text("left").isNotEmpty()) Text(if (g["left"] == "you") "You left" else "Your friend left",color = Gold)
-            if(g.text("reason")=="earned") Text("+${g.number("xp")} XP  ·  +${g.number("coins")} coins",color=Gold)
+            if(g.text("reason")=="earned") Text(g.duelAward(),color=Gold)
             Review(g)
         }
     }

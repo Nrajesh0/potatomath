@@ -8,7 +8,7 @@ const lookup=(code:string)=>"rivals_codes/"+code;
 type Peer={uid:string;code:string};
 type Directory={code:string;peers:Peer[]};
 const maxPeers=8;
-const cap=15;
+const cap=10;
 const day=86400000;
 
 // Reuse the directory read already needed for the lobby. No quota polling job.
@@ -34,8 +34,9 @@ export async function checkGames(tx:FirestoreTx,members:string[],now:number,star
       !Number.isSafeInteger(data.count)||Number(data.count)<0)invalid("Try again later.");
     return data.day===today?Number(data.count):0;
   });
-  if(counts.some(n=>n>=cap))invalid("One player has reached 15 games today. Try again after 00:00 UTC.");
+  if(counts.some(n=>n>=cap))invalid("One player has reached 10 games today. Try again after 00:00 UTC.");
   if(start)members.forEach((uid,i)=>tx.update(directory(uid),{day:today,count:counts[i]+1}));
+  return counts;
 }
 
 async function register(tx:FirestoreTx,uid:string,reserved:Map<string,string>):Promise<Directory>{
@@ -70,7 +71,7 @@ export async function publicContacts(tx:FirestoreTx,uid:string,data:DocData,rese
   // FirestoreTx caches snapshots within this attempt. A normal lobby lookup also
   // needs the directory and this phone's notification registration.
   const [account,session]=await tx.getAll("users/"+uid,"device_sessions/"+uid,directory(uid),
-    ...(data.action==="state"&&!data.liveId?["rivals_devices/"+uid]:[]));
+    ...(data.action==="state"&&!data.liveId&&!data.frameId?["rivals_devices/"+uid]:[]));
   if(!account.exists||account.data()?.deletingAccount||!session.data()?.generation)return;
   const row=await register(tx,uid,reserved);
   const ids=new Map([[uid,row.code]]);
@@ -97,7 +98,7 @@ export async function publicContacts(tx:FirestoreTx,uid:string,data:DocData,rese
 export async function detach(tx:FirestoreTx,uid:string,other:string){
   const entry=(await tx.get(directory(uid))).data() as Directory|undefined;
   if(entry?.peers.some(p=>p.uid===other))
-    tx.set(directory(uid),{...entry,peers:entry.peers.filter(p=>p.uid!==other)});
+    tx.update(directory(uid),{peers:entry.peers.filter(p=>p.uid!==other)});
 }
 
 export async function erasePublic(tx:FirestoreTx,uid:string){

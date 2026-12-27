@@ -4,6 +4,52 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun lobbyTransitionRequiresTheVerifiedLinkAndDropsOldResults() {
+        val prior: StateMap = mapOf("phase" to "result","score" to 90, "friends" to listOf(
+            mapOf("code" to "111111","status" to "friend","linkId" to "current")))
+        val invite: StateMap = mapOf("enabled" to true,"lobbyFrame" to true,"phase" to "invited",
+            "frameLink" to "current","opponent" to "111111","id" to "new")
+        val next = prior.withRivalReply(invite)
+        assertFalse(next.containsKey("score"))
+        assertTrue(runCatching { prior.withRivalReply(invite + ("frameLink" to "stale")) }.isFailure)
+        assertTrue(runCatching { next.withRivalReply(invite + ("id" to "other")) }.isFailure)
+        assertEquals("", next.withRivalReply(mapOf("lobbyCancelled" to true)).text("phase"))
+    }
+
+    @Test fun inviteRefreshesOnlySelectedFriend() {
+        val peer = mapOf("code" to "111111","linkId" to "edge","status" to "friend")
+        val prior: StateMap = mapOf("friends" to listOf(peer, peer + ("code" to "222222")))
+        val update: StateMap = mapOf("friends" to listOf(peer + ("alias" to "New")),
+            "inviteOnly" to true, "opponent" to "111111", "frameLink" to "edge", "phase" to "waiting")
+        val merged = prior.withRivalReply(update)
+        assertEquals("New", merged.friendName("111111"))
+        assertEquals(2, merged.records("friends").size)
+        assertTrue(runCatching { prior.withRivalReply(update + ("frameLink" to "bad")) }.isFailure)
+    }
+
+    @Test fun freshRepliesSuppressDuplicateRequestsButNeverHidePushOrDeadline() {
+        assertEquals(1090L, rivalPollWait("ready",10L,12000L,true,true,false))
+        assertEquals(11990L, rivalPollWait("result",10L,0L,true,true,false))
+        assertEquals(0L, rivalPollWait("result",10L,0L,true,true,true))
+        assertEquals(0L, rivalPollWait("playing",1L,0L,true,true,false))
+        assertEquals(100L, rivalPollWait("countdown",10L,20L,true,true,false))
+    }
+
+    @Test fun focusedRepliesRequireSameDuelAndFriendshipAndDropOldGameplay() {
+        val prior: StateMap = mapOf("phase" to "playing", "id" to "r", "opponent" to "123456",
+            "questions" to listOf(1), "alerts" to true, "friends" to listOf(mapOf(
+                "code" to "123456", "linkId" to "l", "status" to "friend")))
+        val frame: StateMap = mapOf("frameOnly" to true, "frameLink" to "l",
+            "id" to "r","phase" to "result","opponent" to "123456","score" to 4)
+        val merged = prior.withRivalReply(frame)
+        assertEquals(4, merged.number("score"))
+        assertEquals(prior["friends"], merged["friends"])
+        assertFalse(merged.containsKey("questions"))
+        assertTrue(runCatching { prior.withRivalReply(frame + ("frameLink" to "old")) }.isFailure)
+        assertTrue(runCatching { prior.withRivalReply(frame + ("id" to "other")) }.isFailure)
+        assertTrue(merged.frameHint("state").isEmpty())
+    }
+
     @Test fun entryShowsStatusBeforeFirstReplyAndNeverOpensWithoutAccess() {
         var taps = 0
         val launch: () -> Unit = { taps++ }
@@ -91,7 +137,7 @@ class RivalPresentationTest {
     }
 
     @Test fun recapChecksForInvitesAndYieldsToAnIncomingDuel() {
-        assertEquals(2400L, rivalPollInterval("result", true, true))
+        assertEquals(12000L, rivalPollInterval("result", true, true))
         assertEquals(40000L, rivalPollInterval("result", false, true))
         val recap = state + mapOf("phase" to "result", "id" to "old", "opponent" to "456123")
         val incoming = recap + mapOf("enabled" to true, "phase" to "invited", "id" to "new")

@@ -1,3 +1,5 @@
+import {bookEntries,price,extraFee,reconcileEntries,reverseEntry} from "./rivalEntry";
+import {roomCall,restoreRuns,type RoomAccess,type Entry} from "./roomClient";
 import {limitsPath} from "./playerLimits";
 import {devicePath} from "./deviceSession";
 import {gameStatus, checkGames, publicContacts, emptyLobby, erasePublic, detach} from "./publicRivals";
@@ -8,7 +10,7 @@ import type { Env } from "./index";
 
 import { awardDuel, rewardProgress } from "./rivalRewards";
 import { MASCOT_COSTS, sha256Hex } from "./catalog";
-import { invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
+import { liveRound, invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
 export { puzzle };
 
 // Read v1 only for migration or account erasure.
@@ -32,12 +34,19 @@ function prune(room: Room, keep: (id: string) => boolean) {
   for (const id of Object.keys(room.alerts)) if (!keep(id)) delete room.alerts[id];
 }
 export async function eraseRival(tx: FirestoreTx, uid: string) {
-  await erasePublic(tx,uid);
+
   const player = "rivals_players/"+uid;
   const [legacy, profile, device] = await tx.getAll(path, player, "rivals_devices/"+uid);
   for (const pair of playerPairs(profile.data())) {
-    for (const name of pairPaths(pair)) tx.delete(name);
+    const paths=pairPaths(pair);
+    const game=(await tx.get(paths[2])).data() as (Match & {participants?:string[]})|undefined;
+    if(game?.fees && game.participants?.includes(uid)){
+      const other=1-game.participants.indexOf(uid);
+      await reverseEntry(tx,game,await tx.get("users/"+game.participants[other]),other);
+    }
+    for (const name of paths) tx.delete(name);
   }
+  await erasePublic(tx,uid);
   if (profile.exists) tx.delete(player);
   if (device.exists) tx.delete("rivals_devices/"+uid);
   const doc = legacy.data();
@@ -91,21 +100,6 @@ function friendName(profile?:DocData) {
   return /^[\p{L}\p{M}][\p{L}\p{M}\p{N}_.’'-]{0,29}$/u.test(first) ? first : "";
 }
 
-function liveRound(game:Match,side:number,now:number) {
-  const result:DocData={};
-  const countdown=now<game.start;
-  Object.assign(result,summary(game,side),{phase:countdown?"countdown":"playing",remaining:(countdown?game.start:game.end)-now});
-  if (!countdown) {
-    const questions=Array.from({length:4},(_,offset)=>{
-      const index=game.runs[side].answers.length+offset;
-      const {question,options}=puzzle(game,index);
-      return {index,question,options};
-    });
-    Object.assign(result,questions[0],{questions});
-  }
-  return result;
-}
-
 function playerPairs(doc?:DocData):string[] {
   return [...new Set([doc?.pair,...(Array.isArray(doc?.pairs)?doc.pairs:[])])]
     .filter((v):v is string=>typeof v==="string" && /^[a-f0-9]{64}$/.test(v));
@@ -120,7 +114,7 @@ function friendRow(link:Link, side:number, code:string, seen:unknown, profile?:D
 }
 
 // Public matches carry server-written participants. Older matches use the private roster.
-export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean,open=false) {
+export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean,open=false,rooms?:DurableObjectNamespace) {
   if(!open&&(ids.size<2 || ids.size>5)) return false;
   const now=Date.now();
   const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],open?5:12);
@@ -145,6 +139,8 @@ export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,strin
           [first,second].some(p=>!p.exists || p.data()?.deletingAccount)) return;
       if(game.end>now-30*day) {
         applyTransfer(game,[local.data(),remote.data()],now);
+        await restoreRuns(game,rooms);
+        await reconcileEntries(tx,game,[first,second]);
         await awardDuel(tx,game,[first,second],rewards);
         const games=(h.data()?.games as Match[]|undefined)??[];
         tx.set(history,{games:[game,...games.filter(g=>g.id!==game.id && g.end>now-30*day)].slice(0,12)});
@@ -185,6 +181,26 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
     return {target,members,pair,paths:pairPaths(pair)};
   }));
   if (choices.length===1) return choices[0];
+  if(open && data.action==="invite" && data.focusInvite===true){
+    const chosen=choices.find(c=>ids.get(c.target)===data.code);
+    if(!chosen)invalid("Check your friend's six-digit code.");
+    // Check for active games on all pairs, without pulling unrelated link metadata.
+    const paths=choices.filter(c=>c!==chosen).flatMap(c=>c.paths.slice(1,3));
+    const otherGames=await tx.getAll(...paths);
+    const now=Date.now();
+    if(otherGames.some((doc,i)=>Number(doc.data()?.[i%2?"end":"expires"])>now))
+      invalid("A player has another duel open. Finish it first.");
+    return chosen;
+  }
+  // A hint only selects an existing directory member. Verify the invitation
+  // or match in this transaction, and fall back on cancellation or replacement.
+  if(open && data.frameId && ["state","join","ready","answer"].includes(String(data.action))){
+    const focused=choices.find(c=>ids.get(c.target)===data.frameCode);
+    if(focused){
+      const [invite,match]=await tx.getAll(focused.paths[1],focused.paths[2]);
+      if(match.data()?.id===data.frameId || invite.data()?.id===data.frameId)return focused;
+    }
+  }
   if ((data.action==="state" || data.action==="answer") && data.liveId) {
     const hint=choices.find(c=>ids.get(c.target)===data.liveCode);
     if(hint){
@@ -242,7 +258,7 @@ export function initialRivalsPaths(uid:string,action:unknown,
   return paths;
 }
 
-export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false, charge?:(tx:FirestoreTx)=>Promise<void>) {
+export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false, charge?:(tx:FirestoreTx)=>Promise<void>,access:RoomAccess={}) {
   const disabled={result:{enabled:false},push:null};
   if (!open && (!reserved.has(uid) || reserved.size<2 || reserved.size>5)) return disabled;
   const action=data.action;
@@ -286,6 +302,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
           local.data()?.generation && otherSession.data()?.generation &&
           changedDevice(current,side,local.data()?.generation,otherSession.data()?.generation)<0 &&
           relationship?.accepted && !relationship.prefs.some(p=>p.blocked)) {
+        if(current.roomV1)return {result:{enabled:true} as DocData,push:null,entry:{game:current,side}};
         if (action==="answer") {
           const before=current.runs[side].answers.length;
           submit(current,side,data,at);
@@ -294,15 +311,27 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         return {result:{enabled:true,liveOnly:true,...liveRound(current,side,at)} as DocData,push:null};
       }
     }
-    const [account,peer,session,remote,l,i,m,p0,p1,d0,d1,peerSafety]=await tx.getAll(
+    const focusedInvite=open && action==="invite" && data.focusInvite===true && data.code===opponent;
+    const wantsFrame=open && typeof data.frameId==="string" && !!data.frameId &&
+      data.frameCode===opponent && typeof data.frameLink==="string" && !!data.frameLink &&
+      ["state","join","ready","answer"].includes(action);
+    const [account,peer,session,remote,l,i,m,...details]=await tx.getAll(
       "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
-      links,invites,matches,...players,...devices,safetyPath(target),...finishing,
+      links,invites,matches,...(wantsFrame?[]:[...players,...devices,safetyPath(target)]),...finishing,
       ...(open&&(action==="invite"||action==="ready")?["rivals_directory/"+target]:[]));
     const generation=session.data()?.generation;
     if (!generation || !account.exists || account.data()?.deletingAccount) return disabled;
     const available=peer.exists && !peer.data()?.deletingAccount && !!remote.data()?.generation;
     const now=Date.now();
-    const profiles=[p0,p1], registrations=[d0,d1];
+    const edgeData=l.data() as Link|undefined;
+    const compact=wantsFrame && available && !!edgeData && edgeData.id===data.frameLink && edgeData.accepted &&
+      !edgeData.prefs.some(p=>p.blocked) &&
+      ((i.data()?.id===data.frameId && Number(i.data()?.expires)>now) ||
+       m.data()?.id===data.frameId || (!m.exists && !i.exists && Number(edgeData.lastEnd)>now-120000 &&
+        ( (await tx.get(history)).data()?.games as Match[]|undefined)?.[0]?.id===data.frameId));
+    const [p0,p1,d0,d1,peerSafety]=wantsFrame && !compact?
+      await tx.getAll(...players,...devices,safetyPath(target)):details;
+    const profiles=compact?[]:[p0,p1], registrations=compact?[]:[d0,d1];
     const tokens=registrations.map(doc=>doc.data() as Device|undefined);
     const link:Link=structuredClone(l.data() as Link ?? {id:"",from:-1,accepted:false,notice:"",noticeAt:0,prefs:[defaults(),defaults()]});
     let invite=structuredClone(i.data() as Invitation|undefined);
@@ -347,6 +376,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
       link.lastEnd=0; link.from=-1; link.accepted=false; link.id=crypto.randomUUID();
       link.prefs=[defaults(),defaults()]; notice("");
     };
+    const quickReady=open && access.enabled===true && !!access.rooms && data.roomVersion===1 &&
+      data.readyWithAction===true && data.entryVersion===1 && data.entryFee===0;
     switch (action) {
       case "alerts":
         if (data.token==="") tokens[side]=undefined;
@@ -407,6 +438,15 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         }
         if (busy()) invalid("A duel is already open.");
         invite={...settings(data),id:crypto.randomUUID(),from:side,expires:now+90000,joined:false,ready:[0,0],sessions:["",""]};
+        // Only an explicit free Ready tap may be combined. If a slot changed,
+        // keep the invitation unready and require a separate price confirmation.
+        if(quickReady && (!access.paid || price((await checkGames(tx,members,now,false))[side])===0)){
+          invite.ready[side]=now+12000;
+          invite.sessions[side]=String(generation);
+          invite.roomClients=[false,false];invite.roomClients[side]=true;
+          invite.rewardClients=[false,false];invite.rewardClients[side]=data.rewardVersion===1;
+          invite.quotes=[-1,-1];invite.quotes[side]=0;
+        }
         notice(""); notify(invite.id);
         break;
       case "join": case "cancel": case "ready":
@@ -414,19 +454,37 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         if (action==="cancel") {
           notice(!invite.joined && invite.from!==side?"Invitation declined.":"Invitation cancelled.");
           invite=undefined;
-        } else if (action==="join") {
-          if (invite.from===side || invite.joined) invalid();
-          invite.joined=true; invite.expires=now+30000;
         } else {
+          if(action==="join"){
+            if (invite.from===side || invite.joined) invalid();
+            invite.joined=true; invite.expires=now+30000;
+            if(!quickReady || (access.paid && price((await checkGames(tx,members,now,false))[side])!==0))break;
+          }
           if (!invite.joined) invalid();
+          if(open && access.paid){
+            const used=await checkGames(tx,members,now,false);
+            const quote=price(used[side]);
+            if(quote && (data.entryFee!==quote || data.entryVersion!==1))
+              invalid("Review the entry price in the latest app before playing.");
+            invite.quotes??=[-1,-1];
+            invite.quotes[side]=quote;
+          }
           invite.ready[side]=now+12000; invite.sessions[side]=String(generation);
+          invite.roomClients ??= [false,false];
+          invite.roomClients[side]=open && !!access.rooms && access.enabled===true && data.roomVersion===1;
           invite.rewardClients ??= [false,false];
           invite.rewardClients[side]=data.rewardVersion===1;
           if (ready(other)) {
-            if(open){await checkGames(tx,members,now,true);started=true;}
             game=startMatch(invite,now);
+            if(open){
+              const counts=await checkGames(tx,members,now,true);
+              if(access.paid)bookEntries(tx,game,side===0?[account,peer]:[peer,account],counts,invite.quotes??[],now);
+              started=true;
+            }
+            if(invite.roomClients.every(Boolean))game.roomV1=true;
             if(open)Object.assign(game,{participants:members});
             game.rewards=rewards && invite.rewardClients.every(Boolean);
+            if(open) game.xpOnly=true;
             invite=undefined;
           }
         }
@@ -440,7 +498,10 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
           }
           invalid();
         }
-        if (action==="answer") submit(game,side,data,now);
+        if (action==="answer") {
+          if(game.roomV1 && game.end>now)invalid("Reconnect to the active match.");
+          submit(game,side,data,now);
+        }
         else if (game.end>now) {game.left=side; game.end=now;}
         break;
     }
@@ -451,6 +512,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     let recent:Match[]=[];
     if (available && (finished || showHistory || (!game && link.lastEnd && link.lastEnd>now-120000))) {
       const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
+      if (finished) await restoreRuns(finished,access.rooms);
+      if (finished) await reconcileEntries(tx,finished,side===0?[account,peer]:[peer,account]);
       if (finished) await awardDuel(tx,finished,side===0?[account,peer]:[peer,account],rewards);
       recent=[...(finished?[finished]:[]),...(saved??[])]
         .filter(g=>g.end>now-30*day).slice(0,12);
@@ -488,8 +551,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     registrations.forEach((doc,n)=>{
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
-    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
-    const extras=[...ids.keys()].filter(id=>!members.includes(id));
+    const friends=available && !compact ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
+    const extras=compact||focusedInvite?[]:[...ids.keys()].filter(id=>!members.includes(id));
     // Batch the rest of the lobby. Keep the same link visibility checks before
     // fetching profiles, even for blocked or deleted peers.
     if(extras.length){
@@ -525,7 +588,9 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         if(status) for(const f of affected) Object.assign(f,{availability:status});
       }
     }
-    const result:DocData={enabled:true,code,friends,mascot:mascot(account.data()?.equippedMascotId),alerts:validToken(side)};
+    const result:DocData={enabled:true,xpOnly:open,code,mascot:mascot(account.data()?.equippedMascotId),
+      ...(compact?{frameOnly:true,frameLink:link.id}:{friends,alerts:validToken(side)})};
+    if(open && access.enabled && access.rooms)result.quickFree=true;
     if(rewards && data.rewardVersion===1) {
       const progress=rewardProgress(account.data()!,now);
       const earned=finished?.awards?.[side]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;
@@ -534,7 +599,13 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     const message=active&&!purge&&link.noticeAt>now-120000?link.notice:"";
     if(open){
-      Object.assign(result,await gameStatus(tx,uid,now,started));
+      const status=await gameStatus(tx,uid,now,started);
+      if(finished?.refunded?.[side] && finished.entryDay===Math.floor(now/day)){
+        status.gamesLeft=Math.min(status.gameLimit,status.gamesLeft+1);
+        status.notice=status.notice.replace(/^\d+/,String(status.gamesLeft));
+      }
+      Object.assign(result,status);
+      if(access.paid)Object.assign(result,{extraFee,entryFee:price(status.gameLimit-status.gamesLeft)});
       if(message)result.notice=message+"\n"+result.notice;
     }else if(message)result.notice=message;
     if (!active || purge) return {result,push};
@@ -542,6 +613,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     Object.assign(result,{opponent,peerMascot:friendMascot(peer.data()?.equippedMascotId)});
     if (showHistory) result.history=recent.map(g=>({...summary(g,side),review:review(g,side)}));
     if (invite) {
+      if(focusedInvite)Object.assign(result,{inviteOnly:true,frameLink:link.id});
       Object.assign(result,settings({...invite}),{id:invite.id,phase:invite.joined?"ready":invite.from===side?"waiting":"invited",
         remaining:invite.expires-now,ready:ready(side),peerReady:ready(other)});
       // A new invitation can arrive before the second phone sees the final
@@ -551,14 +623,45 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     else if (game) {
       Object.assign(result,liveRound(game,side,now));
+      if(game.roomV1 && active && link.accepted) return {result,push,entry:{game,side}};
     } else {
       const latest=recent[0];
       if (latest && (finished || (latest.end>now-120000 && latest.end>link.noticeAt)))
         Object.assign(result,summary(latest,side),{phase:"result",review:review(latest,side)});
     }
+    if(access.onReceipt && compact && finished?.roomV1 && !finished.transferred && finished.left===-1 &&
+       !finished.voided && result.phase==="result" && finished.id===data.liveId &&
+       changedDevice(finished,side,generation,remote.data()?.generation)<0){
+      const status=await gameStatus(tx,target,now);
+      const progress=rewardProgress(peer.data()!,now);
+      const earned=finished.awards?.[other]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;
+      const frame:DocData={enabled:true,phase:"result",frameOnly:true,frameLink:link.id,opponent:code,
+        code:opponent,lobbyV1:true,xpOnly:true,quickFree:true,...status,...summary(finished,other),
+        review:review(finished,other),mascot:mascot(peer.data()?.equippedMascotId),
+        peerMascot:friendMascot(account.data()?.equippedMascotId),
+        ...(rewards?{rewards:true,rewardCount:progress.count+(earned?1:0),
+          rewardDays:progress.days+(earned&&!progress.count?1:0)}:{}),
+        ...(access.paid?{extraFee,entryFee:price(status.gameLimit-status.gamesLeft)}:{})};
+      return {result,push,receipt:{peer:target,link:link.id,generation:String(remote.data()?.generation),frame}};
+    }
     return {result,push};
   };
-  if(!charge)return db.runTransaction(play,{contentionBackoff:true});
+  // Never publish an action from a speculative transaction attempt.
+  async function deliver(out:{result:DocData;push:Push|null;entry?:Entry;receipt?:import("./lobbyBridge").PeerReceipt}):Promise<{result:DocData;push:Push|null;socket?:Response}> {
+    if(out.receipt && access.onReceipt)await access.onReceipt(out.result,out.receipt).catch(()=>{});
+    if(!out.entry)return {result:out.result,push:out.push};
+    const {game,side}=out.entry;
+    if(access.upgrade && data.liveId!==game.id)invalid();
+    const reply=await roomCall(access.rooms,{game,side},access.upgrade?{action:"connect"}:
+      action==="answer"?data:access.enabled && access.binding && out.result.phase?
+        {action:"admit",binding:access.binding}:{action:"state"});
+    if(access.upgrade && reply.status===101)return {result:{},push:null,socket:reply};
+    if(!reply.ok)throw new ApiError("unavailable","Refresh the round.");
+    const fresh=await reply.json<DocData>();
+    if(out.result.phase)delete fresh.liveOnly;
+    return {result:{...out.result,...fresh},push:out.push};
+  }
+  if(!charge)return deliver(await db.runTransaction(play,{contentionBackoff:true}));
   // Rejected actions still consume their rate slot. Discard every pending
   // gameplay write on a validation error, never a partial game or reward.
   const outcome=await db.runTransaction(async tx=>{
@@ -573,7 +676,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
   },{contentionBackoff:true});
   if(outcome instanceof ApiError)throw outcome;
-  return outcome;
+  return deliver(outcome);
 }
 
 export async function notifyRival(env: Env, db: FirestoreRestClient, push: Push) {

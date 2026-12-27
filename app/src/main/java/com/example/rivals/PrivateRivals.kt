@@ -64,6 +64,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     var syncFailures by remember { mutableIntStateOf(0) }
     var dismissed by remember { mutableStateOf(emptySet<String>()) }
     var pollFailures by remember { mutableIntStateOf(0) }
+    var lastReply by remember { mutableLongStateOf(-1L) }
+    var observedWake by remember { mutableStateOf(refreshInvites.value) }
     var lastRoundReply by remember { mutableLongStateOf(-1L) }
     var deadline by remember { mutableLongStateOf(0L) }
     val enabled = state["enabled"] == true
@@ -76,6 +78,28 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             delay(5_000L)
             if (!connected && SystemClock.elapsedRealtime() < deadline) {
                 com.example.Reliability.report(com.example.ReliabilityIssue.RIVALS_OFFLINE_DURING_ROUND)
+            }
+        }
+    }
+    var room by remember { mutableStateOf<RivalSocket?>(null) }
+    val useRoom = online && state["roomV1"] == true && phase in listOf("playing", "countdown")
+    LaunchedEffect(owner, id, useRoom) {
+        if (!useRoom) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var attempts = 0
+            while (isActive && attempts++ < 5) {
+                val current = RivalSocket(uid, id) { index, score ->
+                    launch {
+                        if (state.text("id") == id && state.text("phase") == "playing" &&
+                            index > state.number("rivalIndex")) {
+                            state = state + mapOf("rivalIndex" to index, "rival" to score)
+                        }
+                    }
+                }
+                room = current
+                try { current.run(context, state.text("opponent"), if (attempts == 1) state.text("socketPass") else "") }
+                finally { if (room === current) room = null }
+                delay(600L * attempts)
             }
         }
     }
@@ -99,16 +123,25 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     ?: throw WorkerApiException("failed-precondition", "Couldn’t enable notifications. In-app invites still work.")
                 mapOf("token" to token)
             } else extra
+            val wakeAtStart = refreshInvites.value
             val started = SystemClock.elapsedRealtime()
             val live = state.text("phase") in listOf("countdown", "playing") &&
                 (action == "state" || action == "answer")
             val hint = if (live) mapOf("liveId" to state.text("id"), "liveCode" to state.text("opponent")) else emptyMap()
             // Bound authentication waits as well as the underlying HTTP calls.
             val response = withTimeoutOrNull(if (live) 9_000L else 15_000L) {
-                context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
+                val liveReply = if (live && (state.text("phase") == "countdown" || SystemClock.elapsedRealtime() < deadline))
+                    room?.exchange(action, payload, state.text("id")) else null
+                liveReply ?: context.rivalCall(uid, payload + hint + state.frameHint(action) + mapOf("lobbyVersion" to 1, "atBell" to (live && state.text("phase") == "playing" && SystemClock.elapsedRealtime() >= deadline),
+                    "lobbyLease" to (state["lobbyV1"] == true), "forceRefresh" to (refreshInvites.value != observedWake || pendingInvite.value != null),
+                    "action" to action, "foreground" to true, "lobbyOpen" to opened))
             } ?: throw WorkerApiException("deadline-exceeded", "Rivals took too long to respond.")
             currentCoroutineContext().ensureActive()
             if (ticket != revision) return false
+            if (response["idleLobby"] == true) {
+                pollFailures = 0
+                return false
+            }
             val fresh = state.withRivalReply(response)
             val reply = if ((action == "state" || action == "alerts") && opened && hiddenResult != state.text("id"))
                 state.keepOpenRecap(fresh) else fresh
@@ -118,6 +151,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             syncFailures = 0
             syncProblem = ""
             val received = SystemClock.elapsedRealtime()
+            lastReply = received
+            if (action == "state") observedWake = wakeAtStart
             lastRoundReply = if (reply.text("phase") in listOf("playing", "countdown")) received else -1L
             deadline = received + ((reply["remaining"] as? Number)?.toLong() ?: 0L) - (received-started)/2
             val prior = state
@@ -190,7 +225,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         problem = ""
         busy = true
         val params = extra + ("id" to id) + if (action == "invite")
-            mapOf("linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
+            mapOf("focusInvite" to true, "linkId" to state.people().firstOrNull { it["code"] == extra["code"] }?.get("linkId")) else emptyMap()
         scope.launch {
             val readBack = try { request(action, params) } finally { busy = false }
             // Never repeat a control after an ambiguous reply. A queued answer
@@ -240,6 +275,10 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     manager.activeNotifications.filter { it.id == INVITE_NOTIFICATION }
                         .forEach { manager.cancel(it.tag,it.id) }
                 }
+                val first = SystemClock.elapsedRealtime()
+                val ageAtResume = if (lastReply < 0L) -1L else first - lastReply
+                delay(rivalPollWait(phase, ageAtResume, deadline - first, opened, state["alerts"] == true,
+                    pendingInvite.value != null || refresh != observedWake || (opened && phase.isEmpty())))
                 while (isActive) {
                     val now = SystemClock.elapsedRealtime()
                     // An answer already includes the latest opponent score and clock.
@@ -261,7 +300,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     val currentPhase = state.text("phase")
                     val age = SystemClock.elapsedRealtime() - lastRoundReply
                     val pollPhase = if (currentPhase == "result" && hiddenResult == state.text("id")) "" else currentPhase
-                    val interval = if (currentPhase == "playing" && lastRoundReply >= 0L && age in 0L until LIVE_INTERVAL)
+                    val interval = if (opened && state["lobbyV1"] == true && currentPhase.isEmpty()) 3000L
+                        else if (currentPhase == "playing" && lastRoundReply >= 0L && age in 0L until LIVE_INTERVAL)
                         LIVE_INTERVAL - age else rivalPollInterval(pollPhase, opened, state["alerts"] == true)
                     val untilChange = deadline - SystemClock.elapsedRealtime()
                     val normalDelay = if (state.text("phase") in listOf("playing","countdown","waiting","invited","ready") && untilChange > 0)

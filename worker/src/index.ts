@@ -1,3 +1,5 @@
+import {finishLobby,shareReceipt,lobbyAction,registerLobby,type LobbyContext} from "./lobbyBridge";
+import {usePass} from "./roomClient";
 import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
 import { enforceLimit, limitsHealth, scopeFor } from "./playerLimits";
 import { featureFor, guardFeature, heartbeat } from "./emergency";
@@ -56,6 +58,10 @@ import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeli
 declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
+  RIVAL_ROOMS?:DurableObjectNamespace;
+  RIVAL_FEES_V1?:string;
+  RIVAL_LOBBY_V1?:string;
+  RIVAL_ROOMS_V1?:string;
   ADMIN_HOST?: string;
   ADMIN_EXTERNAL_ONLY?: string;
   EMERGENCY_V1?: string;
@@ -870,7 +876,7 @@ export async function handleSyncCloudWallet(
       eventId.startsWith("inbox_gift_") || sourceType === "INBOX_GIFT" ||
       eventId.startsWith("promo_") || sourceType === "PUBLIC_PROMO" ||
       eventId.startsWith("league_") || sourceType === "LEAGUE_PRIZE" ||
-      eventId.startsWith("rival_") || sourceType === "RIVALS_REWARD" ||
+      eventId.startsWith("rival_") || sourceType === "RIVALS_REWARD" || sourceType === "RIVALS_ENTRY" ||
       (direction !== "EARN" && direction !== "SPEND") ||
       !/^[A-Z_]{1,48}$/.test(sourceType) ||
       sourceId.length > 128 ||
@@ -1223,7 +1229,7 @@ export async function handleSyncCloudWallet(
       if (
         revData.direction !== "SPEND" ||
         revData.syncStatus !== "ACCEPTED" ||
-        revData.sourceType === "LEGACY_SPEND"
+        revData.sourceType === "LEGACY_SPEND" || revData.sourceType === "RIVALS_ENTRY"
       ) {
         continue;
       }
@@ -1597,7 +1603,7 @@ export async function handleSyncCloudWallet(
       );
       const remember = (d: (typeof activeSpendsSnap)[number]) => {
         const sd = d.data() ?? {};
-        if (sd.sourceType === "LEGACY_SPEND" || revertedPaths.has(d.path) || activeSpendMap.has(d.id)) return;
+        if (sd.sourceType === "LEGACY_SPEND" || sd.sourceType === "RIVALS_ENTRY" || revertedPaths.has(d.path) || activeSpendMap.has(d.id)) return;
         activeSpendMap.set(d.id, {
           eventId: String(sd.eventId ?? d.id),
           sourceType: String(sd.sourceType ?? ""),
@@ -2322,7 +2328,7 @@ export async function observeRequest(path: string, run: () => Promise<Response>,
     if (rate === 1 || Math.random() < rate) {
       emit(status >= 500 ? "error" : slow || status === 429 ? "warn" : "info",
         { kind: "request", route, status, durationMs, slow, sampleRate: rate,
-          ...(usage?{stage,dbMs:usage.dbMs,commitMs:usage.commitMs,dbRequests:usage.requests,transactions:usage.transactions,aborts:usage.aborts}:{}) });
+          ...(usage?{stage,dbMs:usage.dbMs,commitMs:usage.commitMs,dbRequests:usage.requests,transactions:usage.transactions,aborts:usage.aborts,lookups:usage.lookups,committedWrites:usage.committedWrites}:{}) });
     }
   }
 }
@@ -2337,7 +2343,10 @@ const handlers = {
       return response;
     }
 
-    if (request.method !== "POST") {
+    const upgrade=route==="rivals" && request.method==="GET" && request.headers.get("Upgrade")?.toLowerCase()==="websocket";
+    if(upgrade && (!env.RIVAL_ROOMS || env.RIVALS_ACCESS!=="public" || request.headers.has("Origin")))
+      return new Response(null,{status:403});
+    if (request.method !== "POST" && !upgrade) {
       return jsonResponse({ error: { code: "invalid-argument", message: "Method not allowed." } }, 405);
     }
 
@@ -2355,7 +2364,10 @@ const handlers = {
         env.FIREBASE_PROJECT_ID
       );
 
-      const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
+      const data:DocData = upgrade ? {
+        action:"state",protocol:2,liveId:request.headers.get("X-Match"),
+        liveCode:request.headers.get("X-Opponent"),deviceKey:request.headers.get("X-Device-Key")
+      } : await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
       const privateIds=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="private"
         ? await rosterFor(createClients(env).db,env):undefined;
       const openRivals=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="public";
@@ -2386,8 +2398,12 @@ const handlers = {
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
       const combined=openRivals && typeof data.action==="string" && ["invite","join","ready"].includes(data.action);
       let openRivalsRateCheck=openRivals&&data.action!=="state"&&data.action!=="answer";
+      let lobbyGeneration="";
+      const lobbyEnabled=openRivals && env.RIVAL_LOBBY_V1==="true" && env.RIVAL_ROOMS_V1==="true" &&
+        !!env.RIVAL_ROOMS && data.roomVersion===1 && data.lobbyVersion===1 && !upgrade;
       const guard=async (tx:Parameters<typeof device>[0])=>{
         await device(tx);
+        if(lobbyEnabled)lobbyGeneration=String((await tx.get("device_sessions/"+user.uid)).data()?.generation??"");
         if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
           await checkRoster(tx,privateIds);
         if(scope)await enforceLimit(tx,user.uid,scope);
@@ -2395,7 +2411,7 @@ const handlers = {
       };
       // Recheck inside the transaction on every attempt, including retries.
       const db = new FirestoreRestClient(env.FIREBASE_PROJECT_ID, env.FIRESTORE_DATABASE_ID, getToken, guard);
-      if(openRivals)db.startWithReads(()=>initialRivalsPaths(user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId,combined));
+      if(openRivals)db.startWithReads(()=>initialRivalsPaths(user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId||!!data.frameId,combined));
 
       let result: unknown;
       switch (route) {
@@ -2409,10 +2425,35 @@ const handlers = {
             openRivalsRateCheck=false;
           }
           const charge=combined?(tx:FirestoreTx)=>chargeRequest(tx,user.uid,data.action==="invite"?"rivals":"rivalControls",data.action==="invite"?6:45,60000):undefined;
-          const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge);
+          // A pass continues the just-authorized lease. Never extend it or
+          // exchange it across Firebase sign-ins, devices, rooms or player sides.
+          const binding=openRivals && env.RIVAL_ROOMS && typeof data.deviceKey==="string" &&
+            (upgrade || lobbyEnabled || (data.roomVersion===1 && (data.action==="ready" || data.action==="state")))
+            ? await sha256Hex(JSON.stringify([user.uid,user.authTime,data.deviceKey])):undefined;
+          if(upgrade && binding && env.RIVAL_ROOMS && env.RIVAL_ROOMS_V1==="true"){
+            const socket=await usePass(env.RIVAL_ROOMS,data.liveId,request.headers.get("X-Rival-Pass"),binding);
+            if(socket)return socket;
+          }
+          const lobby:LobbyContext|undefined=lobbyEnabled && env.RIVAL_ROOMS && binding ?
+            {rooms:env.RIVAL_ROOMS,uid:user.uid,binding,paid:env.RIVAL_FEES_V1==="true",
+             rewards:env.RIVALS_REWARDS==="true",limits:env.PLAYER_LIMITS_V1==="true",emergency:env.EMERGENCY_V1==="true"}:undefined;
+          if(lobby && data.action==="state" && data.atBell===true && typeof data.liveId==="string" &&
+             data.liveId===data.frameId && data.liveId.length===36){
+            const receipt=await finishLobby(lobby,data.liveId).catch(()=>undefined);
+            if(receipt)return jsonResponse({result:receipt});
+          }
+          if(lobby && data.lobbyLease===true){
+            const frame=await lobbyAction(lobby,db,data);
+            if(frame)return jsonResponse({result:frame});
+          }
+          const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge,
+            {binding,onReceipt:lobby?(self,r)=>shareReceipt(lobby,self,r):undefined,paid:env.RIVAL_FEES_V1==="true",rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
+          if(upgrade)return ("socket" in response?response.socket:null)??new Response(null,{status:409});
           if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
+          if(lobby && data.action==="state" && data.lobbyOpen===true)
+            await registerLobby(lobby,lobbyGeneration,response.result).catch(()=>{});
           break;
         }
         case "verifyPlayPurchase":
@@ -2591,7 +2632,7 @@ export async function runMaintenanceSlot(env:Env,db:FirestoreRestClient,getToken
     let active=false;
     try {
       const open=env.RIVALS_ACCESS==="public";
-      active=await settleDueDuels(db,open?roster({...env,RIVALS_ACCESS:"private"}):await rosterFor(db,env),env.RIVALS_REWARDS==="true",open);
+      active=await settleDueDuels(db,open?roster({...env,RIVALS_ACCESS:"private"}):await rosterFor(db,env),env.RIVALS_REWARDS==="true",open,env.RIVAL_ROOMS);
     }catch(error){
       await runPlayDeliveryJobs(db,getToken,env.PLAY_PACKAGE_NAME);
       throw error;

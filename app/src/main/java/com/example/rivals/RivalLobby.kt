@@ -85,10 +85,17 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             Text("Same questions  ·  Sprint or Accuracy",color = Color.White,fontSize = 14.sp)
         }
     }
+    if (s.number("extraFee") > 0) Tile {
+        Caption("DAILY GAMES  ·  ${s.number("gamesLeft")} LEFT", Mint)
+        Text("First 5 free · games 6–10 cost ${s.number("extraFee")} coins each",color=Color.White)
+        Text("Your price depends on your own games today. Resets at 00:00 UTC.",color=Mist)
+    }
     FriendCode(s.text("code"),add)
     Text("Only add people you know. Friends see the first word of your nickname and online status. Keep contact details private. Use the friend menu to report abuse.",color = Mist,fontSize = 13.sp)
     if (s["rewards"]==true) {
-        val count=s.number("rewardCount").coerceIn(0,3)
+        val xpOnly=s["xpOnly"]==true
+        val maxDuels=if(xpOnly) 10 else 3
+        val count=s.number("rewardCount").coerceIn(0,maxDuels)
         val days=s.number("rewardDays").coerceIn(0,3)
         var details by remember { mutableStateOf(false) }
         Surface(onClick = { details = true },modifier = Modifier.fillMaxWidth(),
@@ -96,11 +103,11 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             Row(Modifier.padding(horizontal = 14.dp,vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Caption("DAILY DUELS  $count/3",Mint)
+                    Caption("DAILY DUELS  $count/$maxDuels",Mint)
                     Text(when (count) {
-                        0 -> "Next · 30 XP + 20 coins"
-                        3 -> "Daily rewards complete"
-                        else -> "Next · 10 XP + 5 coins"
+                        0 -> if (xpOnly) "Next · 30 XP" else "Next · 30 XP + 20 coins"
+                        maxDuels -> "Daily rewards complete"
+                        else -> if (xpOnly) "Next · 10 XP" else "Next · 10 XP + 5 coins"
                     },fontWeight = FontWeight.SemiBold,fontSize = 15.sp)
                 }
                 Icon(Icons.Rounded.EmojiEvents,"Duo badge",Modifier.size(18.dp),tint = Gold)
@@ -109,12 +116,12 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             }
         }
         if (details) AlertDialog(onDismissRequest = { details = false },
-            title = { Text("Daily duels · $count/3") },
+            title = { Text("Daily duels · $count/$maxDuels") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Finish a duel with at least 3 correct answers each.")
-                    Text("The first duel earns 30 XP and 20 coins. The next two earn 10 XP and 5 coins each. Each win adds 5 XP on those three duels.")
-                    Text("Play as often as you like. Rewards reset at 00:00 UTC.")
+                    Text(if (xpOnly) "First qualifying duel · 30 XP. Next qualifying duels · 10 XP. Wins add 5 XP. No coin prizes." else "The first duel earns 30 XP and 20 coins. The next two earn 10 XP and 5 coins each. Each win adds 5 XP on those three duels.")
+                    Text("Daily games and rewards reset at 00:00 UTC.")
                     Text("Duo badge · $days/3 days",fontWeight = FontWeight.Bold)
                     Text(if (days == 3) "You earned this week’s badge!" else "Earn duel rewards on three different days this week.")
                 }
@@ -297,10 +304,12 @@ internal fun Challenge(peer: String, busy: Boolean, send: Send, s: StateMap) {
         }
     }
     Text("$duration seconds  ·  +2 correct  ·  −${if (format == "Sprint") 1 else 3} wrong",color = Mist)
-    Text(if(rewards) "Both players need version 1.1.18 or newer. Finish with at least 3 correct answers each to earn daily rewards. No league XP."
+    if (s["quickFree"] != true || s.number("entryFee") > 0) Text(if(s.number("extraFee") > 0) "Your entry · " + (if (s.number("entryFee") > 0) "${s.number("entryFee")} coins" else "Free") + ". Confirm at Ready." else if(rewards) "Both players need version 1.1.18 or newer. Finish with at least 3 correct answers each to earn daily rewards. No league XP."
         else "Friendly duels don’t affect coins or weekly rankings.",color=Mist)
-    RivalButton("Send duel invite", Icons.Rounded.Bolt, Modifier.fillMaxWidth(),enabled = !busy) {
-        send("invite",mapOf("code" to peer,"mode" to mode,"level" to level,"seconds" to duration,"format" to format))
+    val quick = s["quickFree"] == true && s.number("entryFee") == 0
+    if (quick) Text("Your free Ready lasts 12 seconds. Stay here for the countdown.",color=Mint)
+    RivalButton(if (quick) "Invite & Ready · Free" else "Send duel invite", Icons.Rounded.Bolt, Modifier.fillMaxWidth(),enabled = !busy) {
+        send("invite",mapOf("readyWithAction" to quick,"entryVersion" to 1,"entryFee" to 0,"code" to peer,"mode" to mode,"level" to level,"seconds" to duration,"format" to format))
     }
 }
 
