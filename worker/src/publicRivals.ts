@@ -49,13 +49,14 @@ async function register(tx:FirestoreTx,uid:string,reserved:Map<string,string>):P
     const peers:Peer[]=[];
     // Carry over only actual relationships, never the entire tester list.
     if(fixed){
-      for(const [other,otherCode] of reserved){
-        if(uid===other)continue;
-        const pair=await sha256Hex([uid,other].sort().join(":"));
-        const link=(await tx.get("rivals_links/"+pair)).data();
+      const others=[...reserved].filter(([other])=>other!==uid);
+      const links=await tx.getAll(...await Promise.all(others.map(async ([other])=>
+        "rivals_links/"+await sha256Hex([uid,other].sort().join(":")))));
+      others.forEach(([other,otherCode],i)=>{
+        const link=links[i].data();
         if(link&&(Number(link.from)>=0||Array.isArray(link.prefs)&&link.prefs.some(p=>p.blocked)))
           peers.push({uid:other,code:otherCode});
-      }
+      });
     }
     tx.create(lookup(code),{uid});
     const row={code,peers};
@@ -66,7 +67,10 @@ async function register(tx:FirestoreTx,uid:string,reserved:Map<string,string>):P
 }
 
 export async function publicContacts(tx:FirestoreTx,uid:string,data:DocData,reserved:Map<string,string>){
-  const [account,session]=await tx.getAll("users/"+uid,"device_sessions/"+uid);
+  // FirestoreTx caches snapshots within this attempt. A normal lobby lookup also
+  // needs the directory and this phone's notification registration.
+  const [account,session]=await tx.getAll("users/"+uid,"device_sessions/"+uid,directory(uid),
+    ...(data.action==="state"&&!data.liveId?["rivals_devices/"+uid]:[]));
   if(!account.exists||account.data()?.deletingAccount||!session.data()?.generation)return;
   const row=await register(tx,uid,reserved);
   const ids=new Map([[uid,row.code]]);

@@ -4326,3 +4326,33 @@ test("Public Rivals rechecks both budgets at final readiness and ignores client 
   assert.equal(db.docs.get("rivals_directory/"+alice).count,undefined);
   await call(alice,"cancel",{id});
 });
+
+test("Public lobby batches multiple friends without exposing another player's profile",async()=>{
+  const {db,call,connect,third}=publicRoom();
+  const fourth="public_fourth";
+  db.docs.set("users/"+fourth,{displayName:"Fourth"});
+  db.docs.set("device_sessions/"+fourth,{generation:"4"});
+  await connect(alice,bob);
+  await connect(alice,third);
+  await connect(alice,fourth);
+  const batches=[];
+  const run=db.runTransaction.bind(db);
+  db.runTransaction=fn=>run(tx=>{
+    const read=tx.getAll.bind(tx);
+    const seen=new Set();
+    tx.getAll=async(...paths)=>{
+      const fresh=paths.filter(p=>!seen.has(p));
+      if(fresh.length)batches.push(fresh);
+      paths.forEach(p=>seen.add(p));
+      return read(...paths);
+    };
+    tx.get=async path=>(await tx.getAll(path))[0];
+    return fn(tx);
+  });
+  const lobby=await call(alice);
+  assert.equal(lobby.friends.length,3);
+  assert.equal(lobby.friends.find(f=>f.name==="Fourth").code,db.docs.get("rivals_directory/"+fourth).code);
+  assert.ok(batches.length<=4,"lobby reads must not grow one round trip per friend");
+  db.docs.set("users/"+third,{deletingAccount:true});
+  assert.equal((await call(alice)).friends.length,2);
+});
