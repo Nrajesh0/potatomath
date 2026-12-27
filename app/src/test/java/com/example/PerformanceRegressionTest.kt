@@ -68,6 +68,14 @@ class PerformanceRegressionTest {
             assertFalse(dao.hasTesterEvents())
             dao.upsertCurrencyEvent(events.first().copy(sourceType = "TESTER_COINS"))
             assertTrue(dao.hasTesterEvents())
+            assertFalse(dao.hasCreditedPurchases())
+            for (status in listOf("CHECKING", "PENDING", "VERIFIED", "REFUNDED")) {
+                dao.insertCreditedPurchase(com.example.data.local.CreditedPurchaseEntity(
+                    status, "demo", 1, 0, purchaseState = status))
+            }
+            assertTrue(dao.hasCreditedPurchases())
+            assertEquals(setOf("CHECKING", "PENDING"), dao.unsettledPurchases().map { it.tokenHash }.toSet())
+            assertEquals(listOf("REFUNDED"), dao.refundedPurchaseHashes())
         } finally { db.close() }
     }
 

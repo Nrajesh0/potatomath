@@ -222,6 +222,15 @@ interface NumSparkDao {
     @Query("SELECT * FROM credited_purchases")
     suspend fun getAllCreditedPurchasesOnce(): List<CreditedPurchaseEntity>
 
+    @Query("SELECT EXISTS(SELECT 1 FROM credited_purchases)")
+    suspend fun hasCreditedPurchases(): Boolean
+
+    @Query("SELECT * FROM credited_purchases WHERE purchaseState IN ('CHECKING', 'PENDING')")
+    suspend fun unsettledPurchases(): List<CreditedPurchaseEntity>
+
+    @Query("SELECT tokenHash FROM credited_purchases WHERE purchaseState = 'REFUNDED'")
+    suspend fun refundedPurchaseHashes(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertCreditedPurchase(purchase: CreditedPurchaseEntity): Long
 

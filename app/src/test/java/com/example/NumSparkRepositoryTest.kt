@@ -2570,6 +2570,12 @@ private class FakeNumSparkDao : NumSparkDao {
     override suspend fun getCreditedPurchaseOnce(tokenHash: String): CreditedPurchaseEntity? =
         creditedPurchasesFlow.value[tokenHash]
 
+    override suspend fun hasCreditedPurchases() = creditedPurchasesFlow.value.isNotEmpty()
+    override suspend fun unsettledPurchases() =
+        getAllCreditedPurchasesOnce().filter { it.purchaseState in setOf("CHECKING", "PENDING") }
+    override suspend fun refundedPurchaseHashes() =
+        getAllCreditedPurchasesOnce().filter { it.purchaseState == "REFUNDED" }.map { it.tokenHash }
+
     override suspend fun getAllCreditedPurchasesOnce(): List<CreditedPurchaseEntity> =
         creditedPurchasesFlow.value.values.toList()
 

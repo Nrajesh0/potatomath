@@ -1560,8 +1560,7 @@ class CloudSyncRepository(
             val refundedInResponse = mutableListOf<String>()
             val pendingProducts = mutableListOf<String>()
             val confirmedPending = mutableSetOf<String>()
-            val unsettled = localDao.getAllCreditedPurchasesOnce()
-                .filter { it.purchaseState == "CHECKING" || it.purchaseState == "PENDING" }
+            val unsettled = localDao.unsettledPurchases()
                 .sortedByDescending { it.purchaseState == "CHECKING" }.associateBy { it.tokenHash }
 
             // A permanently pending first page must not hide a consumed order.
@@ -1673,8 +1672,7 @@ class CloudSyncRepository(
                 "sparkCoins" to map["serverSparkCoins"], "sparkGems" to map["serverSparkGems"],
                 "purchasedCoins" to map["serverPurchasedCoins"], "purchasedGems" to map["serverPurchasedGems"]
             ))
-            val knownRefunds = localDao.getAllCreditedPurchasesOnce()
-                .filter { it.purchaseState == "REFUNDED" }.mapTo(mutableSetOf()) { it.tokenHash }
+            val knownRefunds = localDao.refundedPurchaseHashes().toSet()
             val refundedHashes = (distinctRefundedInResponse + cloudRefunds.filter { it.getBoolean("refunded") == true }
                 .map { it.id }).distinct().filterNot { it in knownRefunds }
             val partialAdjustments = cloudRefunds.filter { it.getBoolean("refunded") != true }.mapNotNull { doc ->

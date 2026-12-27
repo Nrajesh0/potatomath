@@ -370,7 +370,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
             val ids = dao.getAllUnlockedRewardsOnce().map { it.rewardId }.toSet()
             val tester = ids.any { it.startsWith("secret_unhide_") || it.startsWith("dev_grant_") || GameCatalog.isDeveloperMascot(it) } ||
                 dao.hasTesterEvents()
-            val restricted = dao.getAllCreditedPurchasesOnce().isNotEmpty() ||
+            val restricted = dao.hasCreditedPurchases() ||
                 profile.purchasedCoinsSynced != 0 || profile.purchasedGemsSynced != 0
             return GuestReview(uid, slot, profile, ids, tester, restricted, fingerprint(slot))
         }
