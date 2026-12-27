@@ -11,7 +11,7 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
     import {puzzle} from "./rivalGame";
     const game={mode:"+",level:"Easy",seconds:60,format:"Sprint",start:0,end:0,
       runs:[0,1].map(()=>({answers:[],last:0,score:0})),id:"00000000-0000-4000-8000-000000000000",left:-1,seed:42};
-    export default {fetch(req,env){
+    export default {async fetch(req,env){
       if(!game.start){game.start=Date.now()-5000;game.end=game.start+60000;}
       const path=new URL(req.url).pathname;
       if(path==="/question")return Response.json(puzzle(game,0));
@@ -88,7 +88,7 @@ test("1,000 isolated simulated duels: both sides, replay and recovery across con
       async setAlarm(){}
     }};
     let room=new DuelRoom(ctx);
-    const call=action=>room.fetch({headers:{get:()=>encodeURIComponent(JSON.stringify({game,side:0,data:{action}}))}});
+    const call=action=>room.fetch({headers:new Headers({"X-Room":encodeURIComponent(JSON.stringify({game,side:0,data:{action}}))})});
     assert.equal((await call("state")).status,200);
     const sockets=[0,1].map(side=>{
       let lease={side,until:at+35000,count:0,last:0};
