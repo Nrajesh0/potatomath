@@ -122,12 +122,19 @@ internal fun backupIdPrefix(bytes: ByteArray): String = buildString(24) {
 
 // Only a clean push establishes a local cursor. Server reads, merges and cold
 // starts have no cursor and must compare the complete local session history.
+internal data class SessionCursor(val lastId: Long, val count: Int)
+
+internal suspend fun NumSparkDao.pendingSessionHistory(cursor: SessionCursor?): List<SessionHistoryEntity> =
+    if (cursor == null) getAllSessionsOnce() else sessionsAfterId(cursor.lastId)
+
+internal fun nextSessionCursor(cursor: SessionCursor?, rows: List<SessionHistoryEntity>) =
+    SessionCursor(rows.maxOfOrNull { it.id } ?: cursor?.lastId ?: 0L, (cursor?.count ?: 0) + rows.size)
+
 private data class SubcollectionSyncSnapshot(
     val uid: String,
     val cloudSyncVersion: Long,
     val localRevision: Long = -1L,
-    val lastSessionId: Long? = null,
-    val localSessionCount: Int = 0,
+    val sessionCursor: SessionCursor? = null,
     val quests: Map<String, CloudQuestNode>,
     val sessions: Map<String, CloudSessionRecord>,
     val missions: Map<String, CloudMissionRecord>,
@@ -702,11 +709,8 @@ class CloudSyncRepository(
             }
 
             // Game sessions are append-only. Timestamps can repeat or move backwards.
-            val cursor = baseline.lastSessionId
-            val sessions = if (cursor == null) localDao.getAllSessionsOnce()
-                else localDao.sessionsAfterId(cursor)
-            val localSessionCount = baseline.localSessionCount + sessions.size
-            val lastSessionId = sessions.maxOfOrNull { it.id } ?: cursor ?: 0L
+            val sessions = localDao.pendingSessionHistory(baseline.sessionCursor)
+            val nextCursor = nextSessionCursor(baseline.sessionCursor, sessions)
             val additions = linkedMapOf<String, CloudSessionRecord>()
             sessions.forEach { s ->
                 val sessionDocId = sessionDocIdFor(s.timestampMillis, s.mode)
@@ -919,8 +923,7 @@ class CloudSyncRepository(
                     uid = uid,
                     cloudSyncVersion = committedVersion,
                     localRevision = postSyncRevision,
-                    lastSessionId = lastSessionId,
-                    localSessionCount = localSessionCount,
+                    sessionCursor = nextCursor,
                     quests = nextQuestsMap,
                     sessions = nextSessions,
                     missions = nextMissionsMap,
@@ -945,7 +948,7 @@ class CloudSyncRepository(
                     level = profile.level,
                     xp = profile.xp,
                     questCount = quests.size,
-                    sessionCount = localSessionCount,
+                    sessionCount = nextCursor.count,
                     restoredFromCloud = false,
                     heldCoins = walletOutcome.heldCoins,
                     heldGems = walletOutcome.heldGems,

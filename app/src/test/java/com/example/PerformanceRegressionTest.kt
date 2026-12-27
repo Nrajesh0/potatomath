@@ -17,6 +17,8 @@ import com.example.data.local.SessionHistoryEntity
 import com.example.data.model.CompanionFeed
 import com.example.data.model.Campaign
 import com.example.cloud.backupIdPrefix
+import com.example.cloud.pendingSessionHistory
+import com.example.cloud.nextSessionCursor
 import com.example.ui.components.MascotPath
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -55,11 +57,19 @@ class PerformanceRegressionTest {
                 wrongCount = 0, accuracyPercent = 100, score = 10, qpm = 2.0, maxCombo = 2,
                 peakTier = 1, xpEarned = 5, coinsEarned = 2)
             dao.insertSessions(List(1000) { row.copy(timestampMillis = it.toLong()) })
-            val cursor = dao.getAllSessionsOnce().maxOf { it.id }
+            val cursor = nextSessionCursor(null, dao.pendingSessionHistory(null))
+            assertEquals(1000, cursor.count)
             val older = dao.insertSession(row.copy(timestampMillis = 1L))
             val same = dao.insertSession(row.copy(mode = "QUEST"))
-            assertEquals(listOf(same, older), dao.sessionsAfterId(cursor).map { it.id })
-            assertTrue(dao.sessionsAfterId(same).isEmpty())
+            val delta = dao.pendingSessionHistory(cursor)
+            assertEquals(listOf(same, older), delta.map { it.id })
+            // A failed push must be repeatable. A clean push advances only through rows read.
+            assertEquals(delta, dao.pendingSessionHistory(cursor))
+            val next = nextSessionCursor(cursor, delta)
+            assertEquals(1002, next.count)
+            assertTrue(dao.pendingSessionHistory(next).isEmpty())
+            assertEquals(next, nextSessionCursor(next, emptyList()))
+            assertEquals(1002, dao.pendingSessionHistory(null).size)
             val events = List(1605) { CurrencyChangeEventEntity("event$it", "EARN", "SESSION") }
             dao.upsertCurrencyEvents(events)
             val selected = events.dropLast(3).map { it.eventId }.toSet()
