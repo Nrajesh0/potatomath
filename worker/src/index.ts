@@ -9,7 +9,7 @@ import { redeemPublicCode } from "./redeem";
 import { commerce, aged } from "./commerceMonitoring";
 import { PLAY_ACCOUNTS, PENDING_JOBS, playAccountId, pollPending, pullPlayOrders } from "./playNotifications";
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
-import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival, roster } from "./rivals";
+import { primeRivalsReads, settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival, roster } from "./rivals";
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
@@ -2375,7 +2375,9 @@ const handlers = {
       const device = await deviceGuard(user.uid, user.authTime, data.deviceKey);
       const scope=env.PLAYER_LIMITS_V1==="true"?scopeFor(route,data):undefined;
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
+      let openRivalsRateCheck=openRivals&&data.action!=="state"&&data.action!=="answer";
       const guard=async (tx:Parameters<typeof device>[0])=>{
+        if(openRivals&&!data.liveId)await primeRivalsReads(tx,user.uid,data.action,openRivalsRateCheck,!!scope,!!feature);
         await device(tx);
         if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
           await checkRoster(tx,privateIds);
@@ -2392,6 +2394,7 @@ const handlers = {
           if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
           else if (data.action !== "state" && data.action !== "answer")
             await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
+          openRivalsRateCheck=false;
           const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals);
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;

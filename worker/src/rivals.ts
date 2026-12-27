@@ -1,3 +1,5 @@
+import {limitsPath} from "./playerLimits";
+import {devicePath} from "./deviceSession";
 import {gameStatus, checkGames, publicContacts, emptyLobby, erasePublic, detach} from "./publicRivals";
 import { flag, rivalProfile, safetyPath, type Safety } from "./playerSafety";
 import type { DocData, FirestoreRestClient, FirestoreTx } from "./firestoreRest";
@@ -217,6 +219,23 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
   return selected;
 }
 
+// Prime only this transaction's cache. The normal guards still decide access,
+// including on retries. Never share player data across requests.
+export async function primeRivalsReads(tx:FirestoreTx,uid:string,action:unknown,
+    rateCheck:boolean,restricted:boolean,emergency:boolean){
+  const paths=[devicePath(uid),"users/"+uid];
+  if(restricted)paths.push(limitsPath(uid));
+  if(emergency)paths.push("live_config/emergency");
+  if(rateCheck){
+    const name=action==="invite"||action==="add"?"rivals":"rivalControls";
+    paths.push("users/"+uid+"/rate_limits/"+name);
+  }else{
+    paths.push("rivals_directory/"+uid);
+    if(action==="state")paths.push("rivals_devices/"+uid);
+  }
+  await tx.getAll(...paths);
+}
+
 export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false) {
   const disabled={result:{enabled:false},push:null};
   if (!open && (!reserved.has(uid) || reserved.size<2 || reserved.size>5)) return disabled;
@@ -257,7 +276,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     const [account,peer,session,remote,l,i,m,p0,p1,d0,d1,peerSafety]=await tx.getAll(
       "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
-      links,invites,matches,...players,...devices,safetyPath(target));
+      links,invites,matches,...players,...devices,safetyPath(target),
+      ...(open&&(action==="invite"||action==="ready")?["rivals_directory/"+target]:[]));
     const generation=session.data()?.generation;
     if (!generation || !account.exists || account.data()?.deletingAccount) return disabled;
     const available=peer.exists && !peer.data()?.deletingAccount && !!remote.data()?.generation;
