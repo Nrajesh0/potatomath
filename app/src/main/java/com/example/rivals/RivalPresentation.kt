@@ -102,7 +102,7 @@ internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
 }
 
 private val lobbyFields = setOf("code", "friends", "alerts", "opponent", "mascot", "peerMascot",
-    "xpOnly", "entryFee", "extraFee", "gamesLeft", "gameLimit", "rewards", "rewardCount", "rewardDays")
+    "quickFree", "xpOnly", "entryFee", "extraFee", "gamesLeft", "gameLimit", "rewards", "rewardCount", "rewardDays")
 
 internal const val LIVE_INTERVAL = 3500L
 

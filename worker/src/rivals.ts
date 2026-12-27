@@ -376,6 +376,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
       link.lastEnd=0; link.from=-1; link.accepted=false; link.id=crypto.randomUUID();
       link.prefs=[defaults(),defaults()]; notice("");
     };
+    const quickReady=open && access.enabled===true && !!access.rooms && data.roomVersion===1 &&
+      data.readyWithAction===true && data.entryVersion===1 && data.entryFee===0;
     switch (action) {
       case "alerts":
         if (data.token==="") tokens[side]=undefined;
@@ -436,6 +438,15 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         }
         if (busy()) invalid("A duel is already open.");
         invite={...settings(data),id:crypto.randomUUID(),from:side,expires:now+90000,joined:false,ready:[0,0],sessions:["",""]};
+        // Only an explicit free Ready tap may be combined. If a slot changed,
+        // keep the invitation unready and require a separate price confirmation.
+        if(quickReady && (!access.paid || price((await checkGames(tx,members,now,false))[side])===0)){
+          invite.ready[side]=now+12000;
+          invite.sessions[side]=String(generation);
+          invite.roomClients=[false,false];invite.roomClients[side]=true;
+          invite.rewardClients=[false,false];invite.rewardClients[side]=data.rewardVersion===1;
+          invite.quotes=[-1,-1];invite.quotes[side]=0;
+        }
         notice(""); notify(invite.id);
         break;
       case "join": case "cancel": case "ready":
@@ -443,10 +454,12 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         if (action==="cancel") {
           notice(!invite.joined && invite.from!==side?"Invitation declined.":"Invitation cancelled.");
           invite=undefined;
-        } else if (action==="join") {
-          if (invite.from===side || invite.joined) invalid();
-          invite.joined=true; invite.expires=now+30000;
         } else {
+          if(action==="join"){
+            if (invite.from===side || invite.joined) invalid();
+            invite.joined=true; invite.expires=now+30000;
+            if(!quickReady || (access.paid && price((await checkGames(tx,members,now,false))[side])!==0))break;
+          }
           if (!invite.joined) invalid();
           if(open && access.paid){
             const used=await checkGames(tx,members,now,false);
@@ -577,6 +590,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     const result:DocData={enabled:true,xpOnly:open,code,mascot:mascot(account.data()?.equippedMascotId),
       ...(compact?{frameOnly:true,frameLink:link.id}:{friends,alerts:validToken(side)})};
+    if(open && access.enabled && access.rooms)result.quickFree=true;
     if(rewards && data.rewardVersion===1) {
       const progress=rewardProgress(account.data()!,now);
       const earned=finished?.awards?.[side]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;

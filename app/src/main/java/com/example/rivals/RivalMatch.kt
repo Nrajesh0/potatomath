@@ -90,8 +90,10 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
         RivalButton(if (s["ready"] == true) "Ready · waiting…" else if (fee > 0) "Ready · Pay $fee coins" else "Ready", Icons.Rounded.Check,
             Modifier.fillMaxWidth(),enabled = s["ready"] != true && !busy && seconds > 0) { send("ready",mapOf("entryFee" to fee, "entryVersion" to 1)) }
     }
-    if (invited) RivalButton("Accept invitation", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
-        send("join",emptyMap())
+    val freeJoin = s["quickFree"] == true && s.number("entryFee") == 0
+    if (invited && freeJoin) Text("Stay here for the countdown. Ready lasts 12 seconds.",color = Mint)
+    if (invited) RivalButton(if (freeJoin) "Accept & Ready · Free" else "Accept invitation", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
+        send("join",mapOf("readyWithAction" to freeJoin,"entryVersion" to 1,"entryFee" to 0))
     }
     if (!countdown) RivalButton(if (invited) "Decline" else "Cancel invitation",Icons.Rounded.Close,
         Modifier.fillMaxWidth(),Panel,!busy && seconds>0) { send("cancel",emptyMap()) }

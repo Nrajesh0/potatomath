@@ -4800,11 +4800,17 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
     if(upgrade)assert.equal(response.socket.status,101);
     return response.result;
   }
-  id=(await call(alice,"invite",{focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
+  id=(await call(alice,"invite",{readyWithAction:paidPlayers===0,focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
   assert.equal((await call(bob,"incoming")).phase,"invited");
-  await call(bob,"join");await call(bob,"ready");
-  assert.equal((await call(alice,"ready")).socketPass,"issued");
-  assert.equal((await call(bob,"state")).socketPass,"issued");
+  const joined=await call(bob,"join",{readyWithAction:paidPlayers<2});
+  if(paidPlayers===0){
+    assert.equal(joined.socketPass,"issued");
+    assert.equal((await call(alice,"state")).socketPass,"issued");
+  }else{
+    if(paidPlayers===2)await call(bob,"ready");
+    assert.equal((await call(alice,"ready")).socketPass,"issued");
+    assert.equal((await call(bob,"state")).socketPass,"issued");
+  }
   // Successful one-use admission is tested against real sockets in rooms.test.mjs.
   // Missed admission falls back to the same reads as a renewal.
   now+=32000;
@@ -4820,7 +4826,29 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
   t.diagnostic(JSON.stringify({fullSession:totals,paidPlayers,lookups,writes,deletes}));
   assert.equal(totals.result.writes,6);
   assert.equal(deletes,2);
-  assert.ok(lookups<=104);
+  assert.ok(lookups<=[85,95,104][paidPlayers]);
   clock.mock.restore();
+  }
+});
+
+test("Combined free taps never authorize a charge and expire after twelve seconds",async t=>{
+  let now=86400000+20000;
+  t.mock.method(Date,"now",()=>now);
+  for(const stale of [true,false]){
+    const {db,connect}=publicRoom();
+    const linkId=await connect(alice,bob);
+    const dir="rivals_directory/"+alice;
+    if(stale)db.docs.set(dir,{...db.docs.get(dir),day:1,count:5});
+    const call=async(uid,action,extra)=>(await rivals(db,roster(privateConfig),uid,
+      {action,roomVersion:1,readyWithAction:true,entryVersion:1,entryFee:0,...extra},true,true,
+      undefined,{rooms:{},enabled:true,paid:true})).result;
+    const invite=await call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"});
+    assert.equal(invite.ready,!stale);
+    if(!stale)now+=12001;
+    const join=await call(bob,"join",{id:invite.id});
+    assert.equal(join.phase,"ready");
+    assert.equal(join.peerReady,false);
+    assert.equal(db.docs.get(dir).count,stale?5:undefined);
+    assert.equal(db.docs.get("users/"+alice).spentCoins,undefined);
   }
 });

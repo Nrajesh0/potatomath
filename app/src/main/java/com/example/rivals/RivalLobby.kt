@@ -304,10 +304,12 @@ internal fun Challenge(peer: String, busy: Boolean, send: Send, s: StateMap) {
         }
     }
     Text("$duration seconds  ·  +2 correct  ·  −${if (format == "Sprint") 1 else 3} wrong",color = Mist)
-    Text(if(s.number("extraFee") > 0) "Your entry · " + (if (s.number("entryFee") > 0) "${s.number("entryFee")} coins" else "Free") + ". Confirm at Ready." else if(rewards) "Both players need version 1.1.18 or newer. Finish with at least 3 correct answers each to earn daily rewards. No league XP."
+    if (s["quickFree"] != true || s.number("entryFee") > 0) Text(if(s.number("extraFee") > 0) "Your entry · " + (if (s.number("entryFee") > 0) "${s.number("entryFee")} coins" else "Free") + ". Confirm at Ready." else if(rewards) "Both players need version 1.1.18 or newer. Finish with at least 3 correct answers each to earn daily rewards. No league XP."
         else "Friendly duels don’t affect coins or weekly rankings.",color=Mist)
-    RivalButton("Send duel invite", Icons.Rounded.Bolt, Modifier.fillMaxWidth(),enabled = !busy) {
-        send("invite",mapOf("code" to peer,"mode" to mode,"level" to level,"seconds" to duration,"format" to format))
+    val quick = s["quickFree"] == true && s.number("entryFee") == 0
+    if (quick) Text("Your free Ready lasts 12 seconds. Stay here for the countdown.",color=Mint)
+    RivalButton(if (quick) "Invite & Ready · Free" else "Send duel invite", Icons.Rounded.Bolt, Modifier.fillMaxWidth(),enabled = !busy) {
+        send("invite",mapOf("readyWithAction" to quick,"entryVersion" to 1,"entryFee" to 0,"code" to peer,"mode" to mode,"level" to level,"seconds" to duration,"format" to format))
     }
 }
 
