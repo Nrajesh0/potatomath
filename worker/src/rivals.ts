@@ -1,3 +1,4 @@
+import {roomCall,restoreRuns,type RoomAccess,type Entry} from "./roomClient";
 import {limitsPath} from "./playerLimits";
 import {devicePath} from "./deviceSession";
 import {gameStatus, checkGames, publicContacts, emptyLobby, erasePublic, detach} from "./publicRivals";
@@ -8,7 +9,7 @@ import type { Env } from "./index";
 
 import { awardDuel, rewardProgress } from "./rivalRewards";
 import { MASCOT_COSTS, sha256Hex } from "./catalog";
-import { invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
+import { liveRound, invalid, settings, startMatch, puzzle, submit, summary, review, type Invitation, type Match } from "./rivalGame";
 export { puzzle };
 
 // Read v1 only for migration or account erasure.
@@ -91,21 +92,6 @@ function friendName(profile?:DocData) {
   return /^[\p{L}\p{M}][\p{L}\p{M}\p{N}_.’'-]{0,29}$/u.test(first) ? first : "";
 }
 
-function liveRound(game:Match,side:number,now:number) {
-  const result:DocData={};
-  const countdown=now<game.start;
-  Object.assign(result,summary(game,side),{phase:countdown?"countdown":"playing",remaining:(countdown?game.start:game.end)-now});
-  if (!countdown) {
-    const questions=Array.from({length:4},(_,offset)=>{
-      const index=game.runs[side].answers.length+offset;
-      const {question,options}=puzzle(game,index);
-      return {index,question,options};
-    });
-    Object.assign(result,questions[0],{questions});
-  }
-  return result;
-}
-
 function playerPairs(doc?:DocData):string[] {
   return [...new Set([doc?.pair,...(Array.isArray(doc?.pairs)?doc.pairs:[])])]
     .filter((v):v is string=>typeof v==="string" && /^[a-f0-9]{64}$/.test(v));
@@ -120,7 +106,7 @@ function friendRow(link:Link, side:number, code:string, seen:unknown, profile?:D
 }
 
 // Public matches carry server-written participants. Older matches use the private roster.
-export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean,open=false) {
+export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,string>,rewards:boolean,open=false,rooms?:DurableObjectNamespace) {
   if(!open&&(ids.size<2 || ids.size>5)) return false;
   const now=Date.now();
   const due=await db.queryCollection("rivals_matches",[{field:"end",op:"LESS_THAN_OR_EQUAL",value:now}],open?5:12);
@@ -145,6 +131,7 @@ export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,strin
           [first,second].some(p=>!p.exists || p.data()?.deletingAccount)) return;
       if(game.end>now-30*day) {
         applyTransfer(game,[local.data(),remote.data()],now);
+        await restoreRuns(game,rooms);
         await awardDuel(tx,game,[first,second],rewards);
         const games=(h.data()?.games as Match[]|undefined)??[];
         tx.set(history,{games:[game,...games.filter(g=>g.id!==game.id && g.end>now-30*day)].slice(0,12)});
@@ -242,7 +229,7 @@ export function initialRivalsPaths(uid:string,action:unknown,
   return paths;
 }
 
-export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false, charge?:(tx:FirestoreTx)=>Promise<void>) {
+export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false, charge?:(tx:FirestoreTx)=>Promise<void>,access:RoomAccess={}) {
   const disabled={result:{enabled:false},push:null};
   if (!open && (!reserved.has(uid) || reserved.size<2 || reserved.size>5)) return disabled;
   const action=data.action;
@@ -286,6 +273,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
           local.data()?.generation && otherSession.data()?.generation &&
           changedDevice(current,side,local.data()?.generation,otherSession.data()?.generation)<0 &&
           relationship?.accepted && !relationship.prefs.some(p=>p.blocked)) {
+        if(current.roomV1)return {result:{enabled:true} as DocData,push:null,entry:{game:current,side}};
         if (action==="answer") {
           const before=current.runs[side].answers.length;
           submit(current,side,data,at);
@@ -420,11 +408,14 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         } else {
           if (!invite.joined) invalid();
           invite.ready[side]=now+12000; invite.sessions[side]=String(generation);
+          invite.roomClients ??= [false,false];
+          invite.roomClients[side]=open && !!access.rooms && access.enabled===true && data.roomVersion===1;
           invite.rewardClients ??= [false,false];
           invite.rewardClients[side]=data.rewardVersion===1;
           if (ready(other)) {
             if(open){await checkGames(tx,members,now,true);started=true;}
             game=startMatch(invite,now);
+            if(invite.roomClients.every(Boolean))game.roomV1=true;
             if(open)Object.assign(game,{participants:members});
             game.rewards=rewards && invite.rewardClients.every(Boolean);
             invite=undefined;
@@ -440,7 +431,10 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
           }
           invalid();
         }
-        if (action==="answer") submit(game,side,data,now);
+        if (action==="answer") {
+          if(game.roomV1 && game.end>now)invalid("Reconnect to the active match.");
+          submit(game,side,data,now);
+        }
         else if (game.end>now) {game.left=side; game.end=now;}
         break;
     }
@@ -451,6 +445,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     let recent:Match[]=[];
     if (available && (finished || showHistory || (!game && link.lastEnd && link.lastEnd>now-120000))) {
       const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
+      if (finished) await restoreRuns(finished,access.rooms);
       if (finished) await awardDuel(tx,finished,side===0?[account,peer]:[peer,account],rewards);
       recent=[...(finished?[finished]:[]),...(saved??[])]
         .filter(g=>g.end>now-30*day).slice(0,12);
@@ -551,6 +546,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     else if (game) {
       Object.assign(result,liveRound(game,side,now));
+      if(game.roomV1 && active && link.accepted) return {result,push,entry:{game,side}};
     } else {
       const latest=recent[0];
       if (latest && (finished || (latest.end>now-120000 && latest.end>link.noticeAt)))
@@ -558,7 +554,20 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     return {result,push};
   };
-  if(!charge)return db.runTransaction(play,{contentionBackoff:true});
+  // Never publish an action from a speculative transaction attempt.
+  async function deliver(out:{result:DocData;push:Push|null;entry?:Entry}):Promise<{result:DocData;push:Push|null;socket?:Response}> {
+    if(!out.entry)return {result:out.result,push:out.push};
+    const {game,side}=out.entry;
+    if(access.upgrade && data.liveId!==game.id)invalid();
+    const reply=await roomCall(access.rooms,{game,side},access.upgrade?{action:"connect"}:
+      action==="answer"?data:{action:"state"});
+    if(access.upgrade && reply.status===101)return {result:{},push:null,socket:reply};
+    if(!reply.ok)throw new ApiError("unavailable","Refresh the round.");
+    const fresh=await reply.json<DocData>();
+    if(out.result.phase)delete fresh.liveOnly;
+    return {result:{...out.result,...fresh},push:out.push};
+  }
+  if(!charge)return deliver(await db.runTransaction(play,{contentionBackoff:true}));
   // Rejected actions still consume their rate slot. Discard every pending
   // gameplay write on a validation error, never a partial game or reward.
   const outcome=await db.runTransaction(async tx=>{
@@ -573,7 +582,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
   },{contentionBackoff:true});
   if(outcome instanceof ApiError)throw outcome;
-  return outcome;
+  return deliver(outcome);
 }
 
 export async function notifyRival(env: Env, db: FirestoreRestClient, push: Push) {

@@ -1,0 +1,93 @@
+import {liveRound, submit, type Match} from "./rivalGame";
+import type {DocData} from "./firestoreRest";
+
+// Only the API's namespace binding can enter a room. No public fetch proxy.
+export default {fetch(){return new Response(null,{status:404});}};
+type Lease = {side:number; until:number; last:number; count:number};
+const frame=(game:Match,side:number,now:number)=>({
+  enabled:true,roomV1:true,liveOnly:true,...liveRound(game,side,now)
+});
+
+export class DuelRoom {
+  constructor(private ctx: DurableObjectState) {}
+
+  private broadcast(game:Match,side:number,now:number) {
+    for(const ws of this.ctx.getWebSockets(String(1-side))){
+      const lease=ws.deserializeAttachment() as Lease;
+      if(lease.until<=now)continue;
+      try { ws.send(JSON.stringify({peer:game.runs[side].score,index:game.runs[side].answers.length,id:game.id})); }
+      catch { /* disconnected peer resumes from persisted frame */ }
+    }
+  }
+
+  // No external calls between reading and writing. Storage input/output gates
+  // serialize both players and hold acknowledgements until persistence.
+  private async answer(game:Match,side:number,data:DocData,now:number) {
+    const before=game.runs[side].answers.length;
+    submit(game,side,data,now);
+    if(game.runs[side].answers.length!==before){
+      await this.ctx.storage.put("game",game);
+      this.broadcast(game,side,now);
+    }
+  }
+
+  async fetch(request:Request):Promise<Response>{
+    const {game:initial,side,data}=JSON.parse(decodeURIComponent(request.headers.get("X-Room")!)) as {game:Match;side:number;data:DocData};
+    if(side!==0&&side!==1)return new Response(null,{status:403});
+    const storage=this.ctx.storage;
+    let game=await storage.get<Match>("game");
+    const now=Date.now();
+    if(!game){
+      if(now>=initial.end+86400000)return new Response(null,{status:410});
+      game=initial;
+      await storage.put("game",game);
+      await storage.setAlarm(Math.max(now+1,game.end));
+    }
+    if(game.id!==initial.id || game.seed!==initial.seed)return new Response(null,{status:409});
+    if(data.action==="snapshot"){
+      if(now<game.end && initial.left===-1)return new Response(null,{status:409});
+      return Response.json(game.runs);
+    }
+    if(now>=game.end)return new Response(null,{status:410});
+    if(data.action==="connect"){
+      const tag=String(side);
+      for(const old of this.ctx.getWebSockets(tag))old.close(4000,"Replaced");
+      const [client,server]=Object.values(new WebSocketPair());
+      this.ctx.acceptWebSocket(server,[tag]);
+      server.serializeAttachment({side,until:Math.min(game.end,now+35000),last:0,count:0});
+      return new Response(null,{status:101,webSocket:client});
+    }
+    if(data.action==="answer"){
+      try {await this.answer(game,side,data,now);}
+      catch {return new Response(null,{status:409});}
+    }
+    return Response.json(frame(game,side,now));
+  }
+
+  async webSocketMessage(ws:WebSocket,raw:string|ArrayBuffer){
+    const a=ws.deserializeAttachment() as Lease;
+    const now=Date.now();
+    if(typeof raw!=="string"||raw.length>512||now>=a.until||++a.count>250||
+        now-a.last<40||ws.readyState!==1){ws.close(4001,"Refresh");return;}
+    a.last=now;
+    ws.serializeAttachment(a);
+    const game=await this.ctx.storage.get<Match>("game");
+    if(!game||now>=game.end){ws.close(4001,"Finished");return;}
+    try {
+      const msg=JSON.parse(raw);
+      if(!Number.isSafeInteger(msg.seq)||msg.id!==game.id||!["state","answer"].includes(msg.action))throw Error();
+      if(msg.action==="answer")await this.answer(game,a.side,msg,now);
+      ws.send(JSON.stringify({seq:msg.seq,result:frame(game,a.side,now)}));
+    } catch {ws.close(4002,"Resync");}
+  }
+  webSocketClose(ws:WebSocket){ws.close(1000);}
+  webSocketError(ws:WebSocket){ws.close(1011);}
+  async alarm(){
+    const game=await this.ctx.storage.get<Match>("game");
+    if(!game)return;
+    if(Date.now()<game.end){await this.ctx.storage.setAlarm(game.end);return;}
+    for(const ws of this.ctx.getWebSockets())ws.close(1000,"Finished");
+    if(Date.now()>=game.end+86400000)await this.ctx.storage.deleteAll();
+    else await this.ctx.storage.setAlarm(game.end+86400000);
+  }
+}

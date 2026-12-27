@@ -56,6 +56,8 @@ import { deliverPlayPurchase, PLAY_DELIVERY_JOBS, queuePlayDelivery, runPlayDeli
 declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
+  RIVAL_ROOMS?:DurableObjectNamespace;
+  RIVAL_ROOMS_V1?:string;
   ADMIN_HOST?: string;
   ADMIN_EXTERNAL_ONLY?: string;
   EMERGENCY_V1?: string;
@@ -2322,7 +2324,7 @@ export async function observeRequest(path: string, run: () => Promise<Response>,
     if (rate === 1 || Math.random() < rate) {
       emit(status >= 500 ? "error" : slow || status === 429 ? "warn" : "info",
         { kind: "request", route, status, durationMs, slow, sampleRate: rate,
-          ...(usage?{stage,dbMs:usage.dbMs,commitMs:usage.commitMs,dbRequests:usage.requests,transactions:usage.transactions,aborts:usage.aborts}:{}) });
+          ...(usage?{stage,dbMs:usage.dbMs,commitMs:usage.commitMs,dbRequests:usage.requests,transactions:usage.transactions,aborts:usage.aborts,lookups:usage.lookups,committedWrites:usage.committedWrites}:{}) });
     }
   }
 }
@@ -2337,7 +2339,10 @@ const handlers = {
       return response;
     }
 
-    if (request.method !== "POST") {
+    const upgrade=route==="rivals" && request.method==="GET" && request.headers.get("Upgrade")?.toLowerCase()==="websocket";
+    if(upgrade && (!env.RIVAL_ROOMS || env.RIVALS_ACCESS!=="public" || request.headers.has("Origin")))
+      return new Response(null,{status:403});
+    if (request.method !== "POST" && !upgrade) {
       return jsonResponse({ error: { code: "invalid-argument", message: "Method not allowed." } }, 405);
     }
 
@@ -2355,7 +2360,10 @@ const handlers = {
         env.FIREBASE_PROJECT_ID
       );
 
-      const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
+      const data:DocData = upgrade ? {
+        action:"state",protocol:2,liveId:request.headers.get("X-Match"),
+        liveCode:request.headers.get("X-Opponent"),deviceKey:request.headers.get("X-Device-Key")
+      } : await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
       const privateIds=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="private"
         ? await rosterFor(createClients(env).db,env):undefined;
       const openRivals=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="public";
@@ -2409,7 +2417,9 @@ const handlers = {
             openRivalsRateCheck=false;
           }
           const charge=combined?(tx:FirestoreTx)=>chargeRequest(tx,user.uid,data.action==="invite"?"rivals":"rivalControls",data.action==="invite"?6:45,60000):undefined;
-          const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge);
+          const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge,
+            {rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
+          if(upgrade)return response.socket??new Response(null,{status:409});
           if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
@@ -2591,7 +2601,7 @@ export async function runMaintenanceSlot(env:Env,db:FirestoreRestClient,getToken
     let active=false;
     try {
       const open=env.RIVALS_ACCESS==="public";
-      active=await settleDueDuels(db,open?roster({...env,RIVALS_ACCESS:"private"}):await rosterFor(db,env),env.RIVALS_REWARDS==="true",open);
+      active=await settleDueDuels(db,open?roster({...env,RIVALS_ACCESS:"private"}):await rosterFor(db,env),env.RIVALS_REWARDS==="true",open,env.RIVAL_ROOMS);
     }catch(error){
       await runPlayDeliveryJobs(db,getToken,env.PLAY_PACKAGE_NAME);
       throw error;

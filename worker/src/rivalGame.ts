@@ -2,9 +2,9 @@ import { ApiError } from "./googleAuth";
 import type { DocData } from "./firestoreRest";
 
 export type Settings = { mode: string; level: string; seconds: number; format: string };
-export type Invitation = Settings & {id: string; from: number; expires: number; joined: boolean; ready: number[]; sessions: string[]; rewardClients?:boolean[]};
+export type Invitation = Settings & {id: string; from: number; expires: number; joined: boolean; ready: number[]; sessions: string[]; roomClients?:boolean[]; rewardClients?:boolean[]};
 type Run = { score: number; answers: number[]; last: number };
-export type Match = Settings & { sessions?:string[]; transferred?:boolean; id: string; seed: number; start: number; end: number; runs: Run[]; left: number; rewards?:boolean; awards?:{xp:number;coins:number;reason:string}[] };
+export type Match = Settings & { sessions?:string[]; roomV1?:boolean; transferred?:boolean; id: string; seed: number; start: number; end: number; runs: Run[]; left: number; rewards?:boolean; awards?:{xp:number;coins:number;reason:string}[] };
 
 export function invalid(message = "This request has changed. Refresh and try again."): never {
   throw new ApiError("failed-precondition", message);
@@ -96,3 +96,19 @@ export function review(g: Match, side: number) {
     return {question,selected,answer};
   });
 }
+
+export function liveRound(game:Match,side:number,now:number) {
+  const result:DocData={};
+  const countdown=now<game.start;
+  Object.assign(result,summary(game,side),{phase:countdown?"countdown":"playing",remaining:(countdown?game.start:game.end)-now});
+  if (!countdown) {
+    const questions=Array.from({length:4},(_,offset)=>{
+      const index=game.runs[side].answers.length+offset;
+      const {question,options}=puzzle(game,index);
+      return {index,question,options};
+    });
+    Object.assign(result,questions[0],{questions});
+  }
+  return result;
+}
+

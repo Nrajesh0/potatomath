@@ -79,6 +79,28 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             }
         }
     }
+    var room by remember { mutableStateOf<RivalSocket?>(null) }
+    val useRoom = online && state["roomV1"] == true && phase in listOf("playing", "countdown")
+    LaunchedEffect(owner, id, useRoom) {
+        if (!useRoom) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            var attempts = 0
+            while (isActive && attempts++ < 5) {
+                val current = RivalSocket(uid, id) { index, score ->
+                    launch {
+                        if (state.text("id") == id && state.text("phase") == "playing" &&
+                            index > state.number("rivalIndex")) {
+                            state = state + mapOf("rivalIndex" to index, "rival" to score)
+                        }
+                    }
+                }
+                room = current
+                try { current.run(context, state.text("opponent")) }
+                finally { if (room === current) room = null }
+                delay(600L * attempts)
+            }
+        }
+    }
     val refreshBalance by rememberUpdatedState(refreshRewards)
     val earnedRound = state.earnedRoundId()
     LaunchedEffect(earnedRound) {
@@ -105,7 +127,9 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val hint = if (live) mapOf("liveId" to state.text("id"), "liveCode" to state.text("opponent")) else emptyMap()
             // Bound authentication waits as well as the underlying HTTP calls.
             val response = withTimeoutOrNull(if (live) 9_000L else 15_000L) {
-                context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
+                val liveReply = if (live && SystemClock.elapsedRealtime() < deadline)
+                    room?.exchange(action, payload, state.text("id")) else null
+                liveReply ?: context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
             } ?: throw WorkerApiException("deadline-exceeded", "Rivals took too long to respond.")
             currentCoroutineContext().ensureActive()
             if (ticket != revision) return false

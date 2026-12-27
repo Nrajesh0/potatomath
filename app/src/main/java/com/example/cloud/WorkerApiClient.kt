@@ -173,7 +173,7 @@ object WorkerApiClient {
         else -> value.toString()
     }
 
-    private fun jsonObjectToMap(obj: JSONObject): Map<String, Any?> {
+    internal fun jsonObjectToMap(obj: JSONObject): Map<String, Any?> {
         val out = LinkedHashMap<String, Any?>()
         val keys = obj.keys()
         while (keys.hasNext()) {
