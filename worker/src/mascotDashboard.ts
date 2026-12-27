@@ -17,10 +17,33 @@ function add(parent,tag,label,cls=''){const el=document.createElement(tag);el.te
 function button(parent,label,fn,cls){const el=add(parent,'button',label,cls);el.type='button';el.onclick=fn;return el}
 async function request(path,body){
  if(!auth?.currentUser)throw Error('Sign in again.');
- const token=await auth.currentUser.getIdToken();
- const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Publish':'reviewed'},body:JSON.stringify(body),redirect:'error'}:{redirect:'error'};
- const r=await fetch('/admin/'+path,{...options,credentials:'same-origin',cache:'no-store',
-   headers:{...options.headers,'X-Session':session,Authorization:'Bearer '+token}});
+ const checking=path==='offer'&&body?.op==='recipients';
+ const account=auth.currentUser,originalSession=session;
+ let token;
+ try{token=await account.getIdToken()}catch(e){
+   if(!checking)throw e;
+   throw Error('Could not verify your sign-in. Check the connection and sign in again. No gift was sent.');
+ }
+ const options=body?{method:'POST',headers:{'Content-Type':'application/json','X-Publish':'reviewed'},body:JSON.stringify(body)}:{};
+ let r;
+ for(let attempt=0;attempt<2;attempt++){
+   if(auth?.currentUser!==account||session!==originalSession)throw Error('Session changed. Sign in again.');
+   try{
+     r=await fetch('/admin/'+path,{...options,credentials:'same-origin',cache:'no-store',redirect:'manual',
+       headers:{...options.headers,'X-Session':originalSession,Authorization:'Bearer '+token}});
+   }catch(e){
+     if(!checking)throw Error(body?.op==='finish'?'Connection lost. Check whether the change was saved before retrying.':'Could not reach the dashboard. Check your connection and sign-in.');
+     if(attempt||!navigator.onLine)throw Error('Could not reach the recipient check. No gift was sent. Check your connection and try Review again.');
+     await new Promise(resolve=>setTimeout(resolve,650));
+     continue;
+   }
+   // Never follow an Access redirect with credentials or a recipient list.
+   if(r.type==='opaqueredirect'||(r.status>=300&&r.status<400)){
+     throw Error('Cloudflare sign-in required. Open the dashboard in a new tab, sign in, then reload this tab.'+(checking?' No gift was sent.':''));
+   }
+   break;
+ }
+ if(checking&&r.status>=500)throw Error('Recipient verification is temporarily unavailable. No gift was sent. Try Review again shortly.');
  if(path==='security'&&!r.ok){
    const ref=r.headers.get('X-Admin-Reference');
    const detail=ref?' Reference '+ref+'.':'';
@@ -170,7 +193,7 @@ function promotion(gift,draft={}){
  function project(){
    const direct=gift&&audience.value==='support';
    const n=direct?addresses().length:+limit.value;
-   total.textContent=(direct?'Only these players · '+n+' recipients':'Maximum payout')+' · '+(n*+coins.value).toLocaleString()+' coins and '+(n*+gems.value).toLocaleString()+' gems'+(prize?.value?' · '+n.toLocaleString()+' × '+giftItems[prize.value]:!gift&&mascot.value?' · up to '+n.toLocaleString()+' × '+data.labels[mascot.value]:'')
+   total.textContent=(direct?'Only these players · '+n+(n===1?' recipient':' recipients'):'Maximum payout')+' · '+(n*+coins.value).toLocaleString()+' coins and '+(n*+gems.value).toLocaleString()+' gems'+(prize?.value?' · '+n.toLocaleString()+' × '+giftItems[prize.value]:!gift&&mascot.value?' · up to '+n.toLocaleString()+' × '+data.labels[mascot.value]:'')
  }
  if(prize)prize.onchange=project;
  for(const field of [coins,gems,limit])field.oninput=project;if(gift)audience.onchange();else {mascot.onchange=project;project()}
@@ -486,7 +509,7 @@ function eventPanel(){
  }
 }
 function economyPanel(){
- const card=panel('Issuance limits','Each gift or code allows one claim per account, up to 5,000 coins and 250 gems. Direct grants and events always reserve their full payout. All campaigns count toward approval limits.');
+ const card=panel('Issuance limits','Inbox gifts (including specific players) and codes allow one claim per account, up to 5,000 coins and 250 gems. Direct wallet grants and events always reserve their full payout. All campaigns count toward approval limits.');
  const note=add(card,'p','');note.setAttribute('role','status');
  const list=add(grid,'div','','wide results');
  async function inspect(kind,after){

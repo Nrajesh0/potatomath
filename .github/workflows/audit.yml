@@ -95,6 +95,25 @@ jobs:
               case "$file" in
                 firestore.indexes.json|worker/OWNER.md|worker/wrangler.admin.toml|worker/verify-restore.mjs|worker/tests/owner-console.test.mjs) ;;
                 worker/src/mascotDashboard.ts|worker/src/adminStyles.ts|worker/src/adminWebsite.ts|worker/src/adminArchive.ts|worker/src/owner.ts|worker/src/adminInsights.ts) ;;
+                worker/tests/worker.test.mjs) ;; # Worker tests run in the separate worker job.
+                worker/src/mascotManager.ts)
+                  # This file also serves the app. Allow only changes to the
+                  # gift reservation argument and its adjacent explanation.
+                  if ! git diff --no-ext-diff --unified=0 "$BASE_SHA" HEAD -- "$file" |
+                    awk '
+                      /^(@@|diff --git |index |--- |\+\+\+ )/ {next}
+                      /^[+-] +\/\// {next}
+                      /^[+-] +await reserve\(tx,day,coins\*maxClaims,gems\*maxClaims,1,(!direct|true|false)\);$/ {calls++;next}
+                      {bad=1}
+                      END {exit (bad || calls != 2)}
+                    '; then required=true; break; fi ;;
+                .github/workflows/audit.yml)
+                  # A change only to this path classifier cannot affect an APK.
+                  if ! git show "$BASE_SHA:$file" > "$RUNNER_TEMP/base-audit.yml" ||
+                     ! cmp -s <(sed '/^  android-scope:$/,/^  android:$/d' "$RUNNER_TEMP/base-audit.yml") \
+                              <(sed '/^  android-scope:$/,/^  android:$/d' "$file"); then
+                    required=true; break
+                  fi ;;
                 *) required=true; break ;;
               esac
             done < "$RUNNER_TEMP/changed-files"

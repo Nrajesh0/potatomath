@@ -3862,13 +3862,23 @@ test("a fully reserved code budget cannot block a per-account New Year gift",asy
   assert.equal(db.docs.get("global_gifts/NEW-YEAR").coins,500);
   await assert.rejects(manager.offer(db,gift),/Duplicate/);
   await assert.rejects(manager.offer(db,{...gift,id:"MORE",gems:251}),/Per-account limit/);
-  await assert.rejects(manager.offer(db,{...gift,id:"HELP",audience:"support",maxClaims:1},undefined,["alice"]),/Daily limit/);
+  db.docs.set("users/alice",{syncVersion:1});
+  const targeted={...gift,id:"HELP",audience:"support",maxClaims:1,coins:5000,gems:241};
+  await manager.offer(db,targeted,undefined,["alice"]);
+  assert.deepEqual(db.docs.get(path),{...budget,grants:3});
+  assert.ok(db.docs.has("users/alice/support_gifts/HELP"));
+  assert.equal(db.docs.get("global_gifts/HELP").maxClaims,1);
+  await assert.rejects(manager.offer(db,targeted,undefined,["alice"]),/Duplicate/);
+  await assert.rejects(manager.offer(db,{...targeted,id:"OVER",gems:251},undefined,["alice"]),/Per-account limit/);
+  await assert.rejects(manager.offer(db,{...targeted,id:"OVER",coins:5001},undefined,["alice"]),/Per-account limit/);
   db.docs.set(path,{...budget,grants:10});
   await assert.rejects(manager.offer(db,{...gift,id:"FULL"}),/Daily limit/);
+  await assert.rejects(manager.offer(db,{...targeted,id:"FULL"},undefined,["alice"]),/Daily limit/);
   db.docs.set(path,budget);
   const policy={revision:1,day:{grants:10,coins:1000000,gems:50000},month:{grants:310,coins:31000000,gems:1550000}};
   db.docs.set("live_config/issuance_limits",policy);
   await assert.rejects(manager.offer(db,{...gift,id:"SAFE",perAccount:true}),/Daily limit/);
+  await assert.rejects(manager.offer(db,{...targeted,id:"SAFE",perAccount:true},undefined,["alice"]),/Daily limit/);
   db.docs.set("live_config/issuance_limits",{...policy,day:{...policy.day,coins:0,gems:0},perAccount:true});
   await manager.offer(db,{...gift,id:"SAFE"});
   assert.equal(db.docs.get(path).coins,1000000);
@@ -4206,4 +4216,27 @@ test("reward diagnostics use fixed source names without identifiers and never co
   await sync(gift);
   await sync(gift);
   assert.deepEqual(log,[{"HIGH_FIVE.credited":1}]);
+});
+
+test("recipient review retries a dropped connection once, never follows redirects or retries a publish",async()=>{
+  const {runInNewContext}=await import("node:vm");
+  const code=dashboard.slice(dashboard.indexOf("async function request("),dashboard.indexOf("async function load()"));
+  const calls=[];
+  const ctx={auth:{currentUser:{getIdToken:async()=>"mock"}},session:"session",navigator:{onLine:true},
+    setTimeout:f=>f(),fetch:async(path,options)=>{calls.push({path,options});throw TypeError("Failed to fetch")}};
+  const request=runInNewContext(code+"\nrequest",ctx);
+  const review={op:"recipients",emails:["a@example.org"]};
+  await assert.rejects(request("offer",review),/No gift was sent/);
+  assert.equal(calls.length,2);
+  assert.ok(calls.every(c=>c.options.redirect==="manual"&&c.path==="/admin/offer"));
+  await assert.rejects(request("offer",{op:"finish"}),/before retrying/);
+  assert.equal(calls.length,3);
+  let attempts=0;
+  ctx.fetch=async()=>{if(!attempts++)throw TypeError("offline");return {ok:true,status:200,json:async()=>({count:1})}};
+  assert.equal((await request("offer",review)).count,1);
+  assert.equal(attempts,2);
+  ctx.fetch=async()=>({type:"opaqueredirect",status:0});
+  await assert.rejects(request("offer",review),/Cloudflare sign-in required/);
+  ctx.fetch=async()=>{ctx.session="different";throw TypeError("offline")};
+  await assert.rejects(request("offer",review),/Session changed/);
 });
