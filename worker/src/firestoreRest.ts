@@ -224,7 +224,7 @@ export class FirestoreTx {
 
 export class FirestoreRestClient {
   // Per-client counters for this request, not billed units. Never collect paths or payloads.
-  readonly usage = { requests: 0, lookups: 0, queries: 0, returnedRows: 0, committedWrites: 0, transactions: 0 };
+  readonly usage = { dbMs:0, commitMs:0, aborts:0, requests: 0, lookups: 0, queries: 0, returnedRows: 0, committedWrites: 0, transactions: 0 };
   private readonly baseDocsPath: string;
   private readonly baseUrl: string;
 
@@ -249,6 +249,16 @@ export class FirestoreRestClient {
   }
 
   private async requestJson<T>(url: string, init: RequestInit): Promise<T> {
+    const started=Date.now();
+    try { return await this.timedRequest<T>(url,init); }
+    finally {
+      const elapsed=Math.max(0,Date.now()-started);
+      this.usage.dbMs+=elapsed;
+      if(url.endsWith(":commit"))this.usage.commitMs+=elapsed;
+    }
+  }
+
+  private async timedRequest<T>(url:string,init:RequestInit):Promise<T>{
     const token = await this.getToken();
     this.usage.requests++;
     const res = await fetch(url, {
@@ -275,6 +285,7 @@ export class FirestoreRestClient {
       const status = errObj?.status ?? "";
       const message = "Database request failed.";
       if (status === "ABORTED") {
+        this.usage.aborts++;
         throw new ApiError("already-exists", "Database transaction aborted.", 409);
       }
       if (status === "ALREADY_EXISTS") {
@@ -513,6 +524,8 @@ export class FirestoreRestClient {
       attempt++;
       this.usage.transactions++;
       let txId = "";
+      const previousAborts=this.usage.aborts;
+      let committing=false;
       try {
         let initial: FirestoreDocSnapshot[] = [];
         if (this.initialPaths) {
@@ -530,10 +543,14 @@ export class FirestoreRestClient {
         const tx = new FirestoreTx(this, txId, initial);
         await this.checkSession?.(tx);
         const result = await fn(tx);
+        committing=true;
         await this.commitWrites(tx.getPendingWrites(), txId);
         return result;
       } catch (err) {
-        if (typeof txId === "string" && txId.trim()) await this.requestJson(`${this.baseUrl}:rollback`, {
+        // A definitive ABORTED commit has already ended the transaction.
+        // Keep the existing cleanup for validation errors and ambiguous failures.
+        const ended=this.initialPaths && committing && this.usage.aborts>previousAborts;
+        if (!ended && typeof txId === "string" && txId.trim()) await this.requestJson(`${this.baseUrl}:rollback`, {
           method: "POST",
           body: JSON.stringify({ transaction: txId }),
         }).catch(() => undefined);

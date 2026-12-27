@@ -62,6 +62,7 @@ class PublishTest(unittest.TestCase):
         with patch("time.sleep"):
             publish.publish(self.module)
         metadata = self.upload.call_args.args[1]
+        self.assertEqual(metadata["placement"], {"mode": "smart"})
         self.assertFalse(metadata["bindings"])
         self.assertIn("plain_text", metadata["keep_bindings"])
         self.assertIn("secret_text", metadata["keep_bindings"])

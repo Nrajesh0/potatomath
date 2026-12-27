@@ -227,27 +227,28 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
 // Prime only this transaction's cache. The normal guards still decide access,
 // including on retries. Never share player data across requests.
 export function initialRivalsPaths(uid:string,action:unknown,
-    rateCheck:boolean,restricted:boolean,emergency:boolean,live=false){
+    rateCheck:boolean,restricted:boolean,emergency:boolean,live=false,combined=false){
   const paths=[devicePath(uid),"users/"+uid];
   if(restricted)paths.push(limitsPath(uid));
   if(emergency)paths.push("live_config/emergency");
   if(rateCheck){
     const name=action==="invite"||action==="add"?"rivals":"rivalControls";
     paths.push("users/"+uid+"/rate_limits/"+name);
-  }else{
+  }
+  if(!rateCheck||combined){
     paths.push("rivals_directory/"+uid);
     if(action==="state"&&!live)paths.push("rivals_devices/"+uid);
   }
   return paths;
 }
 
-export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false) {
+export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false, charge?:(tx:FirestoreTx)=>Promise<void>) {
   const disabled={result:{enabled:false},push:null};
   if (!open && (!reserved.has(uid) || reserved.size<2 || reserved.size>5)) return disabled;
   const action=data.action;
   if (typeof action!=="string" || !actions.has(action)) invalid();
   if(!open && action==="invite") await settleDueDuels(db,reserved,rewards);
-  return db.runTransaction(async tx=>{
+  const play=async (tx:FirestoreTx)=>{
     const ids=open?await publicContacts(tx,uid,data,reserved):reserved;
     if(!ids)return disabled;
     const code=ids.get(uid)!;
@@ -480,7 +481,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
           tx.set(players[n],{pairs:pairs.filter(p=>p!==pair),seen});
           return;
         }
-        if (!pairs.includes(pair) || (side===n && data.foreground===true && now-seen>=20000))
+        if (!pairs.includes(pair) || (side===n && data.foreground===true && now-seen>=20000 && !(open && (finished || finishing.length))))
           tx.set(players[n],{pairs:[...new Set([...pairs,pair])],seen:side===n && data.foreground===true?now:seen});
       });
     }
@@ -556,7 +557,23 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         Object.assign(result,summary(latest,side),{phase:"result",review:review(latest,side)});
     }
     return {result,push};
-  }, {contentionBackoff:true});
+  };
+  if(!charge)return db.runTransaction(play,{contentionBackoff:true});
+  // Rejected actions still consume their rate slot. Discard every pending
+  // gameplay write on a validation error, never a partial game or reward.
+  const outcome=await db.runTransaction(async tx=>{
+    await charge(tx);
+    const writes=tx.getPendingWrites();
+    const checkpoint=writes.length;
+    try { return await play(tx); }
+    catch(err){
+      if(!(err instanceof ApiError && ["failed-precondition","invalid-argument"].includes(err.code)))throw err;
+      writes.length=checkpoint;
+      return err;
+    }
+  },{contentionBackoff:true});
+  if(outcome instanceof ApiError)throw outcome;
+  return outcome;
 }
 
 export async function notifyRival(env: Env, db: FirestoreRestClient, push: Push) {

@@ -293,6 +293,7 @@ function memoryFirestore(initial, createdAt = {}) {
     async runTransaction(callback) {
       const writes = [];
       const tx = {
+        getPendingWrites:()=>writes,
         get: async (path) => snapshot(path),
         getAll: async (...paths) => paths.map(snapshot),
         query: (...args) => this.queryCollection(...args),
@@ -4445,7 +4446,7 @@ test("Rivals starts with a guarded batch and retries with fresh snapshots after 
   db.startWithReads(()=>["device_sessions/a","users/a"]);
   const run=()=>db.runTransaction(async tx=>(await tx.get("device_sessions/a")).data().generation);
   assert.equal(await run(),"ok2");
-  assert.deepEqual(calls,["batchGet","commit","rollback","batchGet","commit"]);
+  assert.deepEqual(calls,["batchGet","commit","batchGet","commit"]);
   changed=true;
   await assert.rejects(run(),/stale session/);
   partial=true;
@@ -4490,4 +4491,79 @@ test("Public final frame batches receipts with history and both players receive 
     assert.equal([...db.docs.keys()].filter(k=>k.includes("/currency_events/")).length,2);
     for(const uid of [alice,bob])assert.equal(db.docs.get("users/"+uid).rivalCount,1);
   });
+});
+
+test("Public invite, join and ready use one transaction each and keep rejected attempts rate limited",async()=>{
+  const {db,connect}=publicRoom();
+  const linkId=await connect(alice,bob);
+  let transactions=0;
+  const run=db.runTransaction.bind(db);
+  db.runTransaction=fn=>{transactions++;return run(fn)};
+  const call=async(uid,action,args)=>rivals(db,roster(privateConfig),uid,{action,...args},false,true,
+    tx=>workerMod.chargeRequest(tx,uid,action==="invite"?"rivals":"rivalControls",action==="invite"?6:45,60000));
+  const config={linkId,code:"654321",mode:"+",level:"Easy"};
+  const {result:{id}}=await call(alice,"invite",config);
+  await call(bob,"join",{id});
+  await call(alice,"ready",{id});
+  db.failBeforeCommit=true;
+  await assert.rejects(call(bob,"ready",{id}),/interrupted/);
+  assert.equal(db.docs.get("users/"+bob+"/rate_limits/rivalControls").count,1);
+  assert.equal(db.docs.get("rivals_directory/"+bob).count,undefined);
+  assert.equal((await call(bob,"ready",{id})).result.phase,"countdown");
+  assert.equal(transactions,5);
+  for(let i=0;i<5;i++)await assert.rejects(call(alice,"invite",config),e=>e.code==="failed-precondition");
+  await assert.rejects(call(alice,"invite",config),e=>e.code==="resource-exhausted");
+  assert.equal(db.docs.get("rivals_directory/"+alice).count,1);
+  assert.equal(db.docs.get("users/"+alice+"/rate_limits/rivals").count,6);
+});
+
+test("Rivals timings use fixed action names and no user payloads",async t=>{
+  const events=[];
+  for(const level of ["info","warn","error"])t.mock.method(console,level,e=>events.push(e));
+  t.mock.method(Math,"random",()=>0);
+  const usage={transactions:1,dbMs:115,commitMs:27,aborts:0,requests:3};
+  for(const action of ["invite","join","ready","answer","state","SECRET"])
+    await workerMod.observeRequest("rivals",async()=>new Response(),{action,usage});
+  await workerMod.observeRequest("rivals",async()=>new Response(),{action:"answer",result:true,usage});
+  assert.deepEqual(events.map(e=>e.stage),["invite","join","ready","answer","state","other","result"]);
+  assert.ok(events.every(e=>e.dbMs===115&&e.commitMs===27&&e.dbRequests===3));
+  assert.ok(!JSON.stringify(events).includes("SECRET"));
+});
+
+test("Two finishing phones converge after a conflicting settlement without paying twice",async t=>{
+  let now=Date.parse("2026-12-27T06:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  const {db,connect,invite}=publicRoom();
+  const link=await connect(alice,bob);
+  const {id}=await invite(alice,"654321",link);
+  const play=async(uid,action,extra={})=>(await rivals(db,roster(privateConfig),uid,{action,id,rewardVersion:1,...extra},true,true)).result;
+  await play(bob,"join");
+  await play(alice,"ready");
+  await play(bob,"ready");
+  now+=6500;
+  const answers=(await play(alice,"state")).questions.map(q=>q.question.split(" + ").map(Number).reduce((a,b)=>a+b));
+  for(const uid of [alice,bob])await play(uid,"answer",{answers,index:0});
+  now+=61000;
+  const args={liveId:id,foreground:true};
+  const run=db.runTransaction.bind(db);
+  let second;
+  db.runTransaction=async(fn,options)=>{
+    assert.equal(options.contentionBackoff,true);
+    db.runTransaction=run;
+    // Let the second phone win after the first has buffered its writes.
+    return run(async tx=>{
+      await fn(tx);
+      tx.getPendingWrites().length=0;
+      second=await play(bob,"state",args);
+      return run(fn);
+    });
+  };
+  const first=await play(alice,"state",args);
+  for(const result of [first,second]){
+    assert.equal(result.phase,"result");
+    assert.equal(result.reason,"earned");
+    assert.equal(result.id,id);
+  }
+  for(const uid of [alice,bob])assert.equal(db.docs.get("users/"+uid).rivalCount,1);
+  assert.equal([...db.docs.entries()].find(([key])=>key.startsWith("rivals_history/"))[1].games.length,1);
 });

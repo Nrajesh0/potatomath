@@ -142,9 +142,14 @@ export async function enforceRateLimit(
   windowMs: number,
   allowWhileDeleting = false
 ): Promise<void> {
-  const ratePath = `users/${uid}/rate_limits/${fnName}`;
-  const now = Date.now();
-  await db.runTransaction(async (tx) => {
+  return db.runTransaction(tx=>chargeRequest(tx,uid,fnName,maxRequests,windowMs,allowWhileDeleting),
+    { contentionBackoff: fnName === "giftInbox" });
+}
+
+export async function chargeRequest(tx:FirestoreTx,uid:string,fnName:string,maxRequests:number,
+    windowMs:number,allowWhileDeleting=false) {
+    const ratePath = `users/${uid}/rate_limits/${fnName}`;
+    const now = Date.now();
     const [snap, account] = await tx.getAll(ratePath, `users/${uid}`);
     if (account.data()?.deletingAccount === true) {
       if (!allowWhileDeleting) throw new ApiError("failed-precondition", "Account deletion is in progress.");
@@ -175,7 +180,6 @@ export async function enforceRateLimit(
       );
     }
     tx.update(ratePath, { count: count + 1, updatedAt: SERVER_TIMESTAMP });
-  }, { contentionBackoff: fnName === "giftInbox" });
 }
 
 function revokePlayPurchaseInTx(
@@ -2298,7 +2302,8 @@ export async function observeJob(job: Job, work: Promise<unknown>, start = Date.
   emit(durationMs >= 30000 ? "warn" : "info", { kind: "job", job, outcome: "completed", durationMs });
 }
 
-export async function observeRequest(path: string, run: () => Promise<Response>): Promise<Response> {
+type RivalTiming = {action?:string; usage?:FirestoreRestClient["usage"]; result?:boolean};
+export async function observeRequest(path: string, run: () => Promise<Response>, timing?:RivalTiming): Promise<Response> {
   const route = !path || path === "health" ? "health" :
     routes.has(path) || path === "deletionStatus" ? path : "unknown";
   const start = Date.now();
@@ -2310,16 +2315,20 @@ export async function observeRequest(path: string, run: () => Promise<Response>)
   } finally {
     const durationMs = Math.max(0, Date.now() - start);
     const slow = durationMs >= 2000;
-    const rate = status >= 500 || slow || status === 429 ? 1 : 0.01;
+    const usage=route==="rivals"?timing?.usage:undefined;
+    const action=timing?.result?"result":timing?.action;
+    const stage=action&&["invite","join","ready","answer","state","result","accept","leave","cancel"].includes(action)?action:"other";
+    const rate = status >= 500 || slow || status === 429 || (usage && (status>=400 || usage.transactions>1 && ["invite","join","ready","answer","state"].includes(stage))) ? 1 : 0.01;
     if (rate === 1 || Math.random() < rate) {
       emit(status >= 500 ? "error" : slow || status === 429 ? "warn" : "info",
-        { kind: "request", route, status, durationMs, slow, sampleRate: rate });
+        { kind: "request", route, status, durationMs, slow, sampleRate: rate,
+          ...(usage?{stage,dbMs:usage.dbMs,commitMs:usage.commitMs,dbRequests:usage.requests,transactions:usage.transactions,aborts:usage.aborts}:{}) });
     }
   }
 }
 
 const handlers = {
-  async fetch(request: Request, env: Env, route: string, ctx?: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, env: Env, route: string, ctx?: ExecutionContext, timing?:RivalTiming): Promise<Response> {
     if (request.method === "GET" && (route === "" || route === "health")) {
       const response = jsonResponse({ ok: true, service: "potatomath-api" });
       if (typeof POTATO_WORKER_SOURCE === "string") {
@@ -2375,6 +2384,7 @@ const handlers = {
       const device = await deviceGuard(user.uid, user.authTime, data.deviceKey);
       const scope=env.PLAYER_LIMITS_V1==="true"?scopeFor(route,data):undefined;
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
+      const combined=openRivals && typeof data.action==="string" && ["invite","join","ready"].includes(data.action);
       let openRivalsRateCheck=openRivals&&data.action!=="state"&&data.action!=="answer";
       const guard=async (tx:Parameters<typeof device>[0])=>{
         await device(tx);
@@ -2385,17 +2395,22 @@ const handlers = {
       };
       // Recheck inside the transaction on every attempt, including retries.
       const db = new FirestoreRestClient(env.FIREBASE_PROJECT_ID, env.FIRESTORE_DATABASE_ID, getToken, guard);
-      if(openRivals)db.startWithReads(()=>initialRivalsPaths(user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId));
+      if(openRivals)db.startWithReads(()=>initialRivalsPaths(user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId,combined));
 
       let result: unknown;
       switch (route) {
         case "rivals": {
           if (data.protocol !== 2) return jsonResponse({ result: { enabled: false, updateRequired: true } });
-          if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
-          else if (data.action !== "state" && data.action !== "answer")
-            await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
-          openRivalsRateCheck=false;
-          const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals);
+          if(timing){timing.action=typeof data.action==="string"?data.action:"other";timing.usage=db.usage;}
+          if(!combined){
+            if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
+            else if (data.action !== "state" && data.action !== "answer")
+              await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
+            openRivalsRateCheck=false;
+          }
+          const charge=combined?(tx:FirestoreTx)=>chargeRequest(tx,user.uid,data.action==="invite"?"rivals":"rivalControls",data.action==="invite"?6:45,60000):undefined;
+          const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge);
+          if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
           break;
@@ -2549,7 +2564,8 @@ export default {
     if(route==="admin/player"||route==="admin/operations"||route==="admin/flags"||route==="admin/legal"||route==="legal/privacy"||route==="legal/terms"||route==="admin/security"||route==="admin"||route==="admin/offer"||route==="admin/config"||route==="companions"){
       return campaigns.manage(request,env,route,()=>createClients(env).db,()=>readRequestData(request,route==="admin/legal"||route==="admin/security"?98304:32768),()=>createClients(env).getToken());
     }
-    return observeRequest(route, () => handlers.fetch(request, env, route, ctx));
+    const timing:RivalTiming|undefined=route==="rivals"?{}:undefined;
+    return observeRequest(route, () => handlers.fetch(request, env, route, ctx, timing), timing);
   },
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
