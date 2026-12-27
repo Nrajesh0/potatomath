@@ -4972,7 +4972,7 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   now+=34000;
   for(const who of [alice,bob]){
     const result=await call(who,"result");
-    assert.equal(result.phase,"result");assert.equal(result.xp,30);assert.equal(result.coins,0);
+    assert.equal(result.phase,"result");assert.equal(result.xp,round===0?30:10);assert.equal(result.coins,0);
   }
   const lookups=Object.values(totals).reduce((sum,b)=>sum+b.lookups,0);
   const writes=Object.values(totals).reduce((sum,b)=>sum+b.writes,0);
