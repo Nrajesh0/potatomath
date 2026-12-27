@@ -45,6 +45,16 @@ interface NumSparkDao {
     @Query("SELECT EXISTS(SELECT 1 FROM currency_events WHERE syncStatus = 'PENDING')")
     suspend fun hasPendingCurrencyEvents(): Boolean
 
+    @Query("SELECT EXISTS(SELECT 1 FROM currency_events WHERE sourceType = 'TESTER_COINS')")
+    suspend fun hasTesterEvents(): Boolean
+
+    @Query("SELECT * FROM currency_events WHERE eventId IN (:ids)")
+    suspend fun currencyEventsByIds(ids: List<String>): List<CurrencyChangeEventEntity>
+
+    // Called inside the wallet transaction. Keep each query below older SQLite bind limits.
+    suspend fun affectedCurrencyEvents(ids: Set<String>): List<CurrencyChangeEventEntity> =
+        ids.chunked(800).flatMap { currencyEventsByIds(it) }
+
     @Query("SELECT COUNT(*) FROM mistake_records WHERE mastered = 0 AND missCount > 0")
     fun observeActiveMistakeCount(): Flow<Int>
 
@@ -468,7 +478,7 @@ interface NumSparkDao {
                 ))
             }
         }
-        val allEvents = getAllCurrencyEventsOnce()
+        val allEvents = affectedCurrencyEvents(acceptedEventIds + heldEventIds + resolvedRewardIds)
         val updatedEvents = mutableListOf<CurrencyChangeEventEntity>()
         allEvents.forEach { ev ->
             when {
@@ -556,8 +566,7 @@ interface NumSparkDao {
     ) {
         val p = getProfileOnce() ?: UserProfileEntity()
         check(expectedOwnerUid == null || p.ownerUid == expectedOwnerUid)
-        val events = getAllCurrencyEventsOnce()
-        val reverted = events.filter { it.eventId in revertedEventIds }.map { it.copy(syncStatus = "REVERTED") }
+        val reverted = affectedCurrencyEvents(revertedEventIds.toSet()).map { it.copy(syncStatus = "REVERTED") }
         if (reverted.isNotEmpty()) {
             upsertCurrencyEvents(reverted)
         }

@@ -2319,6 +2319,10 @@ private class FakeNumSparkDao : NumSparkDao {
             opStatsFlow.value.isNotEmpty() || memoryFactsFlow.value.isNotEmpty() ||
             questFlow.value.isNotEmpty() || chestsFlow.value.isNotEmpty() ||
             rewardsFlow.value.keys.any { it !in setOf("mascot_pip","title_spark","theme_default","hat_none","color_default","fx_none") }
+    override suspend fun hasTesterEvents() = getAllCurrencyEventsOnce().any { it.sourceType == "TESTER_COINS" }
+    override suspend fun currencyEventsByIds(ids: List<String>) =
+        getAllCurrencyEventsOnce().filter { it.eventId in ids }
+
     override suspend fun hasPendingCurrencyEvents() = getPendingCurrencyEventsOnce().isNotEmpty()
     override fun observeActiveMistakeCount() = mistakesFlow.map { records ->
         records.values.count { it.missCount > 0 && !it.mastered }
