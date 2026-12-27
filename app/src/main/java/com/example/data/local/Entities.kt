@@ -36,7 +36,9 @@ data class UserProfileEntity(
     val equippedHatId: String = "hat_none",
     val equippedColorId: String = "color_default",
     val equippedFxId: String = "fx_none",
+    // Retained for old clients. New earnings always go to one companion.
     val mascotBondXp: Int = 0,
+    val mascotBonds: String = "",
     val lastMascotGiftDay: Long = 0L,
     val streakFreezes: Int = 1,
     val prestigeStars: Int = 0,

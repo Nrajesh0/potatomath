@@ -11,6 +11,28 @@ import org.junit.Test
 import java.time.Instant
 
 class CloudMergeTest {
+    @Test fun legacyBondMigratesOnceAndNewCompanionsStartAtZero() {
+        val backup = UserCloudBackup(mascotBondXp = 387,
+            unlockedRewardIds = listOf("mascot_mochi", "hat_none"),
+            devCharacterIds = listOf("mascot_dev_rune"))
+        val snapshot = "mascot_dev_rune=387,mascot_mochi=387,mascot_pip=387"
+        assertEquals(snapshot, backup.restoredBonds())
+        val updated = backup.copy(mascotBonds = snapshot,
+            unlockedRewardIds = backup.unlockedRewardIds + "mascot_bloop")
+        assertEquals(snapshot, updated.toCreateMap()["mascotBonds"])
+        assertEquals(snapshot, updated.toUpdateMap()["mascotBonds"])
+        assertFalse("devCharacterIds" in updated.toUpdateMap())
+        assertEquals("", updated.copy(mascotBonds = "").restoredBonds())
+    }
+
+    @Test fun bondMergeIsIndependentAndIdempotent() {
+        val local = UserProfileEntity(mascotBonds = "mascot_mochi=100,mascot_pip=720")
+        val cloud = UserCloudBackup(mascotBonds = "mascot_mochi=300,mascot_pip=1,mascot_dev_rune=32")
+        val result = mergeProfiles(local, cloud, "owner", emptyList())
+        assertEquals("mascot_dev_rune=32,mascot_mochi=300,mascot_pip=720", result.mascotBonds)
+        assertEquals(result.mascotBonds, mergeProfiles(result, cloud, "owner", emptyList()).mascotBonds)
+    }
+
     @Test fun standingsPreserveServerIdentityAndLimitRows() {
         val row = mapOf("division" to "Gold", "alias" to "Runner DEADBEEF", "isMe" to true,
             "weeklyXp" to 500L, "bestQpm" to 42)

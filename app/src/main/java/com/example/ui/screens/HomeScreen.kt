@@ -160,14 +160,16 @@ fun HomeScreen(
     val palette = LocalNumSparkPalette.current
     val haptic = LocalHapticFeedback.current
     val (level, _) = GameCatalog.calculateLevelFromXp(profile.xp)
-    val (bondLevel, bondProgress) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
+    val bonds = rememberBonds(profile.mascotBonds)
+    val bondXp = bonds.bondXp(profile.equippedMascotId)
+    val (bondLevel, bondProgress) = GameCatalog.calculateMascotBond(bondXp)
     val equippedTitle = GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
-    val claims = rememberBondClaims(journalAccount, unlockedRewardIds, bondLevel)
+    val claims = rememberBondClaims(journalAccount, unlockedRewardIds, bonds)
     val hasLandscape = claims.unlocked(activeMascot.id, bondLevel, LANDSCAPE_LEVEL)
     val giftReady = claims.ready(activeMascot.id, bondLevel)
     var showBondRewards by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp, claims) {
+    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, bondXp, claims) {
         showBondRewards = false
     }
     val rawMascotAccent = Color(activeMascot.accentHex)

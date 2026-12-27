@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import com.example.data.local.MascotBonds
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -45,10 +46,10 @@ internal class BondClaims(
     private fun read() = prefs.getStringSet(key, emptySet())?.toSet().orEmpty()
     fun refresh() { observed?.value = read() }
 
-    fun initialize(owned: Set<String>, level: Int) {
+    fun initialize(owned: Set<String>, levelFor: (String) -> Int) {
         if (prefs.contains(key)) return
         val previous = owned.filter { it.startsWith("mascot_") }.flatMap { id ->
-            bondGifts(id).filter { it.level in 2..level }.map { "$id:${it.level}" }
+            bondGifts(id).filter { it.level in 2..levelFor(id) }.map { "$id:${it.level}" }
         }.toSet()
         prefs.edit().putStringSet(key, previous).apply()
         refresh()
@@ -73,7 +74,15 @@ internal class BondClaims(
 }
 
 @Composable
-internal fun rememberBondClaims(account: String, owned: Set<String>, level: Int): BondClaims {
+internal fun rememberBonds(raw: String) = remember(raw) { MascotBonds.decode(raw) }
+
+internal fun Map<String, Int>.bondXp(id: String) = get(MascotBonds.key(id)) ?: 0
+
+internal fun Map<String, Int>.bondLevel(id: String) =
+    com.example.data.model.GameCatalog.calculateMascotBond(bondXp(id)).first
+
+@Composable
+internal fun rememberBondClaims(account: String, owned: Set<String>, bonds: Map<String, Int>): BondClaims {
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("companion_journal", 0) }
     val claims = remember(prefs, account) {
@@ -83,7 +92,9 @@ internal fun rememberBondClaims(account: String, owned: Set<String>, level: Int)
                 // follows explicit claim rules even when restoring high bond XP.
                 @Suppress("DEPRECATION")
                 val pkg = context.packageManager.getPackageInfo(context.packageName, 0)
-                it.initialize(owned + "mascot_pip", if (pkg.firstInstallTime < pkg.lastUpdateTime) level else 1)
+                it.initialize(owned + "mascot_pip") { id ->
+                    if (pkg.firstInstallTime < pkg.lastUpdateTime) bonds.bondLevel(id) else 1
+                }
             }
         }
         BondClaims(prefs, account, mutableStateOf(store.snapshot()))
@@ -148,7 +159,7 @@ internal fun BondRewardsDialog(id: String, name: String, xp: Int, claims: BondCl
                     HorizontalDivider(color = colors.outlineVariant)
                     BondGiftRow(id, it, level, claims)
                 }
-                Text("Bond XP is shared. Gifts are claimed per companion on this device.",
+                Text("Equip $name to earn bond XP. Each companion has their own level. Gifts are claimed on this device.",
                     modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant)
             }

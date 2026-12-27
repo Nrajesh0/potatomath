@@ -16,6 +16,7 @@ import com.example.data.local.QuestProgressEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.UnlockedRewardEntity
 import com.example.data.local.UserProfileEntity
+import com.example.data.local.MascotBonds
 import com.example.data.model.GameCatalog
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
@@ -160,6 +161,7 @@ private data class CloudCollectionsFetch(
 )
 
 internal fun isSameProgressSnapshot(local: UserProfileEntity, cloud: UserCloudBackup): Boolean =
+    local.mascotBonds == cloud.restoredBonds() &&
     local.xp == cloud.xp.toInt() &&
         local.level == cloud.level.toInt() &&
         local.totalSolved == cloud.totalSolved.toInt() &&
@@ -226,7 +228,7 @@ internal data class ConfirmedBackup(
 
 internal fun inspectProgress(local: UserProfileEntity, cloud: UserCloudBackup?, hasPending: Boolean): SignInInspection {
     if (cloud == null) return SignInInspection(0, null)
-    val hasCloud = cloud.totalSolved > 0 || cloud.xp > 0 || cloud.bestStreak > 0 ||
+    val hasCloud = cloud.restoredBonds().isNotEmpty() || cloud.totalSolved > 0 || cloud.xp > 0 || cloud.bestStreak > 0 ||
         cloud.completedLessonIds.isNotBlank() || cloud.bestScore > 0 || cloud.lastPlayedEpochDay > 0
     // Only a server-issued award can account for this exact change. Keep
     // ordinary conflicting saves and unrelated local activity on the choice path.
@@ -240,7 +242,7 @@ internal fun inspectProgress(local: UserProfileEntity, cloud: UserCloudBackup?, 
     return SignInInspection(cloud.syncVersion, conflict)
 }
 
-private fun UserProfileEntity.hasProgress() = totalSolved > 0 || xp > 0 || bestStreak > 0 ||
+private fun UserProfileEntity.hasProgress() = mascotBonds.isNotEmpty() || totalSolved > 0 || xp > 0 || bestStreak > 0 ||
     completedLessonIds.isNotBlank() || bestScore > 0 || lastPlayedEpochDay > 0
 
 class CloudSyncRepository(
@@ -2011,6 +2013,7 @@ class CloudSyncRepository(
         equippedColorId = equippedColorId,
         equippedFxId = equippedFxId,
         mascotBondXp = mascotBondXp.toLong(),
+        mascotBonds = mascotBonds,
         lastMascotGiftDay = lastMascotGiftDay,
         dailyBotWinsEpochDay = dailyBotWinsEpochDay,
         dailyBotWinsIds = dailyBotWinsIds,
@@ -2100,6 +2103,7 @@ class CloudSyncRepository(
             equippedColorId = equippedColorId,
             equippedFxId = equippedFxId,
             mascotBondXp = mascotBondXp.toInt().coerceIn(0, 9999),
+            mascotBonds = restoredBonds(),
             lastMascotGiftDay = lastMascotGiftDay,
             dailyBotWinsEpochDay = dailyBotWinsEpochDay,
             dailyBotWinsIds = dailyBotWinsIds,
@@ -2226,6 +2230,7 @@ internal fun mergeProfiles(
         }.coerceIn(0, GameCatalog.STREAK_FREEZE_MAX),
         prestigeStars = maxOf(local.prestigeStars, cloud.prestigeStars.toInt()),
         mascotBondXp = maxOf(local.mascotBondXp, cloud.mascotBondXp.toInt()),
+        mascotBonds = MascotBonds.merge(local.mascotBonds, cloud.restoredBonds()),
         lastMascotGiftDay = maxOf(local.lastMascotGiftDay, cloud.lastMascotGiftDay),
         dailyBotWinsEpochDay = maxOf(local.dailyBotWinsEpochDay, cloud.dailyBotWinsEpochDay),
         dailyBotWinsIds = when {

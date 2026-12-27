@@ -76,6 +76,8 @@ service cloud.firestore {
         (!('streakFreezes' in data) || (data.streakFreezes is int && data.streakFreezes >= 0 && data.streakFreezes <= 20)) &&
         (!('prestigeStars' in data) || (data.prestigeStars is int && data.prestigeStars >= 0 && data.prestigeStars <= 5000)) &&
         (!('mascotBondXp' in data) || (data.mascotBondXp is int && data.mascotBondXp >= 0 && data.mascotBondXp <= 10000)) &&
+        (!('mascotBonds' in data) || (data.mascotBonds is string && data.mascotBonds.size() <= 4096 &&
+          data.mascotBonds.matches('^(mascot_[a-z0-9_]{1,48}=[1-9][0-9]{0,3}(,mascot_[a-z0-9_]{1,48}=[1-9][0-9]{0,3})*)?$'))) &&
         (!('dailyGoalMinutes' in data) || (data.dailyGoalMinutes is int && data.dailyGoalMinutes >= 1 && data.dailyGoalMinutes <= 180)) &&
         (!('unlockedRewardIds' in data) || (data.unlockedRewardIds is list && data.unlockedRewardIds.size() <= 300)) &&
         (!('claimedChestIds' in data) || (data.claimedChestIds is list && data.claimedChestIds.size() <= 100)) &&
@@ -251,7 +253,7 @@ service cloud.firestore {
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
           'streakFreezes', 'prestigeStars', 'equippedMascotId', 'equippedTitleId', 'equippedThemeId',
           'equippedHatId', 'equippedColorId', 'equippedFxId',
-          'mascotBondXp', 'lastMascotGiftDay', 'dailyBotWinsEpochDay', 'dailyBotWinsIds',
+          'mascotBondXp', 'mascotBonds', 'lastMascotGiftDay', 'dailyBotWinsEpochDay', 'dailyBotWinsIds',
           'dailyChallengeDay', 'dailyChallengeBestScore', 'dailyChallengeMedal',
           'onboardingCompleted', 'reminderEnabled', 'reminderHour', 'reminderMinute',
           'dailyWorkoutEpochDay', 'dailyWorkoutStepsMask',
@@ -298,7 +300,7 @@ service cloud.firestore {
           'totalSolved', 'totalCorrect', 'bestQpm', 'bestScore',
           'streakFreezes', 'equippedMascotId', 'equippedTitleId', 'equippedThemeId',
           'equippedHatId', 'equippedColorId', 'equippedFxId',
-          'mascotBondXp', 'lastMascotGiftDay', 'dailyBotWinsEpochDay', 'dailyBotWinsIds',
+          'mascotBondXp', 'mascotBonds', 'lastMascotGiftDay', 'dailyBotWinsEpochDay', 'dailyBotWinsIds',
           'dailyChallengeDay', 'dailyChallengeBestScore', 'dailyChallengeMedal',
           'onboardingCompleted', 'reminderEnabled', 'reminderHour', 'reminderMinute',
           'dailyWorkoutEpochDay', 'dailyWorkoutStepsMask',

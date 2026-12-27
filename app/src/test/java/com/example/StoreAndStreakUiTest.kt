@@ -489,7 +489,7 @@ class StoreAndStreakUiTest {
             .getSharedPreferences("test_bond_claims", 0)
         val id = "mascot_pip"
         val claims = com.example.ui.screens.BondClaims(prefs, "one")
-        claims.initialize(setOf(id), 3)
+        claims.initialize(setOf(id)) { 3 }
         assertEquals(true, claims.unlocked(id, 3, 3))
         claims.claim(id, 3, 4)
         assertEquals(true, claims.ready(id, 4))
@@ -499,7 +499,7 @@ class StoreAndStreakUiTest {
         assertEquals(true, claims.ready("mascot_mochi", 4))
         assertEquals(true, com.example.ui.screens.BondClaims(prefs, "two").ready(id, 4))
         val reopened = com.example.ui.screens.BondClaims(prefs, "one")
-        reopened.initialize(setOf(id), 10)
+        reopened.initialize(setOf(id)) { 10 }
         assertEquals(false, reopened.ready(id, 4))
         assertEquals(true, reopened.ready(id, 10))
         assertEquals(false, reopened.unlocked(id, 2, 3))
@@ -509,12 +509,13 @@ class StoreAndStreakUiTest {
     fun studioPreviewsRioAndOpensOwnedProfilesWithoutEquipping() {
         var writes = 0
         val xp = mutableStateOf(0)
+        val mochiXp = mutableStateOf(0)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     NumSparkTheme {
                         com.example.ui.screens.VaultProfileScreen(
-                            profile = UserProfileEntity(mascotBondXp = xp.value),
+                            profile = UserProfileEntity(mascotBonds = "mascot_pip=${xp.value},mascot_mochi=${mochiXp.value}"),
                             unlockedRewardIds = setOf("mascot_pip", "mascot_mochi"),
                             onBuyOrEquipMascot = { writes++ },
                             onBuyOrEquipReward = { writes++ },
@@ -556,7 +557,6 @@ class StoreAndStreakUiTest {
             confirmGift("Ember Ridge")
             compose.onNodeWithTag("close_rewards").performClick()
             compose.onNodeWithTag("studio_living_landscape").assertExists()
-            compose.runOnIdle { xp.value = 0 }
             openCard("rio_upcoming")
             compose.onNodeWithTag("rio_close").performClick()
             openCard("companion_card_mascot_mochi")
@@ -568,7 +568,12 @@ class StoreAndStreakUiTest {
             tap("journal_play")
             compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("profile_title_1"))
             compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
-            compose.runOnIdle { xp.value = 240 }
+            tap("profile_bond_rewards")
+            compose.onNodeWithTag("bond_reward_10").assertTextEquals("Locked · Lv 10")
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("Locked · Lv 3")
+            compose.onNodeWithTag("close_rewards").performClick()
+            compose.runOnIdle { mochiXp.value = 240 }
+            compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("profile_title_1"))
             compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
             tap("profile_bond_rewards")
             compose.onNodeWithTag("bond_xp").assertTextEquals("0 / 80 XP")

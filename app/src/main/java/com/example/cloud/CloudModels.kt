@@ -63,6 +63,9 @@ data class UserCloudBackup(
     val equippedColorId: String = "color_default",
     val equippedFxId: String = "fx_none",
     val mascotBondXp: Long = 0L,
+    val mascotBonds: String? = null,
+    // Read-only server grants used to migrate older cloud inventories.
+    val devCharacterIds: List<String> = emptyList(),
     val lastMascotGiftDay: Long = 0L,
     val dailyBotWinsEpochDay: Long = 0L,
     val dailyBotWinsIds: String = "",
@@ -112,6 +115,9 @@ data class UserCloudBackup(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 ) {
+    internal fun restoredBonds(): String = mascotBonds
+        ?: com.example.data.local.MascotBonds.migrate(mascotBondXp, unlockedRewardIds + testerRewardIds + devCharacterIds)
+
     fun toCreateMap(): Map<String, Any> = linkedMapOf<String, Any>(
         "userId" to userId,
         "displayName" to displayName.trim().ifBlank { "Speedster" }.take(30),
@@ -142,6 +148,7 @@ data class UserCloudBackup(
         "equippedColorId" to equippedColorId.take(64),
         "equippedFxId" to equippedFxId.take(64),
         "mascotBondXp" to mascotBondXp.coerceIn(0L, 9999L),
+        "mascotBonds" to restoredBonds(),
         "lastMascotGiftDay" to lastMascotGiftDay.coerceAtLeast(0L),
         "dailyBotWinsEpochDay" to dailyBotWinsEpochDay.coerceAtLeast(0L),
         "dailyBotWinsIds" to dailyBotWinsIds.take(300),
@@ -209,6 +216,7 @@ data class UserCloudBackup(
         "equippedColorId" to equippedColorId.take(64),
         "equippedFxId" to equippedFxId.take(64),
         "mascotBondXp" to mascotBondXp.coerceIn(0L, 9999L),
+        "mascotBonds" to restoredBonds(),
         "lastMascotGiftDay" to lastMascotGiftDay.coerceAtLeast(0L),
         "dailyBotWinsEpochDay" to dailyBotWinsEpochDay.coerceAtLeast(0L),
         "dailyBotWinsIds" to dailyBotWinsIds.take(300),

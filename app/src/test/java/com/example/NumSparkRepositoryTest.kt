@@ -1807,6 +1807,21 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun switchingCompanionsKeepsSeparateXpAndOneDailyCoinReward() = runBlocking {
+        repo.ensureInitialized()
+        dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
+        dao.upsertProfile(dao.currentProfile().copy(mascotBonds = "mascot_pip=720"))
+        assertTrue(repo.highFiveMascot().first)
+        assertTrue(repo.buyOrEquipMascot(GameCatalog.getMascotById("mascot_mochi"), true))
+        assertEquals("mascot_pip=740", dao.currentProfile().mascotBonds)
+        assertFalse(repo.highFiveMascot().first)
+        assertEquals("mascot_mochi=3,mascot_pip=740", dao.currentProfile().mascotBonds)
+        assertTrue(repo.buyOrEquipMascot(GameCatalog.getMascotById("mascot_pip"), true))
+        assertFalse(repo.highFiveMascot().first)
+        assertEquals("mascot_mochi=3,mascot_pip=743", dao.currentProfile().mascotBonds)
+    }
+
+    @Test
     fun offlineWelcomeAndCompanionCoinsHaveLedgerEntries() = runBlocking {
         repo.ensureInitialized()
         val startingCoins = dao.currentProfile().sparkCoins

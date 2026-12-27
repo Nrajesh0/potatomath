@@ -28,7 +28,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         CurrencyChangeEventEntity::class,
         ClaimedRewardKeyEntity::class
     ],
-    version = 23,
+    version = 24,
     exportSchema = false
 )
 abstract class NumSparkDatabase : RoomDatabase() {
@@ -288,6 +288,21 @@ abstract class NumSparkDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_23_24 = object : Migration(23, 24) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE user_profile ADD COLUMN mascotBonds TEXT NOT NULL DEFAULT ''")
+                val owned = mutableListOf<String>()
+                db.query("SELECT rewardId FROM unlocked_rewards WHERE rewardId GLOB 'mascot_*'").use {
+                    while (it.moveToNext()) owned.add(it.getString(0))
+                }
+                val xp = db.query("SELECT mascotBondXp FROM user_profile WHERE id = 1").use {
+                    if (it.moveToFirst()) it.getLong(0) else 0L
+                }
+                db.execSQL("UPDATE user_profile SET mascotBonds = ? WHERE id = 1",
+                    arrayOf(MascotBonds.migrate(xp, owned)))
+            }
+        }
+
         val ALL_MIGRATIONS = arrayOf(
             MIGRATION_7_8,
             MIGRATION_8_9,
@@ -304,7 +319,8 @@ abstract class NumSparkDatabase : RoomDatabase() {
             MIGRATION_19_20,
             MIGRATION_20_21,
             MIGRATION_21_22,
-            MIGRATION_22_23
+            MIGRATION_22_23,
+            MIGRATION_23_24
         )
 
         private val accountDatabases = mutableMapOf<String, NumSparkDatabase>()
@@ -491,7 +507,7 @@ abstract class NumSparkDatabase : RoomDatabase() {
 
         private suspend fun hasProgress(dao: NumSparkDao): Boolean {
             val p = dao.getProfileOnce()
-            return (p != null && (p.onboardingCompleted || p.xp > 0 || p.totalSolved > 0 || p.bestStreak > 0 || p.sparkCoins != 100 || p.sparkGems != 0)) ||
+            return (p != null && (p.onboardingCompleted || p.mascotBonds.isNotEmpty() || p.xp > 0 || p.totalSolved > 0 || p.bestStreak > 0 || p.sparkCoins != 100 || p.sparkGems != 0)) ||
                     dao.hasProgressRecords(PRIVATE_GUEST)
         }
 
