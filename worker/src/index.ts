@@ -1,3 +1,4 @@
+import {usePass} from "./roomClient";
 import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
 import { enforceLimit, limitsHealth, scopeFor } from "./playerLimits";
 import { featureFor, guardFeature, heartbeat } from "./emergency";
@@ -2418,8 +2419,17 @@ const handlers = {
             openRivalsRateCheck=false;
           }
           const charge=combined?(tx:FirestoreTx)=>chargeRequest(tx,user.uid,data.action==="invite"?"rivals":"rivalControls",data.action==="invite"?6:45,60000):undefined;
+          // A pass continues the just-authorized lease. Never extend it or
+          // exchange it across Firebase sign-ins, devices, rooms or player sides.
+          const binding=openRivals && env.RIVAL_ROOMS && typeof data.deviceKey==="string" &&
+            (upgrade || (data.roomVersion===1 && (data.action==="ready" || data.action==="state")))
+            ? await sha256Hex(JSON.stringify([user.uid,user.authTime,data.deviceKey])):undefined;
+          if(upgrade && binding && env.RIVAL_ROOMS && env.RIVAL_ROOMS_V1==="true"){
+            const socket=await usePass(env.RIVAL_ROOMS,data.liveId,request.headers.get("X-Rival-Pass"),binding);
+            if(socket)return socket;
+          }
           const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge,
-            {paid:env.RIVAL_FEES_V1==="true",rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
+            {binding,paid:env.RIVAL_FEES_V1==="true",rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
           if(upgrade)return ("socket" in response?response.socket:null)??new Response(null,{status:409});
           if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));

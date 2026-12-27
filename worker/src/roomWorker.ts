@@ -9,6 +9,8 @@ const frame=(game:Match,side:number,now:number)=>({
 });
 
 export class DuelRoom {
+  // Ephemeral only. Eviction or a missed handshake falls back to normal admission.
+  private passes=new Map<string,{side:number;binding:string;issued:number}>();
   constructor(private ctx: DurableObjectState) {}
 
   private broadcast(game:Match,side:number,now:number) {
@@ -31,7 +33,27 @@ export class DuelRoom {
     }
   }
 
+  private connect(side:number,until:number){
+    const tag=String(side);
+    for(const old of this.ctx.getWebSockets(tag))old.close(4000,"Replaced");
+    const [client,server]=Object.values(new WebSocketPair());
+    this.ctx.acceptWebSocket(server,[tag]);
+    server.serializeAttachment({side,until,last:0,count:0});
+    return new Response(null,{status:101,webSocket:client});
+  }
+
   async fetch(request:Request):Promise<Response>{
+    const ticket=request.headers.get("X-Pass");
+    if(ticket){
+      const pass=this.passes.get(ticket);
+      const now=Date.now();
+      if(!pass || pass.binding!==request.headers.get("X-Binding") || now-pass.issued>=5000)
+        return new Response(null,{status:403});
+      this.passes.delete(ticket);
+      const game=await this.ctx.storage.get<Match>("game");
+      if(!game||game.end<=Date.now())return new Response(null,{status:410});
+      return this.connect(pass.side,Math.min(game.end,pass.issued+35000));
+    }
     const {game:initial,side,data}=JSON.parse(decodeURIComponent(request.headers.get("X-Room")!)) as {game:Match;side:number;data:DocData};
     if(side!==0&&side!==1)return new Response(null,{status:403});
     const storage=this.ctx.storage;
@@ -50,13 +72,12 @@ export class DuelRoom {
       return Response.json(game.runs);
     }
     if(now>=game.end)return new Response(null,{status:410});
-    if(data.action==="connect"){
-      const tag=String(side);
-      for(const old of this.ctx.getWebSockets(tag))old.close(4000,"Replaced");
-      const [client,server]=Object.values(new WebSocketPair());
-      this.ctx.acceptWebSocket(server,[tag]);
-      server.serializeAttachment({side,until:Math.min(game.end,now+35000),last:0,count:0});
-      return new Response(null,{status:101,webSocket:client});
+    if(data.action==="connect")return this.connect(side,Math.min(game.end,now+35000));
+    if(data.action==="admit" && typeof data.binding==="string"){
+      for(const [key,value] of this.passes)if(value.side===side)this.passes.delete(key);
+      const pass=crypto.randomUUID();
+      this.passes.set(pass,{side,binding:data.binding,issued:now});
+      return Response.json({...frame(game,side,now),socketPass:pass});
     }
     if(data.action==="answer"){
       try {await this.answer(game,side,data,now);}

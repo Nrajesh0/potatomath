@@ -623,7 +623,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     const {game,side}=out.entry;
     if(access.upgrade && data.liveId!==game.id)invalid();
     const reply=await roomCall(access.rooms,{game,side},access.upgrade?{action:"connect"}:
-      action==="answer"?data:{action:"state"});
+      action==="answer"?data:access.enabled && access.binding && out.result.phase?
+        {action:"admit",binding:access.binding}:{action:"state"});
     if(access.upgrade && reply.status===101)return {result:{},push:null,socket:reply};
     if(!reply.ok)throw new ApiError("unavailable","Refresh the round.");
     const fresh=await reply.json<DocData>();

@@ -4747,16 +4747,23 @@ test("Focused public duel from invite through settlement, no unrelated roster re
 });
 
 test("Public room budget includes limits, two sockets, renewal, XP and settlement", async t=>{
+  for(const paidPlayers of [0,1,2]){
   let now=86400000+1000;
-  t.mock.method(Date,"now",()=>now);
+  const clock=t.mock.method(Date,"now",()=>now);
   const {db,connect}=publicRoom();
   const linkId=await connect(alice,bob);
+  for(const uid of [alice,bob].slice(0,paidPlayers)){
+    const path="rivals_directory/"+uid;
+    db.docs.set(path,{...db.docs.get(path),day:1,count:5});
+    db.docs.set("users/"+uid,{sparkCoins:100});
+  }
   const run=db.runTransaction.bind(db);
   const totals={};
   let stage="",actor="";
   db.runTransaction=fn=>run(async tx=>{
     const keys=new Set();
-    const instrumented={...tx,
+    let deletes=0;
+    const instrumented={...tx,delete:k=>{deletes++;tx.delete(k);},
       get:async k=>{keys.add(k);return tx.get(k);},
       getAll:async(...ks)=>{ks.forEach(k=>keys.add(k));return tx.getAll(...ks);}
     };
@@ -4766,8 +4773,8 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
       await instrumented.get("live_config/emergency");
     }
     const result=await fn(instrumented);
-    const bucket=totals[stage]??={lookups:0,writes:0};
-    bucket.lookups+=keys.size;bucket.writes+=tx.getPendingWrites().length;
+    const bucket=totals[stage]??={lookups:0,writes:0,deletes:0};
+    bucket.lookups+=keys.size;bucket.writes+=tx.getPendingWrites().length-deletes;bucket.deletes+=deletes;
     return result;
   });
   const rooms={idFromName:k=>k,get:()=>({fetch:async(url,{headers})=>{
@@ -4776,7 +4783,7 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
     if(data.action==="snapshot")return Response.json([0,1].map(()=>({
       answers:[0,1,2].map(i=>puzzle(game,i).answer),score:6,last:now-1
     })));
-    return Response.json({roomV1:true,liveOnly:true,id:game.id,phase:"countdown",remaining:5000});
+    return Response.json({socketPass:data.action==="admit"?"issued":undefined,roomV1:true,liveOnly:true,id:game.id,phase:"countdown",remaining:5000});
   }})};
   let id;
   async function call(uid,label,extra={}){
@@ -4784,20 +4791,22 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
     const upgrade=label==="connect" || label==="renew";
     const action=upgrade||label==="result"||label==="incoming"?"state":label;
     const code=uid===alice?"654321":"123456";
-    const data={action,foreground:true,roomVersion:1,rewardVersion:1,id,...extra};
+    const data={action,entryVersion:1,entryFee:[alice,bob].slice(0,paidPlayers).includes(uid)?50:0,foreground:true,roomVersion:1,rewardVersion:1,id,...extra};
     if(id && !upgrade && label!=="incoming")Object.assign(data,{frameCode:code,frameId:id,frameLink:linkId});
     if(upgrade||label==="result")Object.assign(data,{liveId:id,liveCode:code});
     const charge=["invite","join","ready"].includes(action)?
       tx=>workerMod.chargeRequest(tx,uid,action==="invite"?"rivals":"rivalControls",action==="invite"?6:45,60000):undefined;
-    const response=await rivals(db,roster(privateConfig),uid,data,true,true,charge,{rooms,enabled:true,paid:true,upgrade});
+    const response=await rivals(db,roster(privateConfig),uid,data,true,true,charge,{binding:uid,rooms,enabled:true,paid:true,upgrade});
     if(upgrade)assert.equal(response.socket.status,101);
     return response.result;
   }
   id=(await call(alice,"invite",{focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
   assert.equal((await call(bob,"incoming")).phase,"invited");
   await call(bob,"join");await call(bob,"ready");
-  await call(alice,"ready");await call(bob,"state");
-  for(const who of [alice,bob])await call(who,"connect");
+  assert.equal((await call(alice,"ready")).socketPass,"issued");
+  assert.equal((await call(bob,"state")).socketPass,"issued");
+  // Successful one-use admission is tested against real sockets in rooms.test.mjs.
+  // Missed admission falls back to the same reads as a renewal.
   now+=32000;
   for(const who of [alice,bob])await call(who,"renew");
   now+=34000;
@@ -4807,7 +4816,11 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
   }
   const lookups=Object.values(totals).reduce((sum,b)=>sum+b.lookups,0);
   const writes=Object.values(totals).reduce((sum,b)=>sum+b.writes,0);
-  t.diagnostic(JSON.stringify({fullSession:totals,lookups,writes}));
-  assert.equal(totals.result.writes,7);
-  assert.ok(lookups<=130);
+  const deletes=Object.values(totals).reduce((sum,b)=>sum+b.deletes,0);
+  t.diagnostic(JSON.stringify({fullSession:totals,paidPlayers,lookups,writes,deletes}));
+  assert.equal(totals.result.writes,6);
+  assert.equal(deletes,2);
+  assert.ok(lookups<=104);
+  clock.mock.restore();
+  }
 });

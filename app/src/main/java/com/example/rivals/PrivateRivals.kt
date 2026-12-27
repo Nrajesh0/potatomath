@@ -97,7 +97,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     }
                 }
                 room = current
-                try { current.run(context, state.text("opponent")) }
+                try { current.run(context, state.text("opponent"), if (attempts == 1) state.text("socketPass") else "") }
                 finally { if (room === current) room = null }
                 delay(600L * attempts)
             }

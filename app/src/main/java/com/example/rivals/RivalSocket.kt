@@ -23,7 +23,7 @@ internal class RivalSocket(private val uid: String, private val match: String,
     @Volatile private var socket: WebSocket? = null
     private fun current() = FirebaseAuth.getInstance().currentUser?.uid == uid
 
-    suspend fun run(context: Context, opponent: String) {
+    suspend fun run(context: Context, opponent: String, pass: String) {
         var transport: WebSocket? = null
         try {
             val user = FirebaseAuth.getInstance().currentUser?.takeIf { it.uid == uid } ?: return
@@ -33,6 +33,7 @@ internal class RivalSocket(private val uid: String, private val match: String,
             if (!current() || !base.startsWith("https://")) return
             val request = Request.Builder().url("$base/rivals")
                 .header("Authorization", "Bearer $token").header("X-Device-Key", key)
+                .apply { if (pass.isNotBlank()) header("X-Rival-Pass", pass) }
                 .header("X-Match", match).header("X-Opponent", opponent).build()
             transport = roomClient.newWebSocket(request, this)
             withTimeoutOrNull(32_000L) { ended.await() }
