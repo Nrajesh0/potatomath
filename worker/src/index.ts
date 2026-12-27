@@ -9,7 +9,7 @@ import { redeemPublicCode } from "./redeem";
 import { commerce, aged } from "./commerceMonitoring";
 import { PLAY_ACCOUNTS, PENDING_JOBS, playAccountId, pollPending, pullPlayOrders } from "./playNotifications";
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
-import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival } from "./rivals";
+import { settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival, roster } from "./rivals";
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
@@ -2349,7 +2349,8 @@ const handlers = {
       const data = await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
       const privateIds=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="private"
         ? await rosterFor(createClients(env).db,env):undefined;
-      if(route==="rivals"&&!privateIds?.has(user.uid))return jsonResponse({result:{enabled:false}});
+      const openRivals=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="public";
+      if(route==="rivals"&&!openRivals&&!privateIds?.has(user.uid))return jsonResponse({result:{enabled:false}});
 
       const league=env.WEEKLY_LEAGUE_ENABLED==="true" ? trialOptions(env,route,data.leagueVersion) : undefined;
       if (route === "potatoLeague" && !league) throw new ApiError("failed-precondition","Potato League is paused.");
@@ -2391,7 +2392,7 @@ const handlers = {
           if (data.action === "invite" || data.action === "add") await enforceRateLimit(db, user.uid, route, 6, 60000);
           else if (data.action !== "state" && data.action !== "answer")
             await enforceRateLimit(db, user.uid, "rivalControls", 45, 60000);
-          const response = await rivals(db, privateIds!, user.uid, data, env.RIVALS_REWARDS==="true");
+          const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals);
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
           break;
@@ -2570,7 +2571,8 @@ export async function runMaintenanceSlot(env:Env,db:FirestoreRestClient,getToken
     // An unavailable roster must not starve Play delivery.
     let active=false;
     try {
-      active=await settleDueDuels(db,await rosterFor(db,env),env.RIVALS_REWARDS==="true");
+      const open=env.RIVALS_ACCESS==="public";
+      active=await settleDueDuels(db,open?roster({...env,RIVALS_ACCESS:"private"}):await rosterFor(db,env),env.RIVALS_REWARDS==="true",open);
     }catch(error){
       await runPlayDeliveryJobs(db,getToken,env.PLAY_PACKAGE_NAME);
       throw error;
