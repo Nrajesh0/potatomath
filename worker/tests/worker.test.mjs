@@ -4416,11 +4416,15 @@ test("Public live refresh reuses the device guard and validates the hinted peer 
     await tx.getAll(...initialRivalsPaths(alice,"state",false,false,false,true));
     return fn(tx);
   }};
-  const {result}=await rivals(service,roster(privateConfig),alice,{action:"state",liveId:id,liveCode:"654321"},false,true);
-  assert.equal(result.liveOnly,true);
-  assert.equal(batches.length,2);
-  assert.ok(!batches.flat().some(p=>p.startsWith("rivals_devices/")));
-  assert.ok(batches.flat().includes("device_sessions/"+bob));
+  for(const frame of [{},{frameId:id,frameCode:"654321",frameLink:link}]){
+    batches.length=0;
+    const {result}=await rivals(service,roster(privateConfig),alice,
+      {action:"state",liveId:id,liveCode:"654321",...frame},false,true);
+    assert.equal(result.liveOnly,true);
+    assert.equal(batches.length,2);
+    assert.ok(!batches.flat().some(p=>/^rivals_(devices|invites)\//.test(p)));
+    assert.ok(batches.flat().includes("device_sessions/"+bob));
+  }
 });
 
 test("Rivals starts with a guarded batch and retries with fresh snapshots after contention",async t=>{

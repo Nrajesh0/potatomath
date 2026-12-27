@@ -192,15 +192,6 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
       invalid("A player has another duel open. Finish it first.");
     return chosen;
   }
-  // A hint only selects an existing directory member. Verify the invitation
-  // or match in this transaction, and fall back on cancellation or replacement.
-  if(open && data.frameId && ["state","join","ready","answer"].includes(String(data.action))){
-    const focused=choices.find(c=>ids.get(c.target)===data.frameCode);
-    if(focused){
-      const [invite,match]=await tx.getAll(focused.paths[1],focused.paths[2]);
-      if(match.data()?.id===data.frameId || invite.data()?.id===data.frameId)return focused;
-    }
-  }
   if ((data.action==="state" || data.action==="answer") && data.liveId) {
     const hint=choices.find(c=>ids.get(c.target)===data.liveCode);
     if(hint){
@@ -212,6 +203,15 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
     const games=await tx.getAll(...choices.map(c=>c.paths[2]));
     const live=games.findIndex(g=>g.data()?.id===data.liveId && Number(g.data()?.end)>Date.now());
     if (live>=0) return choices[live];
+  }
+  // A hint only selects an existing directory member. Verify the invitation
+  // or match in this transaction, and fall back on cancellation or replacement.
+  if(open && data.frameId && ["state","join","ready","answer"].includes(String(data.action))){
+    const focused=choices.find(c=>ids.get(c.target)===data.frameCode);
+    if(focused){
+      const [invite,match]=await tx.getAll(focused.paths[1],focused.paths[2]);
+      if(match.data()?.id===data.frameId || invite.data()?.id===data.frameId)return focused;
+    }
   }
   const docs=await tx.getAll(...choices.flatMap(c=>c.paths.slice(0,3)));
   const rows=choices.map((c,n)=>({...c,link:docs[3*n].data(),invite:docs[3*n+1].data(),game:docs[3*n+2].data()}));
