@@ -144,9 +144,7 @@ internal fun CompanionJournal(
                 }
             }
             items(gifts, key = { "gift_" + it.level }) { gift ->
-                CleanCard(modifier = Modifier.fillMaxWidth()) {
-                    BondGiftRow(id, gift, level, claims, "journal_gift_")
-                }
+                BondGiftCard(id, gift, level, claims, "journal_gift_")
             }
             item {
                 CleanCard(modifier = Modifier.fillMaxWidth()) {

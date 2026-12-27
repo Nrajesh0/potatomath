@@ -436,7 +436,8 @@ class StoreAndStreakUiTest {
         assertEquals(true, claims.unlocked(id, 3, 3))
         claims.claim(id, 3, 4)
         assertEquals(true, claims.ready(id, 4))
-        repeat(2) { claims.claim(id, 4, 4) }
+        assertEquals(true, claims.claim(id, 4, 4))
+        assertEquals(false, claims.claim(id, 4, 4))
         assertEquals(false, claims.ready(id, 4))
         assertEquals(true, claims.ready("mascot_mochi", 4))
         assertEquals(true, com.example.ui.screens.BondClaims(prefs, "two").ready(id, 4))
@@ -471,6 +472,12 @@ class StoreAndStreakUiTest {
                 compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasTestTag(tag))
                 compose.onNodeWithTag(tag).performClick()
             }
+            fun confirmGift(title: String) {
+                compose.onNodeWithTag("gift_claimed").assertExists()
+                compose.onNodeWithTag("claimed_gift_name").assertTextEquals(title)
+                compose.onNodeWithTag("gift_continue").performScrollTo().performClick()
+                compose.onNodeWithTag("gift_claimed").assertDoesNotExist()
+            }
             compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
             compose.onNodeWithTag("studio_bond_rewards").performClick()
             compose.onNodeWithTag("bond_reward_3").assertTextEquals("Locked · Lv 3")
@@ -478,7 +485,8 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("close_rewards").performClick()
             compose.runOnIdle { xp.value = 160 }
             compose.onNodeWithTag("studio_bond_rewards").performClick()
-            compose.onNodeWithTag("bond_reward_3").performScrollTo().performClick()
+            compose.onNodeWithTag("bond_reward_3_card").performScrollTo().performClick()
+            confirmGift("Signature ring")
             compose.onNodeWithTag("bond_reward_3").assertTextEquals("✓ Claimed")
             compose.onNodeWithTag("close_rewards").performClick()
             compose.runOnIdle { xp.value = 719 }
@@ -486,7 +494,8 @@ class StoreAndStreakUiTest {
             compose.runOnIdle { xp.value = 720 }
             compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
             compose.onNodeWithTag("studio_bond_rewards").performClick()
-            compose.onNodeWithTag("bond_reward_10").performScrollTo().performClick()
+            compose.onNodeWithTag("bond_reward_10_card").performScrollTo().performClick()
+            confirmGift("Living landscape")
             compose.onNodeWithTag("close_rewards").performClick()
             compose.onNodeWithTag("studio_living_landscape").assertExists()
             compose.runOnIdle { xp.value = 0 }
@@ -503,7 +512,8 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
             compose.runOnIdle { xp.value = 240 }
             compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
-            tap("journal_gift_4")
+            tap("journal_gift_4_card")
+            confirmGift("Rain Dancer")
             compose.onNodeWithTag("journal_gift_4").assertTextEquals("✓ Claimed")
             tap("profile_title_1")
             tap("profile_frame")

@@ -59,12 +59,14 @@ internal class BondClaims(
         it.level <= level && !unlocked(id, level, it.level)
     }
 
-    fun claim(id: String, level: Int, required: Int) {
-        if (required !in 2..level || bondGifts(id).none { it.level == required }) return
+    fun claim(id: String, level: Int, required: Int): Boolean {
+        if (required !in 2..level || bondGifts(id).none { it.level == required }) return false
         val current = read()
         val token = "$id:$required"
-        if (token !in current) prefs.edit().putStringSet(key, current + token).apply()
+        if (token in current) return false
+        prefs.edit().putStringSet(key, current + token).apply()
         refresh()
+        return true
     }
 }
 
@@ -121,39 +123,9 @@ internal fun BondRewardsDialog(id: String, name: String, xp: Int, claims: BondCl
                 LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
                 Text("Practice with any companion to grow your shared bond. Claim each companion’s gifts on this device.",
                     style = MaterialTheme.typography.bodySmall)
-                gifts.forEach { BondGiftRow(id, it, level, claims) }
+                gifts.forEach { BondGiftCard(id, it, level, claims) }
             }
         },
         confirmButton = { TextButton(onClick = close, modifier = Modifier.testTag("close_rewards")) { Text("Done") } }
     )
-}
-
-@Composable
-internal fun BondGiftRow(id: String, gift: BondGift, level: Int, claims: BondClaims, prefix: String = "bond_reward_") {
-    val claimed = claims.unlocked(id, level, gift.level)
-    val ready = !claimed && gift.level <= level
-    val scheme = MaterialTheme.colorScheme
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Surface(shape = MaterialTheme.shapes.medium,
-            color = if (ready) scheme.primary else scheme.surfaceVariant) {
-            Text("Lv ${gift.level}", style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp))
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(gift.title, style = MaterialTheme.typography.titleMedium)
-            Text(gift.detail, style = MaterialTheme.typography.bodySmall)
-            if (ready) {
-                Button(onClick = { claims.claim(id, level, gift.level) },
-                    modifier = Modifier.testTag(prefix + gift.level).semantics {
-                        contentDescription = "Claim ${gift.title}"
-                    }) { Text("Claim") }
-            } else Text(when {
-                !claimed -> "Locked · Lv ${gift.level}"
-                gift.level == 1 -> "✓ Starter title"
-                else -> "✓ Claimed"
-            }, style = MaterialTheme.typography.labelMedium,
-                color = if (claimed) scheme.primary else scheme.onSurfaceVariant,
-                modifier = Modifier.testTag(prefix + gift.level))
-        }
-    }
 }
