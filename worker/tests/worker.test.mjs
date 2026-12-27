@@ -4394,3 +4394,28 @@ test("Rivals invite, join and final ready share guard snapshots without carrying
   assert.equal(db.docs.get("rivals_directory/"+alice).count,1);
   assert.equal(db.docs.get("rivals_directory/"+bob).count,1);
 });
+
+test("Public live refresh reuses the device guard and validates the hinted peer in two batches",async()=>{
+  const {primeRivalsReads}=await import(path.join(outDir,"rivals.js"));
+  const {db,call,connect,invite,third}=publicRoom();
+  const link=await connect(alice,bob);
+  await connect(alice,third);
+  const {id}=await invite(alice,"654321",link);
+  await call(bob,"join",{id});
+  await call(alice,"ready",{id});
+  await call(bob,"ready",{id});
+  const batches=[];
+  const service={runTransaction:async fn=>{
+    const tx=new firestoreMod.FirestoreTx({batchGet:paths=>{
+      batches.push(paths);
+      return db.batchGet(paths);
+    }},"isolated");
+    await primeRivalsReads(tx,alice,"state",false,false,false,true);
+    return fn(tx);
+  }};
+  const {result}=await rivals(service,roster(privateConfig),alice,{action:"state",liveId:id,liveCode:"654321"},false,true);
+  assert.equal(result.liveOnly,true);
+  assert.equal(batches.length,2);
+  assert.ok(!batches.flat().some(p=>p.startsWith("rivals_devices/")));
+  assert.ok(batches.flat().includes("device_sessions/"+bob));
+});

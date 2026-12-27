@@ -2377,7 +2377,7 @@ const handlers = {
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
       let openRivalsRateCheck=openRivals&&data.action!=="state"&&data.action!=="answer";
       const guard=async (tx:Parameters<typeof device>[0])=>{
-        if(openRivals&&!data.liveId)await primeRivalsReads(tx,user.uid,data.action,openRivalsRateCheck,!!scope,!!feature);
+        if(openRivals)await primeRivalsReads(tx,user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId);
         await device(tx);
         if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
           await checkRoster(tx,privateIds);
