@@ -63,7 +63,6 @@ data class GameSessionUiState(
     val lastCorrectionText: String? = null,
     val pipReactionLine: String = "Find your rhythm!",
     val heartsRemaining: Int = 3,
-    val survivalQuestionProgress: Float = 1f,
     val questNode: QuestNode? = null,
     val botOpponent: BotOpponent? = null,
     val botScore: Int = 0,
@@ -100,6 +99,8 @@ class GameSessionViewModel(
     private val generator = MathQuestionGenerator()
     private val _uiState = MutableStateFlow(GameSessionUiState())
     val uiState: StateFlow<GameSessionUiState> = _uiState.asStateFlow()
+    private val _survivalProgress = MutableStateFlow(1f)
+    val survivalProgress = _survivalProgress.asStateFlow()
     private val isPausedFlow = MutableStateFlow(false)
 
     private var timerJob: Job? = null
@@ -213,7 +214,6 @@ class GameSessionViewModel(
             peakTier = 1,
             tierProgress = 0f,
             heartsRemaining = 3,
-            survivalQuestionProgress = 1f,
             questNode = questNode,
             botOpponent = botOpponent,
             botScore = 0,
@@ -536,7 +536,6 @@ class GameSessionViewModel(
                     lastPointsText = "+$pointsGained",
                     lastCorrectionText = null,
                     pipReactionLine = pipLine,
-                    survivalQuestionProgress = 1f
                 )
             }
 
@@ -685,7 +684,6 @@ class GameSessionViewModel(
                     lastPointsText = null,
                     lastCorrectionText = correction,
                     pipReactionLine = "Next one's yours!",
-                    survivalQuestionProgress = 1f
                 )
             }
 
@@ -744,6 +742,7 @@ class GameSessionViewModel(
 
     private fun startSurvivalQuestionTimer() {
         survivalJob?.cancel()
+        _survivalProgress.value = 1f
         val tier = _uiState.value.currentTier
         val limitMs = survivalLimitMs(tier)
         val start = questionShownAtMs
@@ -753,7 +752,7 @@ class GameSessionViewModel(
                 awaitActiveTime(start + minOf(limitMs, elapsed + 100L))
                 elapsed = clock.elapsedMs() - start
                 val frac = (1f - elapsed.toFloat() / limitMs.toFloat()).coerceIn(0f, 1f)
-                _uiState.update { it.copy(survivalQuestionProgress = frac) }
+                _survivalProgress.value = frac
             }
             if (!_uiState.value.isFinished) {
                 handleAnswerEvaluation(isCorrect = false)

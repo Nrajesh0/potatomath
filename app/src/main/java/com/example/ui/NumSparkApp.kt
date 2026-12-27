@@ -437,8 +437,7 @@ internal fun NumSparkApp(
         if (!com.example.BuildConfig.DEVELOPER_FEATURES && internetAvailable) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 while (true) {
-                    CompanionFeed.refresh(releaseCache)
-                    delay(90_000L)
+                    delay(CompanionFeed.refresh(releaseCache))
                 }
             }
         }
@@ -691,6 +690,9 @@ internal fun NumSparkApp(
         SoundEffectEngine.mascotVoicesEnabled = profile.mascotVoicesEnabled
         SoundEffectEngine.setSoundPack(profile.soundPackId)
         SoundEffectEngine.preloadMascotVoices(profile.equippedMascotId)
+        if (SoundEffectEngine.audible(profile.soundEnabled, profile.sfxVolume)) {
+            SoundEffectEngine.bindContext(appContext)
+        }
     }
 
     val bestScoreByMode = remember(modeRecords) {

@@ -111,10 +111,30 @@ internal class CloudSyncVersionConflictException(
     message: String = "Another device updated the backup. Please sync again."
 ) : IllegalStateException(message)
 
+internal fun backupIdPrefix(bytes: ByteArray): String = buildString(24) {
+    val digits = "0123456789abcdef"
+    for (i in 0 until 12) {
+        val value = bytes[i].toInt() and 255
+        append(digits[value ushr 4])
+        append(digits[value and 15])
+    }
+}
+
+// Only a clean push establishes a local cursor. Server reads, merges and cold
+// starts have no cursor and must compare the complete local session history.
+internal data class SessionCursor(val lastId: Long, val count: Int)
+
+internal suspend fun NumSparkDao.pendingSessionHistory(cursor: SessionCursor?): List<SessionHistoryEntity> =
+    if (cursor == null) getAllSessionsOnce() else sessionsAfterId(cursor.lastId)
+
+internal fun nextSessionCursor(cursor: SessionCursor?, rows: List<SessionHistoryEntity>) =
+    SessionCursor(rows.maxOfOrNull { it.id } ?: cursor?.lastId ?: 0L, (cursor?.count ?: 0) + rows.size)
+
 private data class SubcollectionSyncSnapshot(
     val uid: String,
     val cloudSyncVersion: Long,
     val localRevision: Long = -1L,
+    val sessionCursor: SessionCursor? = null,
     val quests: Map<String, CloudQuestNode>,
     val sessions: Map<String, CloudSessionRecord>,
     val missions: Map<String, CloudMissionRecord>,
@@ -318,12 +338,14 @@ class CloudSyncRepository(
         return "w_$weekNum"
     }
 
+    private val unsafeDocChars = Regex("[^a-zA-Z0-9_\\-]")
+
     private fun safeDocId(raw: String): String =
-        raw.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(120).ifBlank { "doc" }
+        raw.replace(unsafeDocChars, "_").take(120).ifBlank { "doc" }
 
     private fun deterministicHashId(prefix: String, raw: String): String {
         val bytes = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-        val hex = bytes.joinToString("") { "%02x".format(it) }.take(24)
+        val hex = backupIdPrefix(bytes)
         return "${prefix}_$hex"
     }
 
@@ -331,7 +353,7 @@ class CloudSyncRepository(
     private var cachedSyncSnapshot: SubcollectionSyncSnapshot? = null
 
     private fun sessionDocIdFor(timestampMillis: Long, mode: String): String {
-        val sessionKey = "s_${timestampMillis}_${mode.replace(Regex("[^a-zA-Z0-9_\\-]"), "")}"
+        val sessionKey = "s_${timestampMillis}_${mode.replace(unsafeDocChars, "")}"
         return safeDocId(sessionKey)
     }
 
@@ -528,7 +550,7 @@ class CloudSyncRepository(
         check(local.ownerUid == uid)
         check(cloud == null || cloud.userId.isBlank() || cloud.userId == uid)
         val saved = checkpoint(uid)
-        val inspection = inspectProgress(local, cloud, localDao.getPendingCurrencyEventsOnce().isNotEmpty())
+        val inspection = inspectProgress(local, cloud, localDao.hasPendingCurrencyEvents())
         if (inspection.conflict == null || saved == null) return@mapCatching inspection
         val login = auth.currentUser?.metadata?.lastSignInTimestamp ?: 0L
         val active = DeviceSession.cached(uid, login)
@@ -618,7 +640,6 @@ class CloudSyncRepository(
             val unlocked = localDao.getAllUnlockedRewardsOnce().map { it.rewardId }.distinct()
             val chests = localDao.getAllClaimedChestsOnce().map { it.chestId }.distinct()
             val quests = localDao.getAllQuestProgressOnce()
-            val sessions = localDao.getAllSessionsOnce()
             val missions = localDao.getAllMissionsOnce()
             val opStats = localDao.getAllOperationStatsOnce()
             val memoryFacts = localDao.getAllMemoryFactsOnce()
@@ -687,10 +708,13 @@ class CloudSyncRepository(
                 }
             }
 
-            val nextSessions = baseline.sessions.toMutableMap()
+            // Game sessions are append-only. Timestamps can repeat or move backwards.
+            val sessions = localDao.pendingSessionHistory(baseline.sessionCursor)
+            val nextCursor = nextSessionCursor(baseline.sessionCursor, sessions)
+            val additions = linkedMapOf<String, CloudSessionRecord>()
             sessions.forEach { s ->
                 val sessionDocId = sessionDocIdFor(s.timestampMillis, s.mode)
-                if (sessionDocId !in nextSessions) {
+                if (sessionDocId !in baseline.sessions && sessionDocId !in additions) {
                     val safeCorrect = s.correctCount.coerceAtLeast(0).toLong()
                     val safeWrong = s.wrongCount.coerceAtLeast(0).toLong()
                     val sessionModel = CloudSessionRecord(
@@ -716,10 +740,11 @@ class CloudSyncRepository(
                         questNodeId = s.questNodeId
                     )
                     batchOps.add(BatchWriteOp.Set(recordsRoot.collection("sessions").document(sessionDocId), sessionModel.toCreateMap()))
-                    nextSessions[sessionDocId] = sessionModel
+                    additions[sessionDocId] = sessionModel
                 }
             }
 
+            val nextSessions = if (additions.isEmpty()) baseline.sessions else baseline.sessions + additions
             val nextMissionsMap = baseline.missions.toMutableMap()
             missions.forEach { m ->
                 val safeMissionId = safeDocId(m.missionKey)
@@ -898,6 +923,7 @@ class CloudSyncRepository(
                     uid = uid,
                     cloudSyncVersion = committedVersion,
                     localRevision = postSyncRevision,
+                    sessionCursor = nextCursor,
                     quests = nextQuestsMap,
                     sessions = nextSessions,
                     missions = nextMissionsMap,
@@ -922,7 +948,7 @@ class CloudSyncRepository(
                     level = profile.level,
                     xp = profile.xp,
                     questCount = quests.size,
-                    sessionCount = sessions.size,
+                    sessionCount = nextCursor.count,
                     restoredFromCloud = false,
                     heldCoins = walletOutcome.heldCoins,
                     heldGems = walletOutcome.heldGems,
@@ -1327,6 +1353,8 @@ class CloudSyncRepository(
                 throw CloudSyncVersionConflictException()
             }
             requireUserId()
+            // A replacement can change row identities even if subsequent upload fails.
+            cachedSyncSnapshot = null
             val restored = localDao.replaceAllDataAtomically(
                 expectedProfile = if (strategy == CloudRestoreStrategy.USE_CLOUD) deviceAtStart else localProfile,
                 profile = effectiveMergedProfile.copy(id = 1, ownerUid = uid, onboardingCompleted = true),
@@ -1535,8 +1563,7 @@ class CloudSyncRepository(
             val refundedInResponse = mutableListOf<String>()
             val pendingProducts = mutableListOf<String>()
             val confirmedPending = mutableSetOf<String>()
-            val unsettled = localDao.getAllCreditedPurchasesOnce()
-                .filter { it.purchaseState == "CHECKING" || it.purchaseState == "PENDING" }
+            val unsettled = localDao.unsettledPurchases()
                 .sortedByDescending { it.purchaseState == "CHECKING" }.associateBy { it.tokenHash }
 
             // A permanently pending first page must not hide a consumed order.
@@ -1648,8 +1675,7 @@ class CloudSyncRepository(
                 "sparkCoins" to map["serverSparkCoins"], "sparkGems" to map["serverSparkGems"],
                 "purchasedCoins" to map["serverPurchasedCoins"], "purchasedGems" to map["serverPurchasedGems"]
             ))
-            val knownRefunds = localDao.getAllCreditedPurchasesOnce()
-                .filter { it.purchaseState == "REFUNDED" }.mapTo(mutableSetOf()) { it.tokenHash }
+            val knownRefunds = localDao.refundedPurchaseHashes().toSet()
             val refundedHashes = (distinctRefundedInResponse + cloudRefunds.filter { it.getBoolean("refunded") == true }
                 .map { it.id }).distinct().filterNot { it in knownRefunds }
             val partialAdjustments = cloudRefunds.filter { it.getBoolean("refunded") != true }.mapNotNull { doc ->

@@ -278,13 +278,17 @@ fun MemoryVaultScreen(
                     while (isLifecycleStarted) {
                         val now = System.currentTimeMillis()
                         reviewTime = now
-                        val next = deckFacts.mapNotNull { memoryFacts[it.key]?.nextReviewAtMillis }
-                            .filter { it > now }.minOrNull() ?: break
+                        val next = deckFacts.minOfOrNull { fact ->
+                            memoryFacts[fact.key]?.nextReviewAtMillis?.takeIf { it > now } ?: Long.MAX_VALUE
+                        } ?: break
+                        if (next == Long.MAX_VALUE) break
                         delay((next - now).coerceIn(1L, 60_000L))
                     }
                 }
-                val dueCount = deckFacts.count {
-                    memoryFacts[it.key]?.let { record -> MemoryCatalog.isDue(record, reviewTime) } == true
+                val dueCount = remember(deckFacts, memoryFacts, reviewTime) {
+                    deckFacts.count {
+                        memoryFacts[it.key]?.let { record -> MemoryCatalog.isDue(record, reviewTime) } == true
+                    }
                 }
                 val masteryPct = ((instantCount * 100f) / deckFacts.size.coerceAtLeast(1)).toInt()
 

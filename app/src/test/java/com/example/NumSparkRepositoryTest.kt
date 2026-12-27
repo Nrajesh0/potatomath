@@ -2319,6 +2319,10 @@ private class FakeNumSparkDao : NumSparkDao {
             opStatsFlow.value.isNotEmpty() || memoryFactsFlow.value.isNotEmpty() ||
             questFlow.value.isNotEmpty() || chestsFlow.value.isNotEmpty() ||
             rewardsFlow.value.keys.any { it !in setOf("mascot_pip","title_spark","theme_default","hat_none","color_default","fx_none") }
+    override suspend fun hasTesterEvents() = getAllCurrencyEventsOnce().any { it.sourceType == "TESTER_COINS" }
+    override suspend fun currencyEventsByIds(ids: List<String>) =
+        getAllCurrencyEventsOnce().filter { it.eventId in ids }
+
     override suspend fun hasPendingCurrencyEvents() = getPendingCurrencyEventsOnce().isNotEmpty()
     override fun observeActiveMistakeCount() = mistakesFlow.map { records ->
         records.values.count { it.missCount > 0 && !it.mastered }
@@ -2342,6 +2346,9 @@ private class FakeNumSparkDao : NumSparkDao {
     override suspend fun insertSessions(sessions: List<SessionHistoryEntity>) {
         sessionsFlow.value = sessions + sessionsFlow.value
     }
+
+    override suspend fun sessionsAfterId(lastId: Long) =
+        sessionsFlow.value.filter { it.id > lastId }.sortedByDescending { it.timestampMillis }
 
     override suspend fun getAllSessionsOnce(): List<SessionHistoryEntity> = sessionsFlow.value
 
@@ -2562,6 +2569,12 @@ private class FakeNumSparkDao : NumSparkDao {
 
     override suspend fun getCreditedPurchaseOnce(tokenHash: String): CreditedPurchaseEntity? =
         creditedPurchasesFlow.value[tokenHash]
+
+    override suspend fun hasCreditedPurchases() = creditedPurchasesFlow.value.isNotEmpty()
+    override suspend fun unsettledPurchases() =
+        getAllCreditedPurchasesOnce().filter { it.purchaseState in setOf("CHECKING", "PENDING") }
+    override suspend fun refundedPurchaseHashes() =
+        getAllCreditedPurchasesOnce().filter { it.purchaseState == "REFUNDED" }.map { it.tokenHash }
 
     override suspend fun getAllCreditedPurchasesOnce(): List<CreditedPurchaseEntity> =
         creditedPurchasesFlow.value.values.toList()

@@ -62,7 +62,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -848,7 +848,7 @@ fun TargetMatrixScreen(
                                 val idx = row * 3 + col
                                 val value = p.grid[idx]
                                 val isSelected = idx in selectedIndices
-                                val scale by animateFloatAsState(
+                                val tileScale = animateFloatAsState(
                                     targetValue = if (isSelected) 0.93f else 1f,
                                     animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
                                     label = "tile_scale"
@@ -863,7 +863,7 @@ fun TargetMatrixScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .aspectRatio(1.12f)
-                                        .scale(scale)
+                                        .graphicsLayer { scaleX = tileScale.value; scaleY = tileScale.value }
                                         .testTag("matrix_tile_$idx")
                                         .clip(RoundedCornerShape(20.dp))
                                         .clickable(enabled = !wrongFlash && !isPaused && p === puzzle) {

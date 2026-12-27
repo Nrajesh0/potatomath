@@ -3,6 +3,8 @@ package com.example.data.model
 import androidx.compose.runtime.mutableStateOf
 import com.example.cloud.UpdatePrompt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -83,7 +85,27 @@ internal data class CompanionFeed(
             if (!existing.released.containsAll(known)) current.value = existing.copy(released = existing.released + known)
         }
 
-        suspend fun refresh(cache: android.content.SharedPreferences) {
+        private val refreshLock = Mutex()
+        private var lastSuccessElapsed: Long? = null
+
+        // Match the public endpoint's 30 second cache window on quick returns.
+        // A clock correction or campaign boundary always allows a fresh request.
+        internal fun remainingCacheMs(feed: CompanionFeed, age: Long, now: Long): Long {
+            val wallAge = now - feed.fetched
+            if (age !in 0L until 30_000L || wallAge !in 0L until 30_000L) return 0L
+            val boundary = feed.rows.values.asSequence().flatMap { sequenceOf(it.start, it.end) }
+                .filter { it > feed.fetched }.minOrNull()
+            val remaining = 30_000L - maxOf(age, wallAge)
+            return if (boundary == null) remaining else minOf(remaining, (boundary - now).coerceAtLeast(0L))
+        }
+
+        suspend fun refresh(cache: android.content.SharedPreferences): Long = refreshLock.withLock {
+            val last = lastSuccessElapsed
+            if (last != null) {
+                val wait = remainingCacheMs(current.value, android.os.SystemClock.elapsedRealtime() - last,
+                    System.currentTimeMillis())
+                if (wait > 0L) return@withLock wait
+            }
             val feed = withContext(Dispatchers.IO) {
                 val c = URL("https://potatomath-api.byrj-dev.workers.dev/companions?roster=2").openConnection() as HttpURLConnection
                 try {
@@ -91,7 +113,7 @@ internal data class CompanionFeed(
                     c.connectTimeout = 5000
                     c.readTimeout = 5000
                     if (c.responseCode != 200) return@withContext null
-                    val json = c.inputStream.bufferedReader().use { it.readText() }
+                    val json = c.inputStream.use { com.example.cloud.WorkerApiClient.readResponse(it) }
                     parse(JSONObject(json), System.currentTimeMillis())
                 } catch (_: Exception) { null } finally { c.disconnect() }
             }
@@ -99,8 +121,13 @@ internal data class CompanionFeed(
                 val known = feed.released + current.value.released
                 if (known != current.value.released) cache.edit().putStringSet("released", known).apply()
                 current.value = feed.copy(released = known)
+                lastSuccessElapsed = android.os.SystemClock.elapsedRealtime()
             }
-            else current.value = current.value.copy(rows = current.value.rows.filterValues { it.mode != "live" }, update = null, notice = null)
+            else {
+                lastSuccessElapsed = null
+                current.value = current.value.copy(rows = current.value.rows.filterValues { it.mode != "live" }, update = null, notice = null)
+            }
+            90_000L
         }
     }
 }

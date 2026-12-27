@@ -51,7 +51,6 @@ class MainActivity : ComponentActivity() {
         )
 
         volumeControlStream = android.media.AudioManager.STREAM_MUSIC
-        com.example.audio.SoundEffectEngine.bindContext(applicationContext)
 
         setContent {
             var ready by remember { mutableStateOf(false) }

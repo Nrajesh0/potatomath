@@ -247,8 +247,13 @@ fun SplitDuelGameScreen(
         while (true) {
             val now = System.nanoTime() / 1_000_000L
             tickNow = now
-            val nextExpiry = listOf(p1LockUntil, p2LockUntil).filter { it > now }.minOrNull() ?: break
-            delay((nextExpiry - now).coerceIn(40L, 250L))
+            val nextExpiry = when {
+                p1LockUntil <= now -> p2LockUntil
+                p2LockUntil <= now -> p1LockUntil
+                else -> minOf(p1LockUntil, p2LockUntil)
+            }
+            if (nextExpiry <= now) break
+            delay(nextExpiry - now)
         }
     }
 
