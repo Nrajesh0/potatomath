@@ -437,8 +437,7 @@ internal fun NumSparkApp(
         if (!com.example.BuildConfig.DEVELOPER_FEATURES && internetAvailable) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(androidx.lifecycle.Lifecycle.State.STARTED) {
                 while (true) {
-                    CompanionFeed.refresh(releaseCache)
-                    delay(90_000L)
+                    delay(CompanionFeed.refresh(releaseCache))
                 }
             }
         }
