@@ -174,12 +174,47 @@ function applyTransfer(game:Match, sessions:(DocData|undefined)[], now:number) {
 
 // Select only among the caller's own pairs. Check both endpoints in the
 // same transaction so concurrent invitations cannot double-book a player.
-async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, data:DocData, open=false) {
-  const choices=await Promise.all([...ids.keys()].filter(id=>id!==uid).map(async target=>{
+async function contactPairs(ids:Map<string,string>, uid:string) {
+  return Promise.all([...ids.keys()].filter(id=>id!==uid).map(async target=>{
     const members=[uid,target].sort();
     const pair=await sha256Hex(members.join(":"));
     return {target,members,pair,paths:pairPaths(pair)};
   }));
+}
+
+type Contacts = Awaited<ReturnType<typeof contactPairs>>;
+
+// Closed screens only need to know whether a full response is required.
+// No client hint supplies a document path. Check every current relationship,
+// invitation, game and account in the same guarded transaction as presence.
+async function quietContacts(tx:FirestoreTx, uid:string, choices:Contacts, data:DocData) {
+  const known=data.idleLinks;
+  if(!Array.isArray(known) || known.length!==choices.length ||
+     data.foreground!==true || data.lobbyOpen!==false || data.forceRefresh ||
+     data.liveId || data.frameId || data.lobbyLease) return false;
+  const player="rivals_players/"+uid;
+  const [profile,device,session,...rows]=await tx.getAll(player,"rivals_devices/"+uid,devicePath(uid),
+    ...choices.flatMap(c=>[...c.paths.slice(0,3),"users/"+c.target,devicePath(c.target)]));
+  const now=Date.now();
+  const token=device.data();
+  const alerts=!!token && token.generation===session.data()?.generation && Number(token.updated)>now-30*day;
+  if(alerts!==data.idleAlerts || (device.exists && !alerts))return false;
+  const pairs=playerPairs(profile.data());
+  for(const [n,c] of choices.entries()){
+    const [edge,invite,match,user,remote]=rows.slice(5*n,5*n+5);
+    const link=edge.data() as Link|undefined;
+    if(!link?.accepted || link.from<0 || !pairs.includes(c.pair) ||
+       link.prefs.some(p=>p.blocked) || invite.exists || match.exists ||
+       Number(link.lastEnd)>now-120000 || (link.notice && link.noticeAt>now-120000) ||
+       !user.exists || user.data()?.deletingAccount || !remote.data()?.generation)return false;
+    const mine=link.prefs[c.members.indexOf(uid)];
+    if(!known.some(k=>k?.id===link.id && k.muted===mine.muted))return false;
+  }
+  if(now-Number(profile.data()?.seen??0)>=20000)tx.set(player,{pairs,seen:now});
+  return true;
+}
+
+async function selectPair(tx:FirestoreTx, ids:Map<string,string>, data:DocData, open:boolean, choices:Contacts) {
   if (choices.length===1) return choices[0];
   if(open && data.action==="invite" && data.focusInvite===true){
     const chosen=choices.find(c=>ids.get(c.target)===data.code);
@@ -269,7 +304,10 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     if(!ids)return disabled;
     const code=ids.get(uid)!;
     if(open&&ids.size===1)return emptyLobby(tx,uid,code,data,mascot((await tx.get("users/"+uid)).data()?.equippedMascotId));
-    const {members,target,pair,paths:[links,invites,matches,history]}=await selectPair(tx,ids,uid,data,open);
+    const choices=await contactPairs(ids,uid);
+    if(open && action==="state" && !access.upgrade && await quietContacts(tx,uid,choices,data))
+      return {result:{enabled:true,quietContacts:true} as DocData,push:null};
+    const {members,target,pair,paths:[links,invites,matches,history]}=await selectPair(tx,ids,data,open,choices);
     const side=members.indexOf(uid), other=1-side, opponent=ids.get(target)!;
     const players=members.map(id=>"rivals_players/"+id);
     const devices=members.map(id=>"rivals_devices/"+id);

@@ -5011,3 +5011,45 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   assert.equal(day.games,1000);
   assert.ok(day.lookups<=41000 && day.writes<=12000 && day.deletes===1000);
 });
+
+test("Closed public lobby checks every pair and presence without loading peer profiles",async()=>{
+  const {call,db,connect,invite,third}=publicRoom();
+  const link=await connect(alice,bob);
+  await connect(alice,third);
+  const lobby=await call(alice);
+  const hint={action:"state",foreground:true,lobbyOpen:false,idleAlerts:false,
+    idleLinks:lobby.friends.map(f=>({id:f.linkId,muted:f.muted}))};
+  const batches=[];
+  const service={runTransaction:async fn=>fn(new firestoreMod.FirestoreTx({batchGet:paths=>{
+    batches.push(paths);
+    return db.batchGet(paths);
+  }},"idle"))};
+  const {result}=await rivals(service,roster(privateConfig),alice,hint,false,true);
+  assert.deepEqual(result,{enabled:true,quietContacts:true});
+  assert.equal(batches.flat().length,15);
+  assert.equal(batches.length,2);
+  assert.ok(!batches.flat().includes("rivals_players/"+bob));
+  assert.equal((await call(alice,"state",hint)).quietContacts,true);
+  assert.ok(db.docs.get("rivals_players/"+alice).seen>0);
+  for(const change of [{lobbyOpen:true},{forceRefresh:true},{idleLinks:[]},{idleAlerts:true}]){
+    assert.equal((await call(alice,"state",{...hint,...change})).friends.length,2);
+  }
+  db.docs.delete("device_sessions/"+bob);
+  assert.equal((await call(alice,"state",hint)).friends.length,1);
+  db.docs.set("device_sessions/"+bob,{generation:"2"});
+  const {id}=await invite(bob,"123456",link);
+  const incoming=await call(alice,"state",hint);
+  assert.equal(incoming.phase,"invited");
+  assert.equal(incoming.id,id);
+});
+
+test("Closed lobby falls back for new requests and removed friendships",async()=>{
+  const {call,connect,third}=publicRoom();
+  const link=await connect(alice,bob);
+  const hint={foreground:true,lobbyOpen:false,idleAlerts:false,idleLinks:[{id:link,muted:false}]};
+  assert.equal((await call(alice,"state",hint)).quietContacts,true);
+  await call(third,"add",{code:"123456"});
+  assert.ok((await call(alice,"state",hint)).friends.some(f=>f.status==="received"));
+  await call(bob,"unfriend",{code:"123456",linkId:link});
+  assert.ok(!(await call(alice,"state",hint)).friends.some(f=>f.linkId===link));
+});

@@ -242,3 +242,15 @@ internal data class RivalTokenReceipt(val version: Long, val checkedAt: Long)
 
 internal fun needsTokenRenewal(receipt: RivalTokenReceipt?, version: Long, permitted: Boolean, now: Long) =
     !permitted || receipt == null || receipt.version != version || now - receipt.checkedAt >= 86_400_000L
+
+// Never send names, aliases or profiles in a closed-screen check.
+internal fun StateMap.idleHint(): StateMap {
+    if (this["enabled"] != true || text("phase").isNotEmpty() || this["lobbyV1"] == true)
+        return emptyMap()
+    val contacts = records("friends")
+    if (contacts.isEmpty() || contacts.any { it.text("status") != "friend" || it.text("linkId").isBlank() })
+        return emptyMap()
+    return mapOf("idleAlerts" to (this["alerts"] == true), "idleLinks" to contacts.map {
+        mapOf("id" to it.text("linkId"), "muted" to (it["muted"] == true))
+    })
+}

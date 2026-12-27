@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun closedChecksOnlySendAcceptedLinkIdentityAndMuteState() {
+        val peer = mapOf("status" to "friend", "linkId" to "a", "name" to "hidden", "muted" to true)
+        val state: StateMap = mapOf("enabled" to true, "friends" to listOf(peer))
+        assertEquals(listOf(mapOf("id" to "a", "muted" to true)), state.idleHint()["idleLinks"])
+        assertTrue((state + ("phase" to "playing")).idleHint().isEmpty())
+        assertTrue((state + ("lobbyV1" to true)).idleHint().isEmpty())
+        assertTrue((state + ("friends" to listOf(peer + ("status" to "received")))).idleHint().isEmpty())
+    }
+
     @Test fun renewOnlyForRotationPermissionLossNewSessionOrDailyRefresh() {
         val receipt = RivalTokenReceipt(3L, 100L)
         assertFalse(needsTokenRenewal(receipt, 3L, true, 10000L))

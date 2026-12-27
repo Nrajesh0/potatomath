@@ -69,6 +69,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     var dismissed by remember { mutableStateOf(emptySet<String>()) }
     var pollFailures by remember { mutableIntStateOf(0) }
     var lastReply by remember { mutableLongStateOf(-1L) }
+    var lastFullLobby by remember { mutableLongStateOf(-1L) }
     var observedWake by remember { mutableStateOf(refreshInvites.value) }
     var lastRoundReply by remember { mutableLongStateOf(-1L) }
     var deadline by remember { mutableLongStateOf(0L) }
@@ -167,16 +168,27 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val live = state.text("phase") in listOf("countdown", "playing") &&
                 (action == "state" || action == "answer")
             val hint = if (live) mapOf("liveId" to state.text("id"), "liveCode" to state.text("opponent")) else emptyMap()
+            val forced = wakeAtStart != observedWake || tapAtStart != null
+            val idle = if (action == "state" && !opened && !forced && pollFailures == 0 &&
+                lastFullLobby >= 0L && started - lastFullLobby < 120_000L) state.idleHint() else emptyMap()
             // Bound authentication waits as well as the underlying HTTP calls.
             val response = withTimeoutOrNull(if (live) 9_000L else 15_000L) {
                 val liveReply = if (live && (state.text("phase") == "countdown" || SystemClock.elapsedRealtime() < deadline))
                     room?.exchange(action, payload, state.text("id")) else null
-                liveReply ?: context.rivalCall(uid, payload + hint + state.frameHint(action) + mapOf("lobbyVersion" to 1, "atBell" to (live && state.text("phase") == "playing" && SystemClock.elapsedRealtime() >= deadline),
-                    "lobbyLease" to (state["lobbyV1"] == true), "forceRefresh" to (refreshInvites.value != observedWake || pendingInvite.value != null),
+                liveReply ?: context.rivalCall(uid, payload + idle + hint + state.frameHint(action) + mapOf("lobbyVersion" to 1, "atBell" to (live && state.text("phase") == "playing" && SystemClock.elapsedRealtime() >= deadline),
+                    "lobbyLease" to (state["lobbyV1"] == true), "forceRefresh" to forced,
                     "action" to action, "foreground" to true, "lobbyOpen" to opened))
             } ?: throw WorkerApiException("deadline-exceeded", "Rivals took too long to respond.")
             currentCoroutineContext().ensureActive()
             if (ticket != revision) return false
+            if (response["quietContacts"] == true) {
+                check(idle.isNotEmpty() && response["enabled"] == true)
+                lastReply = SystemClock.elapsedRealtime()
+                pollFailures = 0
+                syncFailures = 0
+                syncProblem = ""
+                return false
+            }
             if (response["idleLobby"] == true) {
                 pollFailures = 0
                 return false
@@ -193,7 +205,11 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             syncProblem = ""
             val received = SystemClock.elapsedRealtime()
             lastReply = received
-            if (action == "state") observedWake = wakeAtStart
+            if (action == "state") {
+                observedWake = wakeAtStart
+                if (response["friends"] is List<*> && response.text("phase").isEmpty())
+                    lastFullLobby = received
+            }
             lastRoundReply = if (reply.text("phase") in listOf("playing", "countdown")) received else -1L
             deadline = received + ((reply["remaining"] as? Number)?.toLong() ?: 0L) - (received-started)/2
             val prior = state
