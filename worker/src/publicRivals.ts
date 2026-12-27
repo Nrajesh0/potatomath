@@ -98,7 +98,7 @@ export async function publicContacts(tx:FirestoreTx,uid:string,data:DocData,rese
 export async function detach(tx:FirestoreTx,uid:string,other:string){
   const entry=(await tx.get(directory(uid))).data() as Directory|undefined;
   if(entry?.peers.some(p=>p.uid===other))
-    tx.set(directory(uid),{...entry,peers:entry.peers.filter(p=>p.uid!==other)});
+    tx.update(directory(uid),{peers:entry.peers.filter(p=>p.uid!==other)});
 }
 
 export async function erasePublic(tx:FirestoreTx,uid:string){

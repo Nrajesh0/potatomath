@@ -59,3 +59,48 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
   assert.equal((await reply).result.index,1);
   resumed.close();b.close();
 });
+
+test("1,000 isolated simulated duels: both sides, replay and recovery across controller recreation",async t=>{
+  const {outputFiles}=await esbuild.build({stdin:{contents:`
+    export {DuelRoom} from "./roomWorker";
+    export {puzzle} from "./rivalGame";
+  `,resolveDir:fileURLToPath(new URL("../src/",import.meta.url)),loader:"ts"},
+    bundle:true,write:false,format:"esm",platform:"browser"});
+  const {DuelRoom,puzzle}=await import("data:text/javascript;base64,"+Buffer.from(outputFiles[0].contents).toString("base64"));
+  let at=100000,puts=0,reads=0,messages=0;
+  t.mock.method(Date,"now",()=>at);
+  for(let id=0;id<1000;id++){
+    const game={id:String(id),seed:id+1,start:at,end:at+60000,mode:"+",format:"Sprint",level:"Easy",seconds:60,left:-1,
+      runs:[0,1].map(()=>({score:0,answers:[],last:0}))};
+    let saved;
+    const ctx={getWebSockets:()=>[],storage:{
+      async get(){ reads++;return structuredClone(saved); },
+      async put(key,value){puts++;saved=structuredClone(value);},
+      async setAlarm(){}
+    }};
+    let room=new DuelRoom(ctx);
+    const call=action=>room.fetch({headers:{get:()=>encodeURIComponent(JSON.stringify({game,side:0,data:{action}}))}});
+    assert.equal((await call("state")).status,200);
+    const sockets=[0,1].map(side=>{
+      let lease={side,until:at+35000,count:0,last:0};
+      return {readyState:1,deserializeAttachment:()=>lease,serializeAttachment:a=>{lease=a;},
+        send(raw){messages++;this.reply=JSON.parse(raw).result;},close(){assert.fail("unexpected close");}};
+    });
+    for(let index=0;index<25;index++){
+      at+=1000;
+      if(index===12)room=new DuelRoom(ctx);
+      const msg=JSON.stringify({seq:index,id:game.id,action:"answer",index,answers:[puzzle(game,index).answer]});
+      for(const socket of sockets){
+        await room.webSocketMessage(socket,msg);
+        assert.equal(socket.reply.index,index+1);
+      }
+      if(index===4){at+=100;await room.webSocketMessage(sockets[0],msg);}
+    }
+    at=game.end;
+    const runs=await (await call("snapshot")).json();
+    assert.deepEqual(runs.map(r=>[r.score,r.answers.length]),[[50,25],[50,25]]);
+  }
+  t.diagnostic(JSON.stringify({matches:1000,puts,reads,messages}));
+  assert.equal(messages,51000);
+  assert.equal(puts,51000);
+});
