@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -33,46 +34,61 @@ private val gold = Color(0xFFFFD981)
 private val ink = Color(0xFF17152B)
 
 @Composable
-internal fun BondGiftCard(id: String, gift: BondGift, level: Int, claims: BondClaims,
-    prefix: String = "bond_reward_") {
+internal fun BondGiftRow(id: String, gift: BondGift, level: Int, claims: BondClaims) {
     val claimed = claims.unlocked(id, level, gift.level)
     val ready = !claimed && gift.level <= level
-    val tag = prefix + gift.level
+    val tag = "bond_reward_" + gift.level
     var celebrate by rememberSaveable(claims.key, id, gift.level) { mutableStateOf(false) }
     if (celebrate && claimed) ClaimedGift(id, gift) { celebrate = false }
-    val shape = RoundedCornerShape(20.dp)
-    val status = when {
-        ready -> "Tap to claim"
-        !claimed -> "Locked · Lv ${gift.level}"
-        gift.level == 1 -> "✓ Starter title"
-        else -> "✓ Claimed"
+    fun collect() {
+        if (ready && claims.claim(id, level, gift.level)) celebrate = true
     }
-    val action = if (!ready) Modifier else Modifier.clickable(
-        role = Role.Button, onClickLabel = "Claim ${gift.title}"
-    ) {
-        if (claims.claim(id, level, gift.level)) celebrate = true
-    }
-    Column(Modifier.fillMaxWidth().clip(shape).background(ink)
-        .border(if (ready) 2.dp else 1.dp, if (ready) gold else Color.White.copy(alpha = .18f), shape)
-        .testTag(tag + "_card").then(action)) {
-        GiftIllustration(id, gift, false)
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("BOND LV ${gift.level}", color = gold, style = MaterialTheme.typography.labelMedium)
-            if (gift.level == RING_LEVEL || gift.level == LANDSCAPE_LEVEL)
-                Text(gift.title, color = Color.White, style = MaterialTheme.typography.titleMedium)
-            Text(gift.detail, style = MaterialTheme.typography.bodySmall, color = Color(0xFFD7D6EA))
-            if (ready) {
-                Row(Modifier.fillMaxWidth().background(gold, CircleShape).padding(10.dp),
-                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                    GiftDot()
-                    Spacer(Modifier.width(8.dp))
-                    Text(status, color = ink, fontWeight = FontWeight.Bold, modifier = Modifier.testTag(tag))
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().heightIn(min = 72.dp).padding(vertical = 8.dp).testTag(tag + "_row"),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Surface(shape = RoundedCornerShape(12.dp),
+            color = if (level >= gift.level) colors.primaryContainer else colors.surfaceVariant) {
+            Box(Modifier.sizeIn(minWidth = 32.dp, minHeight = 32.dp), contentAlignment = Alignment.Center) {
+                Text(gift.level.toString(), style = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.semantics { contentDescription = "Level ${gift.level}" })
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(gift.title, style = MaterialTheme.typography.titleMedium)
+            Text(when {
+                ready && gift.hasPreview -> "Tap image to claim"
+                ready -> "Companion title"
+                !claimed -> "Locked · Lv ${gift.level}"
+                gift.level == 1 -> "Starter title"
+                else -> "✓ Claimed"
+            }, style = MaterialTheme.typography.bodySmall, color = when {
+                ready -> colors.primary
+                claimed -> if (colors.surface.luminance() > .5f) Color(0xFF167054) else Color(0xFF87DBBC)
+                else -> colors.onSurfaceVariant
+            }, modifier = Modifier.testTag(tag))
+        }
+        if (gift.hasPreview) {
+            val ring = gift.level == RING_LEVEL
+            val shape = if (ring) CircleShape else RoundedCornerShape(12.dp)
+            val action = if (ready) Modifier.clickable(role = Role.Button,
+                onClickLabel = "Claim ${gift.title}", onClick = ::collect) else Modifier
+            Box {
+                Box(Modifier.size(if (ring) 54.dp else 82.dp, if (ring) 54.dp else 48.dp)
+                    .clip(shape).then(if (ready) Modifier.border(2.dp, colors.primary, shape) else Modifier)
+                    .testTag(tag + "_image").then(action)) {
+                    GiftIllustration(id, gift, false)
                 }
-            } else Text(status, color = if (claimed) Color(0xFF8DEBC4) else Color(0xFFC9C7DD),
-                style = MaterialTheme.typography.labelLarge, modifier = Modifier.testTag(tag))
+                if (ready) GiftDot(Modifier.align(Alignment.TopEnd))
+            }
+        } else if (ready) {
+            Button(onClick = ::collect, modifier = Modifier.testTag(tag + "_claim")
+                .semantics { contentDescription = "Claim ${gift.title}" },
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)) { Text("Claim") }
         }
     }
 }
+
+private val BondGift.hasPreview get() = level == RING_LEVEL || level == LANDSCAPE_LEVEL
 
 // Still thumbnails reuse the actual companion artwork. Only the opened gift moves.
 @Composable
@@ -84,13 +100,13 @@ private fun GiftIllustration(id: String, gift: BondGift, expanded: Boolean) {
         if (motion) phase.animateTo(1.88f, tween(2600))
     }
     val landscape = gift.level == LANDSCAPE_LEVEL
-    Box(Modifier.fillMaxWidth().heightIn(min = if (expanded) 166.dp else 118.dp)
+    Box(Modifier.fillMaxWidth().heightIn(min = if (expanded) 166.dp else 48.dp)
         .background(Brush.radialGradient(listOf(sky.glow.copy(alpha = .65f), sky.top)))
         .semantics { contentDescription = "${GameCatalog.getMascotById(id).name} · ${gift.title}" },
         contentAlignment = Alignment.Center) {
         if (landscape) {
-            Box(Modifier.fillMaxWidth().height(if (expanded) 172.dp else 132.dp), contentAlignment = Alignment.BottomCenter) {
-                CompanionLandscape(id, phase.asState(), banner = true, blend = true)
+            Box(Modifier.fillMaxWidth().height(if (expanded) 172.dp else 48.dp), contentAlignment = Alignment.BottomCenter) {
+                CompanionLandscape(id, phase.asState(), banner = true, blend = expanded)
             }
         } else {
             Canvas(Modifier.matchParentSize()) {
@@ -103,20 +119,10 @@ private fun GiftIllustration(id: String, gift: BondGift, expanded: Boolean) {
                 }
             }
             val mascot = GameCatalog.getMascotById(id)
-            if (gift.level == RING_LEVEL) {
-                val size = if (expanded) 132.dp else 92.dp
-                Box(Modifier.size(size).signatureRing(id, Color(mascot.accentHex), phase.asState()),
-                    contentAlignment = Alignment.Center) {
-                    MascotAvatar2D(mascotId = id, size = size * .86f, animated = motion)
-                }
-            } else {
-                Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    MascotAvatar2D(mascotId = id, size = if (expanded) 96.dp else 62.dp, animated = motion)
-                    Surface(shape = CircleShape, color = ink, border = BorderStroke(1.dp, gold)) {
-                        Text(gift.title, modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                            color = gold, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
-                    }
-                }
+            val size = if (expanded) 132.dp else 54.dp
+            Box(Modifier.size(size).signatureRing(id, Color(mascot.accentHex), phase.asState()),
+                contentAlignment = Alignment.Center) {
+                MascotAvatar2D(mascotId = id, size = size * .86f, animated = motion)
             }
         }
     }
@@ -140,7 +146,7 @@ private fun ClaimedGift(id: String, gift: BondGift, close: () -> Unit) {
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("Gift claimed!", style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold, color = gold, modifier = Modifier.padding(18.dp))
-                    GiftIllustration(id, gift, true)
+                    if (gift.hasPreview) GiftIllustration(id, gift, true)
                     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(GameCatalog.getMascotById(id).name + " · Bond Lv " + gift.level,
@@ -149,7 +155,7 @@ private fun ClaimedGift(id: String, gift: BondGift, close: () -> Unit) {
                             textAlign = TextAlign.Center, modifier = Modifier.testTag("claimed_gift_name"))
                         Text(when (gift.level) {
                             RING_LEVEL -> "Your signature ring is ready. Equip this companion to see it on Home."
-                            LANDSCAPE_LEVEL -> skyFor(id).title + " appears on Home and Studio when this companion is equipped."
+                            LANDSCAPE_LEVEL -> "This landscape appears on Home and Studio when this companion is equipped."
                             else -> "Select this title in the companion profile to display it under their name."
                         }, color = Color(0xFFD7D6EA), style = MaterialTheme.typography.bodyMedium,
                             textAlign = TextAlign.Center)

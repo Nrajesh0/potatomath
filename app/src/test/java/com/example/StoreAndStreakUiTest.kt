@@ -485,8 +485,9 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("close_rewards").performClick()
             compose.runOnIdle { xp.value = 160 }
             compose.onNodeWithTag("studio_bond_rewards").performClick()
-            compose.onNodeWithTag("bond_reward_3_card").performScrollTo().performClick()
+            compose.onNodeWithTag("bond_reward_3_image").performScrollTo().performClick()
             confirmGift("Signature ring")
+            compose.onNodeWithTag("bond_reward_3_image").assertHasNoClickAction()
             compose.onNodeWithTag("bond_reward_3").assertTextEquals("✓ Claimed")
             compose.onNodeWithTag("close_rewards").performClick()
             compose.runOnIdle { xp.value = 719 }
@@ -494,8 +495,8 @@ class StoreAndStreakUiTest {
             compose.runOnIdle { xp.value = 720 }
             compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
             compose.onNodeWithTag("studio_bond_rewards").performClick()
-            compose.onNodeWithTag("bond_reward_10_card").performScrollTo().performClick()
-            confirmGift("Living landscape")
+            compose.onNodeWithTag("bond_reward_10_image").performScrollTo().performClick()
+            confirmGift("Ember Ridge")
             compose.onNodeWithTag("close_rewards").performClick()
             compose.onNodeWithTag("studio_living_landscape").assertExists()
             compose.runOnIdle { xp.value = 0 }
@@ -512,9 +513,13 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
             compose.runOnIdle { xp.value = 240 }
             compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
-            tap("journal_gift_4_card")
+            tap("profile_bond_rewards")
+            compose.onNodeWithTag("bond_xp").assertTextEquals("0 / 80 XP")
+            compose.onNodeWithTag("bond_reward_4_image").assertDoesNotExist()
+            compose.onNodeWithTag("bond_reward_4_claim").performScrollTo().performClick()
             confirmGift("Rain Dancer")
-            compose.onNodeWithTag("journal_gift_4").assertTextEquals("✓ Claimed")
+            compose.onNodeWithTag("bond_reward_4").assertTextEquals("✓ Claimed")
+            compose.onNodeWithTag("close_rewards").performClick()
             tap("profile_title_1")
             tap("profile_frame")
             tap("profile_motion")

@@ -7,6 +7,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -27,7 +29,7 @@ internal fun bondGifts(id: String): List<BondGift> = buildList {
         add(BondGift(title.level, title.name, "Companion title · Show it below their name"))
     }
     add(BondGift(RING_LEVEL, "Signature ring", "A custom portrait ring on Home and this profile"))
-    add(BondGift(LANDSCAPE_LEVEL, "Living landscape", "${skyFor(id).title} · Animated background for Home and Studio"))
+    add(BondGift(LANDSCAPE_LEVEL, skyFor(id).title, "Animated background for Home and Studio"))
 }.sortedBy { it.level }
 
 // The starter title is always available. Later gifts are cosmetic journal
@@ -104,28 +106,52 @@ internal fun GiftDot(modifier: Modifier = Modifier) {
         .semantics { contentDescription = "Bond gift ready to claim" })
 }
 
+internal fun bondXpLabel(xp: Int) = if (xp >= 720) "Maximum bond"
+    else "${xp.coerceAtLeast(0) % 80} / 80 XP"
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BondRewardsDialog(id: String, name: String, xp: Int, claims: BondClaims, close: () -> Unit) {
     val (level, progress) = com.example.data.model.GameCatalog.calculateMascotBond(xp)
     val gifts = remember(id) { bondGifts(id) }
     val next = gifts.firstOrNull { it.level > level }
-    AlertDialog(
+    val colors = MaterialTheme.colorScheme
+    ModalBottomSheet(
         onDismissRequest = close,
-        modifier = Modifier.testTag("bond_rewards"),
-        title = { Text("$name · Bond Lv $level") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(when {
-                    next != null -> "Next · ${next.title} in ${(next.level - 1) * 80 - xp.coerceAtLeast(0)} Bond XP"
-                    claims.ready(id, level) -> "Maximum bond · Gifts ready to claim"
-                    else -> "All gifts collected"
-                }, style = MaterialTheme.typography.titleSmall)
-                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                Text("Practice with any companion to grow your shared bond. Claim each companion’s gifts on this device.",
-                    style = MaterialTheme.typography.bodySmall)
-                gifts.forEach { BondGiftCard(id, it, level, claims) }
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = colors.surface,
+        modifier = Modifier.testTag("bond_rewards")
+    ) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 22.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$name’s bond gifts", style = MaterialTheme.typography.headlineSmall,
+                    modifier = Modifier.weight(1f))
+                IconButton(onClick = close, modifier = Modifier.testTag("close_rewards")) {
+                    Icon(Icons.Rounded.Close, "Close bond gifts")
+                }
             }
-        },
-        confirmButton = { TextButton(onClick = close, modifier = Modifier.testTag("close_rewards")) { Text("Done") } }
-    )
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(top = 14.dp, bottom = 20.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Level $level", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                    Text(bondXpLabel(xp), modifier = Modifier.testTag("bond_xp"), style = MaterialTheme.typography.labelLarge)
+                }
+                Spacer(Modifier.height(10.dp))
+                LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(6.dp))
+                Spacer(Modifier.height(10.dp))
+                val info = if (next != null) {
+                    val current = xp.coerceAtLeast(0)
+                    "${80 - current % 80} XP to level ${level + 1}\nNext gift · ${next.title} in ${(next.level - 1) * 80 - current} XP"
+                } else if (claims.ready(id, level)) "Gifts ready to claim" else "All gifts collected"
+                Text(info, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Spacer(Modifier.height(14.dp))
+                gifts.forEach {
+                    HorizontalDivider(color = colors.outlineVariant)
+                    BondGiftRow(id, it, level, claims)
+                }
+                Text("Bond XP is shared. Gifts are claimed per companion on this device.",
+                    modifier = Modifier.padding(top = 10.dp), style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant)
+            }
+        }
+    }
 }
