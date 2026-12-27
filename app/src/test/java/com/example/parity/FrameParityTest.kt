@@ -27,6 +27,11 @@ import com.example.viewmodel.*
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.*
+import com.example.data.local.CurrencyChangeEventEntity
+import com.example.data.local.UserProfileEntity
+import kotlinx.coroutines.runBlocking
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -38,7 +43,7 @@ import org.robolectric.annotation.GraphicsMode
 class FrameParityTest {
     @get:Rule val ui = createComposeRule()
     private lateinit var host: View
-    private val reference = mutableStateOf(true)
+    private val reference = mutableStateOf(false)
     private val scene = mutableIntStateOf(-1)
     private val clock = mutableFloatStateOf(0f)
 
@@ -48,6 +53,11 @@ class FrameParityTest {
         ui.mainClock.advanceTimeBy(ms)
         ui.waitForIdle()
         return ui.runOnIdle {
+            val width = 824
+            val height = 1784
+            host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY))
+            host.layout(0,0,width,height)
             val image = Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
             host.draw(Canvas(image))
             val pixels = IntArray(host.width*host.height)
@@ -71,6 +81,7 @@ class FrameParityTest {
         val mascots = GameCatalog.mascots
         ui.setContent {
             host = LocalView.current
+            Spacer(Modifier.fillMaxSize())
             val n = scene.intValue
             val old = reference.value
             if (n >= 0) key(n,old) {
@@ -126,6 +137,7 @@ class FrameParityTest {
         try {
             ui.setContent {
                 host = LocalView.current
+            Spacer(Modifier.fillMaxSize())
                 val n = scene.intValue
                 val old = reference.value
                 if (n >= 0) key(n,old) {
@@ -151,9 +163,53 @@ class FrameParityTest {
                 hashes.add(compare(n,320L))
             }
             Assert.assertEquals(12,hashes.size)
+            ui.runOnIdle { state.value = GameSessionUiState(mode=GameMode.SPEED_DRILL, remainingSeconds=21) }
+            ui.mainClock.advanceTimeBy(96)
+            ui.onNodeWithText("0:21").assertIsDisplayed()
+            ui.runOnIdle { state.value = state.value.copy(remainingSeconds=9, elapsedSeconds=51) }
+            ui.mainClock.advanceTimeBy(96)
+            ui.onNodeWithText("0:09").assertIsDisplayed()
+            ui.runOnIdle { state.value = state.value.copy(mode=GameMode.SURVIVAL) }
+            ui.mainClock.advanceTimeBy(512)
+            progress.value = 0.8f
+            val full = render(11,false,128L)
+            progress.value = 0.2f
+            val low = render(11,false,128L)
+            Assert.assertFalse(full.contentEquals(low))
         } finally {
             vm.viewModelScope.cancel()
             db.close()
         }
+    }
+
+    @Test fun walletTransitions() = runBlocking {
+        val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), NumSparkDatabase::class.java).build()
+        try {
+            val dao = db.numSparkDao()
+            dao.upsertProfile(UserProfileEntity(ownerUid="owner",localRevision=7L))
+            val ids = List(1601) { "id$it" }.toSet()
+            val untouched = CurrencyChangeEventEntity("old","EARN","SESSION",coinsDelta=3,syncStatus="ACCEPTED")
+            dao.upsertCurrencyEvents(ids.map { CurrencyChangeEventEntity(it,"EARN","SESSION",coinsDelta=2) } +
+                listOf(untouched,untouched.copy(eventId="held",syncStatus="HELD"),
+                    untouched.copy(eventId="repeated",syncStatus="HELD"),untouched.copy(eventId="later",syncStatus="PENDING")))
+            val clean = dao.reconcileServerWalletAtomically(6L,ids-"id2",setOf("id2"),
+                120,0,0,0,20,0,0,0,2,0,"",false,
+                resolvedRewardIds=setOf("held","repeated"),duplicateEventIds=setOf("repeated","id1600"),
+                expectedOwnerUid="owner")
+            Assert.assertFalse(clean)
+            val rows = dao.getAllCurrencyEventsOnce().associateBy { it.eventId }
+            Assert.assertEquals(untouched,rows["old"])
+            Assert.assertEquals(123,dao.getProfileOnce()!!.sparkCoins)
+            Assert.assertEquals("PENDING",rows["later"]!!.syncStatus)
+            Assert.assertEquals("HELD",rows["id2"]!!.syncStatus)
+            Assert.assertEquals("ACCEPTED",rows["held"]!!.syncStatus)
+            Assert.assertEquals("ACCEPTED",rows["id800"]!!.syncStatus)
+            for (id in listOf("repeated","id1600")) {
+                Assert.assertEquals("DUPLICATE_IGNORED",rows[id]!!.syncStatus)
+                Assert.assertEquals(0,rows[id]!!.coinsDelta)
+            }
+            dao.rollbackSpentEventsAtomically(ids,emptySet(),0,0,120,0,0,0,20,0,0,0,expectedOwnerUid="owner")
+            Assert.assertEquals(1601,dao.getAllCurrencyEventsOnce().count { it.syncStatus=="REVERTED" })
+        } finally { db.close() }
     }
 }
