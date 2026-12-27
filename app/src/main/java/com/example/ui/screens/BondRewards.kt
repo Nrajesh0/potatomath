@@ -34,12 +34,14 @@ internal fun bondGifts(id: String): List<BondGift> = buildList {
 // preferences, scoped like the pinned title, never currency or shop ownership.
 internal class BondClaims(
     private val prefs: android.content.SharedPreferences,
-    account: String
+    account: String,
+    private val observed: MutableState<Set<String>>? = null
 ) {
     val key = "$account:bond-gifts-v1"
-    private var saved by mutableStateOf(read())
+    private val saved get() = observed?.value ?: read()
+    fun snapshot() = read()
     private fun read() = prefs.getStringSet(key, emptySet())?.toSet().orEmpty()
-    fun refresh() { saved = read() }
+    fun refresh() { observed?.value = read() }
 
     fun initialize(owned: Set<String>, level: Int) {
         if (prefs.contains(key)) return
@@ -71,7 +73,7 @@ internal fun rememberBondClaims(account: String, owned: Set<String>, level: Int)
     val context = LocalContext.current
     val prefs = remember(context) { context.getSharedPreferences("companion_journal", 0) }
     val claims = remember(prefs, account) {
-        BondClaims(prefs, account).also {
+        val store = BondClaims(prefs, account).also {
             if (!prefs.contains(it.key)) {
                 // Preserve automatic unlocks on upgrades. A fresh installation
                 // follows explicit claim rules even when restoring high bond XP.
@@ -80,6 +82,7 @@ internal fun rememberBondClaims(account: String, owned: Set<String>, level: Int)
                 it.initialize(owned + "mascot_pip", if (pkg.firstInstallTime < pkg.lastUpdateTime) level else 1)
             }
         }
+        BondClaims(prefs, account, mutableStateOf(store.snapshot()))
     }
     DisposableEffect(claims) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
