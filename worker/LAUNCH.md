@@ -295,6 +295,8 @@ Test currency shares the account wallet with Play. Use dedicated accounts. These
 
 ### Developer-only characters
 
+For Rune, use [the tester example](rune.example.json) at `dev_characters/mascot_dev_rune`. Set a unique code before enabling the grant. It includes the ten Shadow Keeper rewards and a 1.25 session coin multiplier.
+
 For Rei, use [the tester example](rei.example.json) at `dev_characters/mascot_dev_rei`. Set a unique code on the server before activation. The document grants Dot with Rei, ten items and a 1.25 session coin multiplier.
 
 For Vespa, use [the example document](vespa.example.json) at `dev_characters/mascot_dev_vespa`. Choose a unique redeem code before enabling the document. Only approved character testers can redeem it. The example grants all ten items and a 1.25 session coin multiplier. Pushing this file does not create a live grant.

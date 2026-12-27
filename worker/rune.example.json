@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "testerOnly": true,
+  "redeemCode": "DEV-RUNE",
+  "coinMultiplier": 1.25,
+  "includedItems": [
+    "hat_dev_rune_moon",
+    "hat_dev_rune_star",
+    "fx_dev_rune_dust",
+    "fx_dev_rune_paws",
+    "color_dev_rune_ice",
+    "color_dev_rune_sun",
+    "color_dev_rune_iris",
+    "theme_dev_rune_night",
+    "theme_dev_rune_dawn",
+    "title_dev_rune_keeper"
+  ]
+}

@@ -123,8 +123,8 @@ fun StoreScreen(
         setOf(
             GameCatalog.FROST_QUEEN_MASCOT_ID,
             GameCatalog.AURELIA_MASCOT_ID,
-            GameCatalog.CINDERELLA_MASCOT_ID,
             GameCatalog.WUKONG_MASCOT_ID,
+            GameCatalog.RUNE_MASCOT_ID,
             GameCatalog.REI_MASCOT_ID,
             GameCatalog.VESPA_MASCOT_ID,
             GameCatalog.RIO_MASCOT_ID,
@@ -296,8 +296,13 @@ fun StoreScreen(
             when (selectedTab) {
                 StoreTab.FEATURED -> {
                     val featured = GameCatalog.mascots.filter {
-                        it.isLimitedTime && it.id in unlockedRewardIds &&
+                        it.isLimitedTime && it.id != GameCatalog.RUNE_MASCOT_ID && it.id in unlockedRewardIds &&
                             GameCatalog.isMascotVisibleInShop(it, true, profile.frostEventFirstSeenEpochDay, todayEpochDay)
+                    }
+                    if (GameCatalog.unreleasedCompanionsEnabled && GameCatalog.RUNE_MASCOT_ID in unlockedRewardIds) {
+                        item(key = "rune_themes") {
+                            RuneBanner(dawn = true, action = "Open Studio", onClick = onOpenStudio)
+                        }
                     }
                     if (featured.isNotEmpty()) item(key = "limited_companions") {
                         LimitedShelf(featured, dark = palette.isDark, open = onOpenStudio)
@@ -1096,10 +1101,12 @@ private fun StoreRewardGridCard(
         ) {
             val previewShape = RoundedCornerShape(16.dp)
             val previewBrush = when {
+                item.id == GameCatalog.RUNE_DAWN -> Brush.linearGradient(listOf(Color(0xFFFFF4F8), Color(0xFFF4C5DC)))
                 item.id == GameCatalog.REI_DAWN -> Brush.linearGradient(listOf(Color(0xFFF5F1FF), Color(0xFFCEBFFF)))
                 item.id == GameCatalog.VESPA_DAWN -> Brush.linearGradient(listOf(Color(0xFFE4FFF3), Color(0xFF80EDCE)))
                 item.id == GameCatalog.RIO_DAWN -> Brush.linearGradient(listOf(Color(0xFFFFF4CB), Color(0xFF7BDDEB)))
                 item.id == GameCatalog.AKARI_DAWN -> Brush.linearGradient(listOf(Color(0xFFFFF5DF), Color(0xFFFFB5C6)))
+                item.exclusiveMascotId == GameCatalog.RUNE_MASCOT_ID -> Brush.linearGradient(listOf(Color(0xFF120D26), Color(0xFF593789)))
                 item.exclusiveMascotId == GameCatalog.REI_MASCOT_ID -> Brush.linearGradient(listOf(Color(0xFF081426), Color(0xFF164362)))
                 item.exclusiveMascotId == GameCatalog.VESPA_MASCOT_ID -> Brush.linearGradient(listOf(Color(0xFF180C2D), Color(0xFF631555)))
                 item.exclusiveMascotId == GameCatalog.RIO_MASCOT_ID -> Brush.linearGradient(listOf(Color(0xFF061335), Color(0xFF174E90)))
@@ -1111,7 +1118,8 @@ private fun StoreRewardGridCard(
                 isWukongExclusive -> Brush.linearGradient(listOf(Color(0xFF21090E), Color(0xFF4A141E)))
                 else -> Brush.linearGradient(listOf(palette.subtleSurface, palette.subtleSurface))
             }
-            val isDarkPreview = (item.exclusiveMascotId == GameCatalog.REI_MASCOT_ID && item.id != GameCatalog.REI_DAWN) ||
+            val isDarkPreview = (item.exclusiveMascotId == GameCatalog.RUNE_MASCOT_ID && item.id != GameCatalog.RUNE_DAWN) ||
+                (item.exclusiveMascotId == GameCatalog.REI_MASCOT_ID && item.id != GameCatalog.REI_DAWN) ||
                 (item.exclusiveMascotId == GameCatalog.VESPA_MASCOT_ID && item.id != GameCatalog.VESPA_DAWN) ||
                 (item.exclusiveMascotId == GameCatalog.RIO_MASCOT_ID && item.id != GameCatalog.RIO_DAWN) ||
                 (item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID && item.id != GameCatalog.AKARI_DAWN) ||

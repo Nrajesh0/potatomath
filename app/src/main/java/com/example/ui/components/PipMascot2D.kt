@@ -142,8 +142,17 @@ fun MascotAvatar2D(
     animated: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    if (mascotId == GameCatalog.CINDERELLA_MASCOT_ID) {
+        MascotAvatar2D("mascot_pip", mood = mood, size = size, reactionNonce = reactionNonce,
+            trickNonce = trickNonce, animated = animated, modifier = modifier)
+        return
+    }
     if (mascotId == GameCatalog.FROST_QUEEN_MASCOT_ID) {
         FreyaAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
+        return
+    }
+    if (mascotId == GameCatalog.RUNE_MASCOT_ID && GameCatalog.unreleasedCompanionsEnabled) {
+        RuneAvatar(mood, hatId, colorId, fxId, trickNonce, reactionNonce, animated, modifier.size(size))
         return
     }
     if (mascotId == GameCatalog.REI_MASCOT_ID) {

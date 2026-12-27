@@ -42,7 +42,7 @@ internal enum class BondWorld(val title: String, top: Long, glow: Long, light: L
     REEF("Glow Reef", 0xff051837, 0xff075687, 0xff48ffe3),
     PIXEL("Arcade Afterglow", 0xff1d103e, 0xff8231ba, 0xffff659d),
     ICE("Northern Passage", 0xff091537, 0xff285dac, 0xff5ef9e7),
-    PALACE("Starlace Palace", 0xff161738, 0xff614891, 0xffffe5a0),
+    PINES("Whispering Pines", 0xff140f30, 0xff754eae, 0xff9df1ff),
     LOTUS("Solstice Garden", 0xff551943, 0xffe65b55, 0xffffdd72),
     SAGE("Cloudbound Peaks", 0xff312343, 0xffab4038, 0xffffbc49),
     VOID("Event Horizon", 0xff090728, 0xff492799, 0xff68fff5),
@@ -61,7 +61,7 @@ internal fun skyFor(id: String): BondWorld = when (id) {
     "mascot_astro" -> BondWorld.REEF
     "mascot_bloop" -> BondWorld.PIXEL
     GameCatalog.FROST_QUEEN_MASCOT_ID -> BondWorld.ICE
-    GameCatalog.CINDERELLA_MASCOT_ID -> BondWorld.PALACE
+    GameCatalog.RUNE_MASCOT_ID -> BondWorld.PINES
     GameCatalog.AURELIA_MASCOT_ID -> BondWorld.LOTUS
     GameCatalog.WUKONG_MASCOT_ID -> BondWorld.SAGE
     GameCatalog.REI_MASCOT_ID -> BondWorld.VOID
@@ -218,16 +218,28 @@ private fun DrawScope.paintWorld(sky: BondWorld, banner: Boolean) {
                 drawLine(light,point(0f,.435f),point(1f,.595f),2.dp.toPx())
             }
         }
-        BondWorld.PALACE -> {
-            drawCircle(gold,r,focus)
-            drawCircle(sky.top,r*.91f,focus+Offset(.36f*r,-.18f*r))
-            for(i in 0..12) {
-                val x = .08f*i
-                val y = .25f+.19f*abs(sin(i*1.41f))
-                drawRect(ink,point(x-.029f,y),Size(.058f*w,h))
-                polygon(ink,point(x-.04f,y),point(x,y-.15f),point(x+.04f,y))
-                drawCircle(gold,1.6.dp.toPx(),point(x,y-.15f))
-                for(j in -1..1) drawLine(gold,point(x+j*.015f,y+.035f),point(x+j*.015f,y+.089f),1.4.dp.toPx())
+        BondWorld.PINES -> {
+            glow(focus, r * 2.5f, sky.glow)
+            drawCircle(gold, r, focus)
+            drawCircle(sky.top, r * .88f, focus + Offset(.32f*r, -.18f*r))
+            for (layer in 0..2) {
+                val pine = lerp(sky.glow, ink, .48f + .24f * layer)
+                for (i in -1..16) {
+                    val x = i / 15f + .019f * layer
+                    val y = .41f + .14f * layer + .10f * sin(i * 2.3f + layer)
+                    val half = .044f + .012f * layer
+                    drawRect(pine, point(x - half, y + .23f), Size(half * w * 2f, h))
+                    for (tier in 0..2) {
+                        val top = y + tier * .078f
+                        val span = half * (.55f + .24f * tier)
+                        polygon(pine, point(x, top), point(x - span, top + .17f), point(x + span, top + .17f))
+                    }
+                }
+            }
+            for (i in 1..9) {
+                val wisp = point(i * .1f, .65f + .17f * sin(i * 4.1f))
+                glow(wisp, 9.dp.toPx(), sky.light)
+                drawCircle(sky.light, 1.6.dp.toPx(), wisp)
             }
         }
         BondWorld.ICE, BondWorld.SAGE, BondWorld.RUN -> {

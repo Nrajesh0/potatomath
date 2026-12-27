@@ -261,7 +261,7 @@ fun VaultProfileScreen(
         val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
             .map { it.id }
             .toSet()
-        visibleMascots.filterNot { it.id in showcaseMascotIds }.chunked(2)
+        visibleMascots.filterNot { it.id in showcaseMascotIds || it.id == GameCatalog.RUNE_MASCOT_ID }.chunked(2)
     }
     val filteredRewards = remember(feed,
         ownedOnly,
@@ -780,6 +780,24 @@ fun VaultProfileScreen(
                     }
                 }
 
+                visibleMascots.firstOrNull { it.id == GameCatalog.RUNE_MASCOT_ID }?.let { rune ->
+                    item(key = "rune_moon") {
+                        val equipped = profile.equippedMascotId == rune.id
+                        RuneBanner(dawn = false, action = if (equipped) "Equipped" else "Equip Rune") {
+                            if (!equipped) {
+                                lastEquippedLabel = rune.name
+                                equipNonce++
+                                onBuyOrEquipMascot(rune)
+                            } else trickNonce++
+                        }
+                        TextButton(onClick = { profileId = rune.id },
+                            modifier = Modifier.fillMaxWidth().testTag("companion_card_" + rune.id)) {
+                            Text("Rune’s profile and gifts")
+                            if (claims.ready(rune.id, bondLevel)) GiftDot(Modifier.padding(start = 8.dp))
+                        }
+                    }
+                }
+
                 if (GameCatalog.isWukongEventActive) {
                     items(wukongShowcaseMascots, key = { "showcase_${it.id}" }) { mascot ->
                         val unlocked = unlockedRewardIds.contains(mascot.id)
@@ -1206,6 +1224,7 @@ fun VaultProfileScreen(
                             val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
                             val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
                             val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
+                            val isRuneExclusive = item.exclusiveMascotId == GameCatalog.RUNE_MASCOT_ID
                             val isReiExclusive = item.exclusiveMascotId == GameCatalog.REI_MASCOT_ID
                             val isVespaExclusive = item.exclusiveMascotId == GameCatalog.VESPA_MASCOT_ID
                             val isRioExclusive = item.exclusiveMascotId == GameCatalog.RIO_MASCOT_ID
@@ -1245,6 +1264,12 @@ fun VaultProfileScreen(
                                         ),
                                         shape = previewShape
                                     )
+                                item.id == GameCatalog.RUNE_DAWN -> Modifier.size(80.dp).clip(previewShape).background(
+                                    Brush.linearGradient(listOf(Color(0xFFFFF4F8), Color(0xFFF4C5DC)))
+                                )
+                                isRuneExclusive -> Modifier.size(80.dp).clip(previewShape).background(
+                                    Brush.linearGradient(listOf(Color(0xFF120D26), Color(0xFF593789)))
+                                )
                                 item.id == GameCatalog.REI_DAWN -> Modifier.size(80.dp).clip(previewShape).background(
                                     Brush.linearGradient(listOf(Color(0xFFF5F1FF), Color(0xFFCEBFFF)))
                                 )
@@ -1356,7 +1381,7 @@ fun VaultProfileScreen(
                                         },
                                         size = 64.dp,
                                         animated = previewMotion.value && (equipped ||
-                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive || isRioExclusive || isReiExclusive || isVespaExclusive))
+                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive || isRioExclusive || isRuneExclusive || isReiExclusive || isVespaExclusive))
                                     )
                                 } else {
                                     Box(

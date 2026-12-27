@@ -30,11 +30,14 @@ object GameCatalog {
         id.startsWith("mascot_dev_") || BuildConfig.DEVELOPER_FEATURES && (id == RIO_MASCOT_ID || id == AKARI_MASCOT_ID)
 
     fun isMascotEnabled(id: String): Boolean =
-        unreleasedCompanionsEnabled || !id.startsWith("mascot_dev_")
+        id != CINDERELLA_MASCOT_ID && (unreleasedCompanionsEnabled || !id.startsWith("mascot_dev_"))
 
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
     const val AURELIA_MASCOT_ID = "mascot_aurelia"
+    const val RUNE_MASCOT_ID = "mascot_dev_rune"
+    const val RUNE_NIGHT = "theme_dev_rune_night"
+    const val RUNE_DAWN = "theme_dev_rune_dawn"
     val REI_MASCOT_ID = if (BuildConfig.DEVELOPER_FEATURES) "mascot_dev_rei" else "mascot_rei"
     val REI_NIGHT = if (BuildConfig.DEVELOPER_FEATURES) "theme_dev_rei_night" else "theme_rei_night"
     val REI_DAWN = if (BuildConfig.DEVELOPER_FEATURES) "theme_dev_rei_dawn" else "theme_rei_dawn"
@@ -103,7 +106,7 @@ object GameCatalog {
         get() = unreleasedCompanionsEnabled && (SHOW_AURELIA_EVENT || aureliaUnhiddenByCode)
 
     val isCinderellaEventActive: Boolean
-        get() = unreleasedCompanionsEnabled && (SHOW_CINDERELLA_EVENT || cinderellaUnhiddenByCode)
+        get() = false
 
     val isWukongEventActive: Boolean
         get() = unreleasedCompanionsEnabled && (SHOW_WUKONG_EVENT || wukongUnhiddenByCode)
@@ -134,7 +137,7 @@ object GameCatalog {
     fun themeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
         FROST_QUEEN_MASCOT_ID -> frostThemeIds
         AURELIA_MASCOT_ID -> aureliaThemeIds
-        CINDERELLA_MASCOT_ID -> cinderellaThemeIds
+        RUNE_MASCOT_ID -> listOf(RUNE_NIGHT, RUNE_DAWN)
         REI_MASCOT_ID -> listOf(REI_NIGHT, REI_DAWN)
         VESPA_MASCOT_ID -> listOf(VESPA_NIGHT, VESPA_DAWN)
         RIO_MASCOT_ID -> listOf(RIO_NIGHT, RIO_DAWN)
@@ -152,13 +155,12 @@ object GameCatalog {
     val fullAppThemeRewardIds: Set<String> = setOf(
         FROST_THEME_BOREALIS_ID,
         FROST_THEME_GLACIER_ID,
-        CINDERELLA_THEME_MIDNIGHT_BALL_ID,
-        CINDERELLA_THEME_GLASS_SLIPPER_ID,
         AURELIA_THEME_LANTERN_NIGHT_ID,
         AURELIA_THEME_SUNDROP_BLOOM_ID,
         WUKONG_THEME_HEAVEN_HAVOC_ID,
         WUKONG_THEME_HUAGUOSHAN_ID
-    ) + themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) + themeIdsForMascot(REI_MASCOT_ID) + themeIdsForMascot(VESPA_MASCOT_ID)
+    ) + themeIdsForMascot(AKARI_MASCOT_ID) + themeIdsForMascot(RIO_MASCOT_ID) + themeIdsForMascot(REI_MASCOT_ID) + themeIdsForMascot(VESPA_MASCOT_ID) +
+        (if (BuildConfig.DEVELOPER_FEATURES) themeIdsForMascot(RUNE_MASCOT_ID) else emptyList())
 
     val timedDurationsSeconds = listOf(60, 120, 300) // 1 min, 2 min, 5 min
 
@@ -236,19 +238,6 @@ object GameCatalog {
             limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         ),
         MascotDefinition(
-            id = CINDERELLA_MASCOT_ID,
-            name = "Ella",
-            speciesLabel = "Starlight Weaver",
-            personality = "Graceful stargazer who weaves golden constellations, shooting comets & lunar crescents",
-            perkLabel = "+25% All Rewards",
-            costCoins = 5500,
-            defaultColorHex = 0xFF818CF8,
-            accentHex = 0xFF6366F1,
-            isLimitedTime = true,
-            limitedDurationDays = FROST_EVENT_DURATION_DAYS,
-            limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
-        ),
-        MascotDefinition(
             id = AURELIA_MASCOT_ID,
             name = "Aurelia",
             speciesLabel = "Solstice Blossom",
@@ -276,7 +265,20 @@ object GameCatalog {
             limitedDurationDays = FROST_EVENT_DURATION_DAYS,
             limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
         )
-    ) + listOf(
+    ) + (if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        MascotDefinition(
+            id = RUNE_MASCOT_ID,
+            name = "Rune",
+            speciesLabel = "The Shadow Keeper",
+            personality = "He hides in his sleeves until someone needs protecting.",
+            perkLabel = "Session coins · Tester kit",
+            costCoins = 0,
+            defaultColorHex = 0xFF573174,
+            accentHex = 0xFFD1A6FF,
+            isLimitedTime = true,
+            limitedTagline = "Howling Moon · Rune & the Wisps"
+        ),
+    ) else emptyList()) + listOf(
         MascotDefinition(
             id = REI_MASCOT_ID,
             name = "Rei",
@@ -453,8 +455,6 @@ object GameCatalog {
         RewardItem("hat_bloop_tiara", "Pixel Crown", "Byte Exclusive · 8-bit golden arcade crown", RewardCategory.HAT, 950, 0xFF0891B2, "tiara", exclusiveMascotId = "mascot_bloop"),
         RewardItem("hat_frost_tiara", "Prism Crown", "Freya Exclusive · Faceted iridescent crown with hovering diamond prism", RewardCategory.HAT, 1800, 0xFF38BDF8, "frost_tiara", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
         RewardItem("hat_frost_veil_crown", "Borealis Halo", "Freya Exclusive · Orbiting crystal prisms & glowing aurora light ribbon", RewardCategory.HAT, 950, 0xFF7DD3FC, "frost_veil_crown", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
-        RewardItem("hat_glass_tiara", "Crescent Tiara", "Ella Exclusive · Sculpted golden crescent-moon tiara with starlight gem", RewardCategory.HAT, 1400, 0xFF60A5FA, "glass_tiara", exclusiveMascotId = CINDERELLA_MASCOT_ID),
-        RewardItem("hat_bibbidi_fascinator", "Nebula Halo", "Ella Exclusive · Orbiting stardust ribbon & celestial crescent crest", RewardCategory.HAT, 850, 0xFFFDE68A, "bibbidi_bow", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("hat_sun_diadem", "Solstice Crown", "Aurelia Exclusive · Golden filigree sunburst crown with blooming lotus gem", RewardCategory.HAT, 1400, 0xFFFBBF24, "sun_diadem", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("hat_floral_braid_crown", "Blossom Wreath", "Aurelia Exclusive · Woven sunlit meadow flowers & fluttering golden butterfly", RewardCategory.HAT, 650, 0xFFC084FC, "floral_crown", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("hat_pascal_pal", "Sunfinch Pal", "Aurelia Exclusive · Tiny crowned golden sunfinch perched on her hair", RewardCategory.HAT, 980, 0xFFF59E0B, "pascal_pal", exclusiveMascotId = AURELIA_MASCOT_ID),
@@ -472,8 +472,6 @@ object GameCatalog {
         RewardItem("fx_glacier_prisms", "Prism Resonance", "Freya Exclusive · Orbiting diamond prisms & refracting spectrum halo", RewardCategory.FX, 1250, 0xFF38BDF8, "glacier_prisms", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
         RewardItem("fx_lantern_flotilla", "Golden Butterflies", "Aurelia Exclusive · Fluttering illuminated solar butterflies & warm golden pollen", RewardCategory.FX, 850, 0xFFF59E0B, "lantern_flotilla", exclusiveMascotId = AURELIA_MASCOT_ID),
         RewardItem("fx_sundrop_petals", "Sun-Lotus Bloom", "Aurelia Exclusive · Blooming golden lotus petals & radiant solstice halo", RewardCategory.FX, 1180, 0xFFC084FC, "sundrop_petals", exclusiveMascotId = AURELIA_MASCOT_ID),
-        RewardItem("fx_fairy_godmother", "Comet Trail", "Ella Exclusive · Sweeping golden shooting comets & swirling starlight trails", RewardCategory.FX, 800, 0xFFFDE68A, "fairy_godmother", exclusiveMascotId = CINDERELLA_MASCOT_ID),
-        RewardItem("fx_midnight_chime", "Constellation Chart", "Ella Exclusive · Rotating golden star-chart mandala & orbiting lunar crescents", RewardCategory.FX, 1150, 0xFF60A5FA, "midnight_chime", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("fx_jindouyun_cloud", "Somersault Cloud", "Wukong Exclusive · Billowing golden Jindouyun cloud scrolls & swift wind-sparks", RewardCategory.FX, 850, 0xFFF59E0B, "jindouyun_cloud", exclusiveMascotId = WUKONG_MASCOT_ID),
         RewardItem("fx_ruyi_orbit", "Ruyi Staff Aura", "Wukong Exclusive · Orbiting crimson-gold Ruyi arcs & blazing Great Sage seal", RewardCategory.FX, 1180, 0xFFDC2626, "ruyi_orbit", exclusiveMascotId = WUKONG_MASCOT_ID),
 
@@ -481,8 +479,6 @@ object GameCatalog {
         RewardItem(DEFAULT_THEME_ID, "Standard UI", "Uses your Settings palette & accent color", RewardCategory.THEME, 0, 0xFF94A3B8, "default"),
         RewardItem(FROST_THEME_BOREALIS_ID, "Aurora Night UI", "Freya Gift · Ride under a gold crescent, shooting stars and the northern lights", RewardCategory.THEME, 0, 0xFF67E8F9, "frost_blizzard", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, isGift = true),
         RewardItem(FROST_THEME_GLACIER_ID, "Prism Glass UI", "Freya Exclusive · A lavender daylight sky with a violet moon, glass cards and prism light", RewardCategory.THEME, 0, 0xFF38BDF8, "glacier_palace", exclusiveMascotId = FROST_QUEEN_MASCOT_ID, costGems = 120),
-        RewardItem(CINDERELLA_THEME_MIDNIGHT_BALL_ID, "Starlight Cosmos UI", "Ella Exclusive · Deep indigo cosmos, golden constellation charts, gilded card filigree & shooting comets", RewardCategory.THEME, 0, 0xFFFDE68A, "midnight_ball", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 120),
-        RewardItem(CINDERELLA_THEME_GLASS_SLIPPER_ID, "Lunar Crescent UI", "Ella Exclusive · Silvery moonbeam sky, floating golden crescents & shimmering stardust", RewardCategory.THEME, 0, 0xFF60A5FA, "glass_slipper", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 180),
         RewardItem(AURELIA_THEME_LANTERN_NIGHT_ID, "Butterfly Dusk UI", "Aurelia Exclusive · Full-app twilight amethyst dusk & fluttering golden solar butterflies", RewardCategory.THEME, 0, 0xFFF59E0B, "sky_lanterns", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 120),
         RewardItem(AURELIA_THEME_SUNDROP_BLOOM_ID, "Solstice Meadow UI", "Aurelia Exclusive · Full-app sunlit ivory & amber theme with blooming sun-lotus petals", RewardCategory.THEME, 0, 0xFFC084FC, "sundrop_bloom", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 180),
         RewardItem(WUKONG_THEME_HEAVEN_HAVOC_ID, "Havoc in Heaven UI", "Wukong Exclusive · Imperial obsidian lacquer, crimson palace clouds, Great Sage mandala & molten gold embers", RewardCategory.THEME, 0, 0xFFDC2626, "wukong_heaven", exclusiveMascotId = WUKONG_MASCOT_ID, costGems = 120),
@@ -533,9 +529,6 @@ object GameCatalog {
         RewardItem("color_aurelia_celestial_gold", "Solar Empress Silk", "Aurelia Exclusive · Pure spun-gold ceremonial silk & radiant sunset amber sash", RewardCategory.COLOR, 0, 0xFFFBBF24, "aurelia_celestial_gold", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 150),
 
         // Ella
-        RewardItem("color_pink_blossom_gown", "Starlight Rose Silk", "Ella Exclusive · Luminous blush-rose nebula silk gown with golden star-filigree", RewardCategory.COLOR, 3800, 0xFFF472B6, "pink_blossom_gown", exclusiveMascotId = CINDERELLA_MASCOT_ID),
-        RewardItem("color_midnight_waltz", "Nebula Velvet", "Ella Exclusive · Deep midnight nebula velvet gown stitched with golden constellations", RewardCategory.COLOR, 0, 0xFF2563EB, "midnight_waltz", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 80),
-        RewardItem("color_ella_diamond_gala", "Diamond Gala Gown", "Ella Exclusive · Ethereal pearl-ice couture gown spun with platinum stardust", RewardCategory.COLOR, 0, 0xFF7DD3FC, "ella_diamond_gala", exclusiveMascotId = CINDERELLA_MASCOT_ID, costGems = 150),
 
         // Wukong
         RewardItem("color_jade_pilgrim", "Jade Pilgrim Silk", "Wukong Exclusive · Mountain-jade Huaguoshan silk tunic with tiger-sash & antique gold trim", RewardCategory.COLOR, 4200, 0xFF0F766E, "jade_pilgrim", exclusiveMascotId = WUKONG_MASCOT_ID),
@@ -550,9 +543,19 @@ object GameCatalog {
         RewardItem("title_grandmaster", "Grandmaster Mind", "Peak mental calculation legend", RewardCategory.TITLE, 1600, 0xFFF59E0B, "crown"),
         RewardItem("title_frost_sovereign", "Moonboard Ace", "Freya Exclusive · Master the moonflip with Freya and Orbit", RewardCategory.TITLE, 900, 0xFF38BDF8, "frost_sovereign", exclusiveMascotId = FROST_QUEEN_MASCOT_ID),
         RewardItem("title_sundrop_luminary", "Solstice Luminary", "Aurelia Exclusive · Weaver of Sun-Lotus Blossoms & Butterflies", RewardCategory.TITLE, 900, 0xFFF59E0B, "sundrop_luminary", exclusiveMascotId = AURELIA_MASCOT_ID),
-        RewardItem("title_midnight_royalty", "Starlight Sovereign", "Ella Exclusive · Weaver of Golden Constellations & Comets", RewardCategory.TITLE, 900, 0xFF60A5FA, "midnight_royalty", exclusiveMascotId = CINDERELLA_MASCOT_ID),
         RewardItem("title_great_sage", "Great Sage", "Wukong Exclusive · Equal of Heaven & Master of the 72 Arts", RewardCategory.TITLE, 900, 0xFFDC2626, "great_sage", exclusiveMascotId = WUKONG_MASCOT_ID)
-    ) + listOf(
+    ) + (if (BuildConfig.DEVELOPER_FEATURES) listOf(
+        RewardItem("hat_dev_rune_moon", "Moon Crest", "Rune Exclusive · A gold crescent on the hood", RewardCategory.HAT, 0, 0xFFF6C984, "rune_moon", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("hat_dev_rune_star", "Twin Stars", "Rune Exclusive · Two tiny star clips", RewardCategory.HAT, 0, 0xFFFFCA69, "rune_star", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("fx_dev_rune_dust", "Stardust", "Rune Exclusive · A drifting field of stars", RewardCategory.FX, 0, 0xFF7DDEFF, "rune_dust", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("fx_dev_rune_paws", "Wolf Tracks", "Rune Exclusive · A trail of glowing paw prints", RewardCategory.FX, 0, 0xFFBAA5FF, "rune_paws", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("color_dev_rune_ice", "Ice Blue", "Rune Exclusive · Glacial blue hoodie", RewardCategory.COLOR, 0, 0xFF91D9FF, "rune_ice", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("color_dev_rune_sun", "Apricot", "Rune Exclusive · Warm apricot hoodie", RewardCategory.COLOR, 0, 0xFFFFBD86, "rune_sun", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("color_dev_rune_iris", "Wild Iris", "Rune Exclusive · Lilac hoodie", RewardCategory.COLOR, 0, 0xFFB9A6FF, "rune_iris", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("theme_dev_rune_night", "Howling Moon UI", "Rune Exclusive · Violet pines under moonlight", RewardCategory.THEME, 0, 0xFFDCB6FF, "rune_night", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("theme_dev_rune_dawn", "Rose Mist UI", "Rune Exclusive · Soft pink mist at sunrise", RewardCategory.THEME, 0, 0xFF634BB6, "rune_dawn", exclusiveMascotId = RUNE_MASCOT_ID),
+        RewardItem("title_dev_rune_keeper", "Shadow Keeper", "Rune Exclusive · Guardian of the little spirits", RewardCategory.TITLE, 0, 0xFFF6C984, "rune_keeper", exclusiveMascotId = RUNE_MASCOT_ID),
+    ) else emptyList()) + listOf(
         RewardItem("hat_dev_rei_orbit", "Orbital Crown", "Rei Exclusive · A tilted halo with a moon in orbit", RewardCategory.HAT, 0, 0xFF64FFF2, "rei_orbit", exclusiveMascotId = REI_MASCOT_ID),
         RewardItem("hat_dev_rei_star", "Twin Stars", "Rei Exclusive · Two tiny star clips", RewardCategory.HAT, 0, 0xFFFFCA69, "rei_star", exclusiveMascotId = REI_MASCOT_ID),
         RewardItem("fx_dev_rei_dust", "Stardust", "Rei Exclusive · A drifting field of stars", RewardCategory.FX, 0, 0xFF7DDEFF, "rei_dust", exclusiveMascotId = REI_MASCOT_ID),
@@ -719,7 +722,22 @@ object GameCatalog {
      * Limited-time mascots remain permanently available if unlocked, and remain purchasable
      * while their limited event window is open. After the window ends, unowned limited mascots leave the shop.
      */
+    // Legacy receipts remain in the save, but cannot reactivate a retired kit.
+    private val retiredInventory = setOf(
+        CINDERELLA_MASCOT_ID, "hat_glass_tiara",
+        "hat_bibbidi_fascinator",
+        "fx_fairy_godmother",
+        "fx_midnight_chime",
+        CINDERELLA_THEME_MIDNIGHT_BALL_ID,
+        CINDERELLA_THEME_GLASS_SLIPPER_ID,
+        "color_pink_blossom_gown",
+        "color_midnight_waltz",
+        "color_ella_diamond_gala",
+        "title_midnight_royalty"
+    )
+
     internal fun isPublicInventory(id: String, feed: CompanionFeed, developer: Boolean): Boolean {
+        if (id in retiredInventory) return false
         if (developer) return true
         if (id.startsWith("mascot_dev_") || isDeveloperGear(id)) return false
         val owner = if (id.startsWith("mascot_")) id
