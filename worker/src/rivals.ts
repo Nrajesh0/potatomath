@@ -312,7 +312,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     const available=peer.exists && !peer.data()?.deletingAccount && !!remote.data()?.generation;
     const now=Date.now();
     const edgeData=l.data() as Link|undefined;
-    const compact=wantsFrame && available && edgeData?.id===data.frameLink && edgeData.accepted &&
+    const compact=wantsFrame && available && !!edgeData && edgeData.id===data.frameLink && edgeData.accepted &&
       !edgeData.prefs.some(p=>p.blocked) &&
       ((i.data()?.id===data.frameId && Number(i.data()?.expires)>now) ||
        m.data()?.id===data.frameId || (!m.exists && !i.exists && Number(edgeData.lastEnd)>now-120000 &&
