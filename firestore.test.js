@@ -176,9 +176,14 @@ test("Owner can create starter backup and update allowed fields, while currency/
       musicEnabled: false,
       musicVolume: 0.4,
       mascotBondXp: 75,
+      mascotBonds: "mascot_mochi=240,mascot_pip=720",
       updatedAt: new Date(Date.now() - 1000),
     })
   );
+
+  for (const bad of ["mascot_pip=10000", "mascot_pip=-1", "hat_fake=900", 720, "mascot_pip=5,".repeat(400)]) {
+    await assertFails(aliceDb.collection("users").doc(ALICE_UID).update({mascotBonds: bad}));
+  }
 
   // Reject client updates attempting to alter cloud currency, held currency, or conflict flags
   await assertFails(

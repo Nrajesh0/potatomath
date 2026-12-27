@@ -190,12 +190,14 @@ fun VaultProfileScreen(
     }
 
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
-    val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
-    val claims = rememberBondClaims(journalAccount, unlockedRewardIds, bondLevel)
+    val bonds = rememberBonds(profile.mascotBonds)
+    val bondXp = bonds.bondXp(profile.equippedMascotId)
+    val (bondLevel, _) = GameCatalog.calculateMascotBond(bondXp)
+    val claims = rememberBondClaims(journalAccount, unlockedRewardIds, bonds)
     val hasLandscape = claims.unlocked(activeMascot.id, bondLevel, LANDSCAPE_LEVEL)
     val giftReady = claims.ready(activeMascot.id, bondLevel)
     var showBondRewards by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp, claims) {
+    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, bondXp, claims) {
         showBondRewards = false
     }
     val rawMascotAccent = Color(activeMascot.accentHex)
@@ -759,7 +761,7 @@ fun VaultProfileScreen(
                         TextButton(onClick = { profileId = rune.id },
                             modifier = Modifier.fillMaxWidth().testTag("companion_card_" + rune.id)) {
                             Text("Rune’s profile and gifts")
-                            if (claims.ready(rune.id, bondLevel)) GiftDot(Modifier.padding(start = 8.dp))
+                            if (claims.ready(rune.id, bonds.bondLevel(rune.id))) GiftDot(Modifier.padding(start = 8.dp))
                         }
                     }
                 }
@@ -835,7 +837,7 @@ fun VaultProfileScreen(
                                             size = 76.dp,
                                             animated = previewMotion.value && (equipped || isLimitedCharacter)
                                         )
-                                        if (unlocked && claims.ready(mascot.id, bondLevel)) {
+                                        if (unlocked && claims.ready(mascot.id, bonds.bondLevel(mascot.id))) {
                                             GiftDot(Modifier.align(Alignment.TopEnd).padding(7.dp)
                                                 .testTag("gift_dot_" + mascot.id))
                                         }

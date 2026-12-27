@@ -1,6 +1,6 @@
-# Shared bond rewards
+# Companion bonds
 
-Tap the bond label on Home or Studio, or View bond rewards in a companion profile. Each player has one bond level. Rewards apply immediately to every owned companion, including later unlocks.
+Each mascot has a separate bond. Equip a mascot to earn XP for them. Open the bond label on Home or Studio to see that mascot’s progress. Opening another companion’s profile shows their own progress and gifts without equipping them.
 
 | Level | Total Bond XP | Reward |
 | --- | --- | --- |
@@ -10,4 +10,10 @@ Tap the bond label on Home or Studio, or View bond rewards in a companion profil
 | 8 | 560 | Final companion title |
 | 10 | 720 | Living landscape on Home and Studio |
 
-Each intermediate level adds progress toward the next gift. The selected title appears below the companion’s name. The orbit switch also hides the profile ring. Portrait motion is independent. These preferences are saved per account and companion on this device. Existing players keep earned XP. Developer previews still use the level 10 override. Teaser art and the developer banner viewer do not grant rewards.
+The first title is available immediately. Tap to claim later gifts. The red dot identifies a companion with unclaimed gifts. Claims, pinned titles and portrait preferences stay on this device, scoped to the account and mascot. The daily high-five coin bonus stays shared across the account.
+
+## Upgrades and sync
+
+Room 24 copies the previous shared XP, including partial levels, to Pip and the mascots in the existing inventory. On an older cloud backup the app takes the same snapshot from the saved ownership lists. Once the per-mascot field exists, later unlocks start at level 1 with zero XP. Tester builds use real saved progress too.
+
+Cloud merges keep the higher XP for each mascot independently. The old scalar remains for older clients. Deploy the additive Firestore rules before distributing the app.

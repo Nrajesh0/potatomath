@@ -18,6 +18,7 @@ import com.example.data.local.QuestProgressEntity
 import com.example.data.local.SessionHistoryEntity
 import com.example.data.local.UnlockedRewardEntity
 import com.example.data.local.UserProfileEntity
+import com.example.data.local.MascotBonds
 import com.example.data.model.ChapterChest
 import com.example.data.model.Difficulty
 import com.example.data.model.GameCatalog
@@ -1087,7 +1088,7 @@ class NumSparkRepository(
                 totalCorrect = profile.totalCorrect + correctCount,
                 bestQpm = newBestQpm,
                 bestScore = newBestScore,
-                mascotBondXp = (profile.mascotBondXp + bondGain).coerceAtMost(9999),
+                mascotBonds = MascotBonds.earn(profile.mascotBonds, activeMascotId, bondGain),
                 streakFreezes = nextStreakFreezes,
                 dailyBotWinsEpochDay = nextDailyBotDay,
                 dailyBotWinsIds = beatenTodaySet.joinToString(","),
@@ -1668,7 +1669,7 @@ class NumSparkRepository(
                 sparkCoins = p.sparkCoins - GameCatalog.PRESTIGE_STAR_COST,
                 spentCoins = p.spentCoins + GameCatalog.PRESTIGE_STAR_COST,
                 prestigeStars = nextStars,
-                mascotBondXp = (p.mascotBondXp + 60).coerceAtMost(9999)
+                mascotBonds = MascotBonds.earn(p.mascotBonds, p.equippedMascotId, 60)
             )
         )
         return@walletMutation Triple(true, "Mastery Star ★$nextStars unlocked! (+60 Companion Bond)", nextStars)
@@ -1764,7 +1765,7 @@ class NumSparkRepository(
             p.copy(
                 sparkCoins = p.sparkCoins + bonusCoins,
                 earnedCoins = p.earnedCoins + bonusCoins.coerceAtLeast(0),
-                mascotBondXp = (p.mascotBondXp + bondAdd).coerceAtMost(9999),
+                mascotBonds = MascotBonds.earn(p.mascotBonds, p.equippedMascotId, bondAdd),
                 lastMascotGiftDay = today
             )
         )
@@ -1859,7 +1860,7 @@ class NumSparkRepository(
                 earnedCoins = p.earnedCoins + rewardCoins.coerceAtLeast(0) + lvCoins,
                 sparkGems = p.sparkGems + lvGems,
                 earnedGems = p.earnedGems + lvGems,
-                mascotBondXp = (p.mascotBondXp + 12).coerceAtMost(9999)
+                mascotBonds = MascotBonds.earn(p.mascotBonds, p.equippedMascotId, 12)
             )
         )
         return@walletMutation true
@@ -1935,7 +1936,7 @@ class NumSparkRepository(
                 earnedGems = p.earnedGems + lvGems,
                 xp = newXp,
                 level = newLevel,
-                mascotBondXp = (p.mascotBondXp + if (firstTime) 25 else 8).coerceAtMost(9999),
+                mascotBonds = MascotBonds.earn(p.mascotBonds, p.equippedMascotId, if (firstTime) 25 else 8),
                 dailyWorkoutEpochDay = today,
                 dailyWorkoutStepsMask = curMask or 2
             )
@@ -2210,7 +2211,7 @@ class NumSparkRepository(
                 bestStreak = maxOf(p.bestStreak, newStreak),
                 lastPlayedEpochDay = streak.day,
                 streakFreezes = nextStreakFreezes,
-                mascotBondXp = (p.mascotBondXp + (xp / 8).coerceIn(2, 25)).coerceAtMost(9999),
+                mascotBonds = MascotBonds.earn(p.mascotBonds, p.equippedMascotId, (xp / 8).coerceIn(2, 25)),
                 dailyWorkoutEpochDay = today,
                 dailyWorkoutStepsMask = curMask or workoutStepBit
             )

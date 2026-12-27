@@ -38,6 +38,7 @@
         "equippedColorId": { "type": "string" },
         "equippedFxId": { "type": "string" },
         "mascotBondXp": { "type": "integer" },
+        "mascotBonds": { "type": "string" },
         "lastMascotGiftDay": { "type": "integer" },
         "dailyBotWinsEpochDay": { "type": "integer" },
         "dailyBotWinsIds": { "type": "string" },

@@ -49,9 +49,10 @@ internal fun CompanionJournal(
     val accent = Color(mascot.accentHex)
     val equipped = profile.equippedMascotId == id
     val titles = remember(id) { companionTitles(id) }
-    val (level, progress) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
+    val bondXp = rememberBonds(profile.mascotBonds).bondXp(id)
+    val (level, progress) = GameCatalog.calculateMascotBond(bondXp)
     var showRewards by rememberSaveable { mutableStateOf(false) }
-    if (showRewards) BondRewardsDialog(id, mascot.name, profile.mascotBondXp, claims) { showRewards = false }
+    if (showRewards) BondRewardsDialog(id, mascot.name, bondXp, claims) { showRewards = false }
     val gifts = remember(id) { bondGifts(id) }
     val ring = claims.unlocked(id, level, RING_LEVEL)
     val readyCount = gifts.count { it.level <= level && !claims.unlocked(id, level, it.level) }
@@ -140,7 +141,7 @@ internal fun CompanionJournal(
                     LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(6.dp))
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(bondXpLabel(profile.mascotBondXp), style = type.labelLarge, color = colors.onSurfaceVariant)
+                        Text(bondXpLabel(bondXp), style = type.labelLarge, color = colors.onSurfaceVariant)
                         Text(when (readyCount) {
                             0 -> "View gifts"
                             1 -> "1 gift ready"
