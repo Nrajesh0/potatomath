@@ -450,13 +450,26 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     });
     const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
     const extras=[...ids.keys()].filter(id=>!members.includes(id));
-    for (const extra of extras) {
-      const otherMembers=[uid,extra].sort();
-      const edge=(await tx.get(pairPaths(await sha256Hex(otherMembers.join(":")))[0])).data() as Link|undefined;
-      if (edge && (edge.from>=0 || edge.prefs[otherMembers.indexOf(uid)].blocked)) {
-        const [user,session,profile,safety]=await tx.getAll("users/"+extra,"device_sessions/"+extra,"rivals_players/"+extra,safetyPath(extra));
-        if (user.exists && !user.data()?.deletingAccount && session.data()?.generation)
-          friends.push(...friendRow(edge,otherMembers.indexOf(uid),ids.get(extra)!,profile.data()?.seen,edge.accepted ? rivalProfile(safety.data(),user.data()) : undefined));
+    // Batch the rest of the lobby. Keep the same link visibility checks before
+    // fetching profiles, even for blocked or deleted peers.
+    if(extras.length){
+      const paths=await Promise.all(extras.map(async extra=>
+        pairPaths(await sha256Hex([uid,extra].sort().join(":")))[0]));
+      const links=await tx.getAll(...paths);
+      const visible=extras.flatMap((extra,n)=>{
+        const side=[uid,extra].sort().indexOf(uid);
+        const edge=links[n].data() as Link|undefined;
+        return edge&&(edge.from>=0||edge.prefs[side].blocked)?[{extra,side,edge}]:[];
+      });
+      if(visible.length){
+        const rows=await tx.getAll(...visible.flatMap(({extra})=>
+          ["users/"+extra,"device_sessions/"+extra,"rivals_players/"+extra,safetyPath(extra)]));
+        visible.forEach(({extra,side,edge},n)=>{
+          const [user,session,profile,safety]=rows.slice(4*n,4*n+4);
+          if(user.exists&&!user.data()?.deletingAccount&&session.data()?.generation)
+            friends.push(...friendRow(edge,side,ids.get(extra)!,profile.data()?.seen,
+              edge.accepted?rivalProfile(safety.data(),user.data()):undefined));
+        });
       }
     }
     // Reveal status only for friends participating in each other duel.
