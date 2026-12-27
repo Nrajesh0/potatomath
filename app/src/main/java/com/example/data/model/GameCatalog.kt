@@ -65,7 +65,6 @@ object GameCatalog {
 
     const val WUKONG_MASCOT_ID = "mascot_wukong"
 
-    // Feature toggles for Limited #2 (Aurelia) and Limited #3 (Ella)
     // Aurelia runs Dec 15 at 8:00 AM through Jan 15 (3 launch pop-ups max, hidden once owned).
     const val SHOW_AURELIA_EVENT = false
     const val AURELIA_ENFORCE_SCHEDULE_DATES = true
@@ -77,7 +76,6 @@ object GameCatalog {
     const val AURELIA_EVENT_DATE_LABEL = "DEC 15 – JAN 15"
     const val AURELIA_EVENT_DURATION_DAYS = 31
     const val AURELIA_PROMO_MAX_POPUPS = 3
-    const val SHOW_CINDERELLA_EVENT = false
     const val SHOW_WUKONG_EVENT = false
 
     const val FROST_EVENT_DURATION_DAYS = 30
@@ -92,9 +90,6 @@ object GameCatalog {
 
     @Volatile
     var aureliaUnhiddenByCode: Boolean = false
-
-    @Volatile
-    var cinderellaUnhiddenByCode: Boolean = false
 
     @Volatile
     var wukongUnhiddenByCode: Boolean = false
@@ -113,7 +108,6 @@ object GameCatalog {
 
     fun resetHiddenEventOverridesForTesting() {
         aureliaUnhiddenByCode = false
-        cinderellaUnhiddenByCode = false
         rioUnhiddenByCode = false
         akariUnhiddenByCode = false
         wukongUnhiddenByCode = false
@@ -131,7 +125,6 @@ object GameCatalog {
     val frostThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID, FROST_THEME_GLACIER_ID)
     val frostGiftThemeIds: List<String> = listOf(FROST_THEME_BOREALIS_ID)
     val aureliaThemeIds: List<String> = listOf(AURELIA_THEME_LANTERN_NIGHT_ID, AURELIA_THEME_SUNDROP_BLOOM_ID)
-    val cinderellaThemeIds: List<String> = listOf(CINDERELLA_THEME_MIDNIGHT_BALL_ID, CINDERELLA_THEME_GLASS_SLIPPER_ID)
     val wukongThemeIds: List<String> = listOf(WUKONG_THEME_HEAVEN_HAVOC_ID, WUKONG_THEME_HUAGUOSHAN_ID)
 
     fun themeIdsForMascot(mascotId: String): List<String> = when (mascotId) {
@@ -528,8 +521,6 @@ object GameCatalog {
         RewardItem("color_twilight_lagoon", "Twilight Blossom", "Aurelia Exclusive · Deep twilight indigo silk & luminous golden butterfly trim", RewardCategory.COLOR, 0, 0xFF6D28D9, "twilight_lagoon", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 80),
         RewardItem("color_aurelia_celestial_gold", "Solar Empress Silk", "Aurelia Exclusive · Pure spun-gold ceremonial silk & radiant sunset amber sash", RewardCategory.COLOR, 0, 0xFFFBBF24, "aurelia_celestial_gold", exclusiveMascotId = AURELIA_MASCOT_ID, costGems = 150),
 
-        // Ella
-
         // Wukong
         RewardItem("color_jade_pilgrim", "Jade Pilgrim Silk", "Wukong Exclusive · Mountain-jade Huaguoshan silk tunic with tiger-sash & antique gold trim", RewardCategory.COLOR, 4200, 0xFF0F766E, "jade_pilgrim", exclusiveMascotId = WUKONG_MASCOT_ID),
         RewardItem("color_sage_armor", "Great Sage Mail", "Wukong Exclusive · Molten imperial Suozi Huangjinjia golden chainmail & crimson battle cloak", RewardCategory.COLOR, 0, 0xFFF59E0B, "sage_armor", exclusiveMascotId = WUKONG_MASCOT_ID, costGems = 80),
@@ -764,7 +755,6 @@ object GameCatalog {
         }
         if (requiresKit(mascot.id)) return false
         if (mascot.id == AURELIA_MASCOT_ID) return isAureliaBannerOpenNow()
-        if (mascot.id == CINDERELLA_MASCOT_ID && !isCinderellaEventActive) return false
         if (mascot.id == WUKONG_MASCOT_ID && !isWukongEventActive) return false
         return limitedEventDaysRemaining(firstSeenEpochDay, todayEpochDay, mascot.limitedDurationDays) > 0
     }

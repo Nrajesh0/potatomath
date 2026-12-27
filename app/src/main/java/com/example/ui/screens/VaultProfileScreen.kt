@@ -232,15 +232,7 @@ fun VaultProfileScreen(
             it.isLimitedTime && !it.isTrial &&
                 (!com.example.BuildConfig.DEVELOPER_FEATURES || (
                 it.id != GameCatalog.AURELIA_MASCOT_ID &&
-                it.id != GameCatalog.CINDERELLA_MASCOT_ID &&
                 it.id != GameCatalog.WUKONG_MASCOT_ID)) &&
-                !unlockedRewardIds.contains(it.id)
-        }
-    }
-    val cinderellaShowcaseMascots = remember(visibleMascots, unlockedRewardIds) {
-        visibleMascots.filter {
-            !it.isTrial &&
-                com.example.BuildConfig.DEVELOPER_FEATURES && it.id == GameCatalog.CINDERELLA_MASCOT_ID &&
                 !unlockedRewardIds.contains(it.id)
         }
     }
@@ -255,10 +247,9 @@ fun VaultProfileScreen(
         visibleMascots,
         aureliaShowcaseMascots,
         promoLimitedMascots,
-        cinderellaShowcaseMascots,
         wukongShowcaseMascots
     ) {
-        val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + cinderellaShowcaseMascots + wukongShowcaseMascots)
+        val showcaseMascotIds = (aureliaShowcaseMascots + promoLimitedMascots + wukongShowcaseMascots)
             .map { it.id }
             .toSet()
         visibleMascots.filterNot { it.id in showcaseMascotIds || it.id == GameCatalog.RUNE_MASCOT_ID }.chunked(2)
@@ -755,31 +746,6 @@ fun VaultProfileScreen(
                     }
                 }
 
-                if (GameCatalog.isCinderellaEventActive) {
-                    items(cinderellaShowcaseMascots, key = { "showcase_${it.id}" }) { mascot ->
-                        val unlocked = unlockedRewardIds.contains(mascot.id)
-                        val equipped = profile.equippedMascotId == mascot.id
-                        CinderellaShowcaseCard(
-                            mascot = mascot,
-                            unlocked = unlocked,
-                            equipped = equipped,
-                            sparkCoins = profile.sparkCoins,
-                            hapticsEnabled = profile.hapticsEnabled,
-                            onBuyOrEquip = {
-                                val canProceed = unlocked || profile.sparkCoins >= mascot.costCoins || mascot.costCoins == 0
-                                if (canProceed) {
-                                    lastEquippedLabel = mascot.name
-                                    equipNonce++
-                                }
-                                onBuyOrEquipMascot(mascot)
-                            }
-                        )
-                        TextButton(onClick = { launchMascot = mascot }, modifier = Modifier.fillMaxWidth()) {
-                            Text("View launch banner · Keep forever, unlock gear later")
-                        }
-                    }
-                }
-
                 visibleMascots.firstOrNull { it.id == GameCatalog.RUNE_MASCOT_ID }?.let { rune ->
                     item(key = "rune_moon") {
                         val equipped = profile.equippedMascotId == rune.id
@@ -1222,7 +1188,6 @@ fun VaultProfileScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
-                            val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
                             val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
                             val isRuneExclusive = item.exclusiveMascotId == GameCatalog.RUNE_MASCOT_ID
                             val isReiExclusive = item.exclusiveMascotId == GameCatalog.REI_MASCOT_ID
@@ -1328,15 +1293,6 @@ fun VaultProfileScreen(
                                     .size(80.dp)
                                     .clip(previewShape)
                                     .background(Color(0xFF101440))
-                                isCinderellaExclusive -> Modifier
-                                    .size(80.dp)
-                                    .clip(previewShape)
-                                    .background(Color(0xFF0A1636))
-                                    .border(
-                                        width = 1.dp,
-                                        color = Color(0xFFFDE68A).copy(alpha = 0.36f),
-                                        shape = previewShape
-                                    )
                                 isWukongExclusive -> Modifier
                                     .size(80.dp)
                                     .clip(previewShape)
@@ -1381,7 +1337,7 @@ fun VaultProfileScreen(
                                         },
                                         size = 64.dp,
                                         animated = previewMotion.value && (equipped ||
-                                        (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive || isRioExclusive || isRuneExclusive || isReiExclusive || isVespaExclusive))
+                                        (isFrostExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive || isRioExclusive || isRuneExclusive || isReiExclusive || isVespaExclusive))
                                     )
                                 } else {
                                     Box(
@@ -1417,7 +1373,6 @@ fun VaultProfileScreen(
                                             Color(0xFF38BDF8)
                                         } else when {
                                             isFrostExclusive -> Color(0xFF67E8F9)
-                                            isCinderellaExclusive -> Color(0xFFFDE68A)
                                             isWukongExclusive -> Color(0xFFFBBF24)
                                             else -> Color(0xFFFBBF24)
                                         },
@@ -1436,7 +1391,6 @@ fun VaultProfileScreen(
                                                 Color(0xFF041629)
                                             } else when {
                                                 isFrostExclusive -> Color(0xFF041629)
-                                                isCinderellaExclusive -> Color(0xFF221703)
                                                 isWukongExclusive -> Color(0xFF230A06)
                                                 else -> Color(0xFF251202)
                                             },

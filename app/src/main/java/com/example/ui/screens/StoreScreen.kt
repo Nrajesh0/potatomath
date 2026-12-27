@@ -1081,7 +1081,6 @@ private fun StoreRewardGridCard(
     val isFullAppTheme = isThemeCategory && item.id != GameCatalog.DEFAULT_THEME_ID
     val isFrostExclusive = item.exclusiveMascotId == GameCatalog.FROST_QUEEN_MASCOT_ID
     val isAureliaExclusive = item.exclusiveMascotId == GameCatalog.AURELIA_MASCOT_ID
-    val isCinderellaExclusive = item.exclusiveMascotId == GameCatalog.CINDERELLA_MASCOT_ID
     val isWukongExclusive = item.exclusiveMascotId == GameCatalog.WUKONG_MASCOT_ID
 
     // Clean short description without repeating "Freya Exclusive · " prefix
@@ -1114,7 +1113,6 @@ private fun StoreRewardGridCard(
                 item.id == GameCatalog.FROST_THEME_GLACIER_ID -> Brush.linearGradient(listOf(Color(0xFFEDEEFF), Color(0xFFC6D0FF)))
                 isFrostExclusive -> Brush.linearGradient(listOf(Color(0xFF101440), Color(0xFF223469)))
                 isAureliaExclusive -> Brush.linearGradient(listOf(Color(0xFF1A0E2E), Color(0xFF3B1B54)))
-                isCinderellaExclusive -> Brush.linearGradient(listOf(Color(0xFF091330), Color(0xFF1D336B)))
                 isWukongExclusive -> Brush.linearGradient(listOf(Color(0xFF21090E), Color(0xFF4A141E)))
                 else -> Brush.linearGradient(listOf(palette.subtleSurface, palette.subtleSurface))
             }
@@ -1123,7 +1121,7 @@ private fun StoreRewardGridCard(
                 (item.exclusiveMascotId == GameCatalog.VESPA_MASCOT_ID && item.id != GameCatalog.VESPA_DAWN) ||
                 (item.exclusiveMascotId == GameCatalog.RIO_MASCOT_ID && item.id != GameCatalog.RIO_DAWN) ||
                 (item.exclusiveMascotId == GameCatalog.AKARI_MASCOT_ID && item.id != GameCatalog.AKARI_DAWN) ||
-                (isFrostExclusive && item.id != GameCatalog.FROST_THEME_GLACIER_ID) || isAureliaExclusive || isCinderellaExclusive || isWukongExclusive
+                (isFrostExclusive && item.id != GameCatalog.FROST_THEME_GLACIER_ID) || isAureliaExclusive || isWukongExclusive
 
             Box(
                 modifier = Modifier

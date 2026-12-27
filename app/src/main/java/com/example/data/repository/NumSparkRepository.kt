@@ -1449,8 +1449,6 @@ class NumSparkRepository(
             // A visibility override in another save cannot authorise a purchase.
             if (mascot.id == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.SHOW_WUKONG_EVENT &&
                 !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)) return@walletMutation false
-            if (mascot.id == GameCatalog.CINDERELLA_MASCOT_ID && !GameCatalog.SHOW_CINDERELLA_EVENT &&
-                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_3_MARKER)) return@walletMutation false
             if (mascot.id == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.SHOW_AURELIA_EVENT &&
                 !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)) return@walletMutation false
             }

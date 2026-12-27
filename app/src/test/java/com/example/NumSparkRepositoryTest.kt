@@ -1203,6 +1203,30 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun retiredEllaFallsBackWithoutDeletingReceiptsOrBondProgress() = runBlocking {
+        repo.ensureInitialized()
+        val retired = setOf(GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_3_MARKER,
+            GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID, "hat_glass_tiara", "color_midnight_waltz")
+        dao.insertUnlockedRewards(retired.map { UnlockedRewardEntity(it) })
+        dao.upsertProfile(dao.currentProfile().copy(
+            equippedMascotId = GameCatalog.CINDERELLA_MASCOT_ID,
+            equippedHatId = "hat_glass_tiara", equippedColorId = "color_midnight_waltz",
+            equippedThemeId = GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID, mascotBondXp = 480
+        ))
+        repo.ensureInitialized()
+        assertTrue(repo.redeemCode(GameCatalog.LIMITED_3_PROMO_CODE) is RedeemCodeResult.Failed)
+        val restored = dao.currentProfile()
+        assertEquals("mascot_pip", restored.equippedMascotId)
+        assertEquals("hat_none", restored.equippedHatId)
+        assertEquals("color_default", restored.equippedColorId)
+        assertEquals(GameCatalog.DEFAULT_THEME_ID, restored.equippedThemeId)
+        assertEquals(480, restored.mascotBondXp)
+        assertTrue(retired.all { dao.isRewardUnlocked(it) })
+        assertTrue(repo.unlockedRewardIds.first().none { it in retired })
+        assertTrue(com.example.cloud.builtInCompanionInventory().none { it in retired })
+    }
+
+    @Test
     fun unreleasedCompanionAccessMatchesBuildVariant() = runBlocking {
         repo.ensureInitialized()
         val cases = listOf(
