@@ -4,6 +4,10 @@ compatibility_date = "2025-04-01"
 workers_dev = true
 preview_urls = false
 
+# Let Cloudflare compare backend latency before moving API fetches.
+[placement]
+mode = "smart"
+
 [vars]
 RIVALS_ACCESS = "private"
 RIVALS_REWARDS = "false"
