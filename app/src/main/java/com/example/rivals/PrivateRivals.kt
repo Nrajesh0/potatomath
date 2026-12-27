@@ -35,13 +35,13 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.flow.first
 
 @Composable
-fun PrivateRivals(uid: String?, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
+fun PrivateRivals(uid: String?, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): RivalsEntry? {
     if (uid == null) return null
     return key(uid) { RivalSession(uid, canPrompt && online, online, equippedMascot, refreshRewards) }
 }
 
 @Composable
-private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): (() -> Unit)? {
+private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): RivalsEntry? {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -274,11 +274,12 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (granted && context.canNotifyRivals()) send("alerts") else problem = "Enable invitations in Android notification settings. Invites still appear in Potato Math."
     }
-    if (!enabled) return null
     fun show() {
         page = ""
         opened = true
     }
+    val entry = rivalEntry(state, online, pollFailures > 0, ::show)
+    if (!enabled) return entry
     LaunchedEffect(destination, verifiedTap, canPrompt) {
         val tap = destination ?: return@LaunchedEffect
         if (tap.first != uid) { pendingInvite.value = null; return@LaunchedEffect }
@@ -345,7 +346,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 })
         }
     }
-    return if (online) ::show else null
+    return entry
 }
 
 @Composable
@@ -379,7 +380,7 @@ internal fun RivalScreen(
                             live && (state["offline"] == true || problem.startsWith("Connection")) -> "Reconnecting · timer continues"
                             live && seconds==0 -> "Confirming score and rewards…"
                             live && state.number("pendingCount")>0 -> "${state.number("pendingCount")} awaiting confirmation"
-                            live -> state.rules(); route.isEmpty() -> "PRIVATE   /   ONLINE"; else -> "POTATO RIVALS" },Mint)
+                            live -> state.rules(); route.isEmpty() -> "FRIENDS   /   ONLINE"; else -> "POTATO RIVALS" },Mint)
                         Headline(when (route) {
                             "history" -> "Duel history"
                             "ready" -> "Ready check"

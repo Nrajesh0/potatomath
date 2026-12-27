@@ -173,15 +173,18 @@ internal fun FaceOff(size: Dp, mine: String, peer: String, center: @Composable (
 }
 
 @Composable
-fun RivalsCard(open: () -> Unit, mascot: String) {
-    Arena(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).clickable(role = Role.Button, onClick = open)) {
+fun RivalsCard(entry: RivalsEntry, mascot: String) {
+    val open = entry.open
+    val action = if (open != null) Modifier.clickable(role = Role.Button, onClick = open)
+        else Modifier.semantics { disabled() }
+    Arena(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).then(action)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Caption("PRIVATE   /   1V1",Mint)
+                Caption("FRIENDS   /   1V1",Mint)
                 Headline("Potato Rivals",26)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Play a friend",color = Color.White,fontWeight = FontWeight.Bold)
-                    Icon(Icons.Rounded.ChevronRight,null,tint = Mint)
+                    Text(entry.label, color = if (open == null) Mist else Color.White, fontWeight = FontWeight.Bold)
+                    if (open != null) Icon(Icons.Rounded.ChevronRight,null,tint = Mint)
                 }
             }
             Box(Modifier.width(116.dp).height(98.dp)) {
