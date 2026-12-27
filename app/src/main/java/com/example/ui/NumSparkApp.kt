@@ -691,6 +691,9 @@ internal fun NumSparkApp(
         SoundEffectEngine.mascotVoicesEnabled = profile.mascotVoicesEnabled
         SoundEffectEngine.setSoundPack(profile.soundPackId)
         SoundEffectEngine.preloadMascotVoices(profile.equippedMascotId)
+        if (profile.soundEnabled && profile.sfxVolume > 0.005f) {
+            SoundEffectEngine.bindContext(appContext)
+        }
     }
 
     val bestScoreByMode = remember(modeRecords) {

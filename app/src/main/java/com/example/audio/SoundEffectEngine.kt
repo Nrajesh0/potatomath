@@ -248,7 +248,12 @@ object SoundEffectEngine {
 
     private fun preloadMascotInternal(pool: SoundPool, dir: File, mascotId: String) {
         val resolvedId = resolveAllowedMascotId(mascotId)
-        if (resolvedId in loadedMascots) return
+        loadMascotSamples(pool, dir, resolvedId)
+    }
+
+    // Redemption and equip share the same serialized registry, even when queued together.
+    private fun loadMascotSamples(pool: SoundPool, dir: File, resolvedId: String) {
+        if (!enabled || sfxVolume <= 0.005f || resolvedId in loadedMascots) return
         try {
             val maxVariant = if (isFourVariantPrincess(resolvedId)) 3 else 2
             for (variant in 0..maxVariant) {
@@ -306,20 +311,7 @@ object SoundEffectEngine {
         val pool = soundPool ?: return
         val dir = appCacheDir ?: return
         packLoadExecutor.execute {
-            try {
-                val maxVariant = if (isFourVariantPrincess(mascotId)) 3 else 2
-                for (variant in 0..maxVariant) {
-                    val key = "voice_${mascotId}_$variant"
-                    if (!clipIds.containsKey(key)) {
-                        preloadClip(pool, dir, key) { synthMascotVoice(mascotId, variant) }
-                    }
-                }
-                val unlockKey = "unlock_$mascotId"
-                if (!clipIds.containsKey(unlockKey)) {
-                    preloadClip(pool, dir, unlockKey) { synthMascotUnlockFanfare(mascotId) }
-                }
-            } catch (_: Throwable) {
-            }
+            loadMascotSamples(pool, dir, mascotId)
         }
     }
 
@@ -350,7 +342,7 @@ object SoundEffectEngine {
     }
 
     private fun preloadPackInternal(pool: SoundPool, dir: File, pack: SoundPackPreset) {
-        if (pack.id in loadedPacks) return
+        if (!enabled || sfxVolume <= 0.005f || pack.id in loadedPacks) return
         try {
             val prefix = pack.id
             preloadClip(pool, dir, "${prefix}_tap") { PackSoundPresets.synthTap(pack) }
@@ -405,6 +397,7 @@ object SoundEffectEngine {
         synth: () -> ShortArray
     ) {
         try {
+            if (clipIds.containsKey(key)) return
             val file = File(dir, "$key.wav")
             if (!file.exists() || file.length() < 64L) {
                 writeWavFile(file, synth())
