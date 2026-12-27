@@ -4856,7 +4856,7 @@ test("Combined free taps never authorize a charge and expire after twelve second
 });
 
 test("Durable lobby budgets include cold registration, warm game, renewal, and both receipts", async t=>{
-  const {registerLobby,lobbyAction}=await import(path.join(outDir,"lobbyBridge.js"));
+  const {registerLobby,lobbyAction,finishLobby,shareReceipt}=await import(path.join(outDir,"lobbyBridge.js"));
   const {routeLobby}=await import(path.join(outDir,"rivalLobbyRoom.js"));
   for(const paidPlayers of [0,1,2]){
   let now=86400000+1000;
@@ -4909,6 +4909,10 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
     if(id && !upgrade && label!=="incoming")Object.assign(data,{frameCode:code,frameId:id,frameLink:linkId});
     if(upgrade||label==="result")Object.assign(data,{liveId:id,liveCode:code});
     const c={rooms,uid,binding:uid,paid:true,rewards:true,limits:true,emergency:true};
+    if(label==="result"){
+      const saved=await finishLobby(c,id);
+      if(saved)return saved;
+    }
     if(!upgrade && label!=="result"){
       const frame=await lobbyAction(c,db,{...data,lobbyOpen:true});
       assert.ok(frame,"expected lobby reply for "+label);
@@ -4916,7 +4920,7 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
     }
     const charge=["invite","join","ready"].includes(action)?
       tx=>workerMod.chargeRequest(tx,uid,action==="invite"?"rivals":"rivalControls",action==="invite"?6:45,60000):undefined;
-    const response=await rivals(db,roster(privateConfig),uid,data,true,true,charge,{binding:uid,rooms,enabled:true,paid:true,upgrade});
+    const response=await rivals(db,roster(privateConfig),uid,data,true,true,charge,{onReceipt:(self,r)=>shareReceipt(c,self,r),binding:uid,rooms,enabled:true,paid:true,upgrade});
     if(upgrade)assert.equal(response.socket.status,101);
     return response.result;
   }
@@ -4956,7 +4960,13 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   t.diagnostic(JSON.stringify({durableLobby:totals,cold,paidPlayers,lookups,writes,deletes}));
   assert.equal(totals.result.writes,6);
   assert.equal(deletes,1);
-  assert.ok(lookups<=48);
+  assert.ok(lookups<=38);
+  assert.equal(totals.result.lookups,12);
+  id=undefined;
+  assert.equal((await call(bob,"state")).idleLobby,true);
+  id=(await call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"})).id;
+  assert.equal((await call(bob,"incoming")).phase,"invited");
+  assert.equal((await call(bob,"cancel")).lobbyCancelled,true);
   clock.mock.restore();
   }
 });

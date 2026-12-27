@@ -132,7 +132,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val response = withTimeoutOrNull(if (live) 9_000L else 15_000L) {
                 val liveReply = if (live && (state.text("phase") == "countdown" || SystemClock.elapsedRealtime() < deadline))
                     room?.exchange(action, payload, state.text("id")) else null
-                liveReply ?: context.rivalCall(uid, payload + hint + state.frameHint(action) + mapOf("lobbyVersion" to 1,
+                liveReply ?: context.rivalCall(uid, payload + hint + state.frameHint(action) + mapOf("lobbyVersion" to 1, "atBell" to (live && state.text("phase") == "playing" && SystemClock.elapsedRealtime() >= deadline),
                     "lobbyLease" to (state["lobbyV1"] == true), "forceRefresh" to (refreshInvites.value != observedWake || pendingInvite.value != null),
                     "action" to action, "foreground" to true, "lobbyOpen" to opened))
             } ?: throw WorkerApiException("deadline-exceeded", "Rivals took too long to respond.")

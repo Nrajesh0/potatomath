@@ -7,7 +7,8 @@ export type Seat={uid:string;binding:string;code:string;generation:string;links:
   fee:number;left:number;until:number;seen:number};
 export type Offer=Invitation & {members:string[];bindings:string[];codes:string[];link:string;locked?:boolean};
 type Message={uid:string;binding:string;action:string;seat?:Seat;data:DocData};
-type Row={seat:Seat;offer?:Offer;window:number;invites:number;controls:number;delivery?:DocData};
+type Active={id:string;end:number;peer:string;generation:string;link:string;code:string};
+type Row={active?:Active;settling?:number;cached?:{until:number;frame:DocData};seat:Seat;offer?:Offer;window:number;invites:number;controls:number;delivery?:DocData};
 export type Reply={fallback?:boolean;error?:string;frame?:DocData;start?:Offer};
 const expired="Invitation closed. Refresh and try again.";
 const key=(uid:string)=>"seat:"+uid;
@@ -21,6 +22,7 @@ export async function routeLobby(store:Store,msg:Message,now:number):Promise<Rep
   if(action==="register" && msg.seat){
     const seat=msg.seat;
     const keep=me?.seat.binding===binding && me.seat.generation===seat.generation;
+    if(keep && me.active && me.active.end>now)return {fallback:true};
     const row:Row={seat,window:me?.window??now,invites:me?.invites??0,controls:me?.controls??0};
     if(keep && me.offer && me.offer.expires>now && seat.links[me.offer.link])row.offer=me.offer;
     await store.put(id,row);
@@ -28,6 +30,35 @@ export async function routeLobby(store:Store,msg:Message,now:number):Promise<Rep
     return {frame:{lobbyV1:true}};
   }
   if(!me || me.seat.binding!==binding)return {fallback:true};
+  if(action==="finish"){
+    const a=me.active;
+    if(!a || a.id!==data.id || a.end>now || now>a.end+15000)return {fallback:true};
+    if(me.cached && me.cached.until>now)return {frame:me.cached.frame};
+    const peer=await store.get<Row>(key(a.peer));
+    if(peer?.active?.id!==a.id || peer.active.peer!==uid)return {fallback:true};
+    if((peer.settling??0)>now)return {frame:{wait:true}};
+    me.settling=now+2000;
+    await store.put(id,me);
+    return {fallback:true};
+  }
+  if(action==="settled"){
+    const a=me.active;
+    if(!a || a.id!==data.id || a.peer!==data.peer || a.link!==data.link || a.end>now || now>a.end+15000)return {};
+    const peer=await store.get<Row>(key(a.peer));
+    if(peer?.active?.id!==a.id || peer.seat.generation!==data.generation || peer.active.peer!==uid)return {};
+    peer.cached={until:now+5000,frame:data.frame as DocData};
+    for(const row of [me,peer]){
+      const frame=(row===peer?data.frame:data.self) as DocData;
+      row.seat.until=Math.min(now+30000,Number(frame.gamesResetAt));
+      row.seat.links={[a.link]:row.active!.code};
+      row.seat.left=Number(frame.gamesLeft);
+      row.seat.fee=Number(frame.entryFee??0);
+      delete row.delivery;delete row.settling;
+      await store.put(key(row.seat.uid),row);
+      await store.put(codeKey(row.seat.code),{uid:row.seat.uid,until:row.seat.until});
+    }
+    return {frame:{lobbyV1:true}};
+  }
   if(action==="publish" || action==="abort"){
     const offer=me.offer;
     if(!offer?.locked || offer.id!==data.id)return {};
@@ -35,6 +66,7 @@ export async function routeLobby(store:Store,msg:Message,now:number):Promise<Rep
       const r=await store.get<Row>(key(member));
       if(r?.offer?.id!==offer.id)continue;
       delete r.offer;
+      if(action==="publish")r.active={id:offer.id,end:Number(data.end),peer:offer.members[1-i],generation:offer.sessions[i],link:offer.link,code:offer.codes[1-i]};
       if(action==="publish" && member!==uid && r.seat.binding===offer.bindings[i]){
         r.delivery=data.frame as DocData;
         r.seat.until=now+8000;
@@ -128,7 +160,7 @@ export async function cleanLobby(ctx:DurableObjectState){
     for(const [k,v] of entries){
       if(k==="!cursor")continue;
       last=k;
-      const until="seat" in v?Math.max(v.seat.until,v.window+60000):v.until;
+      const until="seat" in v?Math.max(v.seat.until,v.window+60000,v.active?.end??0):v.until;
       if(until<Date.now()-15000)await tx.delete(k);
     }
     if(entries.size===100)await tx.put("!cursor",last);

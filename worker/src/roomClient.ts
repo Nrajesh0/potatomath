@@ -2,7 +2,7 @@ import {ApiError} from "./googleAuth";
 import type {Match} from "./rivalGame";
 import type {DocData} from "./firestoreRest";
 
-export type RoomAccess={binding?:string;paid?:boolean;rooms?:DurableObjectNamespace; enabled?:boolean; upgrade?:boolean};
+export type RoomAccess={onReceipt?:(self:DocData,receipt:import("./lobbyBridge").PeerReceipt)=>Promise<void>;binding?:string;paid?:boolean;rooms?:DurableObjectNamespace; enabled?:boolean; upgrade?:boolean};
 export type Entry={game:Match;side:number};
 export async function roomCall(ns:DurableObjectNamespace|undefined,entry:Entry,data:DocData) {
   if(!ns)throw new ApiError("unavailable","Room unavailable.");

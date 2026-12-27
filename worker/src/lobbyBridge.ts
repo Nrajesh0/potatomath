@@ -104,10 +104,26 @@ export async function lobbyAction(c:LobbyContext,db:FirestoreRestClient,data:Doc
         ...(c.paid?{extraFee,entryFee:price(10-status[side].gamesLeft)}:{})};
     }));
     const side=g.members.indexOf(c.uid);
-    await send(c,"publish",{id:g.id,frame:frames[1-side]});
+    await send(c,"publish",{id:g.id,end:game.end,frame:frames[1-side]});
     return frames[side];
   }catch(error){
     await send(c,"abort",{id:g.id}).catch(()=>{});
     throw error;
   }
+}
+
+export type PeerReceipt={peer:string;link:string;generation:string;frame:DocData};
+// The coordinator receives receipts only after Firestore accepts the settlement.
+// A timeout, lost lease, device replacement or a cold lobby falls back to Firestore.
+export async function finishLobby(c:LobbyContext,id:string):Promise<DocData|undefined>{
+  for(const backoff of [0,160,320,640]){
+    if(backoff)await new Promise(resolve=>setTimeout(resolve,backoff));
+    const {frame}=await send(c,"finish",{id});
+    if(!frame?.wait)return frame;
+  }
+}
+export async function shareReceipt(c:LobbyContext,self:DocData,receipt:PeerReceipt){
+  const res=await send(c,"settled",{...receipt,id:self.id,self:{gamesLeft:self.gamesLeft,
+    gamesResetAt:self.gamesResetAt,entryFee:self.entryFee}});
+  if(res.frame)self.lobbyV1=true;
 }

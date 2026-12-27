@@ -629,10 +629,26 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
       if (latest && (finished || (latest.end>now-120000 && latest.end>link.noticeAt)))
         Object.assign(result,summary(latest,side),{phase:"result",review:review(latest,side)});
     }
+    if(access.onReceipt && compact && finished?.roomV1 && !finished.transferred && finished.left===-1 &&
+       !finished.voided && result.phase==="result" && finished.id===data.liveId &&
+       changedDevice(finished,side,generation,remote.data()?.generation)<0){
+      const status=await gameStatus(tx,target,now);
+      const progress=rewardProgress(peer.data()!,now);
+      const earned=finished.awards?.[other]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;
+      const frame:DocData={enabled:true,phase:"result",frameOnly:true,frameLink:link.id,opponent:code,
+        code:opponent,lobbyV1:true,xpOnly:true,quickFree:true,...status,...summary(finished,other),
+        review:review(finished,other),mascot:mascot(peer.data()?.equippedMascotId),
+        peerMascot:friendMascot(account.data()?.equippedMascotId),
+        ...(rewards?{rewards:true,rewardCount:progress.count+(earned?1:0),
+          rewardDays:progress.days+(earned&&!progress.count?1:0)}:{}),
+        ...(access.paid?{extraFee,entryFee:price(status.gameLimit-status.gamesLeft)}:{})};
+      return {result,push,receipt:{peer:target,link:link.id,generation:String(remote.data()?.generation),frame}};
+    }
     return {result,push};
   };
   // Never publish an action from a speculative transaction attempt.
-  async function deliver(out:{result:DocData;push:Push|null;entry?:Entry}):Promise<{result:DocData;push:Push|null;socket?:Response}> {
+  async function deliver(out:{result:DocData;push:Push|null;entry?:Entry;receipt?:import("./lobbyBridge").PeerReceipt}):Promise<{result:DocData;push:Push|null;socket?:Response}> {
+    if(out.receipt && access.onReceipt)await access.onReceipt(out.result,out.receipt).catch(()=>{});
     if(!out.entry)return {result:out.result,push:out.push};
     const {game,side}=out.entry;
     if(access.upgrade && data.liveId!==game.id)invalid();

@@ -1,4 +1,4 @@
-import {lobbyAction,registerLobby,type LobbyContext} from "./lobbyBridge";
+import {finishLobby,shareReceipt,lobbyAction,registerLobby,type LobbyContext} from "./lobbyBridge";
 import {usePass} from "./roomClient";
 import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
 import { enforceLimit, limitsHealth, scopeFor } from "./playerLimits";
@@ -2437,12 +2437,17 @@ const handlers = {
           const lobby:LobbyContext|undefined=lobbyEnabled && env.RIVAL_ROOMS && binding ?
             {rooms:env.RIVAL_ROOMS,uid:user.uid,binding,paid:env.RIVAL_FEES_V1==="true",
              rewards:env.RIVALS_REWARDS==="true",limits:env.PLAYER_LIMITS_V1==="true",emergency:env.EMERGENCY_V1==="true"}:undefined;
+          if(lobby && data.action==="state" && data.atBell===true && typeof data.liveId==="string" &&
+             data.liveId===data.frameId && data.liveId.length===36){
+            const receipt=await finishLobby(lobby,data.liveId).catch(()=>undefined);
+            if(receipt)return jsonResponse({result:receipt});
+          }
           if(lobby && data.lobbyLease===true){
             const frame=await lobbyAction(lobby,db,data);
             if(frame)return jsonResponse({result:frame});
           }
           const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge,
-            {binding,paid:env.RIVAL_FEES_V1==="true",rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
+            {binding,onReceipt:lobby?(self,r)=>shareReceipt(lobby,self,r):undefined,paid:env.RIVAL_FEES_V1==="true",rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
           if(upgrade)return ("socket" in response?response.socket:null)??new Response(null,{status:409});
           if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));

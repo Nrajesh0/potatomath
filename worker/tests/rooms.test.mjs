@@ -14,6 +14,7 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
     export default {async fetch(req,env){
       if(!game.start){game.start=Date.now()-5000;game.end=game.start+60000;}
       const path=new URL(req.url).pathname;
+      if(path==="/lobby")return env.ROOMS.get(env.ROOMS.idFromName("lobby-v1")).fetch(req);
       if(path==="/question")return Response.json(puzzle(game,0));
       if(path==="/admit")return roomCall(env.ROOMS,{game,side:0},{action:"admit",binding:"alice"});
       if(path==="/pass")return (await usePass(env.ROOMS,game.id,req.headers.get("X-Test"),req.headers.get("X-Account")))??new Response(null,{status:403});
@@ -40,6 +41,26 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
     const timer=setTimeout(()=>reject(Error("frame timeout")),5000);
     ws.addEventListener("message",e=>{clearTimeout(timer);resolve(JSON.parse(e.data));},{once:true});
   });
+  const lobby=async(uid,action,data={},seat=undefined,binding=uid)=>{
+    const res=await call("lobby",{method:"POST",body:JSON.stringify({uid,action,binding,data,seat})});
+    assert.equal(res.status,200);
+    return res.json();
+  };
+  for(const [uid,code,other] of [["a","123456","654321"],["b","654321","123456"]]){
+    await lobby(uid,"register",{},{uid,binding:uid,links:{link:other},code,generation:uid,
+      fee:0,left:10,seen:Date.now(),until:Date.now()+35000});
+  }
+  const request={mode:"+",level:"Easy",code:"654321",linkId:"link",readyWithAction:true,entryVersion:1,entryFee:0};
+  const {frame}=await lobby("a","invite",request);
+  assert.equal(frame.phase,"waiting");
+  assert.equal((await lobby("b","state",{},undefined,"wrong")).fallback,true);
+  assert.equal((await lobby("b","state")).frame.phase,"invited");
+  const {start}=await lobby("b","join",{...request,id:frame.id});
+  assert.equal(start.joined,true);
+  assert.equal(start.locked,true);
+  assert.ok((await lobby("b","join",{...request,id:frame.id})).error);
+  await lobby("b","abort",{id:frame.id});
+  assert.equal((await lobby("a","state")).fallback,true);
   const question=await (await call("question")).json();
   const {socketPass}=await (await call("admit")).json();
   const resume=account=>call("pass",{headers:{Upgrade:"websocket","X-Test":socketPass,"X-Account":account}});
