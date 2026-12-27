@@ -142,7 +142,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             }
             if (action == "alerts") tokenChecked = true
             if (action == "state") verifiedTap = pendingInvite.value?.takeIf { it.first == uid }?.second.orEmpty()
-            if (action != "state" || reply.text("phase") != prior.text("phase") || reply["id"] != prior["id"])
+            if (action != "state" || reply.text("phase") != prior.text("phase") || reply["id"] != prior["id"] ||
+                (reply["ready"] == true && prior["ready"] != true && problem.startsWith("Couldn’t confirm that action")))
                 problem = ""
             return false
         } catch (e: CancellationException) {
@@ -197,7 +198,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             if (readBack && connected && state["enabled"] == true) {
                 request("state")
                 if (!busy && problem.startsWith("Couldn’t confirm the invitation"))
-                    problem = "Invitation unconfirmed. Check your connection and try again."
+                    problem = "Rivals hasn’t confirmed the invitation yet. Check the lobby before trying again."
             }
         }
     }
@@ -294,7 +295,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     if (!opened && canPrompt && (phase in listOf("ready","waiting","playing","countdown") || recap)) {
         androidx.compose.ui.window.Popup(alignment = Alignment.BottomCenter) {
             Button(onClick = ::show, modifier = Modifier.navigationBarsPadding().padding(bottom = 86.dp)) {
-                Text(if (recap) "View duel results" else if (syncProblem.startsWith("Connection")) "Reconnecting · Resume duel" else "Resume duel")
+                Text(if (recap) "View duel results" else if (syncProblem.startsWith("Rivals hasn’t responded")) "Reconnecting · Resume duel" else "Resume duel")
             }
         }
     }
@@ -377,7 +378,7 @@ internal fun RivalScreen(
                         when { arrow -> "Back to friends"; live -> "Minimize duel"; else -> "Close Rivals" },onClick = back)
                     Column(Modifier.weight(1f)) {
                         Caption(when {
-                            live && (state["offline"] == true || problem.startsWith("Connection")) -> "Reconnecting · timer continues"
+                            live && (state["offline"] == true || problem.startsWith("Rivals hasn’t responded")) -> "Reconnecting · timer continues"
                             live && seconds==0 -> "Confirming score and rewards…"
                             live && state.number("pendingCount")>0 -> "${state.number("pendingCount")} awaiting confirmation"
                             live -> state.rules(); route.isEmpty() -> "FRIENDS   /   ONLINE"; else -> "POTATO RIVALS" },Mint)

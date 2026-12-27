@@ -165,7 +165,7 @@ internal fun rivalProblem(action: String, code: String, message: String, failure
         failures < 2 -> ""
         code == "already-exists" -> "Both players updated the duel. Syncing scores…"
         code == "internal" -> "Rivals is slow to respond. Retrying…"
-        else -> "Connection interrupted. Reconnecting…"
+        else -> "Rivals hasn’t responded yet. Reconnecting…"
     }
     else -> "Couldn’t update Rivals. Please try again."
 }
