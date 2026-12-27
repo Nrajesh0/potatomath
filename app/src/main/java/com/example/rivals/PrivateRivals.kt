@@ -83,11 +83,43 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     }
     var room by remember { mutableStateOf<RivalSocket?>(null) }
     val useRoom = online && state["roomV1"] == true && phase in listOf("playing", "countdown")
-    LaunchedEffect(owner, id, useRoom) {
+    val wake = remember { kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED) }
+    var watching by remember { mutableStateOf(false) }
+    var registration by remember { mutableIntStateOf(0) }
+    var network by remember { mutableIntStateOf(0) }
+    val useWatch = online && opened && state["lobbyV1"] == true &&
+        phase in listOf("", "waiting", "invited", "ready")
+    LaunchedEffect(owner, useRoom || useWatch) {
+        if (!useRoom && !useWatch) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val manager = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return@repeatOnLifecycle
+            val callback = object : android.net.ConnectivityManager.NetworkCallback() {
+                private var last: android.net.Network? = null
+                override fun onAvailable(next: android.net.Network) {
+                    if (last != null && last != next) launch { network++; wake.trySend(Unit) }
+                    last = next
+                }
+            }
+            if (runCatching { manager.registerDefaultNetworkCallback(callback) }.isSuccess) {
+                try { awaitCancellation() } finally { manager.unregisterNetworkCallback(callback) }
+            }
+        }
+    }
+    LaunchedEffect(owner, useWatch, registration, network) {
+        if (!useWatch) return@LaunchedEffect
+        owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            val listener = RivalSocket(uid, "", watch = { active ->
+                launch { watching = active; wake.trySend(Unit) }
+            }) { _, _ -> }
+            try { listener.run(context, "", "") } finally { watching = false }
+        }
+    }
+    LaunchedEffect(owner, id, useRoom, network) {
         if (!useRoom) return@LaunchedEffect
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             var attempts = 0
             while (isActive && attempts++ < 5) {
+                if (state.text("phase") == "playing" && deadline - SystemClock.elapsedRealtime() <= 0L) break
                 val current = RivalSocket(uid, id) { index, score ->
                     launch {
                         if (state.text("id") == id && state.text("phase") == "playing" &&
@@ -142,6 +174,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 pollFailures = 0
                 return false
             }
+            if (action == "state" && response["lobbyV1"] == true && response["lobbyFrame"] != true &&
+                response.text("phase").isEmpty()) registration++
             val fresh = state.withRivalReply(response)
             val reply = if ((action == "state" || action == "alerts") && opened && hiddenResult != state.text("id"))
                 state.keepOpenRecap(fresh) else fresh
@@ -277,8 +311,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 }
                 val first = SystemClock.elapsedRealtime()
                 val ageAtResume = if (lastReply < 0L) -1L else first - lastReply
-                delay(rivalPollWait(phase, ageAtResume, deadline - first, opened, state["alerts"] == true,
-                    pendingInvite.value != null || refresh != observedWake || (opened && phase.isEmpty())))
+                withTimeoutOrNull(rivalPollWait(phase, ageAtResume, deadline - first, opened, state["alerts"] == true,
+                    pendingInvite.value != null || refresh != observedWake || (opened && phase.isEmpty()))) { wake.receive() }
                 while (isActive) {
                     val now = SystemClock.elapsedRealtime()
                     // An answer already includes the latest opponent score and clock.
@@ -300,13 +334,16 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     val currentPhase = state.text("phase")
                     val age = SystemClock.elapsedRealtime() - lastRoundReply
                     val pollPhase = if (currentPhase == "result" && hiddenResult == state.text("id")) "" else currentPhase
-                    val interval = if (opened && state["lobbyV1"] == true && currentPhase.isEmpty()) 3000L
+                    val baseInterval = if (opened && state["lobbyV1"] == true && currentPhase.isEmpty()) 3000L
                         else if (currentPhase == "playing" && lastRoundReply >= 0L && age in 0L until LIVE_INTERVAL)
                         LIVE_INTERVAL - age else rivalPollInterval(pollPhase, opened, state["alerts"] == true)
+                    val interval = if (currentPhase == "result" && pollPhase == "result" && opened) 24000L else rivalWatchInterval(currentPhase, watching && useWatch,
+                        room?.available == true, baseInterval)
                     val untilChange = deadline - SystemClock.elapsedRealtime()
                     val normalDelay = if (state.text("phase") in listOf("playing","countdown","waiting","invited","ready") && untilChange > 0)
                         minOf(interval,untilChange + 80L) else interval
-                    delay(rivalNextPoll(pollPhase, normalDelay, pollFailures, untilChange))
+                    val wait = rivalNextPoll(pollPhase, normalDelay, pollFailures, untilChange)
+                    if (pollFailures > 0) delay(wait) else withTimeoutOrNull(wait) { wake.receive() }
                 }
             } finally { RivalMessages.foreground = false }
         }
@@ -368,8 +405,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 onDispose { if (keepAwake) window?.clearFlags(flag) }
             }
             val question = state.records("questions").getOrNull(pending.size.coerceAtMost(3)).orEmpty()
-            val display = state + question + mapOf("pendingCount" to pending.size, "offline" to !online, "confirmed" to state.number("index"), "history" to history,
-                "historyPeer" to historyPeer, "mascot" to equippedMascot.ifBlank { state.text("mascot") })
+            val display = remember(state, question, pending.size, online, history, historyPeer, equippedMascot) { state + question + mapOf("pendingCount" to pending.size, "offline" to !online, "confirmed" to state.number("index"), "history" to history,
+                "historyPeer" to historyPeer, "mascot" to equippedMascot.ifBlank { state.text("mascot") }) }
             val banner = when {
                 !online -> "Rivals is offline. Waiting to reconnect…"
                 problem.isNotEmpty() -> problem
@@ -402,7 +439,7 @@ internal fun RivalScreen(
     var seconds by remember(deadline) { mutableIntStateOf(remaining()) }
     LaunchedEffect(deadline,phase) {
         while (seconds > 0 && phase.isNotEmpty() && phase != "result") {
-            delay(150)
+            delay(rivalTickDelay(deadline - SystemClock.elapsedRealtime()))
             seconds = remaining()
         }
     }

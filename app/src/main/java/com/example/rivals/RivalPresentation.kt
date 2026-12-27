@@ -217,3 +217,12 @@ internal fun rivalPollWait(phase: String, age: Long, remaining: Long, opened: Bo
     return if (phase in setOf("ready","waiting","invited","countdown","playing"))
         minOf(wait, if (remaining <= 0) 0L else remaining + 80L) else wait
 }
+
+internal fun rivalTickDelay(left: Long) = if (left <= 0L) 1L else (left - 1L) % 1000L + 1L
+
+internal fun rivalWatchInterval(phase: String, watching: Boolean, live: Boolean, normal: Long) = when {
+    watching && phase.isEmpty() -> 15000L
+    watching && phase in listOf("invited", "waiting", "ready") -> 3000L
+    live && phase == "playing" -> 9000L
+    else -> normal
+}

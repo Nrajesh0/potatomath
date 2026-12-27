@@ -14,7 +14,7 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
     export default {async fetch(req,env){
       if(!game.start){game.start=Date.now()-5000;game.end=game.start+60000;}
       const path=new URL(req.url).pathname;
-      if(path==="/lobby")return env.ROOMS.get(env.ROOMS.idFromName("lobby-v1")).fetch(req);
+      if(path==="/watch" || path==="/lobby")return env.ROOMS.get(env.ROOMS.idFromName("lobby-v1")).fetch(req);
       if(path==="/question")return Response.json(puzzle(game,0));
       if(path==="/admit")return roomCall(env.ROOMS,{game,side:0},{action:"admit",binding:"alice"});
       if(path==="/pass")return (await usePass(env.ROOMS,game.id,req.headers.get("X-Test"),req.headers.get("X-Account")))??new Response(null,{status:403});
@@ -51,7 +51,14 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
       fee:0,left:10,seen:Date.now(),until:Date.now()+35000});
   }
   const request={mode:"+",level:"Easy",code:"654321",linkId:"link",readyWithAction:true,entryVersion:1,entryFee:0};
+  assert.equal((await call("watch",{headers:{Upgrade:"websocket","X-Seat":"b","X-Binding":"wrong"}})).status,403);
+  const watcher=await call("watch",{headers:{Upgrade:"websocket","X-Seat":"b","X-Binding":"b"}});
+  assert.equal(watcher.status,101);
+  watcher.webSocket.accept();
+  const notice=next(watcher.webSocket);
   const {frame}=await lobby("a","invite",request);
+  assert.deepEqual(await notice,{wake:true});
+  watcher.webSocket.close();
   assert.equal(frame.phase,"waiting");
   assert.equal((await lobby("b","state",{},undefined,"wrong")).fallback,true);
   assert.equal((await lobby("b","state")).frame.phase,"invited");
@@ -70,6 +77,12 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
   const a=first.webSocket,b=await connect("b");
   a.accept();
   assert.equal((await resume("alice")).status,403);
+  const renewal=await (await call("admit")).json();
+  const renewed=next(a);
+  a.send(JSON.stringify({id:"00000000-0000-4000-8000-000000000000",seq:0,action:"renew",ticket:renewal.socketPass}));
+  assert.equal((await renewed).result.index,0);
+  assert.equal((await usePassForTest()).status,403);
+  function usePassForTest(){return call("pass",{headers:{Upgrade:"websocket","X-Test":renewal.socketPass,"X-Account":"alice"}});}
   const ack=next(a),push=next(b);
   a.send(JSON.stringify({id:"00000000-0000-4000-8000-000000000000",seq:1,action:"answer",index:0,answers:[question.answer],side:1,score:999}));
   const {result}=await ack;

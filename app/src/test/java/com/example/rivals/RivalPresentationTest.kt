@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun connectedIntervalsFallBackAndClockAligns() {
+        assertEquals(15000L, rivalWatchInterval("",true,false,3000L))
+        assertEquals(1100L, rivalWatchInterval("ready",false,false,1100L))
+        assertEquals(9000L, rivalWatchInterval("playing",false,true,3500L))
+        assertEquals(3500L, rivalWatchInterval("playing",false,false,3500L))
+        assertEquals(1000L, rivalTickDelay(60000L))
+        assertEquals(27L, rivalTickDelay(59027L))
+        assertEquals(1L, rivalTickDelay(0L))
+    }
     @Test fun lobbyTransitionRequiresTheVerifiedLinkAndDropsOldResults() {
         val prior: StateMap = mapOf("phase" to "result","score" to 90, "friends" to listOf(
             mapOf("code" to "111111","status" to "friend","linkId" to "current")))

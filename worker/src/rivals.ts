@@ -652,8 +652,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     if(!out.entry)return {result:out.result,push:out.push};
     const {game,side}=out.entry;
     if(access.upgrade && data.liveId!==game.id)invalid();
-    const reply=await roomCall(access.rooms,{game,side},access.upgrade?{action:"connect"}:
-      action==="answer"?data:access.enabled && access.binding && out.result.phase?
+    const reply=await roomCall(access.rooms,{game,side},access.upgrade?{action:"connect",binding:access.binding}:
+      action==="answer"?data:access.enabled && access.binding && (out.result.phase || (data.renewSocket===true && data.liveId===game.id))?
         {action:"admit",binding:access.binding}:{action:"state"});
     if(access.upgrade && reply.status===101)return {result:{},push:null,socket:reply};
     if(!reply.ok)throw new ApiError("unavailable","Refresh the round.");

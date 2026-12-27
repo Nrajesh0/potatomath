@@ -2431,6 +2431,11 @@ const handlers = {
             (upgrade || lobbyEnabled || (data.roomVersion===1 && (data.action==="ready" || data.action==="state")))
             ? await sha256Hex(JSON.stringify([user.uid,user.authTime,data.deviceKey])):undefined;
           if(upgrade && binding && env.RIVAL_ROOMS && env.RIVAL_ROOMS_V1==="true"){
+            if(request.headers.get("X-Rival-Lobby")==="1" && env.RIVAL_LOBBY_V1==="true"){
+              const rooms=env.RIVAL_ROOMS;
+              return rooms.get(rooms.idFromName("lobby-v1")).fetch("https://room.internal/watch",
+                {headers:{Upgrade:"websocket","X-Seat":user.uid,"X-Binding":binding}});
+            }
             const socket=await usePass(env.RIVAL_ROOMS,data.liveId,request.headers.get("X-Rival-Pass"),binding);
             if(socket)return socket;
           }

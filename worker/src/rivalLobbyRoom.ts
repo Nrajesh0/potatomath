@@ -143,9 +143,35 @@ export async function routeLobby(store:Store,msg:Message,now:number):Promise<Rep
     remaining:g.expires-now,ready:g.ready[side]>now,peerReady:g.ready[other]>now,entryFee:me.seat.fee}};
 }
 
+// Only generic invalidations cross this channel. All game data still goes through authenticated state.
+export async function watchSeat(ctx:DurableObjectState,request:Request){
+  const uid=request.headers.get("X-Seat");
+  const row=uid && await ctx.storage.get<Row>(key(uid));
+  if(!row || row.seat.until<=Date.now() || row.seat.binding!==request.headers.get("X-Binding"))
+    return new Response(null,{status:403});
+  const tag="w:"+row.seat.binding;
+  for(const ws of ctx.getWebSockets(tag))ws.close(1000,"Replaced");
+  const [client,server]=Object.values(new WebSocketPair());
+  ctx.acceptWebSocket(server,[tag]);
+  server.serializeAttachment({watch:true,until:row.seat.until});
+  return new Response(null,{status:101,webSocket:client});
+}
+
 export async function lobbyFetch(ctx:DurableObjectState,request:Request){
   const msg=await request.json<Message>();
-  const answer=await ctx.storage.transaction(tx=>routeLobby(tx,msg,Date.now()));
+  const notify=["invite","join","ready","cancel","publish","abort"].includes(msg.action);
+  const {answer,other}=await ctx.storage.transaction(async tx=>{
+    const before=notify ? (await tx.get<Row>(key(msg.uid)))?.offer : undefined;
+    const answer=await routeLobby(tx,msg,Date.now());
+    const offer=before??(notify && !answer.error ? (await tx.get<Row>(key(msg.uid)))?.offer : undefined);
+    return {answer,other:offer?.bindings.find(b=>b!==msg.binding)};
+  });
+  if(other && !answer.error && !answer.fallback && !answer.start){
+    for(const ws of ctx.getWebSockets("w:"+other)){
+      try{if(ws.deserializeAttachment()?.until>Date.now())ws.send('{"wake":true}');}
+      catch{/* Polling reconciles a disconnected seat. */}
+    }
+  }
   if(msg.action==="register" && await ctx.storage.getAlarm()===null)
     await ctx.storage.setAlarm(Date.now()+120000);
   return Response.json(answer);

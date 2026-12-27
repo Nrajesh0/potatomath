@@ -4905,18 +4905,20 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   let id;
   async function call(uid,label,extra={}){
     stage=label;actor=uid;
-    const upgrade=label==="connect" || label==="renew";
-    const action=upgrade||label==="result"||label==="incoming"?"state":label;
+    const upgrade=label==="connect";
+    const renewing=label==="renew";
+    const action=upgrade||renewing||label==="result"||label==="incoming"?"state":label;
     const code=uid===alice?"654321":"123456";
     const data={action,entryVersion:1,entryFee:[alice,bob].slice(0,paidPlayers).includes(uid)?50:0,foreground:true,roomVersion:1,rewardVersion:1,id,...extra};
     if(id && !upgrade && label!=="incoming")Object.assign(data,{frameCode:code,frameId:id,frameLink:linkId});
-    if(upgrade||label==="result")Object.assign(data,{liveId:id,liveCode:code});
+    if(renewing)data.renewSocket=true;
+    if(upgrade||renewing||label==="result")Object.assign(data,{liveId:id,liveCode:code});
     const c={rooms,uid,binding:uid,paid:true,rewards:true,limits:true,emergency:true};
     if(label==="result"){
       const saved=await finishLobby(c,id);
       if(saved)return saved;
     }
-    if(!upgrade && label!=="result"){
+    if(!upgrade && !renewing && label!=="result"){
       const frame=await lobbyAction(c,db,{...data,lobbyOpen:true});
       assert.ok(frame,"expected lobby reply for "+label);
       return frame;
@@ -4925,6 +4927,7 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
       tx=>workerMod.chargeRequest(tx,uid,action==="invite"?"rivals":"rivalControls",action==="invite"?6:45,60000):undefined;
     const response=await rivals(db,roster(privateConfig),uid,data,true,true,charge,{onReceipt:(self,r)=>shareReceipt(c,self,r),binding:uid,rooms,enabled:true,paid:true,upgrade});
     if(upgrade)assert.equal(response.socket.status,101);
+    if(renewing)assert.equal(response.result.socketPass,"issued");
     return response.result;
   }
   for(const uid of [alice,bob]){
