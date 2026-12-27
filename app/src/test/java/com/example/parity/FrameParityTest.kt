@@ -172,9 +172,16 @@ class FrameParityTest {
             ui.runOnIdle { state.value = state.value.copy(mode=GameMode.SURVIVAL) }
             ui.mainClock.advanceTimeBy(512)
             progress.value = 0.8f
+            fun bar(): Float {
+                val property = androidx.compose.ui.semantics.SemanticsProperties.ProgressBarRangeInfo
+                return ui.onNode(androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(property),useUnmergedTree=true)
+                    .fetchSemanticsNode().config[property].current
+            }
             val full = render(11,false,128L)
+            Assert.assertEquals(.8f,bar(),.001f)
             progress.value = 0.2f
             val low = render(11,false,128L)
+            Assert.assertEquals(.2f,bar(),.001f)
             Assert.assertFalse(full.contentEquals(low))
         } finally {
             vm.viewModelScope.cancel()
