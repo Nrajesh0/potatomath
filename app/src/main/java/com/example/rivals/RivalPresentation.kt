@@ -79,6 +79,14 @@ internal fun rivalReadBack(action: String, code: String) =
 // Only live frames omit lobby metadata. A full reply always replaces the
 // previous state, including on account removal, cancellation and settlement.
 internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
+    if (reply["frameOnly"] == true) {
+        val peer = text("opponent")
+        check(peer.isNotBlank() && peer == reply.text("opponent"))
+        check(text("id").isNotBlank() && text("id") == reply.text("id"))
+        check(reply.text("frameLink").isNotBlank() && friendFor(peer)?.text("linkId") == reply.text("frameLink"))
+        check(reply.text("phase") in setOf("waiting","invited","ready","countdown","playing","result"))
+        return filterKeys { it == "friends" || it == "alerts" } + reply
+    }
     if (reply["liveOnly"] != true) return reply
     check(text("id").isNotEmpty() && text("id") == reply.text("id"))
     check(reply.text("phase") in listOf("playing", "countdown"))
@@ -95,7 +103,7 @@ internal fun rivalPollInterval(phase: String, opened: Boolean, alerts: Boolean):
     "countdown" -> 5000L // the server deadline wakes us for the first question
     "playing" -> LIVE_INTERVAL
     "waiting", "invited" -> 2400L
-    "result" -> if (opened) 2400L else if (alerts) 40000L else 30000L
+    "result" -> if (opened) 12000L else if (alerts) 40000L else 30000L
     else -> when {
         opened -> 12000L
         alerts -> 40000L // FCM wakes immediately, fallback fits the 55s presence window
@@ -172,3 +180,23 @@ internal fun rivalProblem(action: String, code: String, message: String, failure
 
 internal fun StateMap.duelAward(): String =
     "+${number("xp")} XP" + if (number("coins") > 0) "  ·  +${number("coins")} coins" else ""
+
+internal fun StateMap.frameHint(action: String): StateMap {
+    if (action !in setOf("state", "join", "ready", "answer") ||
+        text("phase") !in setOf("waiting","invited","ready","playing","countdown")) return emptyMap()
+    val peer = text("opponent")
+    val link = friendFor(peer)?.text("linkId").orEmpty()
+    return if (peer.isBlank() || link.isBlank() || text("id").isBlank()) emptyMap()
+    else mapOf("frameId" to text("id"), "frameCode" to peer, "frameLink" to link)
+}
+
+// Compose restarts the effect when the reply changes phase. Do not immediately
+// request the state we just received. Notification wakes and timers take priority.
+internal fun rivalPollWait(phase: String, age: Long, remaining: Long, opened: Boolean,
+    alerts: Boolean, wake: Boolean): Long {
+    if (wake || age < 0L) return 0L
+    val interval = rivalPollInterval(phase, opened, alerts)
+    val wait = (interval - age).coerceAtLeast(0L)
+    return if (phase in setOf("ready","waiting","invited","countdown","playing"))
+        minOf(wait, if (remaining <= 0) 0L else remaining + 80L) else wait
+}

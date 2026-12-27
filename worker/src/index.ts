@@ -2404,7 +2404,7 @@ const handlers = {
       };
       // Recheck inside the transaction on every attempt, including retries.
       const db = new FirestoreRestClient(env.FIREBASE_PROJECT_ID, env.FIRESTORE_DATABASE_ID, getToken, guard);
-      if(openRivals)db.startWithReads(()=>initialRivalsPaths(user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId,combined));
+      if(openRivals)db.startWithReads(()=>initialRivalsPaths(user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId||!!data.frameId,combined));
 
       let result: unknown;
       switch (route) {

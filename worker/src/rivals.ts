@@ -181,6 +181,15 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
     return {target,members,pair,paths:pairPaths(pair)};
   }));
   if (choices.length===1) return choices[0];
+  // A hint only selects an existing directory member. Verify the invitation
+  // or match in this transaction, and fall back on cancellation or replacement.
+  if(open && data.frameId && ["state","join","ready","answer"].includes(String(data.action))){
+    const focused=choices.find(c=>ids.get(c.target)===data.frameCode);
+    if(focused){
+      const [invite,match]=await tx.getAll(focused.paths[1],focused.paths[2]);
+      if(match.data()?.id===data.frameId || invite.data()?.id===data.frameId)return focused;
+    }
+  }
   if ((data.action==="state" || data.action==="answer") && data.liveId) {
     const hint=choices.find(c=>ids.get(c.target)===data.liveCode);
     if(hint){
@@ -291,15 +300,26 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         return {result:{enabled:true,liveOnly:true,...liveRound(current,side,at)} as DocData,push:null};
       }
     }
-    const [account,peer,session,remote,l,i,m,p0,p1,d0,d1,peerSafety]=await tx.getAll(
+    const wantsFrame=open && typeof data.frameId==="string" && !!data.frameId &&
+      data.frameCode===opponent && typeof data.frameLink==="string" && !!data.frameLink &&
+      ["state","join","ready","answer"].includes(action);
+    const [account,peer,session,remote,l,i,m,...details]=await tx.getAll(
       "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
-      links,invites,matches,...players,...devices,safetyPath(target),...finishing,
+      links,invites,matches,...(wantsFrame?[]:[...players,...devices,safetyPath(target)]),...finishing,
       ...(open&&(action==="invite"||action==="ready")?["rivals_directory/"+target]:[]));
     const generation=session.data()?.generation;
     if (!generation || !account.exists || account.data()?.deletingAccount) return disabled;
     const available=peer.exists && !peer.data()?.deletingAccount && !!remote.data()?.generation;
     const now=Date.now();
-    const profiles=[p0,p1], registrations=[d0,d1];
+    const edgeData=l.data() as Link|undefined;
+    const compact=wantsFrame && available && edgeData?.id===data.frameLink && edgeData.accepted &&
+      !edgeData.prefs.some(p=>p.blocked) &&
+      ((i.data()?.id===data.frameId && Number(i.data()?.expires)>now) ||
+       m.data()?.id===data.frameId || (!m.exists && !i.exists && Number(edgeData.lastEnd)>now-120000 &&
+        ( (await tx.get(history)).data()?.games as Match[]|undefined)?.[0]?.id===data.frameId));
+    const [p0,p1,d0,d1,peerSafety]=wantsFrame && !compact?
+      await tx.getAll(...players,...devices,safetyPath(target)):details;
+    const profiles=compact?[]:[p0,p1], registrations=compact?[]:[d0,d1];
     const tokens=registrations.map(doc=>doc.data() as Device|undefined);
     const link:Link=structuredClone(l.data() as Link ?? {id:"",from:-1,accepted:false,notice:"",noticeAt:0,prefs:[defaults(),defaults()]});
     let invite=structuredClone(i.data() as Invitation|undefined);
@@ -506,8 +526,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     registrations.forEach((doc,n)=>{
       if (side===n || migrated) save(devices[n],doc.data(),validToken(n)?tokens[n]:undefined);
     });
-    const friends=available ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
-    const extras=[...ids.keys()].filter(id=>!members.includes(id));
+    const friends=available && !compact ? friendRow(link,side,opponent,profiles[other].data()?.seen,link.accepted ? rivalProfile(peerSafety.data(),peer.data()) : undefined) : [];
+    const extras=compact?[]:[...ids.keys()].filter(id=>!members.includes(id));
     // Batch the rest of the lobby. Keep the same link visibility checks before
     // fetching profiles, even for blocked or deleted peers.
     if(extras.length){
@@ -543,7 +563,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         if(status) for(const f of affected) Object.assign(f,{availability:status});
       }
     }
-    const result:DocData={enabled:true,xpOnly:open,code,friends,mascot:mascot(account.data()?.equippedMascotId),alerts:validToken(side)};
+    const result:DocData={enabled:true,xpOnly:open,code,mascot:mascot(account.data()?.equippedMascotId),
+      ...(compact?{frameOnly:true,frameLink:link.id}:{friends,alerts:validToken(side)})};
     if(rewards && data.rewardVersion===1) {
       const progress=rewardProgress(account.data()!,now);
       const earned=finished?.awards?.[side]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;

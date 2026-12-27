@@ -4,6 +4,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun freshRepliesSuppressDuplicateRequestsButNeverHidePushOrDeadline() {
+        assertEquals(1090L, rivalPollWait("ready",10L,12000L,true,true,false))
+        assertEquals(11990L, rivalPollWait("result",10L,0L,true,true,false))
+        assertEquals(0L, rivalPollWait("result",10L,0L,true,true,true))
+        assertEquals(0L, rivalPollWait("playing",1L,0L,true,true,false))
+        assertEquals(100L, rivalPollWait("countdown",10L,20L,true,true,false))
+    }
+
+    @Test fun focusedRepliesRequireSameDuelAndFriendshipAndDropOldGameplay() {
+        val prior: StateMap = mapOf("phase" to "playing", "id" to "r", "opponent" to "123456",
+            "questions" to listOf(1), "alerts" to true, "friends" to listOf(mapOf(
+                "code" to "123456", "linkId" to "l", "status" to "friend")))
+        val frame: StateMap = mapOf("frameOnly" to true, "frameLink" to "l",
+            "id" to "r","phase" to "result","opponent" to "123456","score" to 4)
+        val merged = prior.withRivalReply(frame)
+        assertEquals(4, merged.number("score"))
+        assertEquals(prior["friends"], merged["friends"])
+        assertFalse(merged.containsKey("questions"))
+        assertTrue(runCatching { prior.withRivalReply(frame + ("frameLink" to "old")) }.isFailure)
+        assertTrue(runCatching { prior.withRivalReply(frame + ("id" to "other")) }.isFailure)
+        assertTrue(merged.frameHint("state").isEmpty())
+    }
+
     @Test fun entryShowsStatusBeforeFirstReplyAndNeverOpensWithoutAccess() {
         var taps = 0
         val launch: () -> Unit = { taps++ }
@@ -91,7 +114,7 @@ class RivalPresentationTest {
     }
 
     @Test fun recapChecksForInvitesAndYieldsToAnIncomingDuel() {
-        assertEquals(2400L, rivalPollInterval("result", true, true))
+        assertEquals(12000L, rivalPollInterval("result", true, true))
         assertEquals(40000L, rivalPollInterval("result", false, true))
         val recap = state + mapOf("phase" to "result", "id" to "old", "opponent" to "456123")
         val incoming = recap + mapOf("enabled" to true, "phase" to "invited", "id" to "new")

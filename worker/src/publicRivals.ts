@@ -71,7 +71,7 @@ export async function publicContacts(tx:FirestoreTx,uid:string,data:DocData,rese
   // FirestoreTx caches snapshots within this attempt. A normal lobby lookup also
   // needs the directory and this phone's notification registration.
   const [account,session]=await tx.getAll("users/"+uid,"device_sessions/"+uid,directory(uid),
-    ...(data.action==="state"&&!data.liveId?["rivals_devices/"+uid]:[]));
+    ...(data.action==="state"&&!data.liveId&&!data.frameId?["rivals_devices/"+uid]:[]));
   if(!account.exists||account.data()?.deletingAccount||!session.data()?.generation)return;
   const row=await register(tx,uid,reserved);
   const ids=new Map([[uid,row.code]]);

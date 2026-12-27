@@ -4692,3 +4692,54 @@ test("Entry quotes belong to the player; rejected, repeated and refunded starts 
       refunded?"REVERTED":"ACCEPTED");
   }
 });
+
+test("Focused public duel from invite through settlement, no unrelated roster reads or cross-link reuse",async t=>{
+  let now=86_400_000;
+  t.mock.method(Date,"now",()=>now);
+  for(const compact of [false,true]){
+    const {db,connect,third}=publicRoom();
+    const linkId=await connect(alice,bob);
+    await connect(alice,third);
+    const run=db.runTransaction.bind(db);
+    const counts=[];
+    let writes=0;
+    const paths=new Set();
+    db.runTransaction=fn=>run(async tx=>{
+      paths.clear();
+      const result=await fn({...tx,get:async k=>{paths.add(k);return tx.get(k);},
+        getAll:async(...keys)=>{keys.forEach(k=>paths.add(k));return tx.getAll(...keys);}});
+      counts.push(paths.size);writes+=tx.getPendingWrites().length;
+      return result;
+    });
+    let id;
+    const call=async(uid,action,extra={})=>{
+      const hint=compact&&id?{frameId:id,frameLink:linkId,frameCode:uid===alice?"654321":"123456"}:{};
+      const result=(await rivals(db,roster(privateConfig),uid,{rewardVersion:1,
+        action,id,...hint,...extra},true,true,undefined,{paid:true})).result;
+      if(compact && hint.frameId && !extra.frameLink){
+        assert.equal(result.frameOnly,true);
+        assert.equal(result.friends,undefined);
+        assert.equal(paths.has("rivals_devices/"+uid),false);
+        assert.equal(paths.has("users/"+third),false);
+      }
+      return result;
+    };
+    const invited=await call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"});
+    id=invited.id;
+    assert.equal((await call(bob,"join")).phase,"ready");
+    await call(bob,"ready");
+    assert.equal((await call(alice,"ready")).phase,"countdown");
+    assert.equal((await call(bob,"state")).phase,"countdown");
+    now+=66000;
+    const result=await call(alice,"state");
+    assert.equal(result.phase,"result");
+    assert.equal((await call(bob,"state")).phase,"result");
+    t.diagnostic(JSON.stringify({compact,counts,lookups:counts.reduce((a,b)=>a+b,0),writes}));
+    if(compact){
+      assert.ok(counts.slice(3).reduce((a,b)=>a+b,0)<40);
+      const stale=await call(bob,"state",{frameLink:"stale"});
+      assert.ok(stale.friends);
+      assert.equal(stale.frameOnly,undefined);
+    }
+  }
+});

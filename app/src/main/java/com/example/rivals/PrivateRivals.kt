@@ -64,6 +64,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     var syncFailures by remember { mutableIntStateOf(0) }
     var dismissed by remember { mutableStateOf(emptySet<String>()) }
     var pollFailures by remember { mutableIntStateOf(0) }
+    var lastReply by remember { mutableLongStateOf(-1L) }
+    var observedWake by remember { mutableStateOf(refreshInvites.value) }
     var lastRoundReply by remember { mutableLongStateOf(-1L) }
     var deadline by remember { mutableLongStateOf(0L) }
     val enabled = state["enabled"] == true
@@ -121,6 +123,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     ?: throw WorkerApiException("failed-precondition", "Couldn’t enable notifications. In-app invites still work.")
                 mapOf("token" to token)
             } else extra
+            val wakeAtStart = refreshInvites.value
             val started = SystemClock.elapsedRealtime()
             val live = state.text("phase") in listOf("countdown", "playing") &&
                 (action == "state" || action == "answer")
@@ -129,7 +132,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             val response = withTimeoutOrNull(if (live) 9_000L else 15_000L) {
                 val liveReply = if (live && SystemClock.elapsedRealtime() < deadline)
                     room?.exchange(action, payload, state.text("id")) else null
-                liveReply ?: context.rivalCall(uid, payload + hint + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
+                liveReply ?: context.rivalCall(uid, payload + hint + state.frameHint(action) + mapOf("action" to action, "foreground" to true, "lobbyOpen" to opened))
             } ?: throw WorkerApiException("deadline-exceeded", "Rivals took too long to respond.")
             currentCoroutineContext().ensureActive()
             if (ticket != revision) return false
@@ -142,6 +145,8 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
             syncFailures = 0
             syncProblem = ""
             val received = SystemClock.elapsedRealtime()
+            lastReply = received
+            if (action == "state") observedWake = wakeAtStart
             lastRoundReply = if (reply.text("phase") in listOf("playing", "countdown")) received else -1L
             deadline = received + ((reply["remaining"] as? Number)?.toLong() ?: 0L) - (received-started)/2
             val prior = state
@@ -264,6 +269,10 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                     manager.activeNotifications.filter { it.id == INVITE_NOTIFICATION }
                         .forEach { manager.cancel(it.tag,it.id) }
                 }
+                val first = SystemClock.elapsedRealtime()
+                val ageAtResume = if (lastReply < 0L) -1L else first - lastReply
+                delay(rivalPollWait(phase, ageAtResume, deadline - first, opened, state["alerts"] == true,
+                    pendingInvite.value != null || refresh != observedWake || (opened && phase.isEmpty())))
                 while (isActive) {
                     val now = SystemClock.elapsedRealtime()
                     // An answer already includes the latest opponent score and clock.
