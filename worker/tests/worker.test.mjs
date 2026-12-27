@@ -4240,3 +4240,84 @@ test("recipient review retries a dropped connection once, never follows redirect
   ctx.fetch=async()=>{ctx.session="different";throw TypeError("offline")};
   await assert.rejects(request("offer",review),/Session changed/);
 });
+
+function publicRoom(){
+  const {db}=privateRoom();
+  const third="public_third";
+  db.docs.set("users/"+third,{});
+  db.docs.set("device_sessions/"+third,{generation:"3"});
+  const ids=roster(privateConfig);
+  const call=async(uid,action="state",data={})=>(await rivals(db,ids,uid,{action,...data},false,true)).result;
+  async function connect(a,b){
+    const first=await call(a),second=await call(b);
+    const req=await call(a,"add",{code:second.code});
+    const linkId=req.friends.find(f=>f.code===second.code).linkId;
+    const reply=await call(b,"accept",{code:first.code,linkId});
+    return reply.friends.find(f=>f.code===first.code).linkId;
+  }
+  const invite=(a,code,linkId)=>call(a,"invite",{code,linkId,mode:"+",level:"Easy"});
+  return {db,call,connect,invite,third};
+}
+
+test("Public Rivals reserves tester codes, requires consent and removes deleted connections",async()=>{
+  const {db,call,connect,third}=publicRoom();
+  assert.equal((await call(alice)).code,"123456");
+  const lobby=await call(third);
+  assert.match(lobby.code,/^[1-9][0-9]{5}$/);
+  assert.ok(!["123456","654321"].includes(lobby.code));
+  assert.deepEqual(lobby.friends,[]);
+  assert.equal((await call(third)).code,lobby.code);
+  await assert.rejects(call(third,"add",{code:lobby.code}));
+  await assert.rejects(call(third,"add",{code:"abcdef"}));
+  await connect(third,alice);
+  assert.equal((await call(alice)).friends[0].status,"friend");
+  await db.runTransaction(tx=>eraseRival(tx,third));
+  assert.equal(db.docs.has("rivals_codes/"+lobby.code),false);
+  assert.deepEqual((await call(alice)).friends,[]);
+});
+
+test("Public Rivals counts both players once on game 15, rejects game 16 across friends and resets at UTC midnight",async t=>{
+  let now=86400000+100000;
+  t.mock.method(Date,"now",()=>now);
+  const {db,call,connect,invite,third}=publicRoom();
+  const link=await connect(alice,bob),other=await connect(third,bob);
+  const used=uid=>db.docs.get("rivals_daily/"+uid)?.count;
+  db.docs.set("rivals_daily/"+bob,{day:1,count:14});
+  const {id}=await invite(alice,"654321",link);
+  await assert.rejects(invite(third,"654321",other));
+  await call(bob,"join",{id});
+  await call(alice,"ready",{id});
+  assert.equal(used(bob),14);
+  db.failBeforeCommit=true;
+  await assert.rejects(call(bob,"ready",{id}),/interrupted/);
+  assert.equal(used(alice),undefined);
+  assert.equal((await call(bob,"ready",{id})).phase,"countdown");
+  await assert.rejects(call(bob,"ready",{id}));
+  assert.equal(used(alice),1);
+  assert.equal(used(bob),15);
+  await call(alice,"leave",{id});
+  await assert.rejects(invite(third,"654321",other),/15 games/);
+  await assert.rejects(invite(alice,"654321",link),/15 games/);
+  now=2*86400000;
+  const next=await invite(third,"654321",other);
+  await call(bob,"join",{id:next.id});
+  await call(bob,"ready",{id:next.id});
+  await call(third,"ready",{id:next.id});
+  assert.equal(used(bob),1);
+  assert.equal(used(third),1);
+  now+=100000;
+  await settleDueDuels(db,new Map(),false,true);
+  assert.equal([...db.docs.keys()].filter(k=>k.startsWith("rivals_matches/")).length,0);
+});
+
+test("Public Rivals rechecks both budgets at final readiness and ignores client counters",async()=>{
+  const {db,call,connect,invite}=publicRoom();
+  const link=await connect(alice,bob);
+  const {id}=await invite(alice,"654321",link);
+  await call(bob,"join",{id});
+  await call(bob,"ready",{id});
+  db.docs.set("rivals_daily/"+bob,{day:Math.floor(Date.now()/86400000),count:15});
+  await assert.rejects(call(alice,"ready",{id,count:0,day:0}),/15 games/);
+  assert.ok(!db.docs.has("rivals_daily/"+alice));
+  await call(alice,"cancel",{id});
+});
