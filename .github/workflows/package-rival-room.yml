@@ -1,0 +1,28 @@
+name: Package private room
+on:
+  push:
+    branches: [codex/rivals-room-package]
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - working-directory: worker
+        run: |
+          npm ci
+          npm run build
+          npm test
+          npm run deploy -- --config rooms.toml --dry-run --outdir room-dist
+          node --check --input-type=module < room-dist/roomWorker.js
+          sha256sum room-dist/roomWorker.js
+          gzip -nc room-dist/roomWorker.js | base64 | sed 's/^/ROOMPACK /'
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: private-room-module
+          path: worker/room-dist/roomWorker.js
+          retention-days: 1
