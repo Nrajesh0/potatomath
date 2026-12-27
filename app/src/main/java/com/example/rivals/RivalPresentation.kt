@@ -86,7 +86,7 @@ internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
 }
 
 private val lobbyFields = setOf("code", "friends", "alerts", "opponent", "mascot", "peerMascot",
-    "rewards", "rewardCount", "rewardDays")
+    "xpOnly", "rewards", "rewardCount", "rewardDays")
 
 internal const val LIVE_INTERVAL = 3500L
 
@@ -169,3 +169,6 @@ internal fun rivalProblem(action: String, code: String, message: String, failure
     }
     else -> "Couldn’t update Rivals. Please try again."
 }
+
+internal fun StateMap.duelAward(): String =
+    "+${number("xp")} XP" + if (number("coins") > 0) "  ·  +${number("coins")} coins" else ""

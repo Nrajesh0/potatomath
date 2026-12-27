@@ -88,7 +88,9 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
     FriendCode(s.text("code"),add)
     Text("Only add people you know. Friends see the first word of your nickname and online status. Keep contact details private. Use the friend menu to report abuse.",color = Mist,fontSize = 13.sp)
     if (s["rewards"]==true) {
-        val count=s.number("rewardCount").coerceIn(0,3)
+        val xpOnly=s["xpOnly"]==true
+        val maxDuels=if(xpOnly) 10 else 3
+        val count=s.number("rewardCount").coerceIn(0,maxDuels)
         val days=s.number("rewardDays").coerceIn(0,3)
         var details by remember { mutableStateOf(false) }
         Surface(onClick = { details = true },modifier = Modifier.fillMaxWidth(),
@@ -96,11 +98,11 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             Row(Modifier.padding(horizontal = 14.dp,vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f),verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Caption("DAILY DUELS  $count/3",Mint)
+                    Caption("DAILY DUELS  $count/$maxDuels",Mint)
                     Text(when (count) {
-                        0 -> "Next · 30 XP + 20 coins"
-                        3 -> "Daily rewards complete"
-                        else -> "Next · 10 XP + 5 coins"
+                        0 -> if (xpOnly) "Next · 30 XP" else "Next · 30 XP + 20 coins"
+                        maxDuels -> "Daily rewards complete"
+                        else -> if (xpOnly) "Next · 10 XP" else "Next · 10 XP + 5 coins"
                     },fontWeight = FontWeight.SemiBold,fontSize = 15.sp)
                 }
                 Icon(Icons.Rounded.EmojiEvents,"Duo badge",Modifier.size(18.dp),tint = Gold)
@@ -109,12 +111,12 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             }
         }
         if (details) AlertDialog(onDismissRequest = { details = false },
-            title = { Text("Daily duels · $count/3") },
+            title = { Text("Daily duels · $count/$maxDuels") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Finish a duel with at least 3 correct answers each.")
-                    Text("The first duel earns 30 XP and 20 coins. The next two earn 10 XP and 5 coins each. Each win adds 5 XP on those three duels.")
-                    Text("Play as often as you like. Rewards reset at 00:00 UTC.")
+                    Text(if (xpOnly) "First qualifying duel · 30 XP. Next qualifying duels · 10 XP. Wins add 5 XP. No coin prizes." else "The first duel earns 30 XP and 20 coins. The next two earn 10 XP and 5 coins each. Each win adds 5 XP on those three duels.")
+                    Text("Daily games and rewards reset at 00:00 UTC.")
                     Text("Duo badge · $days/3 days",fontWeight = FontWeight.Bold)
                     Text(if (days == 3) "You earned this week’s badge!" else "Earn duel rewards on three different days this week.")
                 }

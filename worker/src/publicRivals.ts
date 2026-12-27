@@ -8,7 +8,7 @@ const lookup=(code:string)=>"rivals_codes/"+code;
 type Peer={uid:string;code:string};
 type Directory={code:string;peers:Peer[]};
 const maxPeers=8;
-const cap=15;
+const cap=10;
 const day=86400000;
 
 // Reuse the directory read already needed for the lobby. No quota polling job.
@@ -34,7 +34,7 @@ export async function checkGames(tx:FirestoreTx,members:string[],now:number,star
       !Number.isSafeInteger(data.count)||Number(data.count)<0)invalid("Try again later.");
     return data.day===today?Number(data.count):0;
   });
-  if(counts.some(n=>n>=cap))invalid("One player has reached 15 games today. Try again after 00:00 UTC.");
+  if(counts.some(n=>n>=cap))invalid("One player has reached 10 games today. Try again after 00:00 UTC.");
   if(start)members.forEach((uid,i)=>tx.update(directory(uid),{day:today,count:counts[i]+1}));
 }
 

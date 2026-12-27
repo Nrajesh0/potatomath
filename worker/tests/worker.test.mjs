@@ -4267,7 +4267,7 @@ test("Public Rivals reserves tester codes, requires consent and removes deleted 
   assert.match(lobby.code,/^[1-9][0-9]{5}$/);
   assert.ok(!["123456","654321"].includes(lobby.code));
   assert.deepEqual(lobby.friends,[]);
-  assert.match(lobby.notice,/15 of 15 games left today/);
+  assert.match(lobby.notice,/10 of 10 games left today/);
   assert.equal((await call(third)).code,lobby.code);
   await assert.rejects(call(third,"add",{code:lobby.code}));
   await assert.rejects(call(third,"add",{code:"abcdef"}));
@@ -4278,33 +4278,33 @@ test("Public Rivals reserves tester codes, requires consent and removes deleted 
   assert.deepEqual((await call(alice)).friends,[]);
 });
 
-test("Public Rivals counts both players once on game 15, rejects game 16 across friends and resets at UTC midnight",async t=>{
+test("Public Rivals counts both players once on game 10, rejects game 11 across friends and resets at UTC midnight",async t=>{
   let now=86400000+100000;
   t.mock.method(Date,"now",()=>now);
   const {db,call,connect,invite,third}=publicRoom();
   const link=await connect(alice,bob),other=await connect(third,bob);
   const used=uid=>db.docs.get("rivals_directory/"+uid)?.count;
-  db.docs.set("rivals_directory/"+bob,{...db.docs.get("rivals_directory/"+bob),day:1,count:14});
+  db.docs.set("rivals_directory/"+bob,{...db.docs.get("rivals_directory/"+bob),day:1,count:9});
   const {id}=await invite(alice,"654321",link);
   await assert.rejects(invite(third,"654321",other));
   await call(bob,"join",{id});
   await call(alice,"ready",{id});
-  assert.equal(used(bob),14);
+  assert.equal(used(bob),9);
   db.failBeforeCommit=true;
   await assert.rejects(call(bob,"ready",{id}),/interrupted/);
   assert.equal(used(alice),undefined);
   assert.equal((await call(bob,"ready",{id})).phase,"countdown");
   await assert.rejects(call(bob,"ready",{id}));
   assert.equal(used(alice),1);
-  assert.equal(used(bob),15);
+  assert.equal(used(bob),10);
   assert.equal((await call(bob)).gamesLeft,0);
-  assert.equal((await call(alice)).gamesLeft,14);
+  assert.equal((await call(alice)).gamesLeft,9);
   await call(alice,"leave",{id});
-  await assert.rejects(invite(third,"654321",other),/15 games/);
-  await assert.rejects(invite(alice,"654321",link),/15 games/);
-  assert.match((await call(bob)).notice,/0 of 15 games left today/);
+  await assert.rejects(invite(third,"654321",other),/10 games/);
+  await assert.rejects(invite(alice,"654321",link),/10 games/);
+  assert.match((await call(bob)).notice,/0 of 10 games left today/);
   now=2*86400000;
-  assert.equal((await call(bob)).gamesLeft,15);
+  assert.equal((await call(bob)).gamesLeft,10);
   const next=await invite(third,"654321",other);
   await call(bob,"join",{id:next.id});
   await call(bob,"ready",{id:next.id});
@@ -4322,8 +4322,8 @@ test("Public Rivals rechecks both budgets at final readiness and ignores client 
   const {id}=await invite(alice,"654321",link);
   await call(bob,"join",{id});
   await call(bob,"ready",{id});
-  db.docs.set("rivals_directory/"+bob,{...db.docs.get("rivals_directory/"+bob),day:Math.floor(Date.now()/86400000),count:15});
-  await assert.rejects(call(alice,"ready",{id,count:0,day:0}),/15 games/);
+  db.docs.set("rivals_directory/"+bob,{...db.docs.get("rivals_directory/"+bob),day:Math.floor(Date.now()/86400000),count:10});
+  await assert.rejects(call(alice,"ready",{id,count:0,day:0}),/10 games/);
   assert.equal(db.docs.get("rivals_directory/"+alice).count,undefined);
   await call(alice,"cancel",{id});
 });
@@ -4614,5 +4614,33 @@ test("Room negotiation, legacy fallback, transaction boundaries and Firestore bu
     assert.equal(result.score,modern?2:0);
     assert.equal((await call(bob,"state")).phase,"result");
     if(modern)t.diagnostic("Firestore lower bound for final ready, second player state and two results: "+reads+" lookups, "+writes+" writes");
+  }
+});
+
+test("Public XP-only results credit XP once, preserve balances and pay no coins",async t=>{
+  let now=86400000+2000;
+  t.mock.method(Date,"now",()=>now);
+  const {db,connect}=publicRoom();
+  const linkId=await connect(alice,bob);
+  const call=async(uid,action,extra={})=>(await rivals(db,roster(privateConfig),uid,
+    {action,...extra,rewardVersion:1},true,true)).result;
+  const {id}=await call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"});
+  await call(bob,"join",{id});
+  await call(bob,"ready",{id});
+  assert.equal((await call(alice,"ready",{id})).xpOnly,true);
+  now+=6000;
+  const g=[...db.docs.entries()].find(([key])=>key.startsWith("rivals_matches/"))[1];
+  for(const uid of [alice,bob]){
+    await call(uid,"answer",{id,index:0,answers:[0,1,2].map(n=>puzzle(g,n).answer)});
+  }
+  now+=65000;
+  const result=await call(alice,"state");
+  assert.equal(result.xp,30);assert.equal(result.coins,0);
+  await call(bob,"state");
+  for(const uid of [alice,bob]){
+    const p=db.docs.get("users/"+uid);
+    assert.equal(p.xp,30);
+    assert.equal(p.earnedCoins,undefined);
+    assert.equal(db.docs.get("users/"+uid+"/currency_events/rival_"+id).coinsDelta,0);
   }
 });

@@ -418,6 +418,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
             if(invite.roomClients.every(Boolean))game.roomV1=true;
             if(open)Object.assign(game,{participants:members});
             game.rewards=rewards && invite.rewardClients.every(Boolean);
+            if(open) game.xpOnly=true;
             invite=undefined;
           }
         }
@@ -520,7 +521,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
         if(status) for(const f of affected) Object.assign(f,{availability:status});
       }
     }
-    const result:DocData={enabled:true,code,friends,mascot:mascot(account.data()?.equippedMascotId),alerts:validToken(side)};
+    const result:DocData={enabled:true,xpOnly:open,code,friends,mascot:mascot(account.data()?.equippedMascotId),alerts:validToken(side)};
     if(rewards && data.rewardVersion===1) {
       const progress=rewardProgress(account.data()!,now);
       const earned=finished?.awards?.[side]?.reason==="earned" && Math.floor(finished.end/day)===progress.today;

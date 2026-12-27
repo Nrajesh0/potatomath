@@ -67,6 +67,7 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
         Headline(if (countdown) "Race the clock" else "Friendly duel",20)
         Text("Both players get the same questions. Earn 2 points for each correct answer and lose ${if (s["format"] == "Accuracy") 3 else 1} for a mistake.",color = Mist)
         Text(if (countdown) "Stay here. The clock keeps running if you leave the app."
+            else if(s["rewards"]==true && s["xpOnly"]==true) "10 games daily. Both players need 3 correct answers for XP. No coin prizes."
             else if(s["rewards"]==true) "Finish with 3 correct answers each. Only the first 3 qualifying duels each day earn rewards."
             else "No coins or weekly ranking points are at stake.",color = Gold)
     }
@@ -75,7 +76,7 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
             Caption("LAST DUEL", Mint)
             Headline("You ${last.number("score")}  ·  ${s.friendName()} ${last.number("rival")}", 18)
             if (last.text("reason") == "earned") {
-                Text("+${last.number("xp")} XP  ·  +${last.number("coins")} coins", color = Gold)
+                Text(last.duelAward(), color = Gold)
             }
         }
     }
@@ -244,7 +245,7 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
         Caption("DUEL REWARDS",Mint)
         when(s.text("reason")) {
             "earned" -> {
-                Headline("+${s.number("xp")} XP  ·  +${s.number("coins")} coins",21,Gold)
+                Headline(s.duelAward(),21,Gold)
                 Text("Added to your account. No weekly league XP.",color=Mist)
             }
             "limit" -> Text("Daily rewards complete. Play again after 00:00 UTC.",color=Mist)
@@ -326,7 +327,7 @@ internal fun History(s: StateMap) {
             if (mine != null && peer != null) Text("Accuracy   ${mine.accuracy}  ·  ${peer.accuracy}",color = Mint)
             if (g["transferred"]==true) Text("Device changed · no reward",color=Gold)
             else if (g.text("left").isNotEmpty()) Text(if (g["left"] == "you") "You left" else "Your friend left",color = Gold)
-            if(g.text("reason")=="earned") Text("+${g.number("xp")} XP  ·  +${g.number("coins")} coins",color=Gold)
+            if(g.text("reason")=="earned") Text(g.duelAward(),color=Gold)
             Review(g)
         }
     }

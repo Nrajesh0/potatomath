@@ -4,7 +4,7 @@ import type { DocData } from "./firestoreRest";
 export type Settings = { mode: string; level: string; seconds: number; format: string };
 export type Invitation = Settings & {id: string; from: number; expires: number; joined: boolean; ready: number[]; sessions: string[]; roomClients?:boolean[]; rewardClients?:boolean[]};
 type Run = { score: number; answers: number[]; last: number };
-export type Match = Settings & { sessions?:string[]; roomV1?:boolean; transferred?:boolean; id: string; seed: number; start: number; end: number; runs: Run[]; left: number; rewards?:boolean; awards?:{xp:number;coins:number;reason:string}[] };
+export type Match = Settings & { sessions?:string[]; xpOnly?:boolean; roomV1?:boolean; transferred?:boolean; id: string; seed: number; start: number; end: number; runs: Run[]; left: number; rewards?:boolean; awards?:{xp:number;coins:number;reason:string}[] };
 
 export function invalid(message = "This request has changed. Refresh and try again."): never {
   throw new ApiError("failed-precondition", message);
