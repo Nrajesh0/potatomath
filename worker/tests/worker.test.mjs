@@ -4356,3 +4356,66 @@ test("Public lobby batches multiple friends without exposing another player's pr
   db.docs.set("users/"+third,{deletingAccount:true});
   assert.equal((await call(alice)).friends.length,2);
 });
+
+test("Rivals invite, join and final ready share guard snapshots without carrying reads across transactions",async()=>{
+  const {primeRivalsReads}=await import(path.join(outDir,"rivals.js"));
+  const {db,connect}=publicRoom();
+  const linkId=await connect(alice,bob);
+  const ids=roster(privateConfig);
+  const guarded=async(uid,action,extra)=>{
+    const limited=action!=="ready";
+    const makeTx=async(rateCheck)=>{
+      const reads=[];
+      const tx=new firestoreMod.FirestoreTx({batchGet:paths=>{
+        reads.push(paths);
+        return db.batchGet(paths);
+      }},"isolated");
+      await primeRivalsReads(tx,uid,action,rateCheck,limited,limited);
+      await tx.get("device_sessions/"+uid);
+      if(limited){
+        await tx.get("users/"+uid+"/admin_support/restrictions");
+        await tx.get("live_config/emergency");
+      }
+      return {reads,tx};
+    };
+    const rate=await makeTx(true);
+    await rate.tx.getAll("users/"+uid,"users/"+uid+"/rate_limits/"+(action==="invite"?"rivals":"rivalControls"));
+    assert.equal(rate.reads.length,1);
+    const {reads,tx}=await makeTx(false);
+    const service={runTransaction:fn=>db.runTransaction(write=>fn({...write,get:tx.get.bind(tx),getAll:tx.getAll.bind(tx)}))};
+    const reply=await rivals(service,ids,uid,{action,...extra},false,true);
+    assert.equal(reads.length,2,action);
+    return reply.result;
+  };
+  const {id}=await guarded(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"});
+  await guarded(bob,"join",{id});
+  await guarded(alice,"ready",{id});
+  assert.equal((await guarded(bob,"ready",{id})).phase,"countdown");
+  assert.equal(db.docs.get("rivals_directory/"+alice).count,1);
+  assert.equal(db.docs.get("rivals_directory/"+bob).count,1);
+});
+
+test("Public live refresh reuses the device guard and validates the hinted peer in two batches",async()=>{
+  const {primeRivalsReads}=await import(path.join(outDir,"rivals.js"));
+  const {db,call,connect,invite,third}=publicRoom();
+  const link=await connect(alice,bob);
+  await connect(alice,third);
+  const {id}=await invite(alice,"654321",link);
+  await call(bob,"join",{id});
+  await call(alice,"ready",{id});
+  await call(bob,"ready",{id});
+  const batches=[];
+  const service={runTransaction:async fn=>{
+    const tx=new firestoreMod.FirestoreTx({batchGet:paths=>{
+      batches.push(paths);
+      return db.batchGet(paths);
+    }},"isolated");
+    await primeRivalsReads(tx,alice,"state",false,false,false,true);
+    return fn(tx);
+  }};
+  const {result}=await rivals(service,roster(privateConfig),alice,{action:"state",liveId:id,liveCode:"654321"},false,true);
+  assert.equal(result.liveOnly,true);
+  assert.equal(batches.length,2);
+  assert.ok(!batches.flat().some(p=>p.startsWith("rivals_devices/")));
+  assert.ok(batches.flat().includes("device_sessions/"+bob));
+});

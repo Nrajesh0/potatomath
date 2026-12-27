@@ -1,3 +1,5 @@
+import {limitsPath} from "./playerLimits";
+import {devicePath} from "./deviceSession";
 import {gameStatus, checkGames, publicContacts, emptyLobby, erasePublic, detach} from "./publicRivals";
 import { flag, rivalProfile, safetyPath, type Safety } from "./playerSafety";
 import type { DocData, FirestoreRestClient, FirestoreTx } from "./firestoreRest";
@@ -185,7 +187,12 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
   if (choices.length===1) return choices[0];
   if ((data.action==="state" || data.action==="answer") && data.liveId) {
     const hint=choices.find(c=>ids.get(c.target)===data.liveCode);
-    if(hint && (await tx.get(hint.paths[2])).data()?.id===data.liveId) return hint;
+    if(hint){
+      // The hint is resolved only against the authenticated caller's own contacts.
+      const [round]=await tx.getAll(hint.paths[2],...(open?
+        ["users/"+hint.target,"device_sessions/"+hint.target,hint.paths[0]]:[]));
+      if(round.data()?.id===data.liveId)return hint;
+    }
     const games=await tx.getAll(...choices.map(c=>c.paths[2]));
     const live=games.findIndex(g=>g.data()?.id===data.liveId && Number(g.data()?.end)>Date.now());
     if (live>=0) return choices[live];
@@ -215,6 +222,23 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
       invalid("A player has another duel open. Finish it first.");
   }
   return selected;
+}
+
+// Prime only this transaction's cache. The normal guards still decide access,
+// including on retries. Never share player data across requests.
+export async function primeRivalsReads(tx:FirestoreTx,uid:string,action:unknown,
+    rateCheck:boolean,restricted:boolean,emergency:boolean,live=false){
+  const paths=[devicePath(uid),"users/"+uid];
+  if(restricted)paths.push(limitsPath(uid));
+  if(emergency)paths.push("live_config/emergency");
+  if(rateCheck){
+    const name=action==="invite"||action==="add"?"rivals":"rivalControls";
+    paths.push("users/"+uid+"/rate_limits/"+name);
+  }else{
+    paths.push("rivals_directory/"+uid);
+    if(action==="state"&&!live)paths.push("rivals_devices/"+uid);
+  }
+  await tx.getAll(...paths);
 }
 
 export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false) {
@@ -257,7 +281,8 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     const [account,peer,session,remote,l,i,m,p0,p1,d0,d1,peerSafety]=await tx.getAll(
       "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
-      links,invites,matches,...players,...devices,safetyPath(target));
+      links,invites,matches,...players,...devices,safetyPath(target),
+      ...(open&&(action==="invite"||action==="ready")?["rivals_directory/"+target]:[]));
     const generation=session.data()?.generation;
     if (!generation || !account.exists || account.data()?.deletingAccount) return disabled;
     const available=peer.exists && !peer.data()?.deletingAccount && !!remote.data()?.generation;
