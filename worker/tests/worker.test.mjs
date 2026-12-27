@@ -4749,7 +4749,10 @@ test("Focused public duel from invite through settlement, no unrelated roster re
 });
 
 test("Public room budget includes limits, two sockets, renewal, XP and settlement", async t=>{
-  for(const paidPlayers of [0,1,2]){
+  const day={games:0,lookups:0,writes:0,deletes:0};
+  for(let scenario=-4;scenario<100;scenario++){
+  const series=scenario>=0;
+  let paidPlayers=series?0:scenario===-4?2:-scenario-1;
   let now=86400000+1000;
   const clock=t.mock.method(Date,"now",()=>now);
   const {db,connect}=publicRoom();
@@ -4804,6 +4807,16 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
   }
   id=(await call(alice,"invite",{readyWithAction:paidPlayers===0,focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
   assert.equal((await call(bob,"incoming")).phase,"invited");
+  if(scenario===-4){
+    await call(bob,"join");
+    await call(bob,"ready");
+    db.docs.set("device_sessions/"+bob,{generation:"replaced"});
+    await assert.rejects(call(alice,"ready"));
+    assert.equal(db.docs.get("users/"+alice).sparkCoins,100);
+    assert.equal(db.docs.get("users/"+bob).sparkCoins,100);
+    assert.equal(db.docs.get("rivals_directory/"+alice).count,5);
+    break;
+  }
   const joined=await call(bob,"join",{readyWithAction:paidPlayers<2});
   if(paidPlayers===0){
     assert.equal(joined.socketPass,"issued");
@@ -4933,6 +4946,13 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
     assert.equal(lobby.lobbyV1,true);
   }
   const cold=totals.cold;delete totals.cold;
+  if(series){
+    for(const uid of [alice,bob])db.docs.set("users/"+uid,{sparkCoins:350,earnedCoins:250});
+    for(const k of Object.keys(cold))day[k]+=cold[k];
+  }
+  for(let round=0;round<(series?10:1);round++){
+  if(series)paidPlayers=round<5?0:2;
+  id=undefined;
   assert.equal((await call(alice,"state")).idleLobby,true);
   id=(await call(alice,"invite",{readyWithAction:paidPlayers===0,focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
   assert.equal((await call(bob,"incoming")).phase,"invited");
@@ -4957,17 +4977,30 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   const lookups=Object.values(totals).reduce((sum,b)=>sum+b.lookups,0);
   const writes=Object.values(totals).reduce((sum,b)=>sum+b.writes,0);
   const deletes=Object.values(totals).reduce((sum,b)=>sum+b.deletes,0);
-  t.diagnostic(JSON.stringify({durableLobby:totals,cold,paidPlayers,lookups,writes,deletes}));
+  if(!series)t.diagnostic(JSON.stringify({durableLobby:totals,cold,paidPlayers,lookups,writes,deletes}));
   assert.equal(totals.result.writes,6);
   assert.equal(deletes,1);
   assert.ok(lookups<=38);
   assert.equal(totals.result.lookups,12);
+  if(series){
+    day.games++;day.lookups+=lookups;day.writes+=writes;day.deletes+=deletes;
+    for(const k of Object.keys(totals))delete totals[k];
+    for(const uid of [alice,bob]){
+      assert.equal(db.docs.get("rivals_directory/"+uid).count,round+1);
+      assert.equal(db.docs.get("users/"+uid).sparkCoins,350-50*Math.max(0,round-4));
+    }
+    now+=3000;
+    continue;
+  }
   id=undefined;
   assert.equal((await call(bob,"state")).idleLobby,true);
   id=(await call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"})).id;
   assert.equal((await call(bob,"incoming")).phase,"invited");
   assert.equal((await call(bob,"cancel")).lobbyCancelled,true);
+  }
   clock.mock.restore();
   }
+  t.diagnostic(JSON.stringify({lobbyDay:day}));
+  assert.equal(day.games,1000);
+  assert.ok(day.lookups<=41000 && day.writes<=12000 && day.deletes===1000);
 });
-

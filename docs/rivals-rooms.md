@@ -13,7 +13,9 @@ Keep production switches off until a free-tier capacity review and two-device te
 
 ## Capacity gate
 
-The synthetic 1,000-match test exercises room handlers with fake storage and time. It is neither a load test nor a billing estimate. It omits the lobby, real authentication and settlement. A separate two-socket Miniflare test exercises the actual WebSocket upgrade. Current Firestore paths still exceed the planned 30 lookups per match even in a partial lifecycle. Do not claim 1,000 live matches/day. Move invitation coordination and repeat reads into authenticated room sessions before increasing traffic. Preserve revocation and server-side validation. Keep headroom for all other features.
+The synthetic 1,000-match test exercises room handlers with fake storage and time. It is neither a load test nor a billing estimate. It omits the lobby, real authentication and settlement. A separate two-socket Miniflare test exercises the actual WebSocket upgrade. The separate Durable lobby budgets test instruments transaction lookups, writes and deletes across 100 simulated pairs playing ten consecutive games each. It includes one cold opening per pair, one renewal per player per game and successful receipt sharing. Admission and final snapshots are stubbed. Additional friends, missed passes, expired leases, retries, wallet sync and other app activity consume extra quota. The 30-read stretch goal remains open.
+
+Leave RIVAL_LOBBY_V1 off until RIVAL_ROOMS_V1, the private RIVAL_ROOMS binding and compatible clients are verified. Both players must open the lobby and authenticate. Invitations and ready signals use the coordinator only while both leases are valid. Firestore checks both device generations, friendship, limits and fees at start. A committed settlement permits a short rematch window. Test fallback, session replacement, cancellation and simultaneous settlement on two phones before rollout. Measure total Worker and Durable Object requests, duration, SQLite row changes and alarms separately before projecting free capacity.
 
 ## Drain
 

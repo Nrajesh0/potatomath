@@ -43,6 +43,8 @@ async function start(c:LobbyContext,db:FirestoreRestClient,g:Offer){
   if(side<0||g.bindings[side]!==c.binding||!g.locked||!g.joined)invalid();
   const pair=await sha256Hex(members.join(":"));
   const path="rivals_matches/"+pair;
+  // Lobby control limits were applied inside the coordinator. Prefetch only start documents.
+  db.startWithReads?.(()=>members.flatMap(u=>["users/"+u,"device_sessions/"+u]));
   return db.runTransaction(async tx=>{
     const [a,b,sa,sb,linkDoc,pending,playing,da,dbb]=await tx.getAll(
       ...members.map(u=>"users/"+u),...members.map(u=>"device_sessions/"+u),

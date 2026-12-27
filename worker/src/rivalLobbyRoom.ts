@@ -65,7 +65,7 @@ export async function routeLobby(store:Store,msg:Message,now:number):Promise<Rep
     for(const [i,member] of offer.members.entries()){
       const r=await store.get<Row>(key(member));
       if(r?.offer?.id!==offer.id)continue;
-      delete r.offer;
+      delete r.offer;delete r.cached;delete r.settling;
       if(action==="publish")r.active={id:offer.id,end:Number(data.end),peer:offer.members[1-i],generation:offer.sessions[i],link:offer.link,code:offer.codes[1-i]};
       if(action==="publish" && member!==uid && r.seat.binding===offer.bindings[i]){
         r.delivery=data.frame as DocData;
@@ -113,7 +113,7 @@ export async function routeLobby(store:Store,msg:Message,now:number):Promise<Rep
   if(!g){
     if(peer.offer && peer.offer.expires>now)return {error:"Your friend has a duel open."};
     if(!me.seat.left||!peer.seat.left)return {error:"One player has reached the daily limit."};
-    g={...settings(data),id:crypto.randomUUID(),link,members,from:side,joined:false,expires:now+90000,
+    g={...settings(data),id:crypto.randomUUID(),link,members,from:side,joined:false,expires:Math.min(now+90000,me.seat.until,peer.seat.until),
       sessions:rows.map(r=>r.seat.generation),bindings:rows.map(r=>r.seat.binding),codes:rows.map(r=>r.seat.code),
       ready:[0,0],quotes:[-1,-1],roomClients:[true,true],rewardClients:[false,false]};
   }else if(action!=="state" && data.id!==g.id)return {error:expired};
@@ -124,7 +124,7 @@ export async function routeLobby(store:Store,msg:Message,now:number):Promise<Rep
   }
   if(action==="join"){
     if(g.joined||g.from===side)return {error:expired};
-    g.joined=true;g.expires=now+30000;
+    g.joined=true;g.expires=Math.min(now+30000,me.seat.until,peer.seat.until);
   }
   const fast=(action==="invite"||action==="join") && data.readyWithAction===true && me.seat.fee===0;
   if(action==="ready"||fast){
