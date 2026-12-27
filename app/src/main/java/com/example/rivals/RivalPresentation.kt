@@ -226,3 +226,8 @@ internal fun rivalWatchInterval(phase: String, watching: Boolean, live: Boolean,
     live && phase == "playing" -> 9000L
     else -> normal
 }
+
+// A short handoff to the next server frame. Never use this to decide a result.
+internal fun rivalScreenHold(phase: String, remaining: Long): Long =
+    if (phase == "playing" || phase == "countdown") (remaining + 2000L).coerceAtLeast(0L)
+    else 0L

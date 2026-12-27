@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun displayLeaseExpiresEvenWhenTheLastFrameNeverChanges() {
+        assertEquals(0L, rivalScreenHold("ready", 5000L))
+        assertEquals(7000L, rivalScreenHold("countdown", 5000L))
+        assertEquals(1000L, rivalScreenHold("playing", -1000L))
+        assertEquals(0L, rivalScreenHold("playing", -5000L))
+    }
+
     @Test fun connectedIntervalsFallBackAndClockAligns() {
         assertEquals(15000L, rivalWatchInterval("",true,false,3000L))
         assertEquals(1100L, rivalWatchInterval("ready",false,false,1100L))

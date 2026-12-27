@@ -398,11 +398,16 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         }
         Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
             val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-            DisposableEffect(window, phase) {
+            LaunchedEffect(owner, window, phase, deadline) {
+                val dialog = window ?: return@LaunchedEffect
                 val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-                val keepAwake = phase == "playing" || phase == "countdown"
-                if (keepAwake) window?.addFlags(flag)
-                onDispose { if (keepAwake) window?.clearFlags(flag) }
+                owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    val hold = rivalScreenHold(phase, deadline - SystemClock.elapsedRealtime())
+                    if (hold > 0L) {
+                        dialog.addFlags(flag)
+                        try { delay(hold) } finally { dialog.clearFlags(flag) }
+                    }
+                }
             }
             val question = state.records("questions").getOrNull(pending.size.coerceAtMost(3)).orEmpty()
             val display = remember(state, question, pending.size, online, history, historyPeer, equippedMascot) { state + question + mapOf("pendingCount" to pending.size, "offline" to !online, "confirmed" to state.number("index"), "history" to history,
