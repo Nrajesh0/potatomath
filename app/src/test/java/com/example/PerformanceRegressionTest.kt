@@ -13,6 +13,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.SessionHistoryEntity
+import com.example.data.model.CompanionFeed
+import com.example.data.model.Campaign
+import com.example.cloud.backupIdPrefix
+import com.example.ui.components.MascotPath
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import com.example.data.local.CurrencyChangeEventEntity
 import com.example.data.local.MemoryFactEntity
 import com.example.data.local.MistakeRecordEntity
@@ -37,6 +44,59 @@ import org.robolectric.annotation.Config
 @Config(sdk = [36])
 class PerformanceRegressionTest {
     @get:Rule val ui = createComposeRule()
+
+    @Test fun sessionCursorHandlesRepeatedAndBackdatedTimesAndWalletReadsAreSelective() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, NumSparkDatabase::class.java).build()
+        try {
+            val dao = db.numSparkDao()
+            val row = SessionHistoryEntity(timestampMillis = 100L, epochDay = 1, mode = "SPRINT",
+                difficulty = "EASY", durationSeconds = 60, totalAnswered = 2, correctCount = 2,
+                wrongCount = 0, accuracyPercent = 100, score = 10, qpm = 2.0, maxCombo = 2,
+                peakTier = 1, xpEarned = 5, coinsEarned = 2)
+            dao.insertSessions(List(1000) { row.copy(timestampMillis = it.toLong()) })
+            val cursor = dao.getAllSessionsOnce().maxOf { it.id }
+            val older = dao.insertSession(row.copy(timestampMillis = 1L))
+            val same = dao.insertSession(row.copy(mode = "QUEST"))
+            assertEquals(listOf(same, older), dao.sessionsAfterId(cursor).map { it.id })
+            assertTrue(dao.sessionsAfterId(same).isEmpty())
+            val events = List(1605) { CurrencyChangeEventEntity("event$it", "EARN", "SESSION") }
+            dao.upsertCurrencyEvents(events)
+            val selected = events.dropLast(3).map { it.eventId }.toSet()
+            assertEquals(selected, dao.affectedCurrencyEvents(selected).map { it.eventId }.toSet())
+            assertTrue(dao.affectedCurrencyEvents(emptySet()).isEmpty())
+            assertFalse(dao.hasTesterEvents())
+            dao.upsertCurrencyEvent(events.first().copy(sourceType = "TESTER_COINS"))
+            assertTrue(dao.hasTesterEvents())
+        } finally { db.close() }
+    }
+
+    @Test fun documentIdsUseIdenticalLowercasePrefixes() {
+        for (offset in 0..255 step 12) {
+            val bytes = ByteArray(32) { (offset + it).toByte() }
+            assertEquals(bytes.joinToString("") { "%02x".format(it) }.take(24), backupIdPrefix(bytes))
+        }
+    }
+
+    @Test fun feedReuseDoesNotExtendClockOrCampaignBoundaries() {
+        val feed = CompanionFeed(emptyMap(), fetched = 100_000L)
+        assertEquals(20_000L, CompanionFeed.remainingCacheMs(feed, 10_000L, 110_000L))
+        assertEquals(0L, CompanionFeed.remainingCacheMs(feed, 30_000L, 110_000L))
+        assertEquals(0L, CompanionFeed.remainingCacheMs(feed, 1L, 90_000L))
+        val soon = feed.copy(rows = mapOf("a" to Campaign("soon", 1, 112_000L, 150_000L)))
+        assertEquals(2000L, CompanionFeed.remainingCacheMs(soon, 10_000L, 110_000L))
+        assertEquals(0L, CompanionFeed.remainingCacheMs(soon, 12_000L, 112_000L))
+    }
+
+    @Test fun mascotStylesReuseOnlyIdenticalParameters() {
+        val art = MascotPath("M0 0L1 1")
+        val fill = art.gradient(Color.Red, Color.Blue, 0, 10)
+        assertTrue(fill === art.gradient(Color.Red, Color.Blue, 0, 10))
+        assertFalse(fill === art.gradient(Color.Red, Color.Blue, 0, 11))
+        val edge = art.stroke(2f)
+        assertTrue(edge === art.stroke(2f))
+        assertFalse(edge === art.stroke(2f, StrokeCap.Round))
+    }
 
     @Test fun failedOpenRetriesOffMainWithoutShowingAnotherSave() {
         val attempts = AtomicInteger()
