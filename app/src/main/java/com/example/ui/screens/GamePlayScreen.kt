@@ -83,7 +83,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -156,7 +155,13 @@ fun GamePlayScreen(
     onQuestCleared: (String) -> Unit = {},
     questProgress: Map<String, QuestProgressEntity> = emptyMap()
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val liveState = viewModel.uiState.collectAsStateWithLifecycle()
+    // Only the HUD and personal-best pacer display clock values.
+    val state by remember(liveState) {
+        androidx.compose.runtime.derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy<GameSessionUiState>()) {
+            liveState.value.copy(remainingSeconds = 0, elapsedSeconds = 0)
+        }
+    }
     val palette = LocalNumSparkPalette.current
     var mascotTrickNonce by remember { mutableIntStateOf(0) }
 
@@ -267,7 +272,7 @@ fun GamePlayScreen(
         label = "stage_border"
     )
 
-    val ambientGlowColor by animateColorAsState(
+    val ambientGlowColor = animateColorAsState(
         targetValue = when {
             state.feedbackFlash == FeedbackFlash.WRONG -> palette.coral.copy(alpha = if (palette.isDark) 0.16f else 0.08f)
             state.feedbackFlash == FeedbackFlash.RETRY -> palette.amber.copy(alpha = if (palette.isDark) 0.15f else 0.08f)
@@ -313,11 +318,9 @@ fun GamePlayScreen(
                 .fillMaxWidth()
                 .height(380.dp)
                 .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        colors = listOf(ambientGlowColor, Color.Transparent)
-                    )
-                )
+                .drawBehind {
+                    drawRect(Brush.verticalGradient(listOf(ambientGlowColor.value, Color.Transparent)))
+                }
         )
 
         Column(
@@ -332,7 +335,7 @@ fun GamePlayScreen(
         ) {
             // 1. Sleek Minimal Focus HUD with Pause & High Score
             MinimalGameTopBar(
-                state = state,
+                liveState = liveState,
                 highScore = highScore,
                 onPause = { requestPause() },
                 onToggleAutoSubmit = viewModel::toggleAutoSubmitInSession
@@ -341,7 +344,7 @@ fun GamePlayScreen(
             Spacer(Modifier.height(8.dp))
 
             // 2. Razor-clean Progress / Bot Tug-of-War / PB Ghost Pacer Strip
-            MinimalModeStrip(state = state, survivalProgress = viewModel.survivalProgress, personalBestQpm = personalBestQpm)
+            MinimalModeStrip(liveState = liveState, survivalProgress = viewModel.survivalProgress, personalBestQpm = personalBestQpm)
 
             Spacer(Modifier.height(12.dp))
 
@@ -420,7 +423,7 @@ fun GamePlayScreen(
                         ) {
                             repeat(3) { idx ->
                                 val active = idx < state.triesRemaining
-                                val dotScale by animateFloatAsState(
+                                val dotScale = animateFloatAsState(
                                     targetValue = if (active) 1f else 0.7f,
                                     animationSpec = spring(stiffness = Spring.StiffnessMedium),
                                     label = "try_dot_$idx"
@@ -428,7 +431,7 @@ fun GamePlayScreen(
                                 Box(
                                     modifier = Modifier
                                         .size(8.dp)
-                                        .scale(dotScale)
+                                        .graphicsLayer { scaleX = dotScale.value; scaleY = dotScale.value }
                                         .clip(CircleShape)
                                         .background(
                                             when {
@@ -697,11 +700,12 @@ private fun PulsingAnswerCaret(
 
 @Composable
 private fun MinimalGameTopBar(
-    state: GameSessionUiState,
+    liveState: androidx.compose.runtime.State<GameSessionUiState>,
     highScore: Int,
     onPause: () -> Unit,
     onToggleAutoSubmit: () -> Unit
 ) {
+    val state by liveState
     val palette = LocalNumSparkPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -768,9 +772,10 @@ private fun MinimalGameTopBar(
 @Composable
 private fun MinimalModeStrip(
     survivalProgress: kotlinx.coroutines.flow.StateFlow<Float>,
-    state: GameSessionUiState,
+    liveState: androidx.compose.runtime.State<GameSessionUiState>,
     personalBestQpm: Double = 0.0
 ) {
+    val state by liveState
     val palette = LocalNumSparkPalette.current
     Column(modifier = Modifier.fillMaxWidth()) {
         when (state.mode) {
