@@ -2419,7 +2419,7 @@ const handlers = {
           const charge=combined?(tx:FirestoreTx)=>chargeRequest(tx,user.uid,data.action==="invite"?"rivals":"rivalControls",data.action==="invite"?6:45,60000):undefined;
           const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge,
             {rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
-          if(upgrade)return response.socket??new Response(null,{status:409});
+          if(upgrade)return ("socket" in response?response.socket:null)??new Response(null,{status:409});
           if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;

@@ -4567,3 +4567,52 @@ test("Two finishing phones converge after a conflicting settlement without payin
   for(const uid of [alice,bob])assert.equal(db.docs.get("users/"+uid).rivalCount,1);
   assert.equal([...db.docs.entries()].find(([key])=>key.startsWith("rivals_history/"))[1].games.length,1);
 });
+
+test("Room negotiation, legacy fallback, transaction boundaries and Firestore budget",async t=>{
+  let now=86400000;
+  t.mock.method(Date,"now",()=>now);
+  for(const modern of [true,false]){
+    const {db,connect}=publicRoom();
+    const linkId=await connect(alice,bob);
+    const run=db.runTransaction.bind(db);
+    let reads=0,writes=0,requests=0;
+    db.runTransaction=fn=>run(async tx=>{
+      const paths=new Set();
+      const value=await fn({...tx,
+        get:async path=>{paths.add(path);return tx.get(path);},
+        getAll:async(...keys)=>{keys.forEach(k=>paths.add(k));return tx.getAll(...keys);}
+      });
+      reads+=paths.size;
+      writes+=tx.getPendingWrites().length;
+      return value;
+    });
+    const rooms={idFromName:name=>name,get:()=>({fetch:async(url,{headers})=>{
+      requests++;
+      const {game,data}=JSON.parse(decodeURIComponent(headers.get("X-Room")));
+      assert.equal(game.sessions,undefined);
+      assert.equal(game.participants,undefined);
+      if(data.action==="snapshot")return Response.json(game.runs.map(r=>({...r,answers:[1],score:2})));
+      return Response.json({roomV1:true,liveOnly:true,id:game.id,phase:"countdown",remaining:5000});
+    }})};
+    const call=async(uid,action,extra={})=>(await rivals(db,roster(privateConfig),uid,
+      {action,...extra,roomVersion:uid===alice||modern?1:0},false,true,undefined,{rooms,enabled:true})).result;
+    const {id}=await call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"});
+    await call(bob,"join",{id});
+    await call(bob,"ready",{id});
+    db.failBeforeCommit=true;
+    await assert.rejects(call(alice,"ready",{id}),/interrupted/);
+    assert.equal(requests,0);
+    reads=0;writes=0;
+    const started=await call(alice,"ready",{id});
+    assert.equal(!!started.roomV1,modern);
+    assert.equal(requests,modern?1:0);
+    const second=await call(bob,"state");
+    assert.equal(!!second.roomV1,modern);
+    now+=66000;
+    const result=await call(alice,"state");
+    assert.equal(result.phase,"result");
+    assert.equal(result.score,modern?2:0);
+    assert.equal((await call(bob,"state")).phase,"result");
+    if(modern)t.diagnostic("Firestore lower bound for final ready, second player state and two results: "+reads+" lookups, "+writes+" writes");
+  }
+});
