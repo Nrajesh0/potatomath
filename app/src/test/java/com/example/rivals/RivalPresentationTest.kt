@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun clockRecomputesAfterPauseWithoutReplayingSkippedSeconds() {
+        assertEquals(6, rivalSeconds(5001L))
+        assertEquals(5, rivalSeconds(5000L))
+        assertEquals(1, rivalSeconds(1L))
+        assertEquals(0, rivalSeconds(-5000L))
+    }
+
     @Test fun expiredPhasesAndRecapsBackOffOnlyAfterFailure() {
         for (phase in listOf("ready","waiting","invited","playing","countdown","result")) {
             assertEquals(60000L, rivalNextPoll(phase, 2400L, 6, -1L))

@@ -440,12 +440,18 @@ internal fun RivalScreen(
     val live = phase == "playing" || phase == "countdown"
     val route = phase.ifEmpty { page }
     var confirmLeave by remember(state["id"]) { mutableStateOf(false) }
-    fun remaining() = ((deadline-SystemClock.elapsedRealtime()+999L)/1000L).coerceAtLeast(0L).toInt()
+    fun remaining() = rivalSeconds(deadline - SystemClock.elapsedRealtime())
     var seconds by remember(deadline) { mutableIntStateOf(remaining()) }
-    LaunchedEffect(deadline,phase) {
-        while (seconds > 0 && phase.isNotEmpty() && phase != "result") {
-            delay(rivalTickDelay(deadline - SystemClock.elapsedRealtime()))
-            seconds = remaining()
+    val clockOwner = LocalLifecycleOwner.current
+    LaunchedEffect(clockOwner, deadline, phase) {
+        if (phase.isEmpty() || phase == "result") return@LaunchedEffect
+        clockOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (isActive) {
+                val left = deadline - SystemClock.elapsedRealtime()
+                seconds = rivalSeconds(left)
+                if (left <= 0L) break
+                delay(rivalTickDelay(left))
+            }
         }
     }
     Surface(Modifier.fillMaxSize(),color = Night,contentColor = Color.White) {

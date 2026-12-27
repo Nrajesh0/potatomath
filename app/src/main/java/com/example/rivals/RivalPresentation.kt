@@ -231,3 +231,5 @@ internal fun rivalWatchInterval(phase: String, watching: Boolean, live: Boolean,
 internal fun rivalScreenHold(phase: String, remaining: Long): Long =
     if (phase == "playing" || phase == "countdown") (remaining + 2000L).coerceAtLeast(0L)
     else 0L
+
+internal fun rivalSeconds(left: Long) = ((left + 999L) / 1000L).coerceAtLeast(0L).toInt()
