@@ -380,12 +380,19 @@ class CloudAccountViewModel(
                 // A receipt may have committed before a timeout or app restart. Always reconcile
                 // from the authoritative save, never add the displayed reward locally.
                 if (reply.missingReceipts) {
+                    // The server receipt is final. Keep wallet actions locked until reconciliation.
+                    _inbox.value = reply.inbox.copy(
+                        loading = true,
+                        newAutomatic = reply.inbox.newAutomatic || _inbox.value.newAutomatic,
+                        notice = listOfNotNull(reply.inbox.notice, "Syncing your wallet… You can close this inbox.")
+                            .joinToString(" ")
+                    )
                     initialCheckDone = false
                     proceedWithInitialCloudCheck()
                 }
                 if (Firebase.auth.currentUser?.uid != currentUserId || _isDeletingAccount.value) return@launchSync
                 _inbox.value = reply.inbox.copy(
-                    newAutomatic = reply.inbox.newAutomatic || _inbox.value.newAutomatic,
+                    newAutomatic = _inbox.value.newAutomatic || (reply.inbox.newAutomatic && !reply.missingReceipts),
                     notice = if (reply.missingReceipts && !initialCheckDone)
                         "Gift saved. Finish cloud sync to see your rewards." else reply.inbox.notice
                 )

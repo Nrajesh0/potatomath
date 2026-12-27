@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun entryShowsStatusBeforeFirstReplyAndNeverOpensWithoutAccess() {
+        var taps = 0
+        val launch: () -> Unit = { taps++ }
+        val connecting = rivalEntry(emptyMap(), true, false, launch)
+        assertEquals("Connecting…", connecting.label)
+        assertNull(connecting.open)
+        assertEquals("Reconnecting…", rivalEntry(emptyMap(), true, true, launch).label)
+        assertNull(rivalEntry(mapOf("enabled" to false), true, false, launch).open)
+        val enabled = mapOf("enabled" to true)
+        assertNull(rivalEntry(enabled, false, false, launch).open)
+        rivalEntry(enabled, true, false, launch).open!!.invoke()
+        assertEquals(1, taps)
+    }
+
     private val state: StateMap = mapOf("code" to "123456", "friends" to listOf(
         mapOf("code" to "214365", "status" to "sent"),
         mapOf("code" to "365214", "status" to "received"),

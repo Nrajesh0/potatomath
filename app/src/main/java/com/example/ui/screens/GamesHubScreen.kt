@@ -82,7 +82,7 @@ import com.example.ui.theme.LocalNumSparkPalette
 
 @Composable
 fun GamesHubScreen(
-    onRivals: (() -> Unit)? = null,
+    rivalsEntry: com.example.rivals.RivalsEntry,
     profile: UserProfileEntity,
     modeRecords: Map<String, ModeRecordSummary>,
     onOpenBotArena: () -> Unit,
@@ -147,7 +147,7 @@ fun GamesHubScreen(
                 )
             }
 
-            if (onRivals != null) item { com.example.rivals.RivalsCard(onRivals, profile.equippedMascotId) }
+            item(key = "potato_rivals") { com.example.rivals.RivalsCard(rivalsEntry, profile.equippedMascotId) }
 
             // Capsule Difficulty Selector
             item {

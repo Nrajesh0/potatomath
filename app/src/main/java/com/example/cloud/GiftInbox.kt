@@ -30,6 +30,9 @@ internal data class GiftInbox(
     val notice: String? = null,
     val newAutomatic: Boolean = false
 ) {
+    fun freshForOpen(now: Long): Boolean =
+        error == null && !loading && checkedAt?.let { now - it in 0L until 30_000L } == true
+
     fun active(now: Long): List<InboxGift> {
         val elapsed = (now - (checkedAt ?: now)).coerceAtLeast(0)
         return gifts.filter { it.expiresAt > serverTime + elapsed }

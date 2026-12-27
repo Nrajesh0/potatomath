@@ -77,6 +77,12 @@ internal fun GiftInboxSheet(
     onDismiss: () -> Unit
 ) {
     val ready = gifts.count { it.claimable }
+    val collected = gifts.count { it.status == "claimed" }
+    var readyOnly by remember(account) { mutableStateOf(false) }
+    val filtered = readyOnly && ready > 0
+    LaunchedEffect(ready, inbox.notice) {
+        if (ready == 0 || inbox.notice != null) readyOnly = false
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.surface
@@ -90,15 +96,27 @@ internal fun GiftInboxSheet(
                 }
                 IconButton(onClick = onDismiss) { Icon(Icons.Rounded.Close, "Close inbox") }
             }
-            Text(account, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (ready > 0) Text(
-                if (ready == 1) "1 gift ready" else "$ready gifts ready",
-                color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.padding(top = 6.dp)
-            )
-            Spacer(Modifier.height(12.dp))
+            Text(account, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            if (gifts.isNotEmpty()) {
+                Row(Modifier.fillMaxWidth().padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !filtered, onClick = { readyOnly = false },
+                        label = { Text("All (${gifts.size})") })
+                    FilterChip(selected = filtered, enabled = ready > 0, onClick = { readyOnly = true },
+                        label = { Text("Ready ($ready)") },
+                        leadingIcon = { Icon(Icons.Rounded.CardGiftcard, null, Modifier.size(18.dp)) })
+                }
+                if (!filtered && collected > 0) Text("$collected collected",
+                    style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.height(8.dp))
             if (inbox.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-            val info = availability ?: inbox.error ?: inbox.notice
+            val info = availability ?: inbox.error ?: inbox.notice ?: when {
+                inbox.claiming != null -> "Confirming your gift…"
+                inbox.loading -> "Checking for gifts…"
+                else -> null
+            }
             if (info != null) {
                 Text(info, Modifier.padding(vertical = 10.dp).semantics { liveRegion = LiveRegionMode.Polite },
                     color = if (inbox.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)
@@ -111,7 +129,7 @@ internal fun GiftInboxSheet(
                 }
             }
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 10.dp)) {
-                items(gifts, key = { it.id }) { gift ->
+                items(if (filtered) gifts.filter { it.claimable } else gifts, key = { it.id }) { gift ->
                     GiftCard(gift, enabled = !inbox.loading && availability == null && inbox.error == null,
                         claiming = inbox.claiming == gift.id, onClaim = { onClaim(gift) })
                 }
@@ -144,9 +162,11 @@ private fun GiftCard(gift: InboxGift, enabled: Boolean, claiming: Boolean, onCla
                 else listOf(Color(0xFF211C4D), Color(0xFF503794))
             )).padding(horizontal = 14.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
-                Parcel(Modifier.size(82.dp)) { progress.value }
+                if (received && progress.value == 1f) {
+                    Icon(Icons.Rounded.CheckCircle, null, Modifier.size(36.dp), tint = Color(0xFF9DF9CF))
+                } else Parcel(Modifier.size(68.dp)) { progress.value }
                 Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                    Text(if (received) "COLLECTED" else "POTATO MATH", color = Color(0xFFFFE5A5),
+                    Text(if (received) "COLLECTED" else if (gift.claimable) "READY TO CLAIM" else "GIFT", color = Color(0xFFFFE5A5),
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                     Text(gift.title, fontFamily = NunitoFontFamily, fontWeight = FontWeight.ExtraBold,
                         style = MaterialTheme.typography.titleMedium, color = Color.White)
@@ -188,7 +208,7 @@ private fun RowScope.RewardTile(amount: Number, unit: String, gold: Boolean) {
         color = if (gold) Color(0xFFFFEDBE) else Color(0xFFE5DFFF),
         contentColor = if (gold) Color(0xFF62400B) else Color(0xFF392777)) {
         Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(amount.toString(), style = MaterialTheme.typography.titleLarge,
+            Text(java.text.NumberFormat.getIntegerInstance().format(amount), style = MaterialTheme.typography.titleLarge,
                 fontFamily = NunitoFontFamily, fontWeight = FontWeight.ExtraBold)
             Text(unit, style = MaterialTheme.typography.labelMedium)
         }

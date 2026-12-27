@@ -1,6 +1,19 @@
 package com.example.rivals
 
 internal typealias StateMap = Map<String, Any?>
+// Keep a stable slot in Games. Only a confirmed session carries a launch action.
+data class RivalsEntry(val label: String, val open: (() -> Unit)? = null)
+
+internal fun rivalEntry(state: StateMap, online: Boolean, retrying: Boolean, open: () -> Unit): RivalsEntry =
+    when {
+        !online -> RivalsEntry("Waiting for connection")
+        state["enabled"] == true -> RivalsEntry("Play a friend", open)
+        state["updateRequired"] == true -> RivalsEntry("Update to play")
+        state["enabled"] == false -> RivalsEntry("Currently unavailable")
+        retrying -> RivalsEntry("Reconnecting…")
+        else -> RivalsEntry("Connecting…")
+    }
+
 internal typealias Send = (String, StateMap) -> Unit
 internal fun StateMap.text(name: String) = this[name] as? String ?: ""
 internal fun StateMap.number(name: String) = (this[name] as? Number)?.toInt() ?: 0
@@ -152,7 +165,7 @@ internal fun rivalProblem(action: String, code: String, message: String, failure
         failures < 2 -> ""
         code == "already-exists" -> "Both players updated the duel. Syncing scores…"
         code == "internal" -> "Rivals is slow to respond. Retrying…"
-        else -> "Connection interrupted. Reconnecting…"
+        else -> "Rivals hasn’t responded yet. Reconnecting…"
     }
     else -> "Couldn’t update Rivals. Please try again."
 }
