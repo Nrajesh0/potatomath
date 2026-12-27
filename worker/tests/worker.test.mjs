@@ -4266,6 +4266,7 @@ test("Public Rivals reserves tester codes, requires consent and removes deleted 
   assert.match(lobby.code,/^[1-9][0-9]{5}$/);
   assert.ok(!["123456","654321"].includes(lobby.code));
   assert.deepEqual(lobby.friends,[]);
+  assert.match(lobby.notice,/15 of 15 games left today/);
   assert.equal((await call(third)).code,lobby.code);
   await assert.rejects(call(third,"add",{code:lobby.code}));
   await assert.rejects(call(third,"add",{code:"abcdef"}));
@@ -4281,8 +4282,8 @@ test("Public Rivals counts both players once on game 15, rejects game 16 across 
   t.mock.method(Date,"now",()=>now);
   const {db,call,connect,invite,third}=publicRoom();
   const link=await connect(alice,bob),other=await connect(third,bob);
-  const used=uid=>db.docs.get("rivals_daily/"+uid)?.count;
-  db.docs.set("rivals_daily/"+bob,{day:1,count:14});
+  const used=uid=>db.docs.get("rivals_directory/"+uid)?.count;
+  db.docs.set("rivals_directory/"+bob,{...db.docs.get("rivals_directory/"+bob),day:1,count:14});
   const {id}=await invite(alice,"654321",link);
   await assert.rejects(invite(third,"654321",other));
   await call(bob,"join",{id});
@@ -4295,10 +4296,14 @@ test("Public Rivals counts both players once on game 15, rejects game 16 across 
   await assert.rejects(call(bob,"ready",{id}));
   assert.equal(used(alice),1);
   assert.equal(used(bob),15);
+  assert.equal((await call(bob)).gamesLeft,0);
+  assert.equal((await call(alice)).gamesLeft,14);
   await call(alice,"leave",{id});
   await assert.rejects(invite(third,"654321",other),/15 games/);
   await assert.rejects(invite(alice,"654321",link),/15 games/);
+  assert.match((await call(bob)).notice,/0 of 15 games left today/);
   now=2*86400000;
+  assert.equal((await call(bob)).gamesLeft,15);
   const next=await invite(third,"654321",other);
   await call(bob,"join",{id:next.id});
   await call(bob,"ready",{id:next.id});
@@ -4316,8 +4321,8 @@ test("Public Rivals rechecks both budgets at final readiness and ignores client 
   const {id}=await invite(alice,"654321",link);
   await call(bob,"join",{id});
   await call(bob,"ready",{id});
-  db.docs.set("rivals_daily/"+bob,{day:Math.floor(Date.now()/86400000),count:15});
+  db.docs.set("rivals_directory/"+bob,{...db.docs.get("rivals_directory/"+bob),day:Math.floor(Date.now()/86400000),count:15});
   await assert.rejects(call(alice,"ready",{id,count:0,day:0}),/15 games/);
-  assert.ok(!db.docs.has("rivals_daily/"+alice));
+  assert.equal(db.docs.get("rivals_directory/"+alice).count,undefined);
   await call(alice,"cancel",{id});
 });

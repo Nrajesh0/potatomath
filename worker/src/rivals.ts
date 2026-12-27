@@ -1,4 +1,4 @@
-import {checkGames, publicContacts, emptyLobby, erasePublic, detach} from "./publicRivals";
+import {gameStatus, checkGames, publicContacts, emptyLobby, erasePublic, detach} from "./publicRivals";
 import { flag, rivalProfile, safetyPath, type Safety } from "./playerSafety";
 import type { DocData, FirestoreRestClient, FirestoreTx } from "./firestoreRest";
 import { ApiError, getGoogleAccessToken, parseServiceAccount } from "./googleAuth";
@@ -269,6 +269,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     let game=structuredClone(m.data() as Match|undefined);
     let push:Push|null=null;
     const notice=(message:string)=>{link.notice=message; link.noticeAt=now;};
+    let started=false;
     let migrated=false;
     if (!open && !l.exists && available && ids.size===2) {
       const legacy=await tx.get(path);
@@ -382,7 +383,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
           invite.rewardClients ??= [false,false];
           invite.rewardClients[side]=data.rewardVersion===1;
           if (ready(other)) {
-            if(open)await checkGames(tx,members,now,true);
+            if(open){await checkGames(tx,members,now,true);started=true;}
             game=startMatch(invite,now);
             if(open)Object.assign(game,{participants:members});
             game.rewards=rewards && invite.rewardClients.every(Boolean);
@@ -416,7 +417,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
       if (!purge && (finished || recent.length!==saved?.length)) tx.set(history,{games:recent});
       if (finished) { link.lastEnd=finished.end; game=undefined; }
     }
-    if (purge) tx.delete(history);
+    if (purge && (!open || action!=="unfriend")) tx.delete(history);
     const disconnected=open&&["withdraw","decline","unfriend","unblock"].includes(action);
     if(disconnected){
       await detach(tx,uid,target);
@@ -478,8 +479,12 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
       Object.assign(result,{rewards:true,rewardCount:progress.count+(earned?1:0),
         rewardDays:progress.days+(earned && !progress.count?1:0)});
     }
+    const message=active&&!purge&&link.noticeAt>now-120000?link.notice:"";
+    if(open){
+      Object.assign(result,await gameStatus(tx,uid,now,started));
+      if(message)result.notice=message+"\n"+result.notice;
+    }else if(message)result.notice=message;
     if (!active || purge) return {result,push};
-    if (link.noticeAt>now-120000) result.notice=link.notice;
     if (!link.accepted) return {result,push};
     Object.assign(result,{opponent,peerMascot:friendMascot(peer.data()?.equippedMascotId)});
     if (showHistory) result.history=recent.map(g=>({...summary(g,side),review:review(g,side)}));
@@ -536,9 +541,10 @@ export async function pruneRivals(db:FirestoreRestClient) {
     await expired("invites","expires",now-120000);
     await expired("matches","end",now-30*day);
   });
-  // Fresh histories must not shield later pairs. Keep the cursor in memory
-  // only and commit each page with its own transactional read.
-  let after: string | undefined;
+  // Keep public history cleanup bounded. Resume when more than 64 pairs exist.
+  const marker="rivals_maintenance/history";
+  const saved=(await db.getDoc(marker)).data()?.after;
+  let after: string | undefined=typeof saved==="string"?saved:undefined;
   for (let page=0;page<8;page++) {
     const cursor: string | undefined = after;
     after = await db.runTransaction(async tx => {
@@ -551,8 +557,10 @@ export async function pruneRivals(db:FirestoreRestClient) {
       }
       return rows.length===8 ? rows[7].id : undefined;
     });
-    if (!after) return;
+    if (!after) {
+      if(saved)await db.setDoc(marker,{after:""});
+      return;
+    }
   }
-  // Five invite slots allow ten pairs. Surface unexpected volume for review.
-  throw new Error("Rivals history sweep reached the page limit");
+  await db.setDoc(marker,{after});
 }

@@ -4,25 +4,38 @@ import {sha256Hex} from "./catalog";
 
 const directory=(uid:string)=>"rivals_directory/"+uid;
 const lookup=(code:string)=>"rivals_codes/"+code;
-const meter=(uid:string)=>"rivals_daily/"+uid;
+
 type Peer={uid:string;code:string};
 type Directory={code:string;peers:Peer[]};
 const maxPeers=8;
 const cap=15;
 const day=86400000;
 
+// Reuse the directory read already needed for the lobby. No quota polling job.
+export async function gameStatus(tx:FirestoreTx,uid:string,now:number,started=false){
+  const today=Math.floor(now/day);
+  const row=(await tx.get(directory(uid))).data();
+  const used=(row?.day===today?Number(row.count):0)+(started?1:0);
+  const gamesLeft=Math.max(0,cap-used);
+  const gamesResetAt=(today+1)*day;
+  const minutes=Math.ceil((gamesResetAt-now)/60000);
+  const wait=minutes>=60?Math.floor(minutes/60)+"h "+minutes%60+"m":minutes+"m";
+  const notice=gamesLeft+" of "+cap+" games left today · Resets in "+wait;
+  return {gamesLeft,gameLimit:cap,gamesResetAt,notice};
+}
+
 export async function checkGames(tx:FirestoreTx,members:string[],now:number,start:boolean) {
   const today=Math.floor(now/day);
-  const rows=await tx.getAll(...members.map(meter));
+  const rows=await tx.getAll(...members.map(directory));
   const counts=rows.map(row=>{
     const data=row.data();
-    if(!data)return 0;
+    if(data?.day===undefined)return 0;
     if(!Number.isSafeInteger(data.day)||Number(data.day)>today||
       !Number.isSafeInteger(data.count)||Number(data.count)<0)invalid("Try again later.");
     return data.day===today?Number(data.count):0;
   });
   if(counts.some(n=>n>=cap))invalid("One player has reached 15 games today. Try again after 00:00 UTC.");
-  if(start)members.forEach((uid,i)=>tx.set(meter(uid),{day:today,count:counts[i]+1}));
+  if(start)members.forEach((uid,i)=>tx.update(directory(uid),{day:today,count:counts[i]+1}));
 }
 
 async function register(tx:FirestoreTx,uid:string,reserved:Map<string,string>):Promise<Directory>{
@@ -90,7 +103,7 @@ export async function erasePublic(tx:FirestoreTx,uid:string){
     tx.delete(lookup(row.code));
     tx.delete(directory(uid));
   }
-  tx.delete(meter(uid));
+
 }
 
 export async function emptyLobby(tx:FirestoreTx,uid:string,code:string,data:DocData,mascot:string){
@@ -107,5 +120,5 @@ export async function emptyLobby(tx:FirestoreTx,uid:string,code:string,data:DocD
       alerts=true;
     }else invalid("Couldn't enable notifications.");
   }else if(data.action!=="state")invalid();
-  return {result:{enabled:true,code,friends:[],mascot,alerts} as DocData,push:null};
+  return {result:{enabled:true,code,friends:[],mascot,alerts,...await gameStatus(tx,uid,Date.now())} as DocData,push:null};
 }
