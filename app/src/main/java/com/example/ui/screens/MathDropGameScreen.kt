@@ -319,6 +319,12 @@ fun MathDropGameScreen(
             spawnBlock()
         }
         var lastNanos = 0L
+        val (startInterval, minInterval) = when (difficulty) {
+            Difficulty.EASY -> 3.05f to 1.45f
+            Difficulty.MEDIUM -> 2.65f to 1.18f
+            Difficulty.HARD -> 2.30f to 0.98f
+            Difficulty.EXPERT -> 2.00f to 0.85f
+        }
         var spawnAccumulator = 0f
 
         while (!isGameOver && !isPaused && isLifecycleStarted) {
@@ -404,12 +410,6 @@ fun MathDropGameScreen(
                     return@withFrameNanos
                 }
 
-                val (startInterval, minInterval) = when (difficulty) {
-                    Difficulty.EASY -> 3.05f to 1.45f
-                    Difficulty.MEDIUM -> 2.65f to 1.18f
-                    Difficulty.HARD -> 2.30f to 0.98f
-                    Difficulty.EXPERT -> 2.00f to 0.85f
-                }
                 val spawnProgress = solvedCount / (solvedCount + 22f)
                 val spawnInterval = startInterval - (startInterval - minInterval) * spawnProgress
                 spawnAccumulator += dt
@@ -423,11 +423,13 @@ fun MathDropGameScreen(
 
     fun blastMatchingAnswer(answer: Int): Boolean {
         if (isGameOver || isPaused) return false
-        val matchIndex = blocks
-            .withIndex()
-            .filter { it.value.question.correctAnswer == answer }
-            .maxByOrNull { it.value.yFraction }
-            ?.index ?: return false
+        var matchIndex = -1
+        for (i in blocks.indices) {
+            val block = blocks[i]
+            if (block.question.correctAnswer == answer &&
+                (matchIndex < 0 || block.yFraction > blocks[matchIndex].yFraction)) matchIndex = i
+        }
+        if (matchIndex < 0) return false
 
         val blasted = blocks.removeAt(matchIndex)
         val blastColor = when {

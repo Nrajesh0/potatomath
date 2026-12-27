@@ -341,7 +341,7 @@ fun GamePlayScreen(
             Spacer(Modifier.height(8.dp))
 
             // 2. Razor-clean Progress / Bot Tug-of-War / PB Ghost Pacer Strip
-            MinimalModeStrip(state = state, personalBestQpm = personalBestQpm)
+            MinimalModeStrip(state = state, survivalProgress = viewModel.survivalProgress, personalBestQpm = personalBestQpm)
 
             Spacer(Modifier.height(12.dp))
 
@@ -767,6 +767,7 @@ private fun MinimalGameTopBar(
 
 @Composable
 private fun MinimalModeStrip(
+    survivalProgress: kotlinx.coroutines.flow.StateFlow<Float>,
     state: GameSessionUiState,
     personalBestQpm: Double = 0.0
 ) {
@@ -977,13 +978,17 @@ private fun MinimalModeStrip(
                     )
                 }
                 Spacer(Modifier.height(6.dp))
+                val progress = survivalProgress.collectAsStateWithLifecycle()
+                val urgent by remember(progress) {
+                    androidx.compose.runtime.derivedStateOf { progress.value < 0.3f }
+                }
                 LinearProgressIndicator(
-                    progress = { state.survivalQuestionProgress },
+                    progress = { progress.value },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(6.dp)
                         .clip(RoundedCornerShape(50)),
-                    color = if (state.survivalQuestionProgress < 0.3f) palette.coral else palette.sky,
+                    color = if (urgent) palette.coral else palette.sky,
                     trackColor = palette.subtleSurface,
                     strokeCap = StrokeCap.Round
                 )
