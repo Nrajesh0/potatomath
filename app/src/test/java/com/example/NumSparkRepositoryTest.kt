@@ -335,6 +335,10 @@ class NumSparkRepositoryTest {
         assertEquals(1, dao.currentProfile().currentStreak)
         assertEquals(1, dao.currentProfile().bestStreak)
 
+        assertEquals("mascot_pip=6", dao.currentProfile().mascotBonds)
+        dao.insertUnlockedReward(UnlockedRewardEntity("mascot_mochi"))
+        assertTrue(repo.buyOrEquipMascot(GameCatalog.getMascotById("mascot_mochi"), true))
+
         // Playing again the same day must not double-increment streak
         repo.recordCompletedSession(
             mode = GameMode.SPEED_DRILL,
@@ -348,6 +352,7 @@ class NumSparkRepositoryTest {
             peakTier = 1,
             attempts = emptyList()
         )
+        assertEquals("mascot_mochi=5,mascot_pip=6", dao.currentProfile().mascotBonds)
         assertEquals(1, dao.currentProfile().currentStreak)
     }
 
@@ -2173,6 +2178,7 @@ class NumSparkRepositoryTest {
         val divergedCloud = matchingCloud.copy(xp = 1500L, level = 10L)
 
         assertTrue(isSameProgressSnapshot(local, matchingCloud))
+        assertFalse(isSameProgressSnapshot(local.copy(mascotBonds = "mascot_pip=20"), matchingCloud))
         assertTrue(isSameProgressSnapshot(local, matchingCloud.copy(sparkCoins = 1020L, sparkGems = 30L)))
         assertFalse(isSameProgressSnapshot(local, divergedCloud))
     }
