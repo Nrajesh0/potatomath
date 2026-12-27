@@ -38,6 +38,7 @@ internal fun CompanionJournal(
     profile: UserProfileEntity,
     mascot: MascotDefinition,
     account: String,
+    claims: BondClaims,
     modifier: Modifier = Modifier,
     close: () -> Unit
 ) {
@@ -50,13 +51,15 @@ internal fun CompanionJournal(
     val titles = remember(id) { companionTitles(id) }
     val (level, progress) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     var showRewards by rememberSaveable { mutableStateOf(false) }
-    if (showRewards) BondRewardsDialog(id, mascot.name, profile.mascotBondXp) { showRewards = false }
-    val nextGift = bondGifts(id).firstOrNull { it.level > level }
+    if (showRewards) BondRewardsDialog(id, mascot.name, profile.mascotBondXp, claims) { showRewards = false }
+    val gifts = remember(id) { bondGifts(id) }
+    val ring = claims.unlocked(id, level, RING_LEVEL)
+    val nextGift = gifts.firstOrNull { it.level > level }
     val key = "$account:$id"
     var pinned by remember(key) { mutableIntStateOf(prefs.getInt("$key:pin", 0)) }
     var framed by remember(key) { mutableStateOf(prefs.getBoolean("$key:frame", true)) }
     var motion by remember(key) { mutableStateOf(prefs.getBoolean("$key:motion", true)) }
-    val selectedTitle = titles.getOrNull(pinned)?.takeIf { it.level <= level } ?: titles.firstOrNull()
+    val selectedTitle = titles.getOrNull(pinned)?.takeIf { claims.unlocked(id, level, it.level) } ?: titles.firstOrNull()
     var launch by remember(key) { mutableStateOf(false) }
     if (launch) LimitedLaunchDialog(mascot, dawn = !LocalNumSparkPalette.current.isDark,
         preview = true, close = { launch = false })
@@ -64,7 +67,7 @@ internal fun CompanionJournal(
     val palette = LocalNumSparkPalette.current
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val animate = motion && !LocalBatterySaver.current && rememberIsLifecycleStarted()
+    val animate = !showRewards && !launch && motion && !LocalBatterySaver.current && rememberIsLifecycleStarted()
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     AtmosphericScreenCanvas(scrollState = list, modifier = modifier, auraColor = accent) {
@@ -90,9 +93,9 @@ internal fun CompanionJournal(
                             if (framed) OrbitArt(clock, palette.heroAccent, Modifier.matchParentSize().testTag("profile_orbit"))
                             Surface(
                                 shape = CircleShape, color = if (framed) accent.copy(alpha = .12f) else Color.Transparent,
-                                border = if (framed && level < RING_LEVEL) BorderStroke(2.dp, accent.copy(alpha = .8f)) else null,
+                                border = if (framed && !ring) BorderStroke(2.dp, accent.copy(alpha = .8f)) else null,
                                 modifier = Modifier.testTag("journal_play")
-                                    .then(if (framed && level >= RING_LEVEL) Modifier.signatureRing(id, accent, clock) else Modifier)
+                                    .then(if (framed && ring) Modifier.signatureRing(id, accent, clock) else Modifier)
                                     .clickable(role = Role.Button, onClickLabel = "Play") {
                                     trick++
                                     SoundEffectEngine.playMascotJoy(trick, id)
@@ -126,6 +129,27 @@ internal fun CompanionJournal(
             }
             item {
                 CleanCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Bond gifts · Lv $level", style = type.titleLarge)
+                        if (claims.ready(id, level)) GiftDot()
+                    }
+                    Text(nextGift?.let { "Next · ${it.title} at Lv ${it.level} · ${(it.level - 1) * 80 - profile.mascotBondXp.coerceAtLeast(0)} XP left" }
+                        ?: if (claims.ready(id, level)) "Maximum bond · Gifts ready to claim" else "All gifts collected",
+                        style = type.bodyMedium)
+                    Spacer(Modifier.height(8.dp))
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
+                    TextButton(onClick = { showRewards = true }, modifier = Modifier.testTag("profile_bond_rewards")) {
+                        Text("Shared bond details ›")
+                    }
+                }
+            }
+            items(gifts, key = { "gift_" + it.level }) { gift ->
+                CleanCard(modifier = Modifier.fillMaxWidth()) {
+                    BondGiftRow(id, gift, level, claims, "journal_gift_")
+                }
+            }
+            item {
+                CleanCard(modifier = Modifier.fillMaxWidth()) {
                     Text("Profile appearance", style = type.titleMedium)
                     Spacer(Modifier.height(6.dp))
                     AppearanceSwitch("Orbit frame", "profile_frame", framed) {
@@ -148,7 +172,7 @@ internal fun CompanionJournal(
                         style = type.bodyMedium, color = colors.onSurfaceVariant)
                     Spacer(Modifier.height(8.dp))
                     titles.forEachIndexed { index, entry ->
-                        val locked = entry.level > level
+                        val locked = !claims.unlocked(id, level, entry.level)
                         val active = entry == selectedTitle
                         Surface(shape = MaterialTheme.shapes.medium,
                             color = if (active) colors.primaryContainer else Color.Transparent,
@@ -166,7 +190,7 @@ internal fun CompanionJournal(
                                 if (locked) Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp))
                                 else RadioButton(selected = active, onClick = null)
                                 Text(entry.name, style = type.titleSmall, modifier = Modifier.weight(1f))
-                                if (locked) Text("Lv " + entry.level, style = type.labelMedium)
+                                if (locked) Text(if (entry.level <= level) "Claim above" else "Lv " + entry.level, style = type.labelMedium)
                                 else if (active) Text("Selected", style = type.labelMedium)
                             }
                         }
@@ -178,22 +202,7 @@ internal fun CompanionJournal(
                     Text("View launch banner")
                 }
             }
-            item {
-                CleanCard {
-                    Text("Shared bond · Lv $level", style = type.titleMedium)
-                    Text(nextGift?.let { "Next reward · ${it.title} at Lv ${it.level}" } ?: "All rewards unlocked",
-                        style = type.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    Spacer(Modifier.height(6.dp))
-                    Text(if (level == 10) "Maximum bond reached" else
-                        "Practice with any companion to grow your bond. ${80 - profile.mascotBondXp.coerceAtLeast(0) % 80} XP to Lv ${level + 1}.",
-                        style = type.bodySmall, color = colors.onSurfaceVariant)
-                    TextButton(onClick = { showRewards = true }, modifier = Modifier.testTag("profile_bond_rewards")) {
-                        Text("View bond rewards ›")
-                    }
-                }
-            }
+
         }
     }
 }

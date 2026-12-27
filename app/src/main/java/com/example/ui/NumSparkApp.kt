@@ -1066,6 +1066,7 @@ internal fun NumSparkApp(
                                 ExamTricksCatalog.parseCompletedIds(profile.completedLessonIds).size
                             }
                             HomeScreen(
+                                journalAccount = currentUser?.uid?.let { "account:$it" } ?: "guest",
                                 giftShortcut = if (!showAppTour && (readyCount > 0 ||
                                     (inbox.newAutomatic && visibleGifts.any { it.automatic && it.status == "claimed" }))) {
                                     { com.example.ui.screens.GiftBanner(readyCount, openGifts) }
