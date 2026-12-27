@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun lobbyTransitionRequiresTheVerifiedLinkAndDropsOldResults() {
+        val prior: StateMap = mapOf("phase" to "result","score" to 90, "friends" to listOf(
+            mapOf("code" to "111111","status" to "friend","linkId" to "current")))
+        val invite: StateMap = mapOf("enabled" to true,"lobbyFrame" to true,"phase" to "invited",
+            "frameLink" to "current","opponent" to "111111","id" to "new")
+        val next = prior.withRivalReply(invite)
+        assertFalse(next.containsKey("score"))
+        assertTrue(runCatching { prior.withRivalReply(invite + ("frameLink" to "stale")) }.isFailure)
+        assertTrue(runCatching { next.withRivalReply(invite + ("id" to "other")) }.isFailure)
+        assertEquals("", next.withRivalReply(mapOf("lobbyCancelled" to true)).text("phase"))
+    }
+
     @Test fun inviteRefreshesOnlySelectedFriend() {
         val peer = mapOf("code" to "111111","linkId" to "edge","status" to "friend")
         val prior: StateMap = mapOf("friends" to listOf(peer, peer + ("code" to "222222")))

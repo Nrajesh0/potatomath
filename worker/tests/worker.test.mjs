@@ -11,6 +11,8 @@ const outDir = path.join(__dirname, ".compiled");
 await esbuild.build({
   entryPoints: [
     path.join(__dirname, "../src/rivals.ts"),
+    path.join(__dirname, "../src/lobbyBridge.ts"),
+    path.join(__dirname, "../src/rivalLobbyRoom.ts"),
     path.join(__dirname, "../src/index.ts"),
     path.join(__dirname, "../src/mascotManager.ts"),
     path.join(__dirname, "../src/adminOperations.ts"),
@@ -4852,3 +4854,110 @@ test("Combined free taps never authorize a charge and expire after twelve second
     assert.equal(db.docs.get("users/"+alice).spentCoins,undefined);
   }
 });
+
+test("Durable lobby budgets include cold registration, warm game, renewal, and both receipts", async t=>{
+  const {registerLobby,lobbyAction}=await import(path.join(outDir,"lobbyBridge.js"));
+  const {routeLobby}=await import(path.join(outDir,"rivalLobbyRoom.js"));
+  for(const paidPlayers of [0,1,2]){
+  let now=86400000+1000;
+  const clock=t.mock.method(Date,"now",()=>now);
+  const {db,connect}=publicRoom();
+  const linkId=await connect(alice,bob);
+  for(const uid of [alice,bob].slice(0,paidPlayers)){
+    const path="rivals_directory/"+uid;
+    db.docs.set(path,{...db.docs.get(path),day:1,count:5});
+    db.docs.set("users/"+uid,{sparkCoins:100});
+  }
+  const run=db.runTransaction.bind(db);
+  const totals={};
+  let stage="",actor="";
+  db.runTransaction=fn=>run(async tx=>{
+    const keys=new Set();
+    let deletes=0;
+    const instrumented={...tx,delete:k=>{deletes++;tx.delete(k);},
+      get:async k=>{keys.add(k);return tx.get(k);},
+      getAll:async(...ks)=>{ks.forEach(k=>keys.add(k));return tx.getAll(...ks);}
+    };
+    await instrumented.get("device_sessions/"+actor);
+    if(["invite","join"].includes(stage)){
+      await instrumented.get("users/"+actor+"/admin_support/restrictions");
+      await instrumented.get("live_config/emergency");
+    }
+    const result=await fn(instrumented);
+    const bucket=totals[stage]??={lookups:0,writes:0,deletes:0};
+    bucket.lookups+=keys.size;bucket.writes+=tx.getPendingWrites().length-deletes;bucket.deletes+=deletes;
+    return result;
+  });
+  const map=new Map();
+  const storage={get:async k=>structuredClone(map.get(k)),put:async(k,v)=>map.set(k,structuredClone(v))};
+  const rooms={idFromName:k=>k,get:()=>({fetch:async(url,{headers,body})=>{
+    if(body)return Response.json(await routeLobby(storage,JSON.parse(body),now));
+    const {data,game}=JSON.parse(decodeURIComponent(headers.get("X-Room")));
+    if(data.action==="connect")return {status:101};
+    if(data.action==="snapshot")return Response.json([0,1].map(()=>({
+      answers:[0,1,2].map(i=>puzzle(game,i).answer),score:6,last:now-1
+    })));
+    return Response.json({socketPass:data.action==="admit"?"issued":undefined,roomV1:true,liveOnly:true,id:game.id,phase:"countdown",remaining:5000});
+  }})};
+  let id;
+  async function call(uid,label,extra={}){
+    stage=label;actor=uid;
+    const upgrade=label==="connect" || label==="renew";
+    const action=upgrade||label==="result"||label==="incoming"?"state":label;
+    const code=uid===alice?"654321":"123456";
+    const data={action,entryVersion:1,entryFee:[alice,bob].slice(0,paidPlayers).includes(uid)?50:0,foreground:true,roomVersion:1,rewardVersion:1,id,...extra};
+    if(id && !upgrade && label!=="incoming")Object.assign(data,{frameCode:code,frameId:id,frameLink:linkId});
+    if(upgrade||label==="result")Object.assign(data,{liveId:id,liveCode:code});
+    const c={rooms,uid,binding:uid,paid:true,rewards:true,limits:true,emergency:true};
+    if(!upgrade && label!=="result"){
+      const frame=await lobbyAction(c,db,{...data,lobbyOpen:true});
+      assert.ok(frame,"expected lobby reply for "+label);
+      return frame;
+    }
+    const charge=["invite","join","ready"].includes(action)?
+      tx=>workerMod.chargeRequest(tx,uid,action==="invite"?"rivals":"rivalControls",action==="invite"?6:45,60000):undefined;
+    const response=await rivals(db,roster(privateConfig),uid,data,true,true,charge,{binding:uid,rooms,enabled:true,paid:true,upgrade});
+    if(upgrade)assert.equal(response.socket.status,101);
+    return response.result;
+  }
+  for(const uid of [alice,bob]){
+    actor=uid;stage="cold";
+    const lobby=(await rivals(db,roster(privateConfig),uid,{action:"state",foreground:true,lobbyOpen:true,
+      roomVersion:1,rewardVersion:1},true,true,undefined,{rooms,enabled:true,paid:true})).result;
+    await registerLobby({rooms,uid,binding:uid,paid:true,rewards:true,limits:true,emergency:true},
+      db.docs.get("device_sessions/"+uid).generation,lobby);
+    assert.equal(lobby.lobbyV1,true);
+  }
+  const cold=totals.cold;delete totals.cold;
+  assert.equal((await call(alice,"state")).idleLobby,true);
+  id=(await call(alice,"invite",{readyWithAction:paidPlayers===0,focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
+  assert.equal((await call(bob,"incoming")).phase,"invited");
+  const joined=await call(bob,"join",{readyWithAction:paidPlayers<2});
+  if(paidPlayers===0){
+    assert.equal(joined.socketPass,"issued");
+    assert.equal((await call(alice,"state")).socketPass,"issued");
+  }else{
+    if(paidPlayers===2)await call(bob,"ready");
+    assert.equal((await call(alice,"ready")).socketPass,"issued");
+    assert.equal((await call(bob,"state")).socketPass,"issued");
+  }
+  // Successful one-use admission is tested against real sockets in rooms.test.mjs.
+  // Missed admission falls back to the same reads as a renewal.
+  now+=32000;
+  for(const who of [alice,bob])await call(who,"renew");
+  now+=34000;
+  for(const who of [alice,bob]){
+    const result=await call(who,"result");
+    assert.equal(result.phase,"result");assert.equal(result.xp,30);assert.equal(result.coins,0);
+  }
+  const lookups=Object.values(totals).reduce((sum,b)=>sum+b.lookups,0);
+  const writes=Object.values(totals).reduce((sum,b)=>sum+b.writes,0);
+  const deletes=Object.values(totals).reduce((sum,b)=>sum+b.deletes,0);
+  t.diagnostic(JSON.stringify({durableLobby:totals,cold,paidPlayers,lookups,writes,deletes}));
+  assert.equal(totals.result.writes,6);
+  assert.equal(deletes,1);
+  assert.ok(lookups<=48);
+  clock.mock.restore();
+  }
+});
+

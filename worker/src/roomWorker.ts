@@ -1,3 +1,4 @@
+import {lobbyFetch,cleanLobby} from "./rivalLobbyRoom";
 import {liveRound, submit, type Match} from "./rivalGame";
 import type {DocData} from "./firestoreRest";
 
@@ -43,6 +44,7 @@ export class DuelRoom {
   }
 
   async fetch(request:Request):Promise<Response>{
+    if(request.method==="POST")return lobbyFetch(this.ctx,request);
     const ticket=request.headers.get("X-Pass");
     if(ticket){
       const pass=this.passes.get(ticket);
@@ -106,7 +108,7 @@ export class DuelRoom {
   webSocketError(ws:WebSocket){ws.close(1011);}
   async alarm(){
     const game=await this.ctx.storage.get<Match>("game");
-    if(!game)return;
+    if(!game)return cleanLobby(this.ctx);
     if(Date.now()<game.end){await this.ctx.storage.setAlarm(game.end);return;}
     for(const ws of this.ctx.getWebSockets())ws.close(1000,"Finished");
     if(Date.now()>=game.end+86400000)await this.ctx.storage.deleteAll();

@@ -1,3 +1,4 @@
+import {lobbyAction,registerLobby,type LobbyContext} from "./lobbyBridge";
 import {usePass} from "./roomClient";
 import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
 import { enforceLimit, limitsHealth, scopeFor } from "./playerLimits";
@@ -59,6 +60,7 @@ declare const POTATO_WORKER_SOURCE: string | undefined;
 export interface Env {
   RIVAL_ROOMS?:DurableObjectNamespace;
   RIVAL_FEES_V1?:string;
+  RIVAL_LOBBY_V1?:string;
   RIVAL_ROOMS_V1?:string;
   ADMIN_HOST?: string;
   ADMIN_EXTERNAL_ONLY?: string;
@@ -2396,8 +2398,12 @@ const handlers = {
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
       const combined=openRivals && typeof data.action==="string" && ["invite","join","ready"].includes(data.action);
       let openRivalsRateCheck=openRivals&&data.action!=="state"&&data.action!=="answer";
+      let lobbyGeneration="";
+      const lobbyEnabled=openRivals && env.RIVAL_LOBBY_V1==="true" && env.RIVAL_ROOMS_V1==="true" &&
+        !!env.RIVAL_ROOMS && data.roomVersion===1 && data.lobbyVersion===1 && !upgrade;
       const guard=async (tx:Parameters<typeof device>[0])=>{
         await device(tx);
+        if(lobbyEnabled)lobbyGeneration=String((await tx.get("device_sessions/"+user.uid)).data()?.generation??"");
         if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
           await checkRoster(tx,privateIds);
         if(scope)await enforceLimit(tx,user.uid,scope);
@@ -2422,11 +2428,18 @@ const handlers = {
           // A pass continues the just-authorized lease. Never extend it or
           // exchange it across Firebase sign-ins, devices, rooms or player sides.
           const binding=openRivals && env.RIVAL_ROOMS && typeof data.deviceKey==="string" &&
-            (upgrade || (data.roomVersion===1 && (data.action==="ready" || data.action==="state")))
+            (upgrade || lobbyEnabled || (data.roomVersion===1 && (data.action==="ready" || data.action==="state")))
             ? await sha256Hex(JSON.stringify([user.uid,user.authTime,data.deviceKey])):undefined;
           if(upgrade && binding && env.RIVAL_ROOMS && env.RIVAL_ROOMS_V1==="true"){
             const socket=await usePass(env.RIVAL_ROOMS,data.liveId,request.headers.get("X-Rival-Pass"),binding);
             if(socket)return socket;
+          }
+          const lobby:LobbyContext|undefined=lobbyEnabled && env.RIVAL_ROOMS && binding ?
+            {rooms:env.RIVAL_ROOMS,uid:user.uid,binding,paid:env.RIVAL_FEES_V1==="true",
+             rewards:env.RIVALS_REWARDS==="true",limits:env.PLAYER_LIMITS_V1==="true",emergency:env.EMERGENCY_V1==="true"}:undefined;
+          if(lobby && data.lobbyLease===true){
+            const frame=await lobbyAction(lobby,db,data);
+            if(frame)return jsonResponse({result:frame});
           }
           const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge,
             {binding,paid:env.RIVAL_FEES_V1==="true",rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
@@ -2434,6 +2447,8 @@ const handlers = {
           if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));
           result = response.result;
+          if(lobby && data.action==="state" && data.lobbyOpen===true)
+            await registerLobby(lobby,lobbyGeneration,response.result).catch(()=>{});
           break;
         }
         case "verifyPlayPurchase":
