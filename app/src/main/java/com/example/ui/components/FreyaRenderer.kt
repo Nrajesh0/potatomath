@@ -7,13 +7,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.semantics.*
 import kotlin.math.*
 
-private val shapes = mutableMapOf<String, Path>()
+private val shapes = mutableMapOf<String, MascotPath>()
 
-private fun path(d: String) = shapes.getOrPut(d) { PathParser().parsePathString(d).toPath() }
+private fun artwork(d: String) = shapes.getOrPut(d) { MascotPath(d) }
+private fun path(d: String) = artwork(d).path
 
 private val cream = Color(0xFFFFF9E8)
 private val blush = Color(0xFFFFC5A9)
@@ -31,14 +31,17 @@ private fun DrawScope.shape(
     edge: Color = Color.Transparent,
     l: Float = 2f,
 ) {
-    val p = path(d)
+    val cached = artwork(d)
+    val p = cached.path
     if (a == b) drawPath(p, a)
-    else drawPath(p, Brush.verticalGradient(listOf(a, b), y.toFloat(), z.toFloat()))
-    if (edge.alpha > 0) drawPath(p, edge, style = Stroke(l, join = StrokeJoin.Round))
+    else drawPath(p, cached.gradient(a, b, y, z))
+    if (edge.alpha > 0) drawPath(p, edge, style = cached.stroke(l))
 }
 
-private fun DrawScope.line(d: String, c: Color, w: Float) =
-    drawPath(path(d), c, style = Stroke(w, cap = StrokeCap.Round, join = StrokeJoin.Round))
+private fun DrawScope.line(d: String, c: Color, w: Float) {
+    val cached = artwork(d)
+    drawPath(cached.path, c, style = cached.stroke(w, StrokeCap.Round))
+}
 
 private fun DrawScope.dot(x: Int, y: Int, r: Int, c: Color, h: Int = r) =
     drawOval(c, Offset((x - r).toFloat(), (y - h).toFloat()), Size(2f * r, 2f * h))

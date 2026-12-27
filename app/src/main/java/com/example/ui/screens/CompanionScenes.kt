@@ -273,15 +273,18 @@ internal fun CompanionLandscape(id: String, phase: State<Float>, banner: Boolean
             val t = phase.value*TURN
             val w = size.width
             val h = size.height
+            val sinTime = sin(t)
             if (sky == BondWorld.ICE) {
+                val cosTime = cos(t)
                 for (n in 0..72) {
                     val u = n / 72f
-                    val y = h*(.17f+.09f*sin(u*7f+.7f*sin(t))+.042f*sin(u*11f+cos(t)))
+                    val y = h*(.17f+.09f*sin(u*7f+.7f*sinTime)+.042f*sin(u*11f+cosTime))
                     val length = h*(.19f+.13f*cos(u*16f+t))
                     drawLine(sky.light.copy(alpha=.055f+.034f*sin(11f*u+t)),Offset(u*w,y),
                         Offset(u*w-length*.45f,y+length),strokeWidth=w*.025f,cap=StrokeCap.Round)
                 }
             }
+            val bubble = if (sky == BondWorld.REEF) Stroke(.65.dp.toPx()) else null
             for(n in 1..32) {
                 val x = w*((n*37)%101)/101f
                 val y = h*((n*29)%61)/100f
@@ -290,11 +293,11 @@ internal fun CompanionLandscape(id: String, phase: State<Float>, banner: Boolean
                 val p = Offset(x+.014f*w*sin(t+n),y+.045f*h*cos(t+n))
                 val a = (1.1f+b).dp.toPx()
                 when(sky) {
-                    BondWorld.REEF -> drawCircle(c, a*1.5f, p, style=Stroke(.65.dp.toPx()))
+                    BondWorld.REEF -> drawCircle(c, a*1.5f, p, style=checkNotNull(bubble))
                     BondWorld.PIXEL -> drawRect(c, Offset(x,y), Size(a*2,a*2))
                     BondWorld.TRACK, BondWorld.ROOF, BondWorld.RUN ->
                         drawLine(c,p,p+Offset(w*.034f*b,-h*.009f),a*.62f)
-                    BondWorld.LOTUS, BondWorld.WISH -> rotate(n*43f+36f*sin(t),p) {
+                    BondWorld.LOTUS, BondWorld.WISH -> rotate(n*43f+36f*sinTime,p) {
                         drawOval(c,p-Offset(a*1.6f,a),Size(3.2f*a,2*a))
                     }
                     BondWorld.VOID -> {
@@ -333,10 +336,11 @@ internal fun Modifier.signatureRing(id: String, accent: Color, phase: State<Floa
         val sky = skyFor(id)
         val brush = Brush.sweepGradient(listOf(accent, sky.light, Color.White, sky.glow, accent))
         val width = 3.dp.toPx()
+        val ring = Stroke(width)
         val radius = size.minDimension / 2 - width / 2
         onDrawWithContent {
             drawContent()
-            drawCircle(brush, radius, style = Stroke(width))
+            drawCircle(brush, radius, style = ring)
             badgeSpark(phase.value)
         }
     }
