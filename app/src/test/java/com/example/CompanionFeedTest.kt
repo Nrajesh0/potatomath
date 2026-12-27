@@ -36,8 +36,8 @@ class CompanionFeedTest {
         val catalog = com.example.data.model.GameCatalog
         for (id in listOf("mascot_cinderella", "theme_midnight_ball", "title_midnight_royalty")) {
             assertFalse(catalog.isPublicInventory(id, hidden, false))
-            assertTrue(catalog.isPublicInventory(id, expired, false))
-            assertTrue(catalog.isPublicInventory(id, hidden, true))
+            assertFalse(catalog.isPublicInventory(id, expired, false))
+            assertFalse(catalog.isPublicInventory(id, hidden, true))
         }
     }
 }

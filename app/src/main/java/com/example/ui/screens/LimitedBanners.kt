@@ -56,6 +56,10 @@ internal fun bannerLook(id: String, dawn: Boolean): BannerLook {
             "Wukong", if (dawn) "Huaguoshan" else "Heaven Havoc",
             tone(0xfff3edce, 0xff290f19), tone(0xff62b4a4, 0xffc33825), tone(0xff12534c, 0xffffcf65),
             "hat_phoenix_crown", fx = "fx_ruyi_orbit", portraitFirst = true)
+        GameCatalog.RUNE_MASCOT_ID -> BannerLook(
+            "Rune & the Wisps", if (dawn) "Rose Mist" else "Howling Moon",
+            tone(0xfffff4f8, 0xff120d26), tone(0xfff4c5dc, 0xff593789), tone(0xff483577, 0xfff7ceff),
+            "hat_dev_rune_moon", fx = "fx_dev_rune_dust")
         GameCatalog.REI_MASCOT_ID -> BannerLook(
             "Rei & Dot", if (dawn) "Daybreak" else "Event Horizon",
             tone(0xfff5ecff, 0xff0b0a25), tone(0xffb590ff, 0xff37329f), tone(0xff553094, 0xff7cffee),

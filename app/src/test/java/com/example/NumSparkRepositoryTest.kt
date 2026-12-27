@@ -861,6 +861,50 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun runeRequiresServerOwnershipAndRestoresOnlyGrantedGear() = runBlocking {
+        repo.ensureInitialized()
+        val id = GameCatalog.RUNE_MASCOT_ID
+        val kit = GameCatalog.rewards.filter { it.exclusiveMascotId == id }
+        val installed = (GameCatalog.mascots.map { it.id } + GameCatalog.rewards.map { it.id }).toSet()
+        val grant = mapOf("id" to id, "coinMultiplier" to 1.25, "includedItems" to kit.map { it.id })
+        val owned = com.example.cloud.developerInventory(listOf(grant), installed)
+        assertTrue(repo.redeemCode("DEV-RUNE") is RedeemCodeResult.Failed)
+        if (!developerPackage) {
+            assertTrue(kit.isEmpty())
+            assertFalse(id in installed)
+            assertTrue(owned.isEmpty())
+            assertFalse(GameCatalog.RUNE_NIGHT in GameCatalog.fullAppThemeRewardIds)
+        } else {
+            val rune = GameCatalog.getMascotById(id)
+            assertEquals(10, kit.map { it.id }.distinct().size)
+            assertTrue("devrate:$id:1.25" in owned)
+            assertFalse(GameCatalog.isMascotVisibleInShop(rune, false, 0, 0))
+            assertFalse(repo.buyOrEquipMascot(rune, false))
+            dao.insertUnlockedReward(UnlockedRewardEntity(id))
+            assertTrue(repo.buyOrEquipMascot(rune, true))
+            for (item in kit) {
+                assertFalse(GameCatalog.isRewardVisibleInShop(item, setOf(id), 0, 0))
+                assertFalse(repo.purchaseOrEquipReward(item, false))
+            }
+            dao.insertUnlockedRewards(owned.map { UnlockedRewardEntity(it) })
+            for (item in kit) {
+                assertTrue(GameCatalog.isRewardVisibleInShop(item, owned, 0, 0))
+                assertTrue(repo.purchaseOrEquipReward(item, true))
+                val p = dao.currentProfile()
+                assertTrue(item.id in listOf(p.equippedHatId, p.equippedFxId, p.equippedTitleId,
+                    p.equippedColorId, p.equippedThemeId))
+            }
+            dao.deleteUnlockedReward(id)
+            repo.ensureInitialized()
+            val clean = dao.currentProfile()
+            assertEquals("mascot_pip", clean.equippedMascotId)
+            assertEquals(GameCatalog.DEFAULT_THEME_ID, clean.equippedThemeId)
+            assertEquals("hat_none", clean.equippedHatId)
+            assertEquals("color_default", clean.equippedColorId)
+        }
+    }
+
+    @Test
     fun reiRequiresServerOwnershipAndRestoresOnlyGrantedGear() = runBlocking {
         repo.ensureInitialized()
         val id = GameCatalog.REI_MASCOT_ID
@@ -1159,11 +1203,34 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun retiredEllaFallsBackWithoutDeletingReceiptsOrBondProgress() = runBlocking {
+        repo.ensureInitialized()
+        val retired = setOf(GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_3_MARKER,
+            GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID, "hat_glass_tiara", "color_midnight_waltz")
+        dao.insertUnlockedRewards(retired.map { UnlockedRewardEntity(it) })
+        dao.upsertProfile(dao.currentProfile().copy(
+            equippedMascotId = GameCatalog.CINDERELLA_MASCOT_ID,
+            equippedHatId = "hat_glass_tiara", equippedColorId = "color_midnight_waltz",
+            equippedThemeId = GameCatalog.CINDERELLA_THEME_MIDNIGHT_BALL_ID, mascotBondXp = 480
+        ))
+        repo.ensureInitialized()
+        assertTrue(repo.redeemCode(GameCatalog.LIMITED_3_PROMO_CODE) is RedeemCodeResult.Failed)
+        val restored = dao.currentProfile()
+        assertEquals("mascot_pip", restored.equippedMascotId)
+        assertEquals("hat_none", restored.equippedHatId)
+        assertEquals("color_default", restored.equippedColorId)
+        assertEquals(GameCatalog.DEFAULT_THEME_ID, restored.equippedThemeId)
+        assertEquals(480, restored.mascotBondXp)
+        assertTrue(retired.all { dao.isRewardUnlocked(it) })
+        assertTrue(repo.unlockedRewardIds.first().none { it in retired })
+        assertTrue(com.example.cloud.builtInCompanionInventory().none { it in retired })
+    }
+
+    @Test
     fun unreleasedCompanionAccessMatchesBuildVariant() = runBlocking {
         repo.ensureInitialized()
         val cases = listOf(
             Triple(GameCatalog.LIMITED_2_PROMO_CODE, GameCatalog.AURELIA_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_2_MARKER),
-            Triple(GameCatalog.LIMITED_3_PROMO_CODE, GameCatalog.CINDERELLA_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_3_MARKER),
             Triple(GameCatalog.LIMITED_4_PROMO_CODE, GameCatalog.WUKONG_MASCOT_ID, GameCatalog.UNHIDE_LIMITED_4_MARKER)
         )
         for ((code, mascotId, marker) in cases) {

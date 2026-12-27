@@ -38,7 +38,7 @@ internal fun builtInCompanionInventory(): Set<String> {
     val builtIns = GameCatalog.mascots.map { it.id }.filterNot { it.startsWith("mascot_dev_") }.toSet()
     val gear = GameCatalog.rewards.filter { it.exclusiveMascotId in builtIns }.map { it.id }
     val markers = setOf("dev_grant_freya", GameCatalog.UNHIDE_LIMITED_2_MARKER,
-        GameCatalog.UNHIDE_LIMITED_3_MARKER, GameCatalog.UNHIDE_LIMITED_4_MARKER,
+        GameCatalog.UNHIDE_LIMITED_4_MARKER,
         GameCatalog.UNHIDE_LIMITED_5_MARKER, GameCatalog.UNHIDE_LIMITED_6_MARKER)
     return builtIns + gear + markers
 }

@@ -14,7 +14,7 @@ internal fun companionTitles(id: String): List<CompanionTitle> = when (id) {
     "mascot_astro" -> titles("Pearl Diver", "Reef Explorer", "Tide Whisperer")
     "mascot_bloop" -> titles("Pixel Pilot", "Combo Master", "Arcade Legend")
     GameCatalog.FROST_QUEEN_MASCOT_ID -> titles("Snow Scout", "Aurora Rider", "Queen of the North")
-    GameCatalog.CINDERELLA_MASCOT_ID -> titles("Starlight Dancer", "Keeper of Midnight", "Empress of Stars")
+    GameCatalog.RUNE_MASCOT_ID -> titles("Wisp Scout", "Moonlit Ranger", "Guardian of the Pines")
     GameCatalog.AURELIA_MASCOT_ID -> titles("Sun Seeker", "Lantern Bearer", "Queen of Solstice")
     GameCatalog.WUKONG_MASCOT_ID -> titles("Cloud Rider", "Mountain King", "Heaven Breaker")
     GameCatalog.REI_MASCOT_ID -> titles("Star Drifter", "Gravity Weaver", "Beyond the Horizon")

@@ -66,9 +66,10 @@ android {
     }
   }
   listOf("debug", "developer").forEach { sourceSets.getByName(it).kotlin.directories += "src/preview/java" }
+  listOf("debug", "developer").forEach { sourceSets.getByName(it).kotlin.directories += "src/tester/java" }
   sourceSets.getByName("release").apply {
     java.setSrcDirs(emptyList<String>())
-    kotlin.setSrcDirs(listOf("src/preview/java"))
+    kotlin.setSrcDirs(listOf("src/preview/java", "src/production/java"))
   }
   sourceSets.getByName("developer").res.srcDir("src/debug/res")
   listOf("release", "developer").forEach {

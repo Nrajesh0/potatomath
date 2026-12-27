@@ -226,6 +226,7 @@ fun UnlockCelebrationOverlay(
                         "mascot_cinderella" -> drawCinderellaBallroomReveal(cx, cy, wave, loopAngle, pulse)
                         "mascot_aurelia" ->
                             drawSunLanternFestivalReveal(cx, cy, wave, loopAngle, pulse)
+                        "mascot_dev_rune" -> drawRuneReveal(loopAngle)
                         "mascot_dev_rei" -> drawReiOrbit(loopAngle)
                         "mascot_dev_vespa" -> drawCircuitLights(loopAngle / 360f, true)
                         "mascot_rio" -> drawRioLights(loopAngle / 360f, true)

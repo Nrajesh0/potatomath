@@ -65,10 +65,19 @@ class BondWorldTest {
         assertEquals(freya, capture(GameCatalog.FROST_QUEEN_MASCOT_ID))
     }
 
+    @Test fun runeBondMilestones() {
+        val id = GameCatalog.RUNE_MASCOT_ID
+        assertEquals(com.example.BuildConfig.DEVELOPER_FEATURES, GameCatalog.mascots.any { it.id == id })
+        if (!com.example.BuildConfig.DEVELOPER_FEATURES) return
+        assertEquals(BondWorld.PINES, skyFor(id))
+        assertEquals(listOf(1, 3, 4, 8, 10), bondGifts(id).map { it.level })
+        assertEquals("Guardian of the Pines", bondGifts(id).first { it.level == 8 }.title)
+    }
+
     @Test fun everyInstalledCompanionHasItsOwnLevelTenWorld() {
         val worlds = GameCatalog.mascots.map { skyFor(it.id) }
         assertEquals(worlds.size, worlds.distinct().size)
-        assertEquals(BondWorld.values().toSet(), worlds.toSet())
+        assertEquals(BondWorld.values().filter { it != BondWorld.PINES || com.example.BuildConfig.DEVELOPER_FEATURES }.toSet(), worlds.toSet())
         assertEquals(10, LANDSCAPE_LEVEL)
         assertEquals(BondWorld.VOID, skyFor(GameCatalog.REI_MASCOT_ID))
         assertEquals(BondWorld.ICE, skyFor(GameCatalog.FROST_QUEEN_MASCOT_ID))
