@@ -4358,7 +4358,7 @@ test("Public lobby batches multiple friends without exposing another player's pr
 });
 
 test("Rivals invite, join and final ready share guard snapshots without carrying reads across transactions",async()=>{
-  const {primeRivalsReads}=await import(path.join(outDir,"rivals.js"));
+  const {initialRivalsPaths}=await import(path.join(outDir,"rivals.js"));
   const {db,connect}=publicRoom();
   const linkId=await connect(alice,bob);
   const ids=roster(privateConfig);
@@ -4370,7 +4370,7 @@ test("Rivals invite, join and final ready share guard snapshots without carrying
         reads.push(paths);
         return db.batchGet(paths);
       }},"isolated");
-      await primeRivalsReads(tx,uid,action,rateCheck,limited,limited);
+      await tx.getAll(...initialRivalsPaths(uid,action,rateCheck,limited,limited));
       await tx.get("device_sessions/"+uid);
       if(limited){
         await tx.get("users/"+uid+"/admin_support/restrictions");
@@ -4396,7 +4396,7 @@ test("Rivals invite, join and final ready share guard snapshots without carrying
 });
 
 test("Public live refresh reuses the device guard and validates the hinted peer in two batches",async()=>{
-  const {primeRivalsReads}=await import(path.join(outDir,"rivals.js"));
+  const {initialRivalsPaths}=await import(path.join(outDir,"rivals.js"));
   const {db,call,connect,invite,third}=publicRoom();
   const link=await connect(alice,bob);
   await connect(alice,third);
@@ -4410,7 +4410,7 @@ test("Public live refresh reuses the device guard and validates the hinted peer 
       batches.push(paths);
       return db.batchGet(paths);
     }},"isolated");
-    await primeRivalsReads(tx,alice,"state",false,false,false,true);
+    await tx.getAll(...initialRivalsPaths(alice,"state",false,false,false,true));
     return fn(tx);
   }};
   const {result}=await rivals(service,roster(privateConfig),alice,{action:"state",liveId:id,liveCode:"654321"},false,true);
@@ -4418,4 +4418,76 @@ test("Public live refresh reuses the device guard and validates the hinted peer 
   assert.equal(batches.length,2);
   assert.ok(!batches.flat().some(p=>p.startsWith("rivals_devices/")));
   assert.ok(batches.flat().includes("device_sessions/"+bob));
+});
+
+test("Rivals starts with a guarded batch and retries with fresh snapshots after contention",async t=>{
+  const calls=[];
+  let n=0,changed=false,partial=false;
+  t.mock.method(globalThis,"fetch",async (url,options)=>{
+    const method=String(url).split(":").at(-1);
+    const body=JSON.parse(options.body);
+    calls.push(method);
+    if(method==="batchGet"){
+      assert.deepEqual(body.newTransaction,{readWrite:{}});
+      const [session,account]=body.documents;
+      const rows=[{transaction:"tx"+(++n)},{missing:account}];
+      if(!partial)rows.push({found:{name:session,fields:{generation:{stringValue:changed?"changed":"ok"+n}}}});
+      return Response.json(rows);
+    }
+    assert.equal(body.transaction,"tx"+n);
+    if(method==="commit"&&n===1)return Response.json({error:{status:"ABORTED"}},{status:409});
+    assert.ok(["commit","rollback"].includes(method));
+    return Response.json({});
+  });
+  const db=new firestoreMod.FirestoreRestClient("p","d",async()=>"token",async tx=>{
+    if((await tx.get("device_sessions/a")).data().generation==="changed")throw Error("stale session");
+  });
+  db.startWithReads(()=>["device_sessions/a","users/a"]);
+  const run=()=>db.runTransaction(async tx=>(await tx.get("device_sessions/a")).data().generation);
+  assert.equal(await run(),"ok2");
+  assert.deepEqual(calls,["batchGet","commit","rollback","batchGet","commit"]);
+  changed=true;
+  await assert.rejects(run(),/stale session/);
+  partial=true;
+  await assert.rejects(run(),/Incomplete database batch/);
+  assert.deepEqual(calls.slice(-4),["batchGet","rollback","batchGet","rollback"]);
+});
+
+test("Public final frame batches receipts with history and both players receive the same settlement once",async t=>{
+  const {initialRivalsPaths}=await import(path.join(outDir,"rivals.js"));
+  let now=Date.parse("2026-12-27T06:00:00Z");
+  t.mock.method(Date,"now",()=>now);
+  const {db,connect,invite}=publicRoom();
+  await connect(alice,bob).then(async link=>{
+    const {id}=await invite(alice,"654321",link);
+    const ids=roster(privateConfig);
+    const call=async(uid,action,extra={})=>(await rivals(db,ids,uid,{action,id,rewardVersion:1,...extra},true,true)).result;
+    await call(bob,"join");
+    await call(alice,"ready");
+    await call(bob,"ready");
+    now+=6500;
+    const answers=(await call(alice,"state")).questions.map(x=>x.question.split(" + ").map(Number).reduce((a,b)=>a+b));
+    for(const uid of [alice,bob])await call(uid,"answer",{index:0,answers});
+    now+=61000;
+    for(const uid of [alice,bob]){
+      const batches=[];
+      const service={runTransaction:fn=>db.runTransaction(async writes=>{
+        const tx=new firestoreMod.FirestoreTx({batchGet:paths=>{
+          batches.push(paths);
+          return db.batchGet(paths);
+        }},"isolated");
+        await tx.getAll(...initialRivalsPaths(uid,"state",false,false,false,true));
+        return fn({...writes,get:tx.get.bind(tx),getAll:tx.getAll.bind(tx)});
+      })};
+      const {result}=await rivals(service,ids,uid,{action:"state",liveId:id,rewardVersion:1},true,true);
+      assert.equal(result.phase,"result");
+      assert.equal(result.reason,"earned");
+      assert.equal(result.review.length,4);
+      assert.equal(batches.length,3);
+      assert.equal(batches[2].filter(x=>x.includes("/currency_events/")).length,uid===alice?2:0);
+      assert.ok(batches[2].some(p=>p.startsWith("rivals_history/")));
+    }
+    assert.equal([...db.docs.keys()].filter(k=>k.includes("/currency_events/")).length,2);
+    for(const uid of [alice,bob])assert.equal(db.docs.get("users/"+uid).rivalCount,1);
+  });
 });

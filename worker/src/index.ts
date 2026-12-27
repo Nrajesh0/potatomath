@@ -9,7 +9,7 @@ import { redeemPublicCode } from "./redeem";
 import { commerce, aged } from "./commerceMonitoring";
 import { PLAY_ACCOUNTS, PENDING_JOBS, playAccountId, pollPending, pullPlayOrders } from "./playNotifications";
 import { leagueBoard, trialOptions, controls, creditPractice, eraseLeague, sweepGroups } from "./potatoLeague";
-import { primeRivalsReads, settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival, roster } from "./rivals";
+import { initialRivalsPaths, settleDueDuels, pruneRivals, eraseRival, rivals, notifyRival, roster } from "./rivals";
 import { issueReceipt, deletionAccepted } from "./deletionReceipt";
 export { issueReceipt, deletionAccepted };
 import { claimDevice, deviceGuard, devicePath } from "./deviceSession";
@@ -2377,7 +2377,6 @@ const handlers = {
       const feature=env.EMERGENCY_V1==="true"?featureFor(route,data):undefined;
       let openRivalsRateCheck=openRivals&&data.action!=="state"&&data.action!=="answer";
       const guard=async (tx:Parameters<typeof device>[0])=>{
-        if(openRivals)await primeRivalsReads(tx,user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId);
         await device(tx);
         if(privateIds&&env.RIVALS_ROSTER_SOURCE==="managed"&&data.action!=="state"&&data.action!=="answer")
           await checkRoster(tx,privateIds);
@@ -2386,6 +2385,7 @@ const handlers = {
       };
       // Recheck inside the transaction on every attempt, including retries.
       const db = new FirestoreRestClient(env.FIREBASE_PROJECT_ID, env.FIRESTORE_DATABASE_ID, getToken, guard);
+      if(openRivals)db.startWithReads(()=>initialRivalsPaths(user.uid,data.action,openRivalsRateCheck,!!scope,!!feature,!!data.liveId));
 
       let result: unknown;
       switch (route) {
