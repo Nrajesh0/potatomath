@@ -2347,6 +2347,9 @@ private class FakeNumSparkDao : NumSparkDao {
         sessionsFlow.value = sessions + sessionsFlow.value
     }
 
+    override suspend fun sessionsAfterId(lastId: Long) =
+        sessionsFlow.value.filter { it.id > lastId }.sortedByDescending { it.timestampMillis }
+
     override suspend fun getAllSessionsOnce(): List<SessionHistoryEntity> = sessionsFlow.value
 
     override fun observePracticeDays(firstDay: Long, lastDay: Long) =

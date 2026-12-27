@@ -81,6 +81,9 @@ interface NumSparkDao {
     @Query("SELECT * FROM session_history ORDER BY timestampMillis DESC")
     suspend fun getAllSessionsOnce(): List<SessionHistoryEntity>
 
+    @Query("SELECT * FROM session_history WHERE id > :lastId ORDER BY timestampMillis DESC")
+    suspend fun sessionsAfterId(lastId: Long): List<SessionHistoryEntity>
+
     @Query("SELECT * FROM session_history ORDER BY timestampMillis DESC LIMIT 60")
     fun observeRecentSessions(): Flow<List<SessionHistoryEntity>>
 
