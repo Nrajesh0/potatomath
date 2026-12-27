@@ -427,6 +427,27 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun bondClaimsAreScopedIdempotentAndPreserveEarlierGifts() {
+        val prefs = ApplicationProvider.getApplicationContext<Context>()
+            .getSharedPreferences("test_bond_claims", 0)
+        val id = "mascot_pip"
+        val claims = com.example.ui.screens.BondClaims(prefs, "one")
+        claims.initialize(setOf(id), 3)
+        assertEquals(true, claims.unlocked(id, 3, 3))
+        claims.claim(id, 3, 4)
+        assertEquals(true, claims.ready(id, 4))
+        repeat(2) { claims.claim(id, 4, 4) }
+        assertEquals(false, claims.ready(id, 4))
+        assertEquals(true, claims.ready("mascot_mochi", 4))
+        assertEquals(true, com.example.ui.screens.BondClaims(prefs, "two").ready(id, 4))
+        val reopened = com.example.ui.screens.BondClaims(prefs, "one")
+        reopened.initialize(setOf(id), 10)
+        assertEquals(false, reopened.ready(id, 4))
+        assertEquals(true, reopened.ready(id, 10))
+        assertEquals(false, reopened.unlocked(id, 2, 3))
+    }
+
+    @Test
     fun studioPreviewsRioAndOpensOwnedProfilesWithoutEquipping() {
         var writes = 0
         val xp = mutableStateOf(0)
@@ -457,11 +478,16 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("close_rewards").performClick()
             compose.runOnIdle { xp.value = 160 }
             compose.onNodeWithTag("studio_bond_rewards").performClick()
-            compose.onNodeWithTag("bond_reward_3").assertTextEquals("✓ Unlocked")
+            compose.onNodeWithTag("bond_reward_3").performScrollTo().performClick()
+            compose.onNodeWithTag("bond_reward_3").assertTextEquals("✓ Claimed")
             compose.onNodeWithTag("close_rewards").performClick()
             compose.runOnIdle { xp.value = 719 }
             compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
             compose.runOnIdle { xp.value = 720 }
+            compose.onNodeWithTag("studio_living_landscape").assertDoesNotExist()
+            compose.onNodeWithTag("studio_bond_rewards").performClick()
+            compose.onNodeWithTag("bond_reward_10").performScrollTo().performClick()
+            compose.onNodeWithTag("close_rewards").performClick()
             compose.onNodeWithTag("studio_living_landscape").assertExists()
             compose.runOnIdle { xp.value = 0 }
             openCard("rio_upcoming")
@@ -476,6 +502,9 @@ class StoreAndStreakUiTest {
             compose.onNodeWithTag("journal_list").performScrollToNode(hasTestTag("profile_title_1"))
             compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
             compose.runOnIdle { xp.value = 240 }
+            compose.onNodeWithTag("profile_title_1").assertIsNotEnabled()
+            tap("journal_gift_4")
+            compose.onNodeWithTag("journal_gift_4").assertTextEquals("✓ Claimed")
             tap("profile_title_1")
             tap("profile_frame")
             tap("profile_motion")

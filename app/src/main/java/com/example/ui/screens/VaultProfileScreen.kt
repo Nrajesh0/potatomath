@@ -39,6 +39,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -189,12 +190,15 @@ fun VaultProfileScreen(
     }
 
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
+    val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
+    val claims = rememberBondClaims(journalAccount, unlockedRewardIds, bondLevel)
+    val hasLandscape = claims.unlocked(activeMascot.id, bondLevel, LANDSCAPE_LEVEL)
+    val giftReady = claims.ready(activeMascot.id, bondLevel)
     var showBondRewards by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp) {
+    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp, claims) {
         showBondRewards = false
     }
     val rawMascotAccent = Color(activeMascot.accentHex)
-    val (bondLevel, _) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     val equippedTitle = preview?.takeIf { it.category == RewardCategory.TITLE }?.name
         ?: GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
     val feed = com.example.data.model.CompanionFeed.current.value
@@ -267,7 +271,7 @@ fun VaultProfileScreen(
         profile.frostEventFirstSeenEpochDay,
         todayEpochDay
     ) {
-        GameCatalog.rewards.filter { reward ->
+        val visible = GameCatalog.rewards.filter { reward ->
             reward.category == selectedCategory &&
                 (!ownedOnly || reward.id in unlockedRewardIds) &&
                 GameCatalog.showInStudio(reward, activeMascot) &&
@@ -278,6 +282,14 @@ fun VaultProfileScreen(
                     todayEpochDay = todayEpochDay
                 )
         }
+        if (selectedCategory != RewardCategory.THEME) visible else
+            visible.sortedBy { theme ->
+                when (theme.exclusiveMascotId) {
+                    null -> 0
+                    activeMascot.id -> 1
+                    else -> 2 + GameCatalog.mascots.indexOfFirst { it.id == theme.exclusiveMascotId }
+                }
+            }
     }
 
     var ambientSeed by remember { mutableIntStateOf(profile.totalSolved % 5) }
@@ -335,7 +347,7 @@ fun VaultProfileScreen(
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val selected = available.firstOrNull { it.id == profileId }
     if (selected != null && owned(selected.id)) {
-        CompanionJournal(profile, selected, journalAccount, modifier) { profileId = null }
+        CompanionJournal(profile, selected, journalAccount, claims, modifier) { profileId = null }
         return
     }
     val upcoming = GameCatalog.RIO_MASCOT_ID !in unlockedRewardIds && feed.mode(GameCatalog.RIO_MASCOT_ID) == "soon"
@@ -344,6 +356,13 @@ fun VaultProfileScreen(
         LimitedLaunchDialog(it, dawn = !palette.isDark, preview = false, close = { launchMascot = null })
     }
     if (showRio && upcoming) RioTeaserDialog { showRio = false }
+    val studioMotion = com.example.ui.components.rememberIsLifecycleStarted() &&
+        !com.example.ui.components.LocalBatterySaver.current && !showBondRewards &&
+        !showNameDialog && launchMascot == null && selected == null && !(showRio && upcoming)
+    // Read scroll state inside lazy items, so the whole screen is not invalidated.
+    val previewMotion = remember(listState, studioMotion) {
+        androidx.compose.runtime.derivedStateOf { studioMotion && !listState.isScrollInProgress }
+    }
     if (selected != null) LockedCompanionPreview(selected) { profileId = null }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = rawMascotAccent) {
         LazyColumn(
@@ -389,12 +408,12 @@ fun VaultProfileScreen(
                 ObsidianHeroCard(
                     glowColor = rawMascotAccent,
                     secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
-                    contentPadding = PaddingValues(0.dp), animateStoryArt = bondLevel < LANDSCAPE_LEVEL
+                    contentPadding = PaddingValues(0.dp), animateStoryArt = !hasLandscape && previewMotion.value
                 ) {
-                    val landscape = bondLevel >= LANDSCAPE_LEVEL
+                    val landscape = hasLandscape
                     Box(if (landscape) Modifier.fillMaxWidth().background(Color(0xff10152d))
                         .testTag("studio_living_landscape") else Modifier.fillMaxWidth()) {
-                        if (landscape) CompanionLandscape(activeMascot.id, companionClock(listState), banner = false)
+                        if (landscape) CompanionLandscape(activeMascot.id, companionClock(listState, studioMotion), banner = false)
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(16.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -439,7 +458,9 @@ fun VaultProfileScreen(
                                     modifier = Modifier.testTag("studio_bond_rewards"),
                                     border = BorderStroke(0.9.dp, Color.White.copy(alpha = 0.22f))
                                 ) {
-                                    Text(
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (giftReady) GiftDot(Modifier.padding(start = 8.dp))
+                                        Text(
                                         text = "BOND LV $bondLevel ›",
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontFamily = JetBrainsMonoFontFamily,
@@ -448,7 +469,8 @@ fun VaultProfileScreen(
                                         ),
                                         color = if (palette.isSpatialGlass) palette.heroAccent else Color(0xFFFDE047),
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
+                                        )
+                                    }
                                 }
                             }
 
@@ -518,6 +540,7 @@ fun VaultProfileScreen(
                                         colorId = preview?.takeIf { it.category == RewardCategory.COLOR }?.id ?: profile.equippedColorId,
                                         fxId = preview?.takeIf { it.category == RewardCategory.FX }?.id ?: profile.equippedFxId,
                                         size = 204.dp,
+                                        animated = studioMotion,
                                         reactionNonce = 0,
                                         trickNonce = trickNonce
                                     )
@@ -654,7 +677,7 @@ fun VaultProfileScreen(
                 if (!ownedOnly) {
                     items(GameCatalog.mascots.filter { it.isLimitedTime && it.id != GameCatalog.RIO_MASCOT_ID &&
                         !owned(it.id) && feed.mode(it.id) == "soon" }, key = { "soon_" + it.id }) { mascot ->
-                        LimitedBanner(mascot.id, !palette.isDark, "Preview", offer = "Coming soon") {
+                        LimitedBanner(mascot.id, !palette.isDark, "Preview", offer = "Coming soon", animated = previewMotion.value) {
                             launchMascot = mascot
                         }
                     }
@@ -703,7 +726,7 @@ fun VaultProfileScreen(
                         val end = feed.rows.getValue(mascot.id).end
                         val remaining = ((end - System.currentTimeMillis()).coerceAtLeast(0L) + 86399999L) / 86400000L
                         LimitedBanner(mascot.id, !palette.isDark, "View launch banner",
-                            offer = "$remaining days left · ${mascot.costCoins} coins") { launchMascot = mascot }
+                            offer = "$remaining days left · ${mascot.costCoins} coins", animated = previewMotion.value) { launchMascot = mascot }
                         androidx.compose.material3.Button(onClick = { onBuyOrEquipMascot(mascot) },
                             modifier = Modifier.fillMaxWidth().testTag("unlock_" + mascot.id)) {
                             Text("Unlock ${mascot.name} · ${mascot.costCoins} coins")
@@ -826,8 +849,12 @@ fun VaultProfileScreen(
                                             colorId = "color_default",
                                             fxId = "fx_none",
                                             size = 76.dp,
-                                            animated = equipped || (isLimitedCharacter && !listState.isScrollInProgress)
+                                            animated = previewMotion.value && (equipped || isLimitedCharacter)
                                         )
+                                        if (unlocked && claims.ready(mascot.id, bondLevel)) {
+                                            GiftDot(Modifier.align(Alignment.TopEnd).padding(7.dp)
+                                                .testTag("gift_dot_" + mascot.id))
+                                        }
                                     }
 
                                     Column(
@@ -1147,7 +1174,13 @@ fun VaultProfileScreen(
                         )
                     }
                 }
-                items(filteredRewards, key = { "studio_reward_${it.id}" }) { item ->
+                itemsIndexed(filteredRewards, key = { _, reward -> "studio_reward_${reward.id}" }) { index, item ->
+                    if (item.category == RewardCategory.THEME && item.exclusiveMascotId != null &&
+                        filteredRewards.getOrNull(index - 1)?.exclusiveMascotId != item.exclusiveMascotId) {
+                        val owner = GameCatalog.getMascotById(requireNotNull(item.exclusiveMascotId))
+                        Text(owner.name + " · Themes", style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+                    }
                     val unlocked = unlockedRewardIds.contains(item.id)
                     val equipped = profile.equippedHatId == item.id ||
                         profile.equippedColorId == item.id ||
@@ -1322,7 +1355,7 @@ fun VaultProfileScreen(
                                             else -> "fx_none"
                                         },
                                         size = 64.dp,
-                                        animated = equipped || (!listState.isScrollInProgress &&
+                                        animated = previewMotion.value && (equipped ||
                                         (isFrostExclusive || isCinderellaExclusive || isAureliaExclusive || isWukongExclusive || isAkariExclusive || isRioExclusive || isReiExclusive || isVespaExclusive))
                                     )
                                 } else {

@@ -154,7 +154,8 @@ fun HomeScreen(
     onClaimDailyChest: (tier: Int, title: String, coins: Int, xp: Int) -> Unit,
     onHighFiveMascot: () -> Unit,
     onClaimMission: (DailyMissionEntity) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    journalAccount: String = "guest"
 ) {
     val palette = LocalNumSparkPalette.current
     val haptic = LocalHapticFeedback.current
@@ -162,8 +163,11 @@ fun HomeScreen(
     val (bondLevel, bondProgress) = GameCatalog.calculateMascotBond(profile.mascotBondXp)
     val equippedTitle = GameCatalog.rewards.firstOrNull { it.id == profile.equippedTitleId }?.name ?: "Spark Rookie"
     val activeMascot = GameCatalog.getMascotById(profile.equippedMascotId)
+    val claims = rememberBondClaims(journalAccount, unlockedRewardIds, bondLevel)
+    val hasLandscape = claims.unlocked(activeMascot.id, bondLevel, LANDSCAPE_LEVEL)
+    val giftReady = claims.ready(activeMascot.id, bondLevel)
     var showBondRewards by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp) {
+    if (showBondRewards) BondRewardsDialog(activeMascot.id, activeMascot.name, profile.mascotBondXp, claims) {
         showBondRewards = false
     }
     val rawMascotAccent = Color(activeMascot.accentHex)
@@ -319,10 +323,10 @@ fun HomeScreen(
                 ObsidianHeroCard(
                     glowColor = rawMascotAccent,
                     secondaryGlowColor = if (activeMascot.id == "mascot_pip") palette.sky else null,
-                    contentPadding = PaddingValues(0.dp), animateStoryArt = bondLevel < LANDSCAPE_LEVEL
+                    contentPadding = PaddingValues(0.dp), animateStoryArt = !hasLandscape
                 ) {
-                    val landscape = bondLevel >= LANDSCAPE_LEVEL
-                    val ring = bondLevel >= RING_LEVEL
+                    val landscape = hasLandscape
+                    val ring = claims.unlocked(activeMascot.id, bondLevel, RING_LEVEL)
                     val bannerClock = companionClock(listState, ring)
                     Box(Modifier.fillMaxWidth()) {
                         if (landscape) HomeLandscape(activeMascot.id, bannerClock, Modifier.matchParentSize())
@@ -447,6 +451,7 @@ fun HomeScreen(
                                             gapSize = 0.dp,
                                             drawStopIndicator = {}
                                         )
+                                        if (giftReady) GiftDot()
                                         Text(
                                             text = "Bond $bondLevel ›",
                                             style = MaterialTheme.typography.labelSmall.copy(
