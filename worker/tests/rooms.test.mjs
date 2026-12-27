@@ -20,7 +20,12 @@ test("two hibernatable sockets share one durable score with authenticated HTTP f
         path==="/retry"?{action:"answer",index:0,answers:[puzzle(game,0).answer]}:{action:"state"});
     }}
   `,resolveDir:fileURLToPath(new URL("../src/",import.meta.url)),loader:"ts"},bundle:true,write:false,format:"esm",platform:"browser"})).outputFiles[0].text;
-  const mf=new Miniflare({workers:[{name:"test",modules:true,script,compatibilityDate:"2025-04-01",durableObjects:{ROOMS:{className:"DuelRoom",useSQLite:true}}}]});
+  const mf=new Miniflare({cf:false,workers:[{config:{
+    name:"test",compatibilityDate:"2025-04-01",
+    manifest:{modulesRoot:"/",mainModule:"index.js",modules:{"index.js":{type:"esm",contents:script}}},
+    env:{ROOMS:{type:"durable-object",worker:"test",exportName:"DuelRoom"}},
+    exports:{DuelRoom:{type:"durable-object",storage:"sqlite"}}
+  }}]});
   t.after(()=>mf.dispose());
   const call=(path,options)=>mf.dispatchFetch("https://example.test/"+path,options);
   const connect=async path=>{
