@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun preserveUnreviewedRemindersAcrossFailedRefreshAndUnrelatedDismissal() {
+        val refs = setOf("first", "second")
+        assertTrue(handledReminders(refs, emptyList(), emptySet(), false).isEmpty())
+        assertEquals(setOf("first"), handledReminders(refs, refs.toList(), setOf("first"), false))
+        assertEquals(setOf("second"), handledReminders(refs, listOf("second"), emptySet(), true))
+    }
+
     @Test fun clockRecomputesAfterPauseWithoutReplayingSkippedSeconds() {
         assertEquals(6, rivalSeconds(5001L))
         assertEquals(5, rivalSeconds(5000L))

@@ -233,3 +233,7 @@ internal fun rivalScreenHold(phase: String, remaining: Long): Long =
     else 0L
 
 internal fun rivalSeconds(left: Long) = ((left + 999L) / 1000L).coerceAtLeast(0L).toInt()
+
+internal fun handledReminders(reminders: Set<String>, incoming: List<String>,
+    dismissed: Set<String>, showingFriends: Boolean): Set<String> =
+    reminders.filterTo(mutableSetOf()) { it in dismissed || (showingFriends && it in incoming) }

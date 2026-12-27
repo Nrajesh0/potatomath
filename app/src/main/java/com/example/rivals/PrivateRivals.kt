@@ -140,6 +140,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     LaunchedEffect(earnedRound) {
         if (earnedRound.isNotBlank()) refreshBalance()
     }
+    var reminders by remember { mutableStateOf(emptySet<String>()) }
     val incoming = state.incomingRefs()
     val prompt = incoming.firstOrNull { it !in dismissed }.orEmpty()
     val isDuel = phase == "invited" && prompt == id
@@ -156,6 +157,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 mapOf("token" to token)
             } else extra
             val wakeAtStart = refreshInvites.value
+            val tapAtStart = pendingInvite.value
             val started = SystemClock.elapsedRealtime()
             val live = state.text("phase") in listOf("countdown", "playing") &&
                 (action == "state" || action == "answer")
@@ -210,7 +212,16 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 history = emptyList()
             }
             if (action == "alerts") tokenChecked = true
-            if (action == "state") verifiedTap = pendingInvite.value?.takeIf { it.first == uid }?.second.orEmpty()
+            if (action == "state" && wakeAtStart == refreshInvites.value) {
+                verifiedTap = tapAtStart?.takeIf { it.first == uid }?.second.orEmpty()
+                if (reminders.isNotEmpty() && response["friends"] is List<*> &&
+                    response["inviteOnly"] != true && response["lobbyFrame"] != true) {
+                    val obsolete = reminders - reply.incomingRefs().toSet()
+                    val manager = context.getSystemService(NotificationManager::class.java)
+                    obsolete.forEach { manager?.cancel(it, INVITE_NOTIFICATION) }
+                    reminders = reminders - obsolete
+                }
+            }
             if (action != "state" || reply.text("phase") != prior.text("phase") || reply["id"] != prior["id"] ||
                 (reply["ready"] == true && prior["ready"] != true && problem.startsWith("Couldn’t confirm that action")))
                 problem = ""
@@ -305,20 +316,25 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         owner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             RivalMessages.foreground = true
             try {
-                context.getSystemService(NotificationManager::class.java)?.let { manager ->
-                    manager.activeNotifications.filter { it.id == INVITE_NOTIFICATION }
-                        .forEach { manager.cancel(it.tag,it.id) }
-                }
+                reminders = context.getSystemService(NotificationManager::class.java)
+                    ?.activeNotifications?.filter { it.id == INVITE_NOTIFICATION }
+                    ?.mapNotNull { it.tag }?.toSet().orEmpty()
                 val first = SystemClock.elapsedRealtime()
                 val ageAtResume = if (lastReply < 0L) -1L else first - lastReply
                 withTimeoutOrNull(rivalPollWait(phase, ageAtResume, deadline - first, opened, state["alerts"] == true,
                     pendingInvite.value != null || refresh != observedWake || (opened && phase.isEmpty()))) { wake.receive() }
                 while (isActive) {
+                    // Retain the latest push across a busy control or answer batch.
+                    val urgent = refreshInvites.value != observedWake || pendingInvite.value != null
+                    if (urgent) snapshotFlow { !busy && pending.isEmpty() }.first { it }
                     val now = SystemClock.elapsedRealtime()
                     // An answer already includes the latest opponent score and clock.
-                    if (pendingInvite.value != null || lastRoundReply < 0L ||
+                    if (urgent || lastRoundReply < 0L ||
                         needsRivalPoll(state.text("phase"), now - lastRoundReply, deadline - now)) {
                         request("state")
+                        // A tap can supersede an in-flight refresh. Retry only the read.
+                        if (state["enabled"] != false && refreshInvites.value != observedWake &&
+                            pollFailures == 0) continue
                     }
                     if (state["enabled"] == false) break
                     if (state.isEmpty()) {
@@ -347,6 +363,13 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 }
             } finally { RivalMessages.foreground = false }
         }
+    }
+    LaunchedEffect(opened, page, phase, reminders, incoming, dismissed) {
+        val handled = handledReminders(reminders, incoming, dismissed,
+            opened && page.isEmpty() && phase.isEmpty())
+        val manager = context.getSystemService(NotificationManager::class.java)
+        handled.forEach { manager?.cancel(it, INVITE_NOTIFICATION) }
+        reminders = reminders - handled
     }
     LaunchedEffect(incoming) { dismissed = dismissed.intersect(incoming.toSet()) }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
