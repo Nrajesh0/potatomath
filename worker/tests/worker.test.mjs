@@ -5020,10 +5020,15 @@ test("Closed public lobby checks every pair and presence without loading peer pr
   const hint={action:"state",foreground:true,lobbyOpen:false,idleAlerts:false,
     idleLinks:lobby.friends.map(f=>({id:f.linkId,muted:f.muted}))};
   const batches=[];
-  const service={runTransaction:async fn=>fn(new firestoreMod.FirestoreTx({batchGet:paths=>{
-    batches.push(paths);
-    return db.batchGet(paths);
-  }},"idle"))};
+  const service={runTransaction:async fn=>{
+    const tx=new firestoreMod.FirestoreTx({
+      docResourceName:p=>p,
+      batchGet:paths=>{ batches.push(paths); return db.batchGet(paths); }
+    },"idle");
+    const response=await fn(tx);
+    assert.deepEqual(tx.getPendingWrites().map(w=>w.update?.name),["rivals_players/"+alice]);
+    return response;
+  }};
   const {result}=await rivals(service,roster(privateConfig),alice,hint,false,true);
   assert.deepEqual(result,{enabled:true,quietContacts:true});
   assert.equal(batches.flat().length,15);
