@@ -54,7 +54,7 @@ internal fun CompanionJournal(
     if (showRewards) BondRewardsDialog(id, mascot.name, profile.mascotBondXp, claims) { showRewards = false }
     val gifts = remember(id) { bondGifts(id) }
     val ring = claims.unlocked(id, level, RING_LEVEL)
-    val nextGift = gifts.firstOrNull { it.level > level }
+    val readyCount = gifts.count { it.level <= level && !claims.unlocked(id, level, it.level) }
     val key = "$account:$id"
     var pinned by remember(key) { mutableIntStateOf(prefs.getInt("$key:pin", 0)) }
     var framed by remember(key) { mutableStateOf(prefs.getBoolean("$key:frame", true)) }
@@ -128,23 +128,26 @@ internal fun CompanionJournal(
                 }
             }
             item {
-                CleanCard(modifier = Modifier.fillMaxWidth()) {
+                CleanCard(modifier = Modifier.fillMaxWidth().testTag("profile_bond_rewards"),
+                    onClick = { showRewards = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Bond gifts · Lv $level", style = type.titleLarge)
-                        if (claims.ready(id, level)) GiftDot()
+                        if (readyCount > 0) GiftDot()
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Rounded.ChevronRight, null)
                     }
-                    Text(nextGift?.let { "Next · ${it.title} at Lv ${it.level} · ${(it.level - 1) * 80 - profile.mascotBondXp.coerceAtLeast(0)} XP left" }
-                        ?: if (claims.ready(id, level)) "Maximum bond · Gifts ready to claim" else "All gifts collected",
-                        style = type.bodyMedium)
+                    Spacer(Modifier.height(12.dp))
+                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth().height(6.dp))
                     Spacer(Modifier.height(8.dp))
-                    LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth())
-                    TextButton(onClick = { showRewards = true }, modifier = Modifier.testTag("profile_bond_rewards")) {
-                        Text("Shared bond details ›")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(bondXpLabel(profile.mascotBondXp), style = type.labelLarge, color = colors.onSurfaceVariant)
+                        Text(when (readyCount) {
+                            0 -> "View gifts"
+                            1 -> "1 gift ready"
+                            else -> "$readyCount gifts ready"
+                        }, style = type.labelLarge, color = colors.primary)
                     }
                 }
-            }
-            items(gifts, key = { "gift_" + it.level }) { gift ->
-                BondGiftCard(id, gift, level, claims, "journal_gift_")
             }
             item {
                 CleanCard(modifier = Modifier.fillMaxWidth()) {
@@ -188,7 +191,7 @@ internal fun CompanionJournal(
                                 if (locked) Icon(Icons.Rounded.Lock, null, Modifier.size(18.dp))
                                 else RadioButton(selected = active, onClick = null)
                                 Text(entry.name, style = type.titleSmall, modifier = Modifier.weight(1f))
-                                if (locked) Text(if (entry.level <= level) "Claim above" else "Lv " + entry.level, style = type.labelMedium)
+                                if (locked) Text(if (entry.level <= level) "See bond gifts" else "Lv " + entry.level, style = type.labelMedium)
                                 else if (active) Text("Selected", style = type.labelMedium)
                             }
                         }
