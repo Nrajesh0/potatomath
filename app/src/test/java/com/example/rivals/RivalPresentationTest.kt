@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RivalPresentationTest {
+    @Test fun expiredPhasesAndRecapsBackOffOnlyAfterFailure() {
+        for (phase in listOf("ready","waiting","invited","playing","countdown","result")) {
+            assertEquals(60000L, rivalNextPoll(phase, 2400L, 6, -1L))
+            assertEquals(2400L, rivalNextPoll(phase, 2400L, 0, 0L))
+            assertEquals(0L, rivalPollWait(phase, 4L, 0L, true, true, true))
+        }
+        assertEquals(60000L, rivalNextPoll("result", 24000L, 6, 120000L))
+    }
+
     @Test fun displayLeaseExpiresEvenWhenTheLastFrameNeverChanges() {
         assertEquals(0L, rivalScreenHold("ready", 5000L))
         assertEquals(7000L, rivalScreenHold("countdown", 5000L))

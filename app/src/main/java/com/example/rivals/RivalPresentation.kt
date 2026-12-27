@@ -172,10 +172,10 @@ internal fun StateMap.keepOpenRecap(next: StateMap): StateMap {
 internal fun rivalNextPoll(phase: String, normal: Long, failures: Int, remaining: Long): Long {
     if (failures == 0) return normal
     val retry = rivalRetryDelay(failures)
-    if (phase !in setOf("ready","waiting","invited","countdown","playing","result"))
+    if (remaining <= 0L || phase !in setOf("ready","waiting","invited","countdown","playing"))
         return maxOf(normal, retry)
     val delay = minOf(4000L, retry)
-    return if (remaining > 0) minOf(delay, remaining + 80L) else delay
+    return minOf(delay, remaining + 80L)
 }
 
 internal fun rivalProblem(action: String, code: String, message: String, failures: Int): String = when (code) {
