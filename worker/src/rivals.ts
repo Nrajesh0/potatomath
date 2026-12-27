@@ -226,7 +226,7 @@ async function selectPair(tx:FirestoreTx, ids:Map<string,string>, uid:string, da
 
 // Prime only this transaction's cache. The normal guards still decide access,
 // including on retries. Never share player data across requests.
-export async function primeRivalsReads(tx:FirestoreTx,uid:string,action:unknown,
+export function initialRivalsPaths(uid:string,action:unknown,
     rateCheck:boolean,restricted:boolean,emergency:boolean,live=false){
   const paths=[devicePath(uid),"users/"+uid];
   if(restricted)paths.push(limitsPath(uid));
@@ -238,7 +238,7 @@ export async function primeRivalsReads(tx:FirestoreTx,uid:string,action:unknown,
     paths.push("rivals_directory/"+uid);
     if(action==="state"&&!live)paths.push("rivals_devices/"+uid);
   }
-  await tx.getAll(...paths);
+  return paths;
 }
 
 export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>, uid:string, data:DocData, rewards=false, open=false) {
@@ -259,12 +259,26 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     // An ID is only a hint. Retain both account, session and friendship
     // checks on every transaction. Ended or changed rounds use the full
     // settlement path below, reusing this transaction's snapshot cache.
+    const finishing:string[]=[];
     if ((action==="state" || action==="answer") && typeof data.liveId==="string" && data.liveId) {
       const [self,friend,local,otherSession,edge,round]=await tx.getAll(
         "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,links,matches);
       const current=round.data() as Match|undefined;
       const relationship=edge.data() as Link|undefined;
       const at=Date.now();
+      // Both phones can reach the bell together. Batch the history and any
+      // eligible receipts with the remaining lobby reads, using server IDs only.
+      if(open && relationship?.accepted && !relationship.prefs.some(p=>p.blocked) &&
+          friend.exists && !friend.data()?.deletingAccount && otherSession.data()?.generation){
+        if(current && current.end<=at){
+          finishing.push(history);
+          if(rewards && current.rewards && current.left===-1 &&
+             members.every((_,n)=>summary(current,n).correct>=3))
+            finishing.push(...members.map(id=>"users/"+id+"/currency_events/rival_"+current.id));
+        }else if(!current && Number(relationship.lastEnd)>at-120000){
+          finishing.push(history);
+        }
+      }
       if (current && current.id===data.liveId && current.end>at &&
           (action==="state" || data.id===current.id) &&
           self.exists && friend.exists && !self.data()?.deletingAccount && !friend.data()?.deletingAccount &&
@@ -281,7 +295,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     const [account,peer,session,remote,l,i,m,p0,p1,d0,d1,peerSafety]=await tx.getAll(
       "users/"+uid,"users/"+target,"device_sessions/"+uid,"device_sessions/"+target,
-      links,invites,matches,...players,...devices,safetyPath(target),
+      links,invites,matches,...players,...devices,safetyPath(target),...finishing,
       ...(open&&(action==="invite"||action==="ready")?["rivals_directory/"+target]:[]));
     const generation=session.data()?.generation;
     if (!generation || !account.exists || account.data()?.deletingAccount) return disabled;

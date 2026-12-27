@@ -163,8 +163,11 @@ export class FirestoreTx {
 
   constructor(
     private readonly client: FirestoreRestClient,
-    private readonly transactionId: string
-  ) {}
+    private readonly transactionId: string,
+    initial: FirestoreDocSnapshot[] = []
+  ) {
+    for (const doc of initial) this.snapshots.set(doc.path, doc);
+  }
 
   // A transaction reads a single snapshot, including the device guard.
   private readonly snapshots = new Map<string, FirestoreDocSnapshot>();
@@ -303,7 +306,16 @@ export class FirestoreRestClient {
     return snaps[0];
   }
 
-  async batchGet(relPaths: string[], transactionId?: string): Promise<FirestoreDocSnapshot[]> {
+  // Opt in per request when the first reads are known before checking the session.
+  // Every retry obtains a new transaction and fresh snapshots.
+  private initialPaths?: () => string[];
+  startWithReads(paths: () => string[]) {
+    this.initialPaths = paths;
+  }
+
+  async batchGet(relPaths: string[], transactionId?: string, begin?: (id:string)=>void): Promise<FirestoreDocSnapshot[]> {
+    if (begin && (transactionId || !relPaths.length || relPaths.length > 100))
+      throw new ApiError("internal", "Invalid initial read batch.");
     if (relPaths.length === 0) return [];
     const resultsByPath = new Map<string, FirestoreDocSnapshot>();
 
@@ -314,10 +326,11 @@ export class FirestoreRestClient {
       const body: Record<string, unknown> = {
         documents: chunk.map((p) => this.docResourceName(p)),
       };
-      if (transactionId) body.transaction = transactionId;
+      if (begin) body.newTransaction = {readWrite:{}};
+      else if (transactionId) body.transaction = transactionId;
 
       const entries = await this.requestJson<
-        Array<{ found?: FirestoreRestDocument; missing?: string }>
+        Array<{ found?: FirestoreRestDocument; missing?: string; transaction?: string }>
       >(`${this.baseUrl}:batchGet`, {
         method: "POST",
         body: JSON.stringify(body),
@@ -325,6 +338,13 @@ export class FirestoreRestClient {
 
       const outstanding = new Set(chunk.map(path => this.docResourceName(path)));
       if (!Array.isArray(entries)) throw new ApiError("unavailable", "Invalid database batch.");
+      if (begin) {
+        const first = entries[0];
+        if (typeof first?.transaction !== "string" || !first.transaction.trim())
+          throw new ApiError("unavailable", "Database transaction did not start.");
+        begin(first.transaction);
+        if (!first.found && !first.missing) entries.shift();
+      }
       for (const entry of entries) {
         const name = entry?.found?.name ?? entry?.missing;
         if (!name || !outstanding.delete(name) || (entry.found && entry.missing)) {
@@ -492,25 +512,28 @@ export class FirestoreRestClient {
     while (true) {
       attempt++;
       this.usage.transactions++;
-      const beginRes = await this.requestJson<{ transaction: string }>(
-        `${this.baseUrl}:beginTransaction`,
-        {
-          method: "POST",
-          body: JSON.stringify({ options: { readWrite: {} } }),
-        }
-      );
-      const txId = beginRes.transaction;
-      if (typeof txId !== "string" || !txId.trim()) {
-        throw new ApiError("unavailable", "Database transaction did not start.");
-      }
-      const tx = new FirestoreTx(this, txId);
+      let txId = "";
       try {
+        let initial: FirestoreDocSnapshot[] = [];
+        if (this.initialPaths) {
+          initial = await this.batchGet(this.initialPaths(), undefined, id => { txId = id; });
+        } else {
+          const beginRes = await this.requestJson<{ transaction: string }>(
+            `${this.baseUrl}:beginTransaction`,
+            { method: "POST", body: JSON.stringify({ options: { readWrite: {} } }) }
+          );
+          txId = beginRes.transaction;
+        }
+        if (typeof txId !== "string" || !txId.trim()) {
+          throw new ApiError("unavailable", "Database transaction did not start.");
+        }
+        const tx = new FirestoreTx(this, txId, initial);
         await this.checkSession?.(tx);
         const result = await fn(tx);
         await this.commitWrites(tx.getPendingWrites(), txId);
         return result;
       } catch (err) {
-        await this.requestJson(`${this.baseUrl}:rollback`, {
+        if (typeof txId === "string" && txId.trim()) await this.requestJson(`${this.baseUrl}:rollback`, {
           method: "POST",
           body: JSON.stringify({ transaction: txId }),
         }).catch(() => undefined);

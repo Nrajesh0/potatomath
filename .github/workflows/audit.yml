@@ -95,7 +95,7 @@ jobs:
               case "$file" in
                 firestore.indexes.json|worker/OWNER.md|worker/wrangler.admin.toml|worker/verify-restore.mjs|worker/tests/owner-console.test.mjs) ;;
                 worker/src/mascotDashboard.ts|worker/src/adminStyles.ts|worker/src/adminWebsite.ts|worker/src/adminArchive.ts|worker/src/owner.ts|worker/src/adminInsights.ts) ;;
-                worker/src/rivals.ts|worker/src/publicRivals.ts) ;;
+                worker/src/rivals.ts|worker/src/publicRivals.ts|worker/src/firestoreRest.ts) ;;
                 worker/src/index.ts)
                   # Only the server-side Rivals routing changes can skip Android.
                   if ! git diff --no-ext-diff --unified=0 "$BASE_SHA" HEAD -- "$file" |
