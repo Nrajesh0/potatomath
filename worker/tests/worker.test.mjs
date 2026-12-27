@@ -4749,10 +4749,7 @@ test("Focused public duel from invite through settlement, no unrelated roster re
 });
 
 test("Public room budget includes limits, two sockets, renewal, XP and settlement", async t=>{
-  const day={games:0,lookups:0,writes:0,deletes:0};
-  for(let scenario=-4;scenario<100;scenario++){
-  const series=scenario>=0;
-  let paidPlayers=series?0:scenario===-4?2:-scenario-1;
+  for(const paidPlayers of [0,1,2]){
   let now=86400000+1000;
   const clock=t.mock.method(Date,"now",()=>now);
   const {db,connect}=publicRoom();
@@ -4807,16 +4804,6 @@ test("Public room budget includes limits, two sockets, renewal, XP and settlemen
   }
   id=(await call(alice,"invite",{readyWithAction:paidPlayers===0,focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
   assert.equal((await call(bob,"incoming")).phase,"invited");
-  if(scenario===-4){
-    await call(bob,"join");
-    await call(bob,"ready");
-    db.docs.set("device_sessions/"+bob,{generation:"replaced"});
-    await assert.rejects(call(alice,"ready"));
-    assert.equal(db.docs.get("users/"+alice).sparkCoins,100);
-    assert.equal(db.docs.get("users/"+bob).sparkCoins,100);
-    assert.equal(db.docs.get("rivals_directory/"+alice).count,5);
-    break;
-  }
   const joined=await call(bob,"join",{readyWithAction:paidPlayers<2});
   if(paidPlayers===0){
     assert.equal(joined.socketPass,"issued");
@@ -4871,7 +4858,10 @@ test("Combined free taps never authorize a charge and expire after twelve second
 test("Durable lobby budgets include cold registration, warm game, renewal, and both receipts", async t=>{
   const {registerLobby,lobbyAction,finishLobby,shareReceipt}=await import(path.join(outDir,"lobbyBridge.js"));
   const {routeLobby}=await import(path.join(outDir,"rivalLobbyRoom.js"));
-  for(const paidPlayers of [0,1,2]){
+  const day={games:0,lookups:0,writes:0,deletes:0};
+  for(let scenario=-4;scenario<100;scenario++){
+  const series=scenario>=0;
+  let paidPlayers=series?0:scenario===-4?2:-scenario-1;
   let now=86400000+1000;
   const clock=t.mock.method(Date,"now",()=>now);
   const {db,connect}=publicRoom();
@@ -4956,6 +4946,16 @@ test("Durable lobby budgets include cold registration, warm game, renewal, and b
   assert.equal((await call(alice,"state")).idleLobby,true);
   id=(await call(alice,"invite",{readyWithAction:paidPlayers===0,focusInvite:true,linkId,code:"654321",mode:"+",level:"Easy"})).id;
   assert.equal((await call(bob,"incoming")).phase,"invited");
+  if(scenario===-4){
+    await call(bob,"join");
+    await call(bob,"ready");
+    db.docs.set("device_sessions/"+bob,{generation:"replaced"});
+    await assert.rejects(call(alice,"ready"));
+    assert.equal(db.docs.get("users/"+alice).sparkCoins,100);
+    assert.equal(db.docs.get("users/"+bob).sparkCoins,100);
+    assert.equal(db.docs.get("rivals_directory/"+alice).count,5);
+    break;
+  }
   const joined=await call(bob,"join",{readyWithAction:paidPlayers<2});
   if(paidPlayers===0){
     assert.equal(joined.socketPass,"issued");
