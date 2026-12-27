@@ -4644,3 +4644,51 @@ test("Public XP-only results credit XP once, preserve balances and pay no coins"
     assert.equal(db.docs.get("users/"+uid+"/currency_events/rival_"+id).coinsDelta,0);
   }
 });
+
+test("Entry quotes belong to the player; rejected, repeated and refunded starts are atomic",async t=>{
+  let now=86400000+3000;
+  t.mock.method(Date,"now",()=>now);
+  for(const outcome of ["countdown","quit","payerQuit","finish","failedRoom"]){
+    const {db,connect}=publicRoom();
+    const linkId=await connect(alice,bob);
+    const dir=id=>"rivals_directory/"+id;
+    const used=id=>db.docs.get(dir(id)).count;
+    const balance=id=>db.docs.get("users/"+id).sparkCoins;
+    const rooms={idFromName:x=>x,get:()=>({fetch:async()=>new Response(null,{status:410})})};
+    const call=async(uid,action,extra={})=>(await rivals(db,roster(privateConfig),uid,
+      {action,...extra,roomVersion:1},true,true,undefined,{paid:true,enabled:outcome==="failedRoom",rooms})).result;
+    for(const [user,count] of [[alice,5],[bob,4]]){
+      db.docs.set(dir(user),{...db.docs.get(dir(user)),day:1,count});
+      db.docs.set("users/"+user,{sparkCoins:100});
+    }
+    const {id}=await call(alice,"invite",{linkId,code:"654321",mode:"+",level:"Easy"});
+    assert.equal((await call(bob,"join",{id})).entryFee,0);
+    assert.equal((await call(alice,"state")).entryFee,50);
+    await assert.rejects(call(alice,"ready",{id}),/price/);
+    await assert.rejects(call(alice,"ready",{id,entryFee:0,entryVersion:1}),/price/);
+    await call(alice,"ready",{id,entryFee:50,entryVersion:1});
+    db.docs.set("users/"+alice,{sparkCoins:30,spentCoins:70});
+    await assert.rejects(call(bob,"ready",{id}),/50 available/);
+    assert.deepEqual([balance(alice),used(alice),used(bob)],[30,5,4]);
+    db.docs.set("users/"+alice,{sparkCoins:100});
+    db.failBeforeCommit=true;
+    await assert.rejects(call(bob,"ready",{id}),/interrupted/);
+    assert.deepEqual([balance(alice),used(alice),used(bob)],[100,5,4]);
+    if(outcome==="failedRoom")await assert.rejects(call(bob,"ready",{id}));
+    else await call(bob,"ready",{id});
+    await assert.rejects(call(bob,"ready",{id}));
+    assert.deepEqual([balance(alice),balance(bob),used(alice),used(bob)],[50,100,6,5]);
+    if(outcome==="countdown")await call(alice,"leave",{id});
+    if(outcome==="quit"){now+=7000;await call(bob,"leave",{id});}
+    if(outcome==="payerQuit"){now+=7000;await call(alice,"leave",{id});}
+    now+=70000;
+    await settleDueDuels(db,new Map(),true,true,rooms);
+    await settleDueDuels(db,new Map(),true,true,rooms);
+    const both=outcome==="countdown"||outcome==="failedRoom";
+    const refunded=both||outcome==="quit";
+    assert.deepEqual([balance(alice),balance(bob),used(alice),used(bob)],
+      [refunded?100:50,100,refunded?5:6,both||outcome==="payerQuit"?4:5]);
+    assert.equal(db.docs.get("users/"+alice+"/currency_events/rival_entry_"+id).syncStatus,
+      refunded?"REVERTED":"ACCEPTED");
+  }
+});

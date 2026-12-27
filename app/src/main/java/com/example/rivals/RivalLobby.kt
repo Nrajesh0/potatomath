@@ -85,6 +85,11 @@ internal fun Friends(s: StateMap, busy: Boolean, send: Send, add: () -> Unit, ch
             Text("Same questions  ·  Sprint or Accuracy",color = Color.White,fontSize = 14.sp)
         }
     }
+    if (s.number("extraFee") > 0) Tile {
+        Caption("DAILY GAMES  ·  ${s.number("gamesLeft")} LEFT", Mint)
+        Text("First 5 free · games 6–10 cost ${s.number("extraFee")} coins each",color=Color.White)
+        Text("Your price depends on your own games today. Resets at 00:00 UTC.",color=Mist)
+    }
     FriendCode(s.text("code"),add)
     Text("Only add people you know. Friends see the first word of your nickname and online status. Keep contact details private. Use the friend menu to report abuse.",color = Mist,fontSize = 13.sp)
     if (s["rewards"]==true) {
@@ -299,7 +304,7 @@ internal fun Challenge(peer: String, busy: Boolean, send: Send, s: StateMap) {
         }
     }
     Text("$duration seconds  ·  +2 correct  ·  −${if (format == "Sprint") 1 else 3} wrong",color = Mist)
-    Text(if(rewards) "Both players need version 1.1.18 or newer. Finish with at least 3 correct answers each to earn daily rewards. No league XP."
+    Text(if(s.number("extraFee") > 0) "Your entry · " + (if (s.number("entryFee") > 0) "${s.number("entryFee")} coins" else "Free") + ". Confirm at Ready." else if(rewards) "Both players need version 1.1.18 or newer. Finish with at least 3 correct answers each to earn daily rewards. No league XP."
         else "Friendly duels don’t affect coins or weekly rankings.",color=Mist)
     RivalButton("Send duel invite", Icons.Rounded.Bolt, Modifier.fillMaxWidth(),enabled = !busy) {
         send("invite",mapOf("code" to peer,"mode" to mode,"level" to level,"seconds" to duration,"format" to format))

@@ -81,9 +81,14 @@ internal fun Invitation(s: StateMap, seconds: Int, busy: Boolean, send: Send) {
         }
     }
     if (ready) {
+        val fee = s.number("entryFee")
+        if (s.number("extraFee") > 0) {
+            Text(if (fee > 0) "Your entry · $fee coins" else "Your entry · Free", color = Gold)
+            Text("Both ready starts the duel. Failed starts and unrecoverable server errors return your entry and game. Quit after the start and only your friend gets a refund. Rejoin before time runs out if disconnected.",color = Mist)
+        }
         Text("Both players must tap Ready within 12 seconds of each other. Stay here for the countdown.",color = Mist)
-        RivalButton(if (s["ready"] == true) "Ready · waiting…" else "Ready", Icons.Rounded.Check,
-            Modifier.fillMaxWidth(),enabled = s["ready"] != true && !busy && seconds > 0) { send("ready",emptyMap()) }
+        RivalButton(if (s["ready"] == true) "Ready · waiting…" else if (fee > 0) "Ready · Pay $fee coins" else "Ready", Icons.Rounded.Check,
+            Modifier.fillMaxWidth(),enabled = s["ready"] != true && !busy && seconds > 0) { send("ready",mapOf("entryFee" to fee, "entryVersion" to 1)) }
     }
     if (invited) RivalButton("Accept invitation", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(),enabled = !busy && seconds>0) {
         send("join",emptyMap())
@@ -219,7 +224,7 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
     val rival = s.number("rival")
     val left = s.text("left")
     val win = left.isEmpty() && score > rival
-    val title = when { s["transferred"]==true -> "Duel ended · device changed"; left == "you" -> "You left the duel"; left == "friend" -> "Your friend left"
+    val title = when { s["voided"]==true -> "Duel cancelled"; s["transferred"]==true -> "Duel ended · device changed"; left == "you" -> "You left the duel"; left == "friend" -> "Your friend left"
         win -> "You won!"; score == rival -> "It’s a draw"; else -> "Your friend won" }
     Arena(Modifier.fillMaxWidth(),celebrate = win) {
         Column(Modifier.fillMaxWidth().padding(vertical = 24.dp),horizontalAlignment = Alignment.CenterHorizontally,
@@ -240,8 +245,11 @@ internal fun Finish(s: StateMap, busy: Boolean, send: Send) {
             Text(s.rules(),color = Color.White)
         }
     }
+    if (s["entryReturned"] == true) {
+        Text(if (s.number("entryPaid") > 0) "${s.number("entryPaid")} coins refunded · game returned" else "Free game returned",color = Mint)
+    } else if (s.number("entryPaid") > 0) Text("Entry · ${s.number("entryPaid")} coins",color = Mist)
     DuelComparison(s,s.friendName())
-    if(s["rewards"]==true || s.text("reason").isNotEmpty()) Tile {
+    if(s["voided"]!=true && (s["rewards"]==true || s.text("reason").isNotEmpty())) Tile {
         Caption("DUEL REWARDS",Mint)
         when(s.text("reason")) {
             "earned" -> {

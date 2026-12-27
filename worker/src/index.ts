@@ -57,6 +57,7 @@ declare const POTATO_WORKER_SOURCE: string | undefined;
 
 export interface Env {
   RIVAL_ROOMS?:DurableObjectNamespace;
+  RIVAL_FEES_V1?:string;
   RIVAL_ROOMS_V1?:string;
   ADMIN_HOST?: string;
   ADMIN_EXTERNAL_ONLY?: string;
@@ -872,7 +873,7 @@ export async function handleSyncCloudWallet(
       eventId.startsWith("inbox_gift_") || sourceType === "INBOX_GIFT" ||
       eventId.startsWith("promo_") || sourceType === "PUBLIC_PROMO" ||
       eventId.startsWith("league_") || sourceType === "LEAGUE_PRIZE" ||
-      eventId.startsWith("rival_") || sourceType === "RIVALS_REWARD" ||
+      eventId.startsWith("rival_") || sourceType === "RIVALS_REWARD" || sourceType === "RIVALS_ENTRY" ||
       (direction !== "EARN" && direction !== "SPEND") ||
       !/^[A-Z_]{1,48}$/.test(sourceType) ||
       sourceId.length > 128 ||
@@ -1225,7 +1226,7 @@ export async function handleSyncCloudWallet(
       if (
         revData.direction !== "SPEND" ||
         revData.syncStatus !== "ACCEPTED" ||
-        revData.sourceType === "LEGACY_SPEND"
+        revData.sourceType === "LEGACY_SPEND" || revData.sourceType === "RIVALS_ENTRY"
       ) {
         continue;
       }
@@ -1599,7 +1600,7 @@ export async function handleSyncCloudWallet(
       );
       const remember = (d: (typeof activeSpendsSnap)[number]) => {
         const sd = d.data() ?? {};
-        if (sd.sourceType === "LEGACY_SPEND" || revertedPaths.has(d.path) || activeSpendMap.has(d.id)) return;
+        if (sd.sourceType === "LEGACY_SPEND" || sd.sourceType === "RIVALS_ENTRY" || revertedPaths.has(d.path) || activeSpendMap.has(d.id)) return;
         activeSpendMap.set(d.id, {
           eventId: String(sd.eventId ?? d.id),
           sourceType: String(sd.sourceType ?? ""),
@@ -2418,7 +2419,7 @@ const handlers = {
           }
           const charge=combined?(tx:FirestoreTx)=>chargeRequest(tx,user.uid,data.action==="invite"?"rivals":"rivalControls",data.action==="invite"?6:45,60000):undefined;
           const response = await rivals(db, privateIds??roster({...env,RIVALS_ACCESS:"private"}), user.uid, data, env.RIVALS_REWARDS==="true",openRivals,charge,
-            {rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
+            {paid:env.RIVAL_FEES_V1==="true",rooms:env.RIVAL_ROOMS,enabled:env.RIVAL_ROOMS_V1==="true",upgrade});
           if(upgrade)return ("socket" in response?response.socket:null)??new Response(null,{status:409});
           if(timing)timing.result="phase" in response.result && response.result.phase==="result";
           if (response.push) ctx?.waitUntil(observeJob("rival_notification", notifyRival(env, serviceDb, response.push)));

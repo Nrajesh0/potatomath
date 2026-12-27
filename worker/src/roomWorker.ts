@@ -38,6 +38,7 @@ export class DuelRoom {
     let game=await storage.get<Match>("game");
     const now=Date.now();
     if(!game){
+      if(data.action==="snapshot")return new Response(null,{status:410});
       if(now>=initial.end+86400000)return new Response(null,{status:410});
       game=initial;
       await storage.put("game",game);

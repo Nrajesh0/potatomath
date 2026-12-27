@@ -59,7 +59,7 @@ internal fun StateMap.previousDuel(): StateMap? {
 
 internal fun StateMap.earnedRoundId(): String {
     val round = if (text("phase") == "result") this else previousDuel()
-    return round?.takeIf { it.text("reason") == "earned" }?.text("id").orEmpty()
+    return round?.takeIf { it.text("reason") == "earned" || it.number("entryPaid") > 0 }?.text("id").orEmpty()
 }
 
 // Only advance the local queue by indices confirmed for this particular duel.
@@ -86,7 +86,7 @@ internal fun StateMap.withRivalReply(reply: StateMap): StateMap {
 }
 
 private val lobbyFields = setOf("code", "friends", "alerts", "opponent", "mascot", "peerMascot",
-    "xpOnly", "rewards", "rewardCount", "rewardDays")
+    "xpOnly", "entryFee", "extraFee", "gamesLeft", "gameLimit", "rewards", "rewardCount", "rewardDays")
 
 internal const val LIVE_INTERVAL = 3500L
 

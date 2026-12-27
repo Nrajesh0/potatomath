@@ -2,7 +2,7 @@ import {ApiError} from "./googleAuth";
 import type {Match} from "./rivalGame";
 import type {DocData} from "./firestoreRest";
 
-export type RoomAccess={rooms?:DurableObjectNamespace; enabled?:boolean; upgrade?:boolean};
+export type RoomAccess={paid?:boolean;rooms?:DurableObjectNamespace; enabled?:boolean; upgrade?:boolean};
 export type Entry={game:Match;side:number};
 export async function roomCall(ns:DurableObjectNamespace|undefined,entry:Entry,data:DocData) {
   if(!ns)throw new ApiError("unavailable","Room unavailable.");
@@ -21,7 +21,14 @@ export async function roomCall(ns:DurableObjectNamespace|undefined,entry:Entry,d
 
 export async function restoreRuns(game:Match,rooms?:DurableObjectNamespace){
   if(!game.roomV1)return;
-  const res=await roomCall(rooms,{game,side:0},{action:"snapshot"});
-  if(!res.ok)throw new ApiError("unavailable","Awaiting final score.");
+  // An abandoned round has no XP; never strand its refund behind a room outage.
+  if(game.left!==-1)return;
+  const res=await roomCall(rooms,{game,side:0},{action:"snapshot"}).catch(()=>null);
+  if(!res?.ok && (res?.status===410 || Date.now()>=game.end+300000)){
+    game.voided=true;
+    game.rewards=false;
+    return;
+  }
+  if(!res?.ok)throw new ApiError("unavailable","Awaiting final score.");
   game.runs=await res.json<Match["runs"]>();
 }

@@ -2,9 +2,9 @@ import { ApiError } from "./googleAuth";
 import type { DocData } from "./firestoreRest";
 
 export type Settings = { mode: string; level: string; seconds: number; format: string };
-export type Invitation = Settings & {id: string; from: number; expires: number; joined: boolean; ready: number[]; sessions: string[]; roomClients?:boolean[]; rewardClients?:boolean[]};
+export type Invitation = Settings & {id: string; from: number; expires: number; joined: boolean; ready: number[]; sessions: string[]; quotes?:number[]; roomClients?:boolean[]; rewardClients?:boolean[]};
 type Run = { score: number; answers: number[]; last: number };
-export type Match = Settings & { sessions?:string[]; xpOnly?:boolean; roomV1?:boolean; transferred?:boolean; id: string; seed: number; start: number; end: number; runs: Run[]; left: number; rewards?:boolean; awards?:{xp:number;coins:number;reason:string}[] };
+export type Match = Settings & { sessions?:string[]; fees?:number[];entryDay?:number;refunded?:boolean[];voided?:boolean;xpOnly?:boolean; roomV1?:boolean; transferred?:boolean; id: string; seed: number; start: number; end: number; runs: Run[]; left: number; rewards?:boolean; awards?:{xp:number;coins:number;reason:string}[] };
 
 export function invalid(message = "This request has changed. Refresh and try again."): never {
   throw new ApiError("failed-precondition", message);
@@ -86,6 +86,7 @@ export function summary(g: Match, side: number) {
   const correct=(run:Run)=>(run.score+run.answers.length*penalty)/(2+penalty);
   return { ...settings({...g}), id:g.id, score:me.score, rival:peer.score, index:me.answers.length,
     correct:correct(me), rivalIndex:peer.answers.length, rivalCorrect:correct(peer),
+    ...(g.fees?{entryPaid:g.fees[side],entryReturned:g.refunded?.[side]===true,voided:g.voided===true}:{}),
     transferred:g.transferred===true, rewardRound:g.rewards===true, ...(g.awards?.[side]??{}),
     left:g.left===-1?"":g.left===side?"you":"friend", endedAt:g.end };
 }

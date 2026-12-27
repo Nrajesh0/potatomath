@@ -1,3 +1,4 @@
+import {bookEntries,price,extraFee,reconcileEntries,reverseEntry} from "./rivalEntry";
 import {roomCall,restoreRuns,type RoomAccess,type Entry} from "./roomClient";
 import {limitsPath} from "./playerLimits";
 import {devicePath} from "./deviceSession";
@@ -33,12 +34,19 @@ function prune(room: Room, keep: (id: string) => boolean) {
   for (const id of Object.keys(room.alerts)) if (!keep(id)) delete room.alerts[id];
 }
 export async function eraseRival(tx: FirestoreTx, uid: string) {
-  await erasePublic(tx,uid);
+
   const player = "rivals_players/"+uid;
   const [legacy, profile, device] = await tx.getAll(path, player, "rivals_devices/"+uid);
   for (const pair of playerPairs(profile.data())) {
-    for (const name of pairPaths(pair)) tx.delete(name);
+    const paths=pairPaths(pair);
+    const game=(await tx.get(paths[2])).data() as (Match & {participants?:string[]})|undefined;
+    if(game?.fees && game.participants?.includes(uid)){
+      const other=1-game.participants.indexOf(uid);
+      await reverseEntry(tx,game,await tx.get("users/"+game.participants[other]),other);
+    }
+    for (const name of paths) tx.delete(name);
   }
+  await erasePublic(tx,uid);
   if (profile.exists) tx.delete(player);
   if (device.exists) tx.delete("rivals_devices/"+uid);
   const doc = legacy.data();
@@ -132,6 +140,7 @@ export async function settleDueDuels(db:FirestoreRestClient,ids:Map<string,strin
       if(game.end>now-30*day) {
         applyTransfer(game,[local.data(),remote.data()],now);
         await restoreRuns(game,rooms);
+        await reconcileEntries(tx,game,[first,second]);
         await awardDuel(tx,game,[first,second],rewards);
         const games=(h.data()?.games as Match[]|undefined)??[];
         tx.set(history,{games:[game,...games.filter(g=>g.id!==game.id && g.end>now-30*day)].slice(0,12)});
@@ -407,14 +416,26 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
           invite.joined=true; invite.expires=now+30000;
         } else {
           if (!invite.joined) invalid();
+          if(open && access.paid){
+            const used=await checkGames(tx,members,now,false);
+            const quote=price(used[side]);
+            if(quote && (data.entryFee!==quote || data.entryVersion!==1))
+              invalid("Review the entry price in the latest app before playing.");
+            invite.quotes??=[-1,-1];
+            invite.quotes[side]=quote;
+          }
           invite.ready[side]=now+12000; invite.sessions[side]=String(generation);
           invite.roomClients ??= [false,false];
           invite.roomClients[side]=open && !!access.rooms && access.enabled===true && data.roomVersion===1;
           invite.rewardClients ??= [false,false];
           invite.rewardClients[side]=data.rewardVersion===1;
           if (ready(other)) {
-            if(open){await checkGames(tx,members,now,true);started=true;}
             game=startMatch(invite,now);
+            if(open){
+              const counts=await checkGames(tx,members,now,true);
+              if(access.paid)bookEntries(tx,game,side===0?[account,peer]:[peer,account],counts,invite.quotes??[],now);
+              started=true;
+            }
             if(invite.roomClients.every(Boolean))game.roomV1=true;
             if(open)Object.assign(game,{participants:members});
             game.rewards=rewards && invite.rewardClients.every(Boolean);
@@ -447,6 +468,7 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     if (available && (finished || showHistory || (!game && link.lastEnd && link.lastEnd>now-120000))) {
       const saved=(await tx.get(history)).data()?.games as Match[]|undefined;
       if (finished) await restoreRuns(finished,access.rooms);
+      if (finished) await reconcileEntries(tx,finished,side===0?[account,peer]:[peer,account]);
       if (finished) await awardDuel(tx,finished,side===0?[account,peer]:[peer,account],rewards);
       recent=[...(finished?[finished]:[]),...(saved??[])]
         .filter(g=>g.end>now-30*day).slice(0,12);
@@ -530,7 +552,13 @@ export async function rivals(db:FirestoreRestClient, reserved:Map<string,string>
     }
     const message=active&&!purge&&link.noticeAt>now-120000?link.notice:"";
     if(open){
-      Object.assign(result,await gameStatus(tx,uid,now,started));
+      const status=await gameStatus(tx,uid,now,started);
+      if(finished?.refunded?.[side] && finished.entryDay===Math.floor(now/day)){
+        status.gamesLeft=Math.min(status.gameLimit,status.gamesLeft+1);
+        status.notice=status.notice.replace(/^\d+/,String(status.gamesLeft));
+      }
+      Object.assign(result,status);
+      if(access.paid)Object.assign(result,{extraFee,entryFee:price(status.gameLimit-status.gamesLeft)});
       if(message)result.notice=message+"\n"+result.notice;
     }else if(message)result.notice=message;
     if (!active || purge) return {result,push};

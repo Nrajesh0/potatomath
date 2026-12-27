@@ -36,6 +36,7 @@ export async function checkGames(tx:FirestoreTx,members:string[],now:number,star
   });
   if(counts.some(n=>n>=cap))invalid("One player has reached 10 games today. Try again after 00:00 UTC.");
   if(start)members.forEach((uid,i)=>tx.update(directory(uid),{day:today,count:counts[i]+1}));
+  return counts;
 }
 
 async function register(tx:FirestoreTx,uid:string,reserved:Map<string,string>):Promise<Directory>{
