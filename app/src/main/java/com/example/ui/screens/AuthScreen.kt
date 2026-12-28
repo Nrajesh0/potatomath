@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -71,6 +72,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
@@ -206,7 +214,7 @@ fun AuthScreen(
     }
 
     @Composable
-    fun GoogleButton() {
+    fun GoogleButton(onWelcome: Boolean = false) {
         OutlinedButton(
             onClick = {
                 SoundEffectEngine.playTap()
@@ -216,15 +224,23 @@ fun AuthScreen(
             enabled = !isSigningIn,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp)
+                .heightIn(min = if (onWelcome) 54.dp else 50.dp)
                 .testTag("auth_google_button"),
             shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.2.dp, palette.border.copy(alpha = 0.8f)),
+            border = if (onWelcome && MaterialTheme.colorScheme.background.luminance() > 0.5f) {
+                BorderStroke(1.dp, Color(0xFFD9DFEB))
+            } else BorderStroke(1.2.dp, palette.border.copy(alpha = 0.8f)),
             colors = ButtonDefaults.outlinedButtonColors(
                 containerColor = MaterialTheme.colorScheme.surface,
                 contentColor = MaterialTheme.colorScheme.onSurface
             )
         ) {
+            if (onWelcome) {
+                OnboardingGoogleMark()
+                Spacer(Modifier.width(12.dp))
+                Text("Continue with Google", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                return@OutlinedButton
+            }
             Surface(
                 shape = CircleShape,
                 color = palette.emeraldSoft,
@@ -249,9 +265,15 @@ fun AuthScreen(
     }
 
     if (welcome && currentUser == null) {
+        val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
         val blue = Color(0xFF2650D9)
+        val link = if (dark) MaterialTheme.colorScheme.primary else blue
+        val ink = if (dark) MaterialTheme.colorScheme.onSurface else Color(0xFF10172B)
+        val gray = if (dark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF576177)
+        val line = if (dark) palette.border else Color(0xFFD9DFEB)
+        val backdrop = if (dark) MaterialTheme.colorScheme.background else Color(0xFFF0F4FE)
         LazyColumn(
-            modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            modifier = modifier.fillMaxSize().background(backdrop)
                 .statusBarsPadding().navigationBarsPadding().testTag("onboarding_account"),
             contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -283,31 +305,66 @@ fun AuthScreen(
                     fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFFDCE7FF)).padding(10.dp))
-                Spacer(Modifier.height(24.dp))
-                Text("Save your progress", fontFamily = BricolageFontFamily, fontWeight = FontWeight.ExtraBold,
-                    style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-                Text("Create an account to keep your streak, quests and companions across devices.",
-                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp))
-                displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                Spacer(Modifier.height(8.dp))
-                GoogleButton()
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { mode = AuthMode.SIGN_UP; welcome = false }, enabled = !isSigningIn,
-                    colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("onboarding_email")) {
-                    Text("Sign up with email", fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(28.dp))
+                Column(
+                    modifier = Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(if (dark) MaterialTheme.colorScheme.surface else Color.White)
+                        .padding(horizontal = 22.dp, vertical = 28.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("Sign up", Modifier.fillMaxWidth(), color = ink, fontFamily = BricolageFontFamily,
+                        fontSize = 31.sp, lineHeight = 36.sp, letterSpacing = (-0.9).sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(8.dp))
+                    Text("Keep your progress on every device.", Modifier.fillMaxWidth(),
+                        color = gray, fontSize = 15.sp, lineHeight = 21.sp)
+                    Spacer(Modifier.height(26.dp))
+                    displayedError?.let {
+                        Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(bottom = 12.dp))
+                    }
+                    if (isSigningIn) {
+                        CircularProgressIndicator(Modifier.size(24.dp))
+                        Spacer(Modifier.height(12.dp))
+                    }
+                    GoogleButton(onWelcome = true)
+                    Row(Modifier.fillMaxWidth().padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        HorizontalDivider(Modifier.weight(1f), color = line)
+                        Text("or", Modifier.padding(horizontal = 14.dp), color = gray, fontSize = 13.sp)
+                        HorizontalDivider(Modifier.weight(1f), color = line)
+                    }
+                    Button(
+                        onClick = { mode = AuthMode.SIGN_UP; welcome = false },
+                        enabled = !isSigningIn,
+                        colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White),
+                        shape = RoundedCornerShape(15.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp).testTag("onboarding_email")
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(10.dp))
+                        Text("Continue with email", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    Spacer(Modifier.height(14.dp))
+                    TextButton(
+                        onClick = { mode = AuthMode.LOGIN; welcome = false },
+                        enabled = !isSigningIn,
+                        modifier = Modifier.testTag("onboarding_login")
+                    ) {
+                        Text(buildAnnotatedString {
+                            append("Already have an account?  ")
+                            withStyle(SpanStyle(color = link, fontWeight = FontWeight.Bold)) { append("Sign in") }
+                        }, color = gray, fontSize = 15.sp, textAlign = TextAlign.Center)
+                    }
                 }
-                TextButton(onClick = { mode = AuthMode.LOGIN; welcome = false }, enabled = !isSigningIn,
-                    modifier = Modifier.testTag("onboarding_login")) {
-                    Text("Already have an account?  Sign in")
-                }
-                Text("By continuing, you agree to our", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(28.dp))
+                Text("By continuing, you agree to our", color = gray, fontSize = 12.sp)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.TERMS_OF_SERVICE }) { Text("Terms of Service") }
-                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.PRIVACY_POLICY }) { Text("Privacy Policy") }
+                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.TERMS_OF_SERVICE }) {
+                        Text("Terms of Service", fontSize = 13.sp, color = ink)
+                    }
+                    Text("·", color = gray)
+                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.PRIVACY_POLICY }) {
+                        Text("Privacy Policy", fontSize = 13.sp, color = ink)
+                    }
                 }
             }
         }
@@ -1397,4 +1454,21 @@ internal fun SignOutChoice(
         },
         confirmButton = { TextButton(onClick = onStay) { Text("Stay signed in") } }
     )
+}
+
+@Composable
+private fun OnboardingGoogleMark() {
+    androidx.compose.foundation.Canvas(Modifier.size(21.dp)) {
+        val d = size.width
+        val stroke = Stroke(d * 0.18f)
+        fun arc(color: Color, start: Float, sweep: Float) {
+            drawArc(color, start, sweep, false, Offset(d * 0.1f, d * 0.1f),
+                Size(d * 0.8f, d * 0.8f), style = stroke)
+        }
+        arc(Color(0xFF4285F4), 0f, 52f)
+        arc(Color(0xFF34A853), 51f, 103f)
+        arc(Color(0xFFFBBC05), 153f, 54f)
+        arc(Color(0xFFEA4335), 206f, 111f)
+        drawRect(Color(0xFF4285F4), Offset(0.5f * d, 0.42f * d), Size(0.49f * d, 0.17f * d))
+    }
 }

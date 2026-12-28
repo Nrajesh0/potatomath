@@ -145,7 +145,6 @@ fun OnboardingTourScreen(
         reminderHour: Int,
         reminderMinute: Int
     ) -> Unit,
-    onFinish: (String, Int, Difficulty, Boolean, Int, Int) -> Unit = onComplete,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
@@ -390,14 +389,19 @@ fun OnboardingTourScreen(
                 Surface(
                     onClick = {
                         SoundEffectEngine.playTap()
-                        onComplete(
-                            resolvedName,
-                            selectedGoalMinutes,
-                            Difficulty.MEDIUM,
-                            reminderEnabled,
-                            reminderHour,
-                            reminderMinute
-                        )
+                        focusManager.clearFocus()
+                        if (step < 3) {
+                            step++
+                        } else {
+                            onComplete(
+                                resolvedName,
+                                selectedGoalMinutes,
+                                if (calDone) recommendedDifficulty else Difficulty.MEDIUM,
+                                reminderEnabled,
+                                reminderHour,
+                                reminderMinute
+                            )
+                        }
                     },
                     shape = RoundedCornerShape(12.dp),
                     color = Color.Transparent,
@@ -574,7 +578,7 @@ fun OnboardingTourScreen(
                             text = "Continue",
                             leadingIcon = Icons.Rounded.AutoAwesome,
                             onClick = {
-                                onFinish(
+                                onComplete(
                                     resolvedName,
                                     selectedGoalMinutes,
                                     recommendedDifficulty,
