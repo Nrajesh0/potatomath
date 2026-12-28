@@ -158,6 +158,7 @@ private enum class ElimPhase { SETUP, PLAY, SUMMARY }
 
 @Composable
 fun ExamEliminationScreen(
+    onPractice: () -> Unit,
     onGrantBonus: (coins: Int, xp: Int, solved: Int, workoutBit: Int, toast: String?) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier
@@ -193,7 +194,7 @@ fun ExamEliminationScreen(
         earnedXp = xp
         if (coins > 0 || xp > 0) {
             onGrantBonus(coins, xp, correctCount, 4, null)
-        }
+        } else if (answeredCount > 0) onPractice()
         if (correctCount > 0) SoundEffectEngine.playVictory()
         isPaused = false
         mistakesExpanded = false
