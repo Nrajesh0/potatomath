@@ -2003,14 +2003,11 @@ internal fun NumSparkApp(
                 OnboardingTourScreen(
                     profile = currentLoaded,
                     onComplete = { name, goal, difficulty, reminder, hour, minute ->
-                    appViewModel.completeOnboarding(name, goal, difficulty, reminder, hour, minute)
-                },
-                onFinish = { name, goal, difficulty, reminder, hour, minute ->
-                    appViewModel.completeOnboarding(name, goal, difficulty, reminder, hour, minute, true)
-                    if (currentUser == null && currentRoute != ROUTE_AUTH) {
-                        navController.navigate("sub/auth?mode=ONBOARDING") { launchSingleTop = true }
+                        appViewModel.completeOnboarding(name, goal, difficulty, reminder, hour, minute, true)
+                        if (currentUser == null && currentRoute != ROUTE_AUTH) {
+                            navController.navigate("sub/auth?mode=ONBOARDING") { launchSingleTop = true }
+                        }
                     }
-                }
                 )
             }
 
