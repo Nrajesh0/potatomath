@@ -15,7 +15,6 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.unit.dp
 import com.example.data.model.GameCatalog
-import com.example.ui.components.LocalBatterySaver
 import com.example.ui.components.rememberIsLifecycleStarted
 import kotlin.math.*
 
@@ -24,7 +23,7 @@ private const val TURN = 6.2831855f
 // Share one clock between the banner and badge. Drawing reads the phase directly.
 @Composable
 internal fun companionClock(list: LazyListState, enabled: Boolean = true): State<Float> {
-    val active = rememberIsLifecycleStarted() && !LocalBatterySaver.current && enabled &&
+    val active = rememberIsLifecycleStarted() && enabled &&
         !list.isScrollInProgress
     if (!active) return remember { mutableFloatStateOf(0f) }
     val clock = rememberInfiniteTransition(label = "Companion sky")

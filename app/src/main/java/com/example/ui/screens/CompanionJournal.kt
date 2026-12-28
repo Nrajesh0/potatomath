@@ -68,7 +68,7 @@ internal fun CompanionJournal(
     val palette = LocalNumSparkPalette.current
     val list = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val animate = !showRewards && !launch && motion && !LocalBatterySaver.current && rememberIsLifecycleStarted()
+    val animate = !showRewards && !launch && motion && rememberIsLifecycleStarted()
     val type = MaterialTheme.typography
     val colors = MaterialTheme.colorScheme
     AtmosphericScreenCanvas(scrollState = list, modifier = modifier, auraColor = accent) {
@@ -162,7 +162,6 @@ internal fun CompanionJournal(
                         motion = it
                         prefs.edit().putBoolean("$key:motion", it).apply()
                     }
-                    if (motion && LocalBatterySaver.current) Text("Battery saver pauses animations.", style = type.bodySmall)
                     Text("Applies to this companion’s profile on this device.", style = type.bodySmall,
                         color = colors.onSurfaceVariant)
                 }

@@ -35,7 +35,7 @@ internal fun ReiAvatar(
         }
     }
     val art = remember(head, hat, color, effect) { ReiArt(head, hat, color, effect) }
-    val moving = animated && rememberIsLifecycleStarted() && !LocalBatterySaver.current
+    val moving = animated && rememberIsLifecycleStarted()
     val seconds =
         if (moving)
             rememberInfiniteTransition(label = "Rei")

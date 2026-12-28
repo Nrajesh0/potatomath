@@ -42,7 +42,7 @@ internal fun RioAvatar(
         remember(images, hat, color, effect) {
             RioArt(images.first, images.second, hat, color, effect)
         }
-    val moving = animated && rememberIsLifecycleStarted() && !LocalBatterySaver.current
+    val moving = animated && rememberIsLifecycleStarted()
     val seconds =
         if (moving)
             rememberInfiniteTransition(label = "Rio")

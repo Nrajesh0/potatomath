@@ -718,7 +718,6 @@ internal fun NumSparkApp(
             com.example.ui.components.LocalRewardActivity provides openRewardActivity,
             androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
             LocalCalculatorNumpadLayout provides profile.numpadCalculatorLayout,
-            com.example.ui.components.LocalBatterySaver provides com.example.ui.components.rememberIsBatterySaverActive()
         ) {
         val navController = rememberNavController()
         val navBackStackEntry by navController.currentBackStackEntryAsState()

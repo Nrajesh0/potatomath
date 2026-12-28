@@ -42,7 +42,7 @@ internal fun VespaAvatar(
         remember(images, hat, color, effect) {
             VespaArt(images.first, images.second, hat, color, effect)
         }
-    val moving = animated && rememberIsLifecycleStarted() && !LocalBatterySaver.current
+    val moving = animated && rememberIsLifecycleStarted()
     val seconds =
         if (moving)
             rememberInfiniteTransition(label = "Vespa")

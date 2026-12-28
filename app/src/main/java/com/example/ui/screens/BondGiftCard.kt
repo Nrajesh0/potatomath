@@ -27,7 +27,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.example.data.model.GameCatalog
 import com.example.ui.components.ConfettiBurstOverlay
-import com.example.ui.components.LocalBatterySaver
 import com.example.ui.components.MascotAvatar2D
 
 private val gold = Color(0xFFFFD981)
@@ -94,7 +93,7 @@ private val BondGift.hasPreview get() = level == RING_LEVEL || level == LANDSCAP
 @Composable
 private fun GiftIllustration(id: String, gift: BondGift, expanded: Boolean) {
     val sky = skyFor(id)
-    val motion = expanded && !LocalBatterySaver.current
+    val motion = expanded
     val phase = remember(id, gift.level) { Animatable(.88f) }
     LaunchedEffect(motion) {
         if (motion) phase.animateTo(1.88f, tween(2600))
@@ -130,11 +129,8 @@ private fun GiftIllustration(id: String, gift: BondGift, expanded: Boolean) {
 
 @Composable
 private fun ClaimedGift(id: String, gift: BondGift, close: () -> Unit) {
-    val motion = !LocalBatterySaver.current
-    val scale = remember { Animatable(if (motion) .86f else 1f) }
-    LaunchedEffect(motion) {
-        if (motion) scale.animateTo(1f, tween(260)) else scale.snapTo(1f)
-    }
+    val scale = remember { Animatable(.86f) }
+    LaunchedEffect(Unit) { scale.animateTo(1f, tween(260)) }
     Dialog(onDismissRequest = close) {
         Surface(modifier = Modifier.fillMaxWidth().graphicsLayer {
             scaleX = scale.value
@@ -165,7 +161,7 @@ private fun ClaimedGift(id: String, gift: BondGift, close: () -> Unit) {
                         }
                     }
                 }
-                if (motion) ConfettiBurstOverlay(gift.level, Modifier.matchParentSize())
+                ConfettiBurstOverlay(gift.level, Modifier.matchParentSize())
             }
         }
     }

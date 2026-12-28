@@ -77,24 +77,20 @@ class StoreAndStreakUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        com.example.ui.components.LocalBatterySaver provides true
-                    ) {
-                        NumSparkTheme(equippedThemeId = profile.equippedThemeId) {
-                            if (!studio.value) {
-                                StoreScreen(
-                                    profile = profile, unlockedRewardIds = owned, todayEpochDay = 20_000L,
-                                    onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                    onOpenStudio = { studio.value = true }, onBack = {}
-                                )
-                            } else com.example.ui.screens.VaultProfileScreen(
-                                profile = profile, unlockedRewardIds = owned,
+                    NumSparkTheme(equippedThemeId = profile.equippedThemeId) {
+                        if (!studio.value) {
+                            StoreScreen(
+                                profile = profile, unlockedRewardIds = owned, todayEpochDay = 20_000L,
                                 onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
                                 onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                onUpdateDisplayName = {}, onOpenSettings = {}
+                                onOpenStudio = { studio.value = true }, onBack = {}
                             )
-                        }
+                        } else com.example.ui.screens.VaultProfileScreen(
+                            profile = profile, unlockedRewardIds = owned,
+                            onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                            onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                            onUpdateDisplayName = {}, onOpenSettings = {}
+                        )
                     }
                 }
             }
@@ -120,29 +116,25 @@ class StoreAndStreakUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        com.example.ui.components.LocalBatterySaver provides true
-                    ) {
-                        NumSparkTheme(equippedThemeId = theme.value) {
-                            val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
-                            androidx.compose.foundation.layout.Column {
-                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
-                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
-                                if (theme.value == catalog.RUNE_NIGHT) {
-                                    com.example.ui.screens.VaultProfileScreen(
-                                        profile = profile, unlockedRewardIds = owned.value,
-                                        onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
-                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                        onUpdateDisplayName = {}, onOpenSettings = {}
-                                    )
-                                } else {
-                                    StoreScreen(
-                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
-                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                        onOpenStudio = { theme.value = catalog.RUNE_NIGHT }, onBack = {}
-                                    )
-                                }
+                    NumSparkTheme(equippedThemeId = theme.value) {
+                        val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                        androidx.compose.foundation.layout.Column {
+                            val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                            androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                            if (theme.value == catalog.RUNE_NIGHT) {
+                                com.example.ui.screens.VaultProfileScreen(
+                                    profile = profile, unlockedRewardIds = owned.value,
+                                    onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
+                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                    onUpdateDisplayName = {}, onOpenSettings = {}
+                                )
+                            } else {
+                                StoreScreen(
+                                    profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                    onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                    onOpenStudio = { theme.value = catalog.RUNE_NIGHT }, onBack = {}
+                                )
                             }
                         }
                     }
@@ -177,29 +169,25 @@ class StoreAndStreakUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        com.example.ui.components.LocalBatterySaver provides true
-                    ) {
-                        NumSparkTheme(equippedThemeId = theme.value) {
-                            val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
-                            androidx.compose.foundation.layout.Column {
-                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
-                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
-                                if (theme.value == catalog.REI_NIGHT) {
-                                    com.example.ui.screens.VaultProfileScreen(
-                                        profile = profile, unlockedRewardIds = owned.value,
-                                        onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
-                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                        onUpdateDisplayName = {}, onOpenSettings = {}
-                                    )
-                                } else {
-                                    StoreScreen(
-                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
-                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                        onOpenStudio = { theme.value = catalog.REI_NIGHT }, onBack = {}
-                                    )
-                                }
+                    NumSparkTheme(equippedThemeId = theme.value) {
+                        val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                        androidx.compose.foundation.layout.Column {
+                            val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                            androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                            if (theme.value == catalog.REI_NIGHT) {
+                                com.example.ui.screens.VaultProfileScreen(
+                                    profile = profile, unlockedRewardIds = owned.value,
+                                    onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
+                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                    onUpdateDisplayName = {}, onOpenSettings = {}
+                                )
+                            } else {
+                                StoreScreen(
+                                    profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                    onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                    onOpenStudio = { theme.value = catalog.REI_NIGHT }, onBack = {}
+                                )
                             }
                         }
                     }
@@ -231,29 +219,25 @@ class StoreAndStreakUiTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        com.example.ui.components.LocalBatterySaver provides true
-                    ) {
-                        NumSparkTheme(equippedThemeId = theme.value) {
-                            val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
-                            androidx.compose.foundation.layout.Column {
-                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
-                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
-                                if (theme.value == catalog.VESPA_NIGHT) {
-                                    com.example.ui.screens.VaultProfileScreen(
-                                        profile = profile, unlockedRewardIds = owned.value,
-                                        onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
-                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                        onUpdateDisplayName = {}, onOpenSettings = {}
-                                    )
-                                } else {
-                                    StoreScreen(
-                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
-                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                        onOpenStudio = { theme.value = catalog.VESPA_NIGHT }, onBack = {}
-                                    )
-                                }
+                    NumSparkTheme(equippedThemeId = theme.value) {
+                        val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                        androidx.compose.foundation.layout.Column {
+                            val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                            androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                            if (theme.value == catalog.VESPA_NIGHT) {
+                                com.example.ui.screens.VaultProfileScreen(
+                                    profile = profile, unlockedRewardIds = owned.value,
+                                    onBuyOrEquipMascot = { equipped = it.id }, onBuyOrEquipReward = {},
+                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                    onUpdateDisplayName = {}, onOpenSettings = {}
+                                )
+                            } else {
+                                StoreScreen(
+                                    profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                    onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                    onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                    onOpenStudio = { theme.value = catalog.VESPA_NIGHT }, onBack = {}
+                                )
                             }
                         }
                     }
@@ -288,29 +272,25 @@ class StoreAndStreakUiTest {
                 scenario.onActivity { activity ->
                     activity.setContent {
                         // Freeze the looping backdrop so the Compose test clock can reach idle.
-                        androidx.compose.runtime.CompositionLocalProvider(
-                            com.example.ui.components.LocalBatterySaver provides true
-                        ) {
-                            NumSparkTheme(equippedThemeId = theme.value) {
-                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
-                                androidx.compose.foundation.layout.Column {
-                                    androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
-                                    val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
-                                    if (theme.value == night && owned.value.isNotEmpty()) {
-                                        com.example.ui.screens.VaultProfileScreen(
-                                            profile = profile, unlockedRewardIds = owned.value,
-                                            onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                            onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                            onUpdateDisplayName = {}, onOpenSettings = {}
-                                        )
-                                    } else {
-                                        StoreScreen(
-                                            profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
-                                            onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                            onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                            onOpenStudio = { theme.value = night }, onBack = {}
-                                        )
-                                    }
+                        NumSparkTheme(equippedThemeId = theme.value) {
+                            val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                                val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                                if (theme.value == night && owned.value.isNotEmpty()) {
+                                    com.example.ui.screens.VaultProfileScreen(
+                                        profile = profile, unlockedRewardIds = owned.value,
+                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onUpdateDisplayName = {}, onOpenSettings = {}
+                                    )
+                                } else {
+                                    StoreScreen(
+                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onOpenStudio = { theme.value = night }, onBack = {}
+                                    )
                                 }
                             }
                         }
@@ -351,29 +331,25 @@ class StoreAndStreakUiTest {
                 scenario.onActivity { activity ->
                     activity.setContent {
                         // Freeze the looping backdrop so the Compose test clock can reach idle.
-                        androidx.compose.runtime.CompositionLocalProvider(
-                            com.example.ui.components.LocalBatterySaver provides true
-                        ) {
-                            NumSparkTheme(equippedThemeId = theme.value) {
-                                val palette = com.example.ui.theme.LocalNumSparkPalette.current
-                                androidx.compose.foundation.layout.Column {
-                                    androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
-                                    val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
-                                    if (theme.value == night && owned.value.isNotEmpty()) {
-                                        com.example.ui.screens.VaultProfileScreen(
-                                            profile = profile, unlockedRewardIds = owned.value,
-                                            onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                            onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                            onUpdateDisplayName = {}, onOpenSettings = {}
-                                        )
-                                    } else {
-                                        StoreScreen(
-                                            profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
-                                            onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
-                                            onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
-                                            onOpenStudio = { theme.value = night }, onBack = {}
-                                        )
-                                    }
+                        NumSparkTheme(equippedThemeId = theme.value) {
+                            val palette = com.example.ui.theme.LocalNumSparkPalette.current
+                            androidx.compose.foundation.layout.Column {
+                                androidx.compose.material3.Text("Active theme = ${palette.atmosphere.label}")
+                                val profile = UserProfileEntity(displayName = "Alex", equippedThemeId = theme.value)
+                                if (theme.value == night && owned.value.isNotEmpty()) {
+                                    com.example.ui.screens.VaultProfileScreen(
+                                        profile = profile, unlockedRewardIds = owned.value,
+                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onUpdateDisplayName = {}, onOpenSettings = {}
+                                    )
+                                } else {
+                                    StoreScreen(
+                                        profile = profile, unlockedRewardIds = owned.value, todayEpochDay = 20_000L,
+                                        onBuyOrEquipMascot = {}, onBuyOrEquipReward = {},
+                                        onBuyStreakFreeze = {}, onBuyPrestigeStar = {},
+                                        onOpenStudio = { theme.value = night }, onBack = {}
+                                    )
                                 }
                             }
                         }

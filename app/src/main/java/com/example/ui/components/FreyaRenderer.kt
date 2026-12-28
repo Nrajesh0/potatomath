@@ -1047,7 +1047,7 @@ internal fun FreyaAvatar(
     animated: Boolean,
     modifier: Modifier,
 ) {
-    val animate = animated && rememberIsLifecycleStarted() && !LocalBatterySaver.current
+    val animate = animated && rememberIsLifecycleStarted()
     val suit =
         when (color) {
             "color_aurora_emerald" -> FlightSuit.Emerald

@@ -19,7 +19,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.GameCatalog
 import com.example.data.model.MascotDefinition
-import com.example.ui.components.LocalBatterySaver
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.rememberIsLifecycleStarted
 import com.example.ui.theme.BricolageFontFamily
@@ -45,7 +44,7 @@ internal fun LimitedLaunchDialog(
     val id = mascot.id
     val art = remember(id, dawn) { bannerLook(id, dawn) }
     val ink = if (dawn) Color(0xff141629) else Color.White
-    val animate = rememberIsLifecycleStarted() && !LocalBatterySaver.current
+    val animate = rememberIsLifecycleStarted()
     var trick by remember(id) { mutableIntStateOf(0) }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(
