@@ -455,7 +455,12 @@ class StoreAndStreakUiTest {
                 compose.onNodeWithText(look.edition).assertExists()
                 compose.onNodeWithText(look.name).assertExists()
                 compose.onNodeWithText("Unlock once. Keep forever.").assertExists()
-                compose.onNodeWithText("exclusive gear", substring = true).assertExists()
+                if (mascot.id == catalog.FROST_QUEEN_MASCOT_ID) {
+                    compose.onNodeWithText("claim Freya free", substring = true).assertExists()
+                    compose.onNodeWithText("6,000 coins and claim them back", substring = true).assertExists()
+                } else {
+                    compose.onNodeWithText("exclusive gear", substring = true).assertExists()
+                }
                 compose.onNodeWithTag("launch_close").assertIsDisplayed()
             }
         }

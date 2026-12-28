@@ -666,9 +666,10 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `Freya is a permanent limited streak reward`() {
+    fun `Freya is a permanent limited companion with coin and streak options`() {
         val freya = GameCatalog.mascots.first { it.id == GameCatalog.FROST_QUEEN_MASCOT_ID }
-        assertEquals(0, freya.costCoins)
+        assertEquals(6000, freya.costCoins)
+        assertEquals(GameCatalog.FREYA_OWNER_COINS, freya.costCoins)
         assertTrue(freya.isLimitedTime)
         assertEquals(0, freya.limitedDurationDays)
         assertEquals("GETFREYA", GameCatalog.FROST_PROMO_CODE)
