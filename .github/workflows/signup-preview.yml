@@ -50,7 +50,7 @@ jobs:
         run: bash ./gradlew :app:testDebugUnitTest --tests com.example.SignupPreviewTest --no-daemon --stacktrace
       - name: Show screenshot
         run: |
-          for i in 1 2 3; do
+          for i in 1 2; do
             base64 -w 4000 app/build/signup$i.png | sed "s/^/PIC$i-/;s/$/-ENDPIC/"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
