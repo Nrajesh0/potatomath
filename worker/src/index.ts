@@ -1585,7 +1585,7 @@ export async function handleSyncCloudWallet(
       }
       batch.add(evPath, {
         ...receipt(ev,finalServerCoins,finalServerGems,decisionAt),
-        verifiedCoins:eligibleCoins,verifiedGems:eligibleGems,carryCoins,carryGems,reviewCoins,reviewGems,
+        verifiedCoins:ev.sourceType === "FREYA_STREAK" ? finalServerCoins : eligibleCoins,verifiedGems:eligibleGems,carryCoins,carryGems,reviewCoins,reviewGems,
         rewardPending:!!due,retryAt:due,
         ...(bonusAmount?{bonusPending:true,bonusAmount,bonusId,gameAt}:{}),
         userId: uid,

@@ -934,6 +934,33 @@ class StoreAndStreakUiTest {
     }
 
     @Test
+    fun rivalsExplainsOfflinePlayAndShowsAccountActionsOnReconnect() {
+        val online = mutableStateOf(false)
+        var action = ""
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { host ->
+                host.setContent {
+                    NumSparkTheme {
+                        com.example.rivals.RivalsAccessDialog(online.value, true, "mascot_pip",
+                            signUp = { action = "signup" }, signIn = { action = "login" },
+                            splitDuel = { action = "split" }, dismiss = {})
+                    }
+                }
+            }
+            compose.onNodeWithText("Create account").assertDoesNotExist()
+            compose.onNodeWithText("Split-Screen Duel").performClick()
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals("split", action)
+                online.value = true
+            }
+            compose.onNodeWithText("Create account").performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals("signup", action) }
+            compose.onNodeWithText("Sign in").performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals("login", action) }
+        }
+    }
+
+    @Test
     fun onboardingHasOneSkipAndOpensEmailSignup() {
         var skipped = false
         ActivityScenario.launch(MainActivity::class.java).use { activity ->

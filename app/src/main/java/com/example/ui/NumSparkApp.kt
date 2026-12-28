@@ -141,7 +141,6 @@ import com.example.ui.components.CloudBackupConflictDialog
 import com.example.ui.components.FrostThemeTourOverlay
 import com.example.ui.components.GuidedAppTourOverlay
 import com.example.ui.components.LimitedAureliaPromoDialog
-import com.example.ui.components.LimitedFrostPromoDialog
 import com.example.ui.components.LocalCalculatorNumpadLayout
 import com.example.ui.components.UnlockCelebrationOverlay
 import com.example.ui.screens.AuthMode
@@ -273,7 +272,6 @@ internal fun NumSparkApp(
     val unlockEvent by appViewModel.unlockEvent.collectAsStateWithLifecycle()
     val showAppTour by appViewModel.showAppTour.collectAsStateWithLifecycle()
     val recentQuestClearId by appViewModel.recentQuestClearId.collectAsStateWithLifecycle()
-    val showFrostPromoPopup by appViewModel.showFrostPromoPopup.collectAsStateWithLifecycle()
     val showAureliaPromoPopup by appViewModel.showAureliaPromoPopup.collectAsStateWithLifecycle()
     val showFrostThemeTour by appViewModel.showFrostThemeTour.collectAsStateWithLifecycle()
     val requestedVaultCategory by appViewModel.requestedVaultCategory.collectAsStateWithLifecycle()
@@ -635,14 +633,13 @@ internal fun NumSparkApp(
         loadedProfile?.frostThemeTourEligible,
         loadedProfile?.frostThemeTourCompleted,
         showAppTour,
-        showFrostPromoPopup,
         showAureliaPromoPopup,
         unlockEvent
     ) {
         if (loadedProfile?.onboardingCompleted == true && !showAppTour) {
             appViewModel.checkAureliaPromoPopupOnLaunch()
 
-            if (!showFrostPromoPopup && !showAureliaPromoPopup && unlockEvent == null) {
+            if (!showAureliaPromoPopup && unlockEvent == null) {
                 appViewModel.checkFrostThemeTourOnLaunch()
             }
         }
@@ -1245,12 +1242,32 @@ internal fun NumSparkApp(
                         }
 
                         composable(ROUTE_GAMES) {
+                            var explainRivals by remember { mutableStateOf(false) }
+                            val splitDuel: () -> Unit = {
+                                explainRivals = false
+                                navController.navigate(ROUTE_SPLIT_DUEL) { launchSingleTop = true }
+                            }
+                            val guest = currentUser == null
+                            fun rivalsAuth(mode: AuthMode) {
+                                explainRivals = false
+                                navController.navigate("sub/auth?mode=RIVALS_${mode.name}") { launchSingleTop = true }
+                            }
+                            if (explainRivals && !isDeletingAccount && (guest || !internetAvailable || emailVerified == false)) {
+                                com.example.rivals.RivalsAccessDialog(
+                                    online = internetAvailable, guest = guest, mascot = profile.equippedMascotId,
+                                    signUp = { rivalsAuth(AuthMode.SIGN_UP) },
+                                    signIn = { rivalsAuth(AuthMode.LOGIN) },
+                                    splitDuel = splitDuel, dismiss = { explainRivals = false }
+                                )
+                            }
                             GamesHubScreen(
                                 rivalsEntry = when {
                                     isDeletingAccount -> com.example.rivals.RivalsEntry("Account unavailable")
-                                    currentUser == null -> com.example.rivals.RivalsEntry("Sign in to play", openSettings)
-                                    emailVerified == false -> com.example.rivals.RivalsEntry("Verify email to play", openSettings)
-                                    !internetAvailable -> com.example.rivals.RivalsEntry("Offline")
+                                    !internetAvailable -> com.example.rivals.RivalsEntry(
+                                        if (guest) "Account & internet required" else "Internet required"
+                                    ) { explainRivals = true }
+                                    guest -> com.example.rivals.RivalsEntry("Account required") { explainRivals = true }
+                                    emailVerified == false -> com.example.rivals.RivalsEntry("Verify email to play") { rivalsAuth(AuthMode.LOGIN) }
                                     !accountReady || rivalsEntry == null -> com.example.rivals.RivalsEntry("Checking account…")
                                     else -> rivalsEntry
                                 },
@@ -1262,7 +1279,7 @@ internal fun NumSparkApp(
                                 onLaunchTargetMatrix = { diff -> navController.navigate("arcade/matrix/${diff.name}") { launchSingleTop = true } },
                                 onLaunchOperatorRush = { diff -> navController.navigate("arcade/operator/${diff.name}") { launchSingleTop = true } },
                                 onLaunchTarget24 = { diff -> navController.navigate("arcade/target24/${diff.name}") { launchSingleTop = true } },
-                                onLaunchSplitDuel = { navController.navigate(ROUTE_SPLIT_DUEL) { launchSingleTop = true } },
+                                onLaunchSplitDuel = splitDuel,
                                 onOpenExamElimination = { navController.navigate(ROUTE_EXAM_ELIMINATION) { launchSingleTop = true } },
                                 onOpenWorkingMemory = { navController.navigate(ROUTE_WORKING_MEMORY) { launchSingleTop = true } },
                                 onOpenStore = openStore,
@@ -1588,7 +1605,7 @@ internal fun NumSparkApp(
                             )
                         ) { entry ->
                             val initialMode = AuthMode.entries.firstOrNull {
-                                it.name == entry.arguments?.getString("mode")
+                                it.name == entry.arguments?.getString("mode")?.removePrefix("RIVALS_")
                             } ?: AuthMode.LOGIN
                             val needsBackup = pendingConflict != null || !cloudReady || syncPending || syncedRevision != profile.localRevision
                             val lastSyncLabel = when {
@@ -1617,6 +1634,7 @@ internal fun NumSparkApp(
                             AuthScreen(
                                 profile = profile,
                                 onboarding = entry.arguments?.getString("mode") == "ONBOARDING",
+                                returnToGame = entry.arguments?.getString("mode")?.startsWith("RIVALS_") == true,
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 isSigningIn = isSigningIn || signInState != com.example.cloud.SignInAttempt.State.Idle,

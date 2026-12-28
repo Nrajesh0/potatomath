@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import com.example.data.repository.canClaimStreak
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween

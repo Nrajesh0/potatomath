@@ -54,7 +54,8 @@ sealed class RedeemCodeResult {
 class NumSparkRepository(
     private val dao: NumSparkDao,
     private val database: NumSparkDatabase? = null,
-    val league: com.example.league.LeagueClient? = null
+    val league: com.example.league.LeagueClient? = null,
+    private val nowMillis: () -> Long = System::currentTimeMillis
 ) {
     private suspend fun <T> walletMutation(block: suspend () -> T): T =
         if (database == null) block() else database.withTransaction(block)
@@ -273,7 +274,7 @@ class NumSparkRepository(
     }
 
     fun currentEpochDay(): Long {
-        val now = System.currentTimeMillis()
+        val now = nowMillis()
         val tzOffset = TimeZone.getDefault().getOffset(now)
         return (now + tzOffset) / 86_400_000L
     }
@@ -654,7 +655,7 @@ class NumSparkRepository(
         val today = currentEpochDay()
         val week = (today + 3L) / 7L
         val totalAnswered = correctCount + wrongCount
-        if (totalAnswered == 0) {
+        if (totalAnswered <= 0) {
             val botNameIdle = if (mode == GameMode.BOT_DUEL && botId != null) GameCatalog.getBotById(botId).name else null
             return@walletMutation SessionSummaryResult(
                 mode = mode,
@@ -982,7 +983,7 @@ class NumSparkRepository(
             .toMutableSet()
 
         val streakDayClaimKey = "streak_day:$today"
-        if (totalAnswered > 0 && profile.canClaimStreak(today) && claimSingleKey(streakDayClaimKey)) {
+        if (profile.canClaimStreak(today) && claimSingleKey(streakDayClaimKey)) {
             val dayReward = GameCatalog.streakRewardForStreak(newStreak)
             coinsEarned += dayReward.coins
             gemsEarned += dayReward.gems
@@ -1005,36 +1006,34 @@ class NumSparkRepository(
                 if (dayReward.coins > 0) add("+${dayReward.coins}c")
             }
             dailyStreakRewardLabel = "Day ${dayReward.dayInCycle} Streak · ${rewardParts.joinToString(" & ")}"
-        } else if (totalAnswered > 0 && profile.canClaimStreak(today)) {
+        } else if (profile.canClaimStreak(today)) {
             nextStreakRewardDay = today
         }
-        if (totalAnswered > 0) {
-            GameCatalog.streakMilestones.forEach { milestone ->
-                val milestoneClaimKey = "streak_milestone:${milestone.streakDays}"
-                if (newStreak >= milestone.streakDays &&
-                    claimedMilestonesSet.add(milestone.streakDays) &&
-                    claimSingleKey(milestoneClaimKey)
-                ) {
-                    gemsEarned += milestone.gems
-                    val addedFreezes = minOf(milestone.bonusFreezes,
-                        (GameCatalog.STREAK_FREEZE_MAX - nextStreakFreezes).coerceAtLeast(0))
-                    nextStreakFreezes += addedFreezes
-                    sessionEvents += CurrencyChangeEventEntity(
-                        eventId = "ev_sm_${milestone.streakDays}_${UUID.randomUUID().toString().take(6)}",
-                        direction = "EARN",
-                        sourceType = "STREAK_MILESTONE",
-                        sourceId = milestone.streakDays.toString(),
-                        claimKey = milestoneClaimKey,
-                        coinsDelta = 0,
-                        gemsDelta = milestone.gems,
-                        epochDay = today,
-                        createdAtMillis = System.currentTimeMillis(),
-                        metadataJson = buildMetadataJson("streakDays" to milestone.streakDays),
-                        syncStatus = "PENDING"
-                    )
-                    dailyStreakRewardLabel = "${milestone.streakDays}-Day Streak Milestone! +${milestone.gems} Gems" +
-                        if (addedFreezes > 0) " & +$addedFreezes Freeze" else ""
-                }
+        GameCatalog.streakMilestones.forEach { milestone ->
+            val milestoneClaimKey = "streak_milestone:${milestone.streakDays}"
+            if (newStreak >= milestone.streakDays &&
+                claimedMilestonesSet.add(milestone.streakDays) &&
+                claimSingleKey(milestoneClaimKey)
+            ) {
+                gemsEarned += milestone.gems
+                val addedFreezes = minOf(milestone.bonusFreezes,
+                    (GameCatalog.STREAK_FREEZE_MAX - nextStreakFreezes).coerceAtLeast(0))
+                nextStreakFreezes += addedFreezes
+                sessionEvents += CurrencyChangeEventEntity(
+                    eventId = "ev_sm_${milestone.streakDays}_${UUID.randomUUID().toString().take(6)}",
+                    direction = "EARN",
+                    sourceType = "STREAK_MILESTONE",
+                    sourceId = milestone.streakDays.toString(),
+                    claimKey = milestoneClaimKey,
+                    coinsDelta = 0,
+                    gemsDelta = milestone.gems,
+                    epochDay = today,
+                    createdAtMillis = System.currentTimeMillis(),
+                    metadataJson = buildMetadataJson("streakDays" to milestone.streakDays),
+                    syncStatus = "PENDING"
+                )
+                dailyStreakRewardLabel = "${milestone.streakDays}-Day Streak Milestone! +${milestone.gems} Gems" +
+                    if (addedFreezes > 0) " & +$addedFreezes Freeze" else ""
             }
         }
 
@@ -1450,7 +1449,11 @@ class NumSparkRepository(
         val id = GameCatalog.FROST_QUEEN_MASCOT_ID
         val coins = GameCatalog.FREYA_OWNER_COINS
         if (!dao.isRewardUnlocked(id) || !recordFreyaClaim(coins)) return@walletMutation false
-        GameCatalog.giftThemeIdsForMascot(id).forEach { dao.insertUnlockedReward(UnlockedRewardEntity(it)) }
+        dao.deleteUnlockedReward("dev_auto:$id")
+        GameCatalog.giftThemeIdsForMascot(id).forEach {
+            dao.deleteUnlockedReward("dev_auto:$it")
+            dao.insertUnlockedReward(UnlockedRewardEntity(it))
+        }
         dao.upsertLocalProfileMutation(profile.copy(
             sparkCoins = profile.sparkCoins + coins, earnedCoins = profile.earnedCoins + coins,
             frostThemeTourEligible = true
@@ -1482,7 +1485,6 @@ class NumSparkRepository(
 
         // Persist the outgoing mascot's currently equipped coat and restore the target mascot's saved coat.
         val savedCoats = parseSavedCoats(profile.mascotSavedCoats)
-
         if (isCoatValidForMascot(profile.equippedColorId, profile.equippedMascotId)) {
             savedCoats[profile.equippedMascotId] = profile.equippedColorId
         }

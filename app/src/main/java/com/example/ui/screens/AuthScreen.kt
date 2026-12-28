@@ -146,6 +146,7 @@ fun AuthScreen(
     onBack: () -> Unit,
     initialMode: AuthMode = AuthMode.LOGIN,
     onboarding: Boolean = false,
+    returnToGame: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     var welcome by rememberSaveable { mutableStateOf(onboarding) }
@@ -155,7 +156,7 @@ fun AuthScreen(
     }
     BackHandler { back() }
     androidx.compose.runtime.LaunchedEffect(currentUser?.uid, emailVerified, isSigningIn) {
-        if (onboarding && currentUser != null && emailVerified == true && !isSigningIn) onBack()
+        if ((onboarding || returnToGame) && currentUser != null && emailVerified == true && !isSigningIn) onBack()
     }
     val palette = LocalNumSparkPalette.current
     val focusManager = LocalFocusManager.current
@@ -204,6 +205,49 @@ fun AuthScreen(
         }
     }
 
+    @Composable
+    fun GoogleButton() {
+        OutlinedButton(
+            onClick = {
+                SoundEffectEngine.playTap()
+                localError = null
+                onGoogleSignIn()
+            },
+            enabled = !isSigningIn,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("auth_google_button"),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.2.dp, palette.border.copy(alpha = 0.8f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = palette.emeraldSoft,
+                modifier = Modifier.size(24.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "G",
+                        fontFamily = BricolageFontFamily,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.sp,
+                        color = palette.emeraldDeep
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Continue with Google",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+    }
+
     if (welcome && currentUser == null) {
         val blue = Color(0xFF2650D9)
         LazyColumn(
@@ -247,46 +291,7 @@ fun AuthScreen(
                     modifier = Modifier.padding(vertical = 12.dp))
                 displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Spacer(Modifier.height(8.dp))
-
-                                OutlinedButton(
-                                    onClick = {
-                                        SoundEffectEngine.playTap()
-                                        localError = null
-                                        onGoogleSignIn()
-                                    },
-                                    enabled = !isSigningIn,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("auth_google_button"),
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.2.dp, palette.border.copy(alpha = 0.8f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    )
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = palette.emeraldSoft,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "G",
-                                                fontFamily = BricolageFontFamily,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 13.sp,
-                                                color = palette.emeraldDeep
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = "Continue with Google",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
+                GoogleButton()
                 Spacer(Modifier.height(12.dp))
                 Button(onClick = { mode = AuthMode.SIGN_UP; welcome = false }, enabled = !isSigningIn,
                     colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White),
@@ -1057,46 +1062,7 @@ fun AuthScreen(
                                         color = palette.border.copy(alpha = 0.5f)
                                     )
                                 }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        SoundEffectEngine.playTap()
-                                        localError = null
-                                        onGoogleSignIn()
-                                    },
-                                    enabled = !isSigningIn,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("auth_google_button"),
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.2.dp, palette.border.copy(alpha = 0.8f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    )
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = palette.emeraldSoft,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "G",
-                                                fontFamily = BricolageFontFamily,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 13.sp,
-                                                color = palette.emeraldDeep
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = "Continue with Google",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
+                                GoogleButton()
 
                                 Column(
                                     modifier = Modifier

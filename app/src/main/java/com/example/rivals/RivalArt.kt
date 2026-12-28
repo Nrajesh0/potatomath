@@ -182,7 +182,7 @@ fun RivalsCard(entry: RivalsEntry, mascot: String) {
     Arena(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).then(action)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Caption("FRIENDS   /   1V1",Mint)
+                Caption("ONLINE   /   1V1",Mint)
                 Headline("Potato Rivals",26)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(entry.label, color = if (open == null) Mist else Color.White, fontWeight = FontWeight.Bold)
@@ -192,6 +192,44 @@ fun RivalsCard(entry: RivalsEntry, mascot: String) {
             Box(Modifier.width(116.dp).height(98.dp)) {
                 Box(Modifier.align(Alignment.TopEnd)) { RivalFace(false,74.dp) }
                 Box(Modifier.align(Alignment.BottomStart)) { RivalFace(true,80.dp,PipMood.CHEER,mascot, animateFace = false) }
+            }
+        }
+    }
+}
+
+@Composable
+fun RivalsAccessDialog(
+    online: Boolean, guest: Boolean, mascot: String,
+    signUp: () -> Unit, signIn: () -> Unit, splitDuel: () -> Unit, dismiss: () -> Unit
+) {
+    androidx.compose.ui.window.Dialog(onDismissRequest = dismiss) {
+        Arena(Modifier.fillMaxWidth()) {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween) {
+                    Caption("POTATO RIVALS", Mint)
+                    RoundAction(Icons.Rounded.Close, "Close", onClick = dismiss)
+                }
+                FaceOff(72.dp, mascot, "")
+                Headline(if (online) "Play a friend online" else "You’re offline", 23)
+                Text(when {
+                    !guest && !online -> "Reconnect to play a friend online. You can still play together on this phone."
+                    !online -> "Online duels need an internet connection and a verified account. Play together on this phone while offline."
+                    guest -> "Use a verified account to add a friend and send a challenge. Rivals is currently invite-only."
+                    else -> "Verify your email to challenge a friend."
+                }, color = Mist, fontFamily = OutfitFontFamily, fontSize = 15.sp, lineHeight = 21.sp,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                if (online && guest) {
+                    RivalButton("Create account", Icons.Rounded.Person, Modifier.fillMaxWidth(), onClick = signUp)
+                    RivalButton("Sign in", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth(), Panel, onClick = signIn)
+                } else if (online) {
+                    RivalButton("Verify email", Icons.Rounded.ChevronRight, Modifier.fillMaxWidth(), onClick = signIn)
+                } else {
+                    RivalButton("Split-Screen Duel", Icons.Rounded.PlayArrow, Modifier.fillMaxWidth(), onClick = splitDuel)
+                }
+                TextButton(onClick = dismiss) { Text("Back to games", color = Mint) }
             }
         }
     }
