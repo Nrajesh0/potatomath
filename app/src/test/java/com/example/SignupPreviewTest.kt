@@ -28,14 +28,17 @@ import org.robolectric.annotation.GraphicsMode
 class SignupPreviewTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun signup() {
+    @Test fun one() = render(1)
+    @Test fun two() = render(2)
+    @Test fun three() = render(3)
+    private fun render(choice: Int) {
         lateinit var host: View
         ui.mainClock.autoAdvance = false
         ui.setContent {
             host = LocalView.current
             NumSparkTheme {
                 com.example.ui.screens.AuthScreen(
-                    profile = com.example.data.local.UserProfileEntity(onboardingCompleted = true, currentStreak = 1),
+                    profile = com.example.data.local.UserProfileEntity(onboardingCompleted = true, currentStreak = 1, level = choice),
                     onboarding = true, onBack = {}
                 )
             }
@@ -46,7 +49,7 @@ class SignupPreviewTest {
         ui.runOnIdle {
             val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))
-            File("build/signup.png").outputStream().use {
+            File("build/signup$choice.png").outputStream().use {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
             bitmap.recycle()

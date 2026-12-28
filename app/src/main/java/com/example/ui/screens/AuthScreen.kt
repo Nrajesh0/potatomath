@@ -283,26 +283,89 @@ fun AuthScreen(
                     fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFFDCE7FF)).padding(10.dp))
-                Spacer(Modifier.height(24.dp))
-                Text("Save your progress", fontFamily = BricolageFontFamily, fontWeight = FontWeight.ExtraBold,
-                    style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
-                Text("Create an account to keep your streak, quests and companions across devices.",
-                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 12.dp))
-                displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                val choice = profile.level
+                val ink = MaterialTheme.colorScheme.onBackground
+                val muted = MaterialTheme.colorScheme.onSurfaceVariant
+                Spacer(Modifier.height(28.dp))
+                @Composable fun actions() {
+                    displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    GoogleButton()
+                    Spacer(Modifier.height(14.dp))
+                    ChunkyButton(text = "Sign up with email", leadingIcon = Icons.Rounded.Email,
+                        modifier = Modifier.fillMaxWidth(), height = 56.dp,
+                        onClick = { mode = AuthMode.SIGN_UP; welcome = false })
+                }
+                @Composable fun heading(label: String) {
+                    Text(label, color = ink, fontFamily = BricolageFontFamily, fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineMedium)
+                }
+                when (choice) {
+                    1 -> {
+                        com.example.ui.components.CleanCard(modifier = Modifier.fillMaxWidth(), contentPadding = PaddingValues(22.dp)) {
+                            heading("Save your progress")
+                            Spacer(Modifier.height(16.dp))
+                            AuthBenefitLine(Icons.Rounded.CloudDone, "Back up your streak and quests", palette.emerald)
+                            Spacer(Modifier.height(12.dp))
+                            AuthBenefitLine(Icons.Rounded.Sync, "Keep your companions on any device", palette.emerald)
+                            Spacer(Modifier.height(26.dp))
+                            actions()
+                        }
+                    }
+                    2 -> {
+                        com.example.ui.components.ObsidianHeroCard(modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 24.dp, contentPadding = PaddingValues(18.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("Journey to Freya", color = palette.heroInk, fontFamily = BricolageFontFamily,
+                                        fontWeight = FontWeight.ExtraBold, fontSize = 21.sp)
+                                    Text("Day 1 of 15", color = palette.heroMutedInk, fontSize = 14.sp)
+                                }
+                                com.example.ui.components.StreakChip(1)
+                            }
+                            Spacer(Modifier.height(14.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                repeat(15) {
+                                    Box(Modifier.weight(1f).height(7.dp).clip(CircleShape)
+                                        .background(if (it == 0) palette.heroAccent else palette.heroInk.copy(alpha = .22f)))
+                                }
+                            }
+                        }
+                        Spacer(Modifier.height(26.dp))
+                        heading("Save your progress")
+                        Spacer(Modifier.height(6.dp))
+                        Text("Pick up where you left off on any device.", color = muted, fontSize = 15.sp)
+                        Spacer(Modifier.height(22.dp))
+                        actions()
+                    }
+                    else -> {
+                        Column(Modifier.fillMaxWidth()) {
+                            heading("Save your progress")
+                            Spacer(Modifier.height(8.dp))
+                            Text("Keep your streak, quests and companions when you switch devices.", color = muted,
+                                style = MaterialTheme.typography.bodyLarge)
+                        }
+                        Spacer(Modifier.height(26.dp))
+                        com.example.ui.components.CleanCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                            GoogleButton()
+                            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                HorizontalDivider(Modifier.weight(1f), color = palette.border)
+                                Text("or", Modifier.padding(horizontal = 12.dp), color = muted, fontSize = 13.sp)
+                                HorizontalDivider(Modifier.weight(1f), color = palette.border)
+                            }
+                            ChunkyButton(text = "Sign up with email", leadingIcon = Icons.Rounded.Email,
+                                modifier = Modifier.fillMaxWidth(), height = 56.dp,
+                                onClick = { mode = AuthMode.SIGN_UP; welcome = false })
+                        }
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
-                GoogleButton()
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { mode = AuthMode.SIGN_UP; welcome = false }, enabled = !isSigningIn,
-                    colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("onboarding_email")) {
-                    Text("Sign up with email", fontWeight = FontWeight.Bold)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Already have an account?", color = muted, fontSize = 15.sp)
+                    TextButton(onClick = { mode = AuthMode.LOGIN; welcome = false }) {
+                        Text("Sign in", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+                    }
                 }
-                TextButton(onClick = { mode = AuthMode.LOGIN; welcome = false }, enabled = !isSigningIn,
-                    modifier = Modifier.testTag("onboarding_login")) {
-                    Text("Already have an account?  Sign in")
-                }
+                Spacer(Modifier.height(20.dp))
                 Text("By continuing, you agree to our", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
