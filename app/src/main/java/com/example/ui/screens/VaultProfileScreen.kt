@@ -352,7 +352,7 @@ fun VaultProfileScreen(
     }
     if (showRio && upcoming) RioTeaserDialog { showRio = false }
     val studioMotion = com.example.ui.components.rememberIsLifecycleStarted() &&
-        !com.example.ui.components.LocalBatterySaver.current && !showBondRewards &&
+        !showBondRewards &&
         !showNameDialog && launchMascot == null && selected == null && !(showRio && upcoming)
     // Read scroll state inside lazy items, so the whole screen is not invalidated.
     val previewMotion = remember(listState, studioMotion) {

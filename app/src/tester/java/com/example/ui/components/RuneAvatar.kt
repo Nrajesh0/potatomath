@@ -39,7 +39,7 @@ internal fun RuneAvatar(
         }
     }
     val art = remember(head, hat, color, effect) { RuneArt(head.first, head.second, head.third, hat, color, effect) }
-    val moving = animated && rememberIsLifecycleStarted() && !LocalBatterySaver.current
+    val moving = animated && rememberIsLifecycleStarted()
     val seconds =
         if (moving)
             rememberInfiniteTransition(label = "Rune")

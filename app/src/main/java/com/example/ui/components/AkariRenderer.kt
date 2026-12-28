@@ -791,7 +791,7 @@ internal fun AkariAvatar(
     animated: Boolean,
     modifier: Modifier,
 ) {
-    val animate = animated && rememberIsLifecycleStarted() && !LocalBatterySaver.current
+    val animate = animated && rememberIsLifecycleStarted()
     val silk =
         when (color) {
             "color_akari_jade" -> Silk.Jade

@@ -22,7 +22,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
-import com.example.ui.components.LocalBatterySaver
 import com.example.ui.components.MascotAvatar2D
 import com.example.ui.components.PipMood
 import com.example.ui.components.rememberIsLifecycleStarted
@@ -84,7 +83,7 @@ internal fun RoundAction(icon: ImageVector, label: String, color: Color = Color.
 // The frame clock is read inside the draw pass, so it never recomposes the lobby.
 @Composable
 internal fun Arena(modifier: Modifier = Modifier, celebrate: Boolean = false, content: @Composable BoxScope.() -> Unit) {
-    val motion = !LocalBatterySaver.current && rememberIsLifecycleStarted()
+    val motion = rememberIsLifecycleStarted()
     // Settle after the entrance instead of redrawing every idle frame.
     val orbit = remember { Animatable(.35f) }
     LaunchedEffect(motion) {
@@ -158,7 +157,7 @@ internal fun RivalFace(mine: Boolean, diameter: Dp, mood: PipMood = PipMood.IDLE
             else -> mascot
         }
         MascotAvatar2D(visibleMascot, mood = mood, size = diameter*.96f,
-            animated = diameter >= 70.dp && animateFace && !LocalBatterySaver.current, modifier = Modifier.graphicsLayer { rotationZ = if (mine) 7f else -7f })
+            animated = diameter >= 70.dp && animateFace, modifier = Modifier.graphicsLayer { rotationZ = if (mine) 7f else -7f })
     }
 }
 

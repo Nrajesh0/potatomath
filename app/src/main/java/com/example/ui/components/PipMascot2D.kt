@@ -199,7 +199,7 @@ fun MascotAvatar2D(
         if (mascotId == "mascot_aurelia") SunLanternBrushCache(coat) else null
     }
     val isLifecycleStarted = if (animated) rememberIsLifecycleStarted() else false
-    val shouldAnimate = animated && isLifecycleStarted && !LocalBatterySaver.current
+    val shouldAnimate = animated && isLifecycleStarted
 
     val breathPeriod = when (mood) {
         PipMood.FEVER, PipMood.VICTORY -> 680
