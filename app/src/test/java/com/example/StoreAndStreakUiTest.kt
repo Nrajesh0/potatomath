@@ -969,18 +969,23 @@ class StoreAndStreakUiTest {
     }
 
     @Test
-    fun onboardingHasOneSkipAndOpensEmailSignup() {
+    fun onboardingOffersGoogleSkipAndEmailSignup() {
+        var googleClicks = 0
         var skipped = false
         ActivityScenario.launch(MainActivity::class.java).use { activity ->
             activity.onActivity { host ->
                 host.setContent {
                     NumSparkTheme {
                         com.example.ui.screens.AuthScreen(profile = UserProfileEntity(),
-                            onboarding = true, onBack = { skipped = true })
+                            onboarding = true, onGoogleSignIn = { googleClicks++ }, onBack = { skipped = true })
                     }
                 }
             }
-            compose.onNodeWithTag("onboarding_skip").performClick()
+            compose.onNodeWithText("Keep your progress on every device.").assertExists()
+            compose.onNodeWithTag("auth_google_button").performScrollTo().performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals(1, googleClicks) }
+            compose.onNodeWithTag("onboarding_login").assertExists()
+            compose.onNodeWithTag("onboarding_skip").performScrollTo().performClick()
             compose.runOnIdle { org.junit.Assert.assertTrue(skipped) }
             compose.onNodeWithTag("auth_continue_offline_button").assertDoesNotExist()
             compose.onNodeWithTag("onboarding_email").performScrollTo().performClick()
