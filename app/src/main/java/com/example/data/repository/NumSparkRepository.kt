@@ -1238,8 +1238,11 @@ class NumSparkRepository(
         if (roundId.isNotBlank() && claimSingleKey("played_duel:$roundId")) awardActivityDay()
     }
 
-    private suspend fun awardActivityDay() {
-        val profile = dao.getProfileOnce() ?: UserProfileEntity()
+    // Used only after a submitted answer when the activity has no completion bonus.
+    suspend fun recordPracticeAttempt() = walletMutation { awardActivityDay() }
+
+    private suspend fun awardActivityDay(saved: UserProfileEntity? = null) {
+        val profile = saved ?: dao.getProfileOnce() ?: return
         val today = currentEpochDay()
         if (!profile.canClaimStreak(today)) return
         val streakClaimKey = "streak_day:$today"
@@ -2154,7 +2157,10 @@ class NumSparkRepository(
                 lastPracticedMillis = now
             )
         )
-        dao.getProfileOnce()?.let { dao.upsertLocalProfileMutation(it) }
+        dao.getProfileOnce()?.let {
+            if (it.canClaimStreak(currentEpochDay())) awardActivityDay(it)
+            else dao.upsertLocalProfileMutation(it)
+        }
     }
 
     suspend fun recordMistakeRedemptionAttempt(
@@ -2183,7 +2189,10 @@ class NumSparkRepository(
                 masteredExpression = expression
             )
         }
-        dao.getProfileOnce()?.let { dao.upsertLocalProfileMutation(it) }
+        dao.getProfileOnce()?.let {
+            if (it.canClaimStreak(currentEpochDay())) awardActivityDay(it)
+            else dao.upsertLocalProfileMutation(it)
+        }
         return@walletMutation newlyMastered
     }
 
@@ -2214,9 +2223,6 @@ class NumSparkRepository(
         val (newLv, _) = GameCatalog.calculateLevelFromXp(newXp)
         val (lvCoins, lvGems) = grantLevelUpRewards(p.level, newLv, today)
         val curMask = if (p.dailyWorkoutEpochDay == today) p.dailyWorkoutStepsMask else 0
-        val streak = p.streakAfterPractice(today)
-        val nextStreakFreezes = streak.freezes
-        val newStreak = streak.days
         recordCurrencyEvent(
             "EARN", if (masteredExpression == null) "TRAINING_BONUS" else "MISTAKE_MASTERY",
             sourceId = masteredExpression.orEmpty(),
@@ -2234,10 +2240,6 @@ class NumSparkRepository(
                 earnedGems = p.earnedGems + lvGems,
                 totalSolved = p.totalSolved + solvedCount.coerceAtLeast(0),
                 totalCorrect = p.totalCorrect + solvedCount.coerceAtLeast(0),
-                currentStreak = newStreak,
-                bestStreak = maxOf(p.bestStreak, newStreak),
-                lastPlayedEpochDay = streak.day,
-                streakFreezes = nextStreakFreezes,
                 mascotBonds = MascotBonds.earn(p.mascotBonds, p.equippedMascotId, (xp / 8).coerceIn(2, 25)),
                 dailyWorkoutEpochDay = today,
                 dailyWorkoutStepsMask = curMask or workoutStepBit

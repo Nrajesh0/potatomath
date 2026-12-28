@@ -99,6 +99,7 @@ private data class WarmupPrompt(
 
 @Composable
 fun DailyWarmupScreen(
+    onPractice: () -> Unit,
     profile: UserProfileEntity,
     memoryFacts: Map<String, MemoryFactEntity>,
     mistakes: List<MistakeRecordEntity>,
@@ -256,6 +257,7 @@ fun DailyWarmupScreen(
         if (paused || !started || finished || feedbackCorrect != null || !isLifecycleStarted || clock.expired(stage.durationSec)) return
         val ms = (clock.elapsedMs() - shownAtMs).coerceIn(200L, 12_000L)
         totalAttempts++
+        if (totalAttempts == 1) onPractice()
         if (isCorrect) {
             totalCorrect++
             SoundEffectEngine.playCorrect(totalCorrect)

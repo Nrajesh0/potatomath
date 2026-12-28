@@ -93,6 +93,7 @@ private data class Target24Snapshot(
 
 @Composable
 fun Target24GameScreen(
+    onPractice: () -> Unit,
     initialDifficulty: Difficulty,
     profile: UserProfileEntity,
     onGrantBonus: (coins: Int, xp: Int, solved: Int, workoutBit: Int, toast: String?) -> Unit,
@@ -269,6 +270,7 @@ fun Target24GameScreen(
                 isStatusError = false
                 onGrantBonus(coinsAwarded, xpAwarded, 1, 4, null)
             } else {
+                onPractice()
                 SoundEffectEngine.playWrong()
                 statusBanner = "Reached ${result.format()} instead of ${puzzle.target} — tap Undo or Reset!"
                 isStatusError = true

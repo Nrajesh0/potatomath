@@ -1170,6 +1170,7 @@ internal fun NumSparkApp(
 
                         composable(ROUTE_EXAM_ELIMINATION) {
                             ExamEliminationScreen(
+                                onPractice = appViewModel::recordPracticeAttempt,
                                 onGrantBonus = appViewModel::grantTrainingBonus,
                                 onBack = { leaveScreen() }
                             )
@@ -1177,6 +1178,7 @@ internal fun NumSparkApp(
 
                         composable(ROUTE_WORKING_MEMORY) {
                             WorkingMemoryScreen(
+                                onPractice = appViewModel::recordPracticeAttempt,
                                 profile = profile,
                                 onGrantBonus = appViewModel::grantTrainingBonus,
                                 onBack = { leaveScreen() }
@@ -1187,6 +1189,7 @@ internal fun NumSparkApp(
                             val mistakes by appViewModel.mistakes.collectAsStateWithLifecycle()
                             val memoryFacts by appViewModel.memoryFacts.collectAsStateWithLifecycle()
                             DailyWarmupScreen(
+                                onPractice = appViewModel::recordPracticeAttempt,
                                 profile = profile,
                                 memoryFacts = memoryFacts,
                                 mistakes = mistakes,
@@ -1292,6 +1295,7 @@ internal fun NumSparkApp(
 
                         composable(ROUTE_SPLIT_DUEL) {
                             SplitDuelGameScreen(
+                                onPractice = appViewModel::recordPracticeAttempt,
                                 hapticsEnabled = profile.hapticsEnabled,
                                 onMatchComplete = appViewModel::markSplitDuelPlayed,
                                 onExit = { leaveScreen() }
@@ -1418,6 +1422,7 @@ internal fun NumSparkApp(
                                 it.name == entry.arguments?.getString("difficulty")
                             } ?: Difficulty.EASY
                             Target24GameScreen(
+                                onPractice = appViewModel::recordPracticeAttempt,
                                 initialDifficulty = diff,
                                 profile = profile,
                                 onGrantBonus = appViewModel::grantTrainingBonus,

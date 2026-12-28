@@ -112,6 +112,7 @@ private enum class FlashState { CONFIG, FLASHING, ANSWER, RESULT }
 
 @Composable
 fun WorkingMemoryScreen(
+    onPractice: () -> Unit,
     profile: UserProfileEntity,
     onGrantBonus: (coins: Int, xp: Int, solved: Int, workoutBit: Int, toast: String?) -> Unit,
     onBack: () -> Unit,
@@ -563,6 +564,7 @@ fun WorkingMemoryScreen(
                                     val rewardCoins = if (twoDigitMode) 24 else 14
                                     onGrantBonus(rewardCoins, 25, 1, 1, null)
                                 } else {
+                                    onPractice()
                                     flashStreak = 0
                                     SoundEffectEngine.playWrong()
                                 }
@@ -879,6 +881,7 @@ fun WorkingMemoryScreen(
                                     SoundEffectEngine.playCorrect(audioSolved)
                                 } else if (next.length >= targetStr.length) {
                                     audioFeedback = false
+                                    onPractice()
                                     SoundEffectEngine.playWrong()
                                 }
                             }
@@ -893,6 +896,7 @@ fun WorkingMemoryScreen(
                                     audioSolved++
                                     SoundEffectEngine.playCorrect(audioSolved)
                                 } else {
+                                    onPractice()
                                     SoundEffectEngine.playWrong()
                                 }
                             }

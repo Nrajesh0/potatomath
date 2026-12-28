@@ -149,6 +149,7 @@ private fun generateSplitRound(
 
 @Composable
 fun SplitDuelGameScreen(
+    onPractice: () -> Unit,
     hapticsEnabled: Boolean,
     onMatchComplete: () -> Unit,
     onExit: () -> Unit,
@@ -210,6 +211,7 @@ fun SplitDuelGameScreen(
         stage = SplitDuelStage.VICTORY
         SoundEffectEngine.playVictory()
         if (p1Score + p2Score > 0) onMatchComplete()
+        else if (p1Wrong + p2Wrong > 0) onPractice()
     }
 
     BackHandler {

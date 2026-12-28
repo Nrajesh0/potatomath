@@ -670,6 +670,11 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     val freyaHistory = repository.localDao.observeFreyaHistory()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun recordPracticeAttempt() {
+        if (profile.lastStreakRewardEpochDay == repository.currentEpochDay()) return
+        viewModelScope.launch { repository.recordPracticeAttempt() }
+    }
+
     fun recordRivalPractice(id: String) {
         viewModelScope.launch { repository.recordRivalPractice(id) }
     }

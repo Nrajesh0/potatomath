@@ -267,6 +267,54 @@ class NumSparkRepositoryTest {
     }
 
     @Test
+    fun practiceWithoutAWinPaysOnlyTheDailyRewardOnce() = runBlocking {
+        repo.ensureInitialized()
+        val before = dao.currentProfile()
+        repo.recordPracticeAttempt()
+        repo.recordPracticeAttempt()
+        repo.recordMemoryFactAttempt("square_4", "squares", false, 800L)
+        val after = dao.currentProfile()
+        assertEquals(1, after.currentStreak)
+        assertEquals(before.sparkCoins + GameCatalog.streakRewardForStreak(1).coins, after.sparkCoins)
+        assertEquals(before.totalCorrect, after.totalCorrect)
+        assertEquals(before.xp, after.xp)
+        assertEquals(listOf(repo.currentEpochDay()), dao.freyaHistory())
+        assertEquals(1, repo.pendingCurrencyEvents().count { it.sourceType == "STREAK_DAY" })
+        assertFalse(repo.pendingCurrencyEvents().any { it.sourceType == "TRAINING_BONUS" })
+    }
+
+    @Test
+    fun memoryAndMistakeAttemptsEachCountBeforeMastery() = runBlocking {
+        val calendar = java.util.Calendar.getInstance()
+        val timed = NumSparkRepository(dao, nowMillis = { calendar.timeInMillis })
+        timed.ensureInitialized()
+        timed.recordMemoryFactAttempt("square_4", "squares", false, 800L)
+        assertEquals(1, dao.currentProfile().currentStreak)
+        calendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
+        assertFalse(timed.recordMistakeRedemptionAttempt("absent", false))
+        assertEquals(1, dao.freyaHistory().size)
+        dao.upsertMistake(MistakeRecordEntity("8 + 9", 17, lastWrongAnswer = "16"))
+        assertFalse(timed.recordMistakeRedemptionAttempt("8 + 9", false))
+        assertEquals(2, dao.currentProfile().currentStreak)
+        assertEquals(2, dao.freyaHistory().size)
+        assertTrue(timed.grantTrainingBonus(10, 5, 1))
+        assertEquals(2, dao.currentProfile().currentStreak)
+        assertEquals(2, timed.pendingCurrencyEvents().count { it.sourceType == "STREAK_DAY" })
+    }
+
+    @Test
+    fun onboardingSkipDoesNotCountButCompletedCalibrationDoes() = runBlocking {
+        repo.completeOnboarding("Alex", 10, false, 9, 0)
+        assertTrue(dao.freyaHistory().isEmpty())
+        val second = FakeNumSparkDao()
+        val calibrated = NumSparkRepository(second)
+        calibrated.completeOnboarding("Alex", 10, false, 9, 0, practiced = true)
+        assertEquals(listOf(calibrated.currentEpochDay()), second.freyaHistory())
+        calibrated.recordRivalPractice("round-1")
+        assertEquals(1, calibrated.pendingCurrencyEvents().count { it.sourceType == "STREAK_DAY" })
+    }
+
+    @Test
     fun westboundCalendarChangeDoesNotResetOrDoublePayStreak() = runBlocking {
         repo.ensureInitialized()
         val tomorrow = repo.currentEpochDay() + 1
