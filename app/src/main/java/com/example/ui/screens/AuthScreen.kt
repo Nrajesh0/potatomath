@@ -283,91 +283,165 @@ fun AuthScreen(
                     fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFFDCE7FF)).padding(10.dp))
-                val night = profile.level == 2
-                val fg = if (night) Color.White else MaterialTheme.colorScheme.onBackground
-                val secondary = if (night) Color(0xFFC2CFE9) else MaterialTheme.colorScheme.onSurfaceVariant
-                val link = if (night) Color(0xFF9FEAFF) else blue
-                Spacer(Modifier.height(24.dp))
-                Column(modifier = if (night) Modifier.fillMaxWidth().clip(RoundedCornerShape(30.dp))
-                    .background(Brush.verticalGradient(listOf(Color(0xFF1B3062),Color(0xFF0D1834))))
-                    .padding(horizontal = 20.dp, vertical = 20.dp) else Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (night) {
-                        Spacer(Modifier.height(8.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Rounded.CloudDone, null, tint = link, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("CLOUD SAVE", color = link, fontFamily = JetBrainsMonoFontFamily,
-                                fontSize = 12.sp, letterSpacing = 1.6.sp, fontWeight = FontWeight.Bold)
+                val ink = Color(0xFF101D3D)
+                val gray = Color(0xFF58627A)
+                val choice = profile.level
+                val signup = { mode = AuthMode.SIGN_UP; welcome = false }
+                @Composable fun gap(n:Int) { Spacer(Modifier.height(n.dp)) }
+                @Composable fun title(label:String, size:Int = 28) {
+                    Text(label, fontFamily = BricolageFontFamily, fontSize = size.sp, lineHeight = (size+3).sp,
+                        fontWeight = FontWeight.ExtraBold, color = ink)
+                }
+                @Composable fun detail(label:String) {
+                    Text(label, color = gray, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+                }
+                @Composable fun cta(label:String) {
+                    ChunkyButton(text = label, onClick = signup, modifier = Modifier.fillMaxWidth(), height = 56.dp)
+                }
+                @Composable fun small(label:String) {
+                    Text(label, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp, color = blue)
+                }
+                gap(28)
+                when (choice) {
+                    1 -> {
+                        title("Make this profile yours")
+                        gap(10)
+                        detail("Save your progress and pick up on any device.")
+                        gap(24)
+                        com.example.ui.components.CleanCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(82.dp).clip(CircleShape).background(Color(0xFFE6F0FF)),
+                                    contentAlignment = Alignment.Center) {
+                                    MascotAvatar2D("mascot_pip", mood = PipMood.CHEER, size = 76.dp, animated = false)
+                                }
+                                Spacer(Modifier.width(16.dp))
+                                Column {
+                                    small("PLAYER  •  LV 1")
+                                    gap(4)
+                                    title("Alex", 25)
+                                    Text("Rook  ·  1-day streak", color = gray, fontSize = 14.sp)
+                                }
+                            }
+                            gap(16)
+                            HorizontalDivider(color = palette.border)
+                            gap(12)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Rounded.Lock, null, tint = gray, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Saved on this device", color = gray, fontSize = 14.sp)
+                            }
                         }
-                        Spacer(Modifier.height(14.dp))
-                        Text("Keep your progress", color = fg, fontFamily = BricolageFontFamily,
-                            fontWeight = FontWeight.ExtraBold, fontSize = 29.sp)
-                        Spacer(Modifier.height(8.dp))
-                        Text("Save your streak and companions across devices.", color = secondary,
-                            fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
-                        Spacer(Modifier.height(26.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                            for (google in listOf(true, false)) {
-                                Surface(onClick = {
-                                    if (google) onGoogleSignIn() else { mode = AuthMode.SIGN_UP; welcome = false }
-                                }, modifier = Modifier.weight(1f), color = if (google) Color.White else Color(0xFF355CFF),
-                                    shape = RoundedCornerShape(22.dp)) {
-                                    Column(Modifier.padding(vertical = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        if (google) {
-                                            Box(Modifier.size(42.dp).clip(CircleShape).background(palette.emeraldSoft),
+                        gap(24)
+                        cta("Create my account")
+                    }
+                    2 -> {
+                        com.example.rivals.Arena(Modifier.fillMaxWidth()) {
+                            Column(Modifier.fillMaxWidth().padding(19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                com.example.rivals.Caption("POTATO RIVALS",com.example.rivals.Mint)
+                                gap(12)
+                                com.example.rivals.FaceOff(86.dp, "mascot_pip", "mascot_mochi")
+                                gap(12)
+                                com.example.rivals.Headline("Challenge a friend",26)
+                                gap(6)
+                                Text("Create an account for live duels and cloud saves.", color = com.example.rivals.Mist,
+                                    textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 20.sp)
+                                gap(18)
+                                com.example.rivals.RivalButton("Create account", Icons.Rounded.Leaderboard,
+                                    Modifier.fillMaxWidth(), onClick = signup)
+                            }
+                        }
+                    }
+                    3 -> {
+                        Column(Modifier.fillMaxWidth()) {
+                            small("FINAL STEP")
+                            gap(10)
+                            title("Take your progress\nwith you.", 36)
+                            gap(14)
+                            Text("Choose how to create your account.", color = gray, fontSize = 16.sp)
+                            gap(24)
+                            Surface(shape = RoundedCornerShape(24.dp), color = Color.White) {
+                                Column {
+                                    for (isGoogle in listOf(true,false)) {
+                                        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Box(Modifier.size(42.dp).clip(CircleShape).background(if (isGoogle) Color(0xFFEAF0FF) else ink),
                                                 contentAlignment = Alignment.Center) {
-                                                Text("G", fontWeight = FontWeight.Black, fontSize = 26.sp, color = blue)
+                                                if (isGoogle) Text("G",color = blue,fontSize = 23.sp,fontWeight = FontWeight.Black)
+                                                else Icon(Icons.Rounded.Email, null, tint = Color.White)
                                             }
-                                        } else {
-                                            Box(Modifier.size(42.dp).clip(CircleShape).background(Color.White.copy(alpha = .16f)),
-                                                contentAlignment = Alignment.Center) {
-                                                Icon(Icons.Rounded.Email, null, tint = Color.White, modifier = Modifier.size(26.dp))
-                                            }
+                                            Spacer(Modifier.width(14.dp))
+                                            Text(if (isGoogle) "Continue with Google" else "Use email", Modifier.weight(1f),
+                                                fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ink)
+                                            Text("›",color = gray,fontSize = 26.sp)
                                         }
-                                        Spacer(Modifier.height(12.dp))
-                                        Text(if (google) "Google" else "Email", fontSize = 18.sp, fontWeight = FontWeight.Bold,
-                                            color = if (google) Color(0xFF132040) else Color.White)
+                                        if (isGoogle) HorizontalDivider(Modifier.padding(horizontal = 20.dp),color = palette.border)
                                     }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(18.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Already have an account?", color = secondary, fontSize = 14.sp)
-                            TextButton(onClick = { mode = AuthMode.LOGIN; welcome = false }) {
-                                Text("Sign in", color = link, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    4 -> {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            title("Freya’s trail", 26)
+                            small("DAY 1 / 15")
+                        }
+                        gap(16)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            repeat(3) { row ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                                    repeat(5) { column ->
+                                        val day = row * 5 + column + 1
+                                        Box(Modifier.size(44.dp).clip(CircleShape).background(when(day) {
+                                            1 -> blue
+                                            15 -> ink
+                                            else -> Color(0xFFF0F3FB)
+                                        }), contentAlignment = Alignment.Center) {
+                                            when(day) {
+                                                1 -> Icon(Icons.Rounded.CheckCircle, null, tint = Color.White)
+                                                15 -> MascotAvatar2D("mascot_frost_queen",size=44.dp,animated=false)
+                                                else -> Text(day.toString(), color = gray, fontSize = 15.sp)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
-                    } else {
-                        SegmentedControl(options = listOf("Create account","Sign in"), selected = "Create account",
-                            labelFor = { it }, onSelect = { if (it == "Sign in") { mode = AuthMode.LOGIN; welcome = false } })
-                        Spacer(Modifier.height(26.dp))
-                        Column(Modifier.fillMaxWidth()) {
-                            Text("Save your progress", color = fg, fontSize = 28.sp, fontFamily = BricolageFontFamily,
-                                fontWeight = FontWeight.ExtraBold)
-                            Spacer(Modifier.height(6.dp))
-                            Text("Keep your streak and play Rivals with friends.",color = secondary, fontSize = 15.sp)
+                        gap(14)
+                        detail("Save your first day and keep your streak across devices.")
+                        gap(16)
+                        cta("Create account")
+                    }
+                    else -> {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center) {
+                            for (id in listOf("mascot_mochi","mascot_pip","mascot_kibo")) {
+                                MascotAvatar2D(id, mood = PipMood.CHEER, size = if (id == "mascot_pip") 96.dp else 72.dp, animated = false)
+                            }
                         }
-                        Spacer(Modifier.height(20.dp))
-                        OutlinedTextField(value = email, onValueChange = {email = it}, singleLine = true,
-                            modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
-                            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.White,
-                                unfocusedBorderColor = palette.border),
-                            placeholder = { Text("Email address") },
-                            leadingIcon = { Icon(Icons.Rounded.Email,null) })
-                        Spacer(Modifier.height(14.dp))
-                        ChunkyButton(text = "Continue with email", onClick = { mode = AuthMode.SIGN_UP; welcome = false },
-                            height = 56.dp, modifier = Modifier.fillMaxWidth())
-                        Row(Modifier.fillMaxWidth().padding(vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-                            HorizontalDivider(Modifier.weight(1f),color = palette.border)
-                            Text("or", Modifier.padding(horizontal = 14.dp), color = secondary, fontSize = 14.sp)
-                            HorizontalDivider(Modifier.weight(1f),color = palette.border)
+                        gap(12)
+                        title("Keep the crew together")
+                        gap(10)
+                        detail("Back up your companions, streak and quests with a free account.")
+                        gap(26)
+                        ChunkyButton("Continue with Google", onClick = onGoogleSignIn, modifier = Modifier.fillMaxWidth(),
+                            containerColor = ink, lipColor = Color(0xFF070E20), contentColor = Color.White, height = 56.dp)
+                        TextButton(onClick = signup) {
+                            Icon(Icons.Rounded.Email,null,modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Sign up with email",fontSize = 16.sp,fontWeight = FontWeight.Bold)
                         }
-                        GoogleButton()
                     }
                 }
-                Spacer(Modifier.height(28.dp))
+                gap(12)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Already have an account?", color = gray, fontSize = 15.sp)
+                    TextButton(onClick = { mode = AuthMode.LOGIN; welcome = false }) {
+                        Text("Sign in", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                }
+                gap(18)
                 Text("By continuing, you agree to our", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Row(verticalAlignment = Alignment.CenterVertically) {
