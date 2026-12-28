@@ -250,8 +250,9 @@ fun AuthScreen(
 
     if (welcome && currentUser == null) {
         val blue = Color(0xFF2650D9)
+        val choice = profile.level
         LazyColumn(
-            modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+            modifier = modifier.fillMaxSize().background(if (choice == 3) Color(0xFFF0F4FE) else Color.White)
                 .statusBarsPadding().navigationBarsPadding().testTag("onboarding_account"),
             contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
@@ -283,170 +284,157 @@ fun AuthScreen(
                     fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                         .background(Color(0xFFDCE7FF)).padding(10.dp))
-                val ink = Color(0xFF101D3D)
-                val gray = Color(0xFF58627A)
-                val choice = profile.level
+                val ink = Color(0xFF10172B)
+                val gray = Color(0xFF576177)
+                val line = Color(0xFFD9DFEB)
                 val signup = { mode = AuthMode.SIGN_UP; welcome = false }
                 @Composable fun gap(n:Int) { Spacer(Modifier.height(n.dp)) }
-                @Composable fun title(label:String, size:Int = 28) {
-                    Text(label, fontFamily = BricolageFontFamily, fontSize = size.sp, lineHeight = (size+3).sp,
-                        fontWeight = FontWeight.ExtraBold, color = ink)
+                @Composable fun heading(label:String, center:Boolean) {
+                    Text(label, modifier = Modifier.fillMaxWidth(), fontFamily = BricolageFontFamily,
+                        fontSize = 31.sp, lineHeight = 36.sp, letterSpacing = (-.9).sp, fontWeight = FontWeight.ExtraBold,
+                        color = ink, textAlign = if(center) TextAlign.Center else TextAlign.Start)
                 }
-                @Composable fun detail(label:String) {
-                    Text(label, color = gray, fontSize = 16.sp, lineHeight = 22.sp, textAlign = TextAlign.Center)
+                @Composable fun sub(label:String, center:Boolean) {
+                    gap(8)
+                    Text(label, Modifier.fillMaxWidth(), color = gray, fontSize = 15.sp, lineHeight = 21.sp,
+                        textAlign = if(center) TextAlign.Center else TextAlign.Start)
                 }
-                @Composable fun cta(label:String) {
-                    ChunkyButton(text = label, onClick = signup, modifier = Modifier.fillMaxWidth(), height = 56.dp)
-                }
-                @Composable fun small(label:String) {
-                    Text(label, fontFamily = JetBrainsMonoFontFamily, fontSize = 12.sp, fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.1.sp, color = blue)
-                }
-                gap(28)
-                when (choice) {
-                    1 -> {
-                        title("Make this profile yours")
-                        gap(10)
-                        detail("Save your progress and pick up on any device.")
-                        gap(24)
-                        com.example.ui.components.CleanCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(16.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Box(Modifier.size(82.dp).clip(CircleShape).background(Color(0xFFE6F0FF)),
-                                    contentAlignment = Alignment.Center) {
-                                    MascotAvatar2D("mascot_pip", mood = PipMood.CHEER, size = 76.dp, animated = false)
-                                }
-                                Spacer(Modifier.width(16.dp))
-                                Column {
-                                    small("PLAYER  •  LV 1")
-                                    gap(4)
-                                    title("Alex", 25)
-                                    Text("Rook  ·  1-day streak", color = gray, fontSize = 14.sp)
-                                }
-                            }
-                            gap(16)
-                            HorizontalDivider(color = palette.border)
-                            gap(12)
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Rounded.Lock, null, tint = gray, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Saved on this device", color = gray, fontSize = 14.sp)
-                            }
+                @Composable fun googleMark() {
+                    androidx.compose.foundation.Canvas(Modifier.size(21.dp)) {
+                        val d = size.width
+                        val stroke = androidx.compose.ui.graphics.drawscope.Stroke(d * .18f)
+                        fun arc(c:Long, angle:Float, sweep:Float) {
+                            drawArc(Color(c),angle,sweep,false,androidx.compose.ui.geometry.Offset(d*.10f,d*.10f),
+                                androidx.compose.ui.geometry.Size(d*.80f,d*.80f),style = stroke)
                         }
+                        arc(0xFF4285F4,0f,52f)
+                        arc(0xFF34A853,51f,103f)
+                        arc(0xFFFBBC05,153f,54f)
+                        arc(0xFFEA4335,206f,111f)
+                        drawRect(Color(0xFF4285F4),androidx.compose.ui.geometry.Offset(.5f*d,.42f*d),
+                            androidx.compose.ui.geometry.Size(.49f*d,.17f*d))
+                    }
+                }
+                @Composable fun action(label:String, bg:Color, google:Boolean=false, mail:Boolean=false) {
+                    val white = bg == Color.White
+                    val tint = if (white) ink else Color.White
+                    Surface(onClick = if (google) onGoogleSignIn else signup,
+                        modifier = Modifier.fillMaxWidth().height(54.dp),
+                        shape = RoundedCornerShape(if(choice == 1 || choice == 5) 28.dp else 15.dp),
+                        color = bg, border = if (white) BorderStroke(1.dp,line) else null) {
+                        Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            if (google) {
+                                Box(Modifier.size(if(white) 23.dp else 30.dp).clip(CircleShape).background(Color.White),
+                                    contentAlignment = Alignment.Center) { googleMark() }
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            if (mail) {
+                                Icon(Icons.Rounded.Email,null,tint=tint,modifier=Modifier.size(20.dp))
+                                Spacer(Modifier.width(10.dp))
+                            }
+                            Text(label,color=tint,fontSize=16.sp,fontWeight=FontWeight.Bold)
+                        }
+                    }
+                }
+                @Composable fun divider(label:String = "or") {
+                    Row(Modifier.fillMaxWidth().padding(vertical=16.dp),verticalAlignment=Alignment.CenterVertically) {
+                        HorizontalDivider(Modifier.weight(1f),color=line)
+                        Text(label,Modifier.padding(horizontal=14.dp),color=gray,fontSize=13.sp)
+                        HorizontalDivider(Modifier.weight(1f),color=line)
+                    }
+                }
+                @Composable fun field(label:String,secret:Boolean=false) {
+                    OutlinedTextField(value="",onValueChange={}, singleLine=true,
+                        modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),
+                        colors=OutlinedTextFieldDefaults.colors(unfocusedBorderColor=line,
+                            unfocusedContainerColor=if(choice==2)Color(0xFFF7F9FC) else Color.White),
+                        placeholder={Text(label,color=gray,fontSize=15.sp)},
+                        trailingIcon={if(secret) Icon(Icons.Rounded.VisibilityOff,null,tint=gray,modifier=Modifier.size(20.dp))})
+                }
+                @Composable fun login() {
+                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.Center) {
+                        Text("Already have an account?",color=gray,fontSize=15.sp)
+                        TextButton(onClick={mode=AuthMode.LOGIN;welcome=false}) {
+                            Text("Sign in",color=blue,fontWeight=FontWeight.Bold,fontSize=15.sp)
+                        }
+                    }
+                }
+                when(choice) {
+                    1 -> {
+                        gap(46)
+                        heading("Create your account",true)
+                        sub("Save your progress across devices.",true)
+                        gap(34)
+                        action("Continue with Google",ink,google=true)
+                        gap(14)
+                        action("Sign up with email",Color.White,mail=true)
                         gap(24)
-                        cta("Create my account")
+                        login()
+                        gap(58)
                     }
                     2 -> {
-                        com.example.rivals.Arena(Modifier.fillMaxWidth()) {
-                            Column(Modifier.fillMaxWidth().padding(19.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                com.example.rivals.Caption("POTATO RIVALS",com.example.rivals.Mint)
-                                gap(12)
-                                com.example.rivals.FaceOff(86.dp, "mascot_pip", "mascot_mochi")
-                                gap(12)
-                                com.example.rivals.Headline("Challenge a friend",26)
-                                gap(6)
-                                Text("Create an account for live duels and cloud saves.", color = com.example.rivals.Mist,
-                                    textAlign = TextAlign.Center, fontSize = 15.sp, lineHeight = 20.sp)
-                                gap(18)
-                                com.example.rivals.RivalButton("Create account", Icons.Rounded.Leaderboard,
-                                    Modifier.fillMaxWidth(), onClick = signup)
-                            }
-                        }
+                        gap(24)
+                        heading("Create account",false)
+                        gap(20)
+                        field("Email address")
+                        gap(12)
+                        field("Password",true)
+                        gap(16)
+                        action("Create account",blue)
+                        divider()
+                        action("Continue with Google",Color.White,google=true)
+                        gap(6)
+                        login()
+                        gap(8)
                     }
                     3 -> {
-                        Column(Modifier.fillMaxWidth()) {
-                            small("FINAL STEP")
-                            gap(10)
-                            title("Take your progress\nwith you.", 36)
+                        gap(28)
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color.White)
+                            .padding(horizontal=22.dp,vertical=28.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+                            heading("Sign up",false)
+                            sub("Keep your progress on every device.",false)
+                            gap(26)
+                            action("Continue with Google",Color.White,google=true)
+                            divider()
+                            action("Continue with email",blue,mail=true)
                             gap(14)
-                            Text("Choose how to create your account.", color = gray, fontSize = 16.sp)
-                            gap(24)
-                            Surface(shape = RoundedCornerShape(24.dp), color = Color.White) {
-                                Column {
-                                    for (isGoogle in listOf(true,false)) {
-                                        Row(Modifier.fillMaxWidth().padding(18.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Box(Modifier.size(42.dp).clip(CircleShape).background(if (isGoogle) Color(0xFFEAF0FF) else ink),
-                                                contentAlignment = Alignment.Center) {
-                                                if (isGoogle) Text("G",color = blue,fontSize = 23.sp,fontWeight = FontWeight.Black)
-                                                else Icon(Icons.Rounded.Email, null, tint = Color.White)
-                                            }
-                                            Spacer(Modifier.width(14.dp))
-                                            Text(if (isGoogle) "Continue with Google" else "Use email", Modifier.weight(1f),
-                                                fontSize = 17.sp, fontWeight = FontWeight.Bold, color = ink)
-                                            Text("›",color = gray,fontSize = 26.sp)
-                                        }
-                                        if (isGoogle) HorizontalDivider(Modifier.padding(horizontal = 20.dp),color = palette.border)
-                                    }
-                                }
-                            }
+                            login()
                         }
+                        gap(28)
                     }
                     4 -> {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween) {
-                            title("Freya’s trail", 26)
-                            small("DAY 1 / 15")
-                        }
-                        gap(16)
-                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Color.White).padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            repeat(3) { row ->
-                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-                                    repeat(5) { column ->
-                                        val day = row * 5 + column + 1
-                                        Box(Modifier.size(44.dp).clip(CircleShape).background(when(day) {
-                                            1 -> blue
-                                            15 -> ink
-                                            else -> Color(0xFFF0F3FB)
-                                        }), contentAlignment = Alignment.Center) {
-                                            when(day) {
-                                                1 -> Icon(Icons.Rounded.CheckCircle, null, tint = Color.White)
-                                                15 -> MascotAvatar2D("mascot_frost_queen",size=44.dp,animated=false)
-                                                else -> Text(day.toString(), color = gray, fontSize = 15.sp)
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
+                        gap(28)
+                        heading("Create your account",false)
+                        gap(24)
+                        action("Sign up with Google",Color.White,google=true)
+                        divider("or use your email")
+                        field("Email address")
                         gap(14)
-                        detail("Save your first day and keep your streak across devices.")
-                        gap(16)
-                        cta("Create account")
+                        action("Continue",ink)
+                        gap(14)
+                        login()
+                        gap(32)
                     }
                     else -> {
-                        Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center) {
-                            for (id in listOf("mascot_mochi","mascot_pip","mascot_kibo")) {
-                                MascotAvatar2D(id, mood = PipMood.CHEER, size = if (id == "mascot_pip") 96.dp else 72.dp, animated = false)
-                            }
-                        }
-                        gap(12)
-                        title("Keep the crew together")
-                        gap(10)
-                        detail("Back up your companions, streak and quests with a free account.")
-                        gap(26)
-                        ChunkyButton("Continue with Google", onClick = onGoogleSignIn, modifier = Modifier.fillMaxWidth(),
-                            containerColor = ink, lipColor = Color(0xFF070E20), contentColor = Color.White, height = 56.dp)
-                        TextButton(onClick = signup) {
-                            Icon(Icons.Rounded.Email,null,modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("Sign up with email",fontSize = 16.sp,fontWeight = FontWeight.Bold)
-                        }
+                        gap(36)
+                        heading("Get started",true)
+                        sub("Create an account to save your progress.",true)
+                        gap(28)
+                        action("Sign up with Google",Color.White,google=true)
+                        gap(14)
+                        action("Sign up with email",blue,mail=true)
+                        gap(32)
+                        HorizontalDivider(color=line)
+                        gap(18)
+                        login()
+                        gap(48)
                     }
                 }
-                gap(12)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Already have an account?", color = gray, fontSize = 15.sp)
-                    TextButton(onClick = { mode = AuthMode.LOGIN; welcome = false }) {
-                        Text("Sign in", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    }
-                }
-                gap(18)
-                Text("By continuing, you agree to our", style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.TERMS_OF_SERVICE }) { Text("Terms of Service") }
-                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.PRIVACY_POLICY }) { Text("Privacy Policy") }
+                Text("By continuing, you agree to our",color=gray,fontSize=12.sp)
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    TextButton(onClick={activeLegalDoc=LegalDocumentKind.TERMS_OF_SERVICE}) {Text("Terms of Service",fontSize=13.sp,color=ink)}
+                    Text("·",color=gray)
+                    TextButton(onClick={activeLegalDoc=LegalDocumentKind.PRIVACY_POLICY}) {Text("Privacy Policy",fontSize=13.sp,color=ink)}
                 }
             }
         }
