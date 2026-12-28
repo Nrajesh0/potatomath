@@ -712,10 +712,10 @@ fun VaultProfileScreen(
                 items(promoLimitedMascots, key = { "limited_${it.id}" }) { mascot ->
                     val unlocked = unlockedRewardIds.contains(mascot.id)
                     val equipped = profile.equippedMascotId == mascot.id
-                            if (mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID) {
-                                com.example.ui.components.FreyaStreakReward(freyaProgress, false, onClaimFreya) {}
-                                return@items
-                            }
+                    if (mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID) {
+                        com.example.ui.components.FreyaStreakReward(freyaProgress, false, onClaimFreya) {}
+                        return@items
+                    }
                     val daysLeft = GameCatalog.limitedEventDaysRemaining(
                         firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
                         todayEpochDay = todayEpochDay,

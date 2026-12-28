@@ -1242,7 +1242,7 @@ internal fun NumSparkApp(
                         }
 
                         composable(ROUTE_GAMES) {
-                            var explainRivals by remember { mutableStateOf(false) }
+                            var explainRivals by remember(currentUser?.uid, isDeletingAccount) { mutableStateOf(false) }
                             val splitDuel: () -> Unit = {
                                 explainRivals = false
                                 navController.navigate(ROUTE_SPLIT_DUEL) { launchSingleTop = true }
@@ -1252,7 +1252,10 @@ internal fun NumSparkApp(
                                 explainRivals = false
                                 navController.navigate("sub/auth?mode=RIVALS_${mode.name}") { launchSingleTop = true }
                             }
-                            if (explainRivals && !isDeletingAccount && (guest || !internetAvailable || emailVerified == false)) {
+                            LaunchedEffect(guest, internetAvailable) {
+                                if (!guest && internetAvailable) explainRivals = false
+                            }
+                            if (explainRivals && !isDeletingAccount && (guest || !internetAvailable)) {
                                 com.example.rivals.RivalsAccessDialog(
                                     online = internetAvailable, guest = guest, mascot = profile.equippedMascotId,
                                     signUp = { rivalsAuth(AuthMode.SIGN_UP) },
@@ -1264,9 +1267,9 @@ internal fun NumSparkApp(
                                 rivalsEntry = when {
                                     isDeletingAccount -> com.example.rivals.RivalsEntry("Account unavailable")
                                     !internetAvailable -> com.example.rivals.RivalsEntry(
-                                        if (guest) "Account & internet required" else "Internet required"
+                                        if (guest) "Connect and sign in" else "Reconnect to play"
                                     ) { explainRivals = true }
-                                    guest -> com.example.rivals.RivalsEntry("Account required") { explainRivals = true }
+                                    guest -> com.example.rivals.RivalsEntry("Sign in to play") { explainRivals = true }
                                     emailVerified == false -> com.example.rivals.RivalsEntry("Verify email to play") { rivalsAuth(AuthMode.LOGIN) }
                                     !accountReady || rivalsEntry == null -> com.example.rivals.RivalsEntry("Checking account…")
                                     else -> rivalsEntry

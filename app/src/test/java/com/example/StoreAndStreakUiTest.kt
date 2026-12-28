@@ -936,12 +936,13 @@ class StoreAndStreakUiTest {
     @Test
     fun rivalsExplainsOfflinePlayAndShowsAccountActionsOnReconnect() {
         val online = mutableStateOf(false)
+        val guest = mutableStateOf(true)
         var action = ""
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { host ->
                 host.setContent {
                     NumSparkTheme {
-                        com.example.rivals.RivalsAccessDialog(online.value, true, "mascot_pip",
+                        com.example.rivals.RivalsAccessDialog(online.value, guest.value, "mascot_pip",
                             signUp = { action = "signup" }, signIn = { action = "login" },
                             splitDuel = { action = "split" }, dismiss = {})
                     }
@@ -956,7 +957,14 @@ class StoreAndStreakUiTest {
             compose.onNodeWithText("Create account").performClick()
             compose.runOnIdle { org.junit.Assert.assertEquals("signup", action) }
             compose.onNodeWithText("Sign in").performClick()
-            compose.runOnIdle { org.junit.Assert.assertEquals("login", action) }
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals("login", action)
+                guest.value = false
+                online.value = false
+            }
+            compose.onNodeWithText("Sign in").assertDoesNotExist()
+            compose.onNodeWithText("Create account").assertDoesNotExist()
+            compose.onNodeWithText("Reconnect to play", substring = true).assertExists()
         }
     }
 

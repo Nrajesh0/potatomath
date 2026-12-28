@@ -216,8 +216,8 @@ fun RivalsAccessDialog(
                 Headline(if (online) "Play a friend online" else "You’re offline", 23)
                 Text(when {
                     !guest && !online -> "Reconnect to play a friend online. You can still play together on this phone."
-                    !online -> "Online duels need an internet connection and a verified account. Play together on this phone while offline."
-                    guest -> "Use a verified account to add a friend and send a challenge. Rivals is currently invite-only."
+                    !online -> "Connect to the internet and sign in to play Rivals. You can play together on this phone now."
+                    guest -> "Sign in or create a free account to add friends and challenge them to a live math duel."
                     else -> "Verify your email to challenge a friend."
                 }, color = Mist, fontFamily = OutfitFontFamily, fontSize = 15.sp, lineHeight = 21.sp,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
