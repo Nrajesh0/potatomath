@@ -2045,6 +2045,8 @@ internal fun NumSparkApp(
             val launchPrefs = remember { context.getSharedPreferences("limited_launches", 0) }
             val launchAccount = currentUser?.uid ?: "guest"
             var launchHandled by remember(launchAccount) { mutableStateOf(false) }
+            val freyaId = GameCatalog.FROST_QUEEN_MASCOT_ID
+            val freyaOfferKey = "$launchAccount:freya_coin_offer"
             val nextLaunch = if (!launchHandled && currentRoute == ROUTE_HOME && internetAvailable &&
                 !giftsOpen && !showAppTour && profile.onboardingCompleted && !showFrostThemeTour &&
                 !aureliaPromoVisible && unlockEvent == null && pendingConflict == null &&
@@ -2055,11 +2057,18 @@ internal fun NumSparkApp(
                 val row = campaigns.rows[candidate.id]
                 candidate.id != GameCatalog.FROST_QUEEN_MASCOT_ID && row != null && campaigns.mode(candidate.id) == "live" && candidate.id !in unlockedRewards &&
                     launchPrefs.getLong("$launchAccount:${candidate.id}", -1L) != row.start
+            } ?: GameCatalog.getMascotById(freyaId).takeIf {
+                freyaId !in unlockedRewards && !freyaProgress.claimed && freyaProgress.earnedDay == null &&
+                    !launchPrefs.getBoolean(freyaOfferKey, false)
             } else null
             if (nextLaunch != null) {
                 val dismiss: () -> Unit = {
-                    launchPrefs.edit().putLong("$launchAccount:${nextLaunch.id}",
-                        campaigns.rows.getValue(nextLaunch.id).start).apply()
+                    if (nextLaunch.id == freyaId) {
+                        launchPrefs.edit().putBoolean(freyaOfferKey, true).apply()
+                    } else {
+                        launchPrefs.edit().putLong("$launchAccount:${nextLaunch.id}",
+                            campaigns.rows.getValue(nextLaunch.id).start).apply()
+                    }
                     launchHandled = true
                 }
                 com.example.ui.screens.LimitedLaunchDialog(nextLaunch, dawn = !palette.isDark,

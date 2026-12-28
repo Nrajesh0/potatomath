@@ -671,7 +671,7 @@ fun VaultProfileScreen(
                 }
                 if (!ownedOnly) {
                     items(GameCatalog.mascots.filter { it.isLimitedTime && it.id != GameCatalog.RIO_MASCOT_ID &&
-                        !owned(it.id) && feed.mode(it.id) == "soon" }, key = { "soon_" + it.id }) { mascot ->
+                        it.id != GameCatalog.FROST_QUEEN_MASCOT_ID && !owned(it.id) && feed.mode(it.id) == "soon" }, key = { "soon_" + it.id }) { mascot ->
                         LimitedBanner(mascot.id, !palette.isDark, "Preview", offer = "Coming soon", animated = previewMotion.value) {
                             launchMascot = mascot
                         }
@@ -713,7 +713,20 @@ fun VaultProfileScreen(
                     val unlocked = unlockedRewardIds.contains(mascot.id)
                     val equipped = profile.equippedMascotId == mascot.id
                     if (mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID) {
-                        com.example.ui.components.FreyaStreakReward(freyaProgress, false, onClaimFreya) {}
+                        if (freyaProgress.earnedDay != null) {
+                            com.example.ui.components.FreyaStreakReward(freyaProgress, false, onClaimFreya) {}
+                        } else if (!freyaProgress.claimed) {
+                            LimitedBanner(mascot.id, !palette.isDark, "View banner",
+                                offer = "Free with a 15-day streak", animated = previewMotion.value) {
+                                launchMascot = mascot
+                            }
+                            androidx.compose.material3.Button(
+                                onClick = { onBuyOrEquipMascot(mascot) },
+                                modifier = Modifier.fillMaxWidth().testTag("unlock_" + mascot.id)
+                            ) { Text("Unlock Freya · 6,000 coins") }
+                            Text("Play 15 days in a row to claim your 6,000 coins back. Keep Freya and Aurora Night.",
+                                style = MaterialTheme.typography.bodySmall)
+                        }
                         return@items
                     }
                     val daysLeft = GameCatalog.limitedEventDaysRemaining(

@@ -494,7 +494,7 @@ fun FreyaStreakReward(
                         ready && owned -> "Keep Freya and collect your coins."
                         ready -> "15 days of practice complete."
                         owned -> "You own Freya! Play 15 days in a row for coins."
-                        else -> "Play or learn 15 days in a row."
+                        else -> "Play 15 days in a row for free, or buy Freya in Studio."
                     }, color = Color(0xFFD2DEF1), style = MaterialTheme.typography.bodySmall)
                 }
             }

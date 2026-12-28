@@ -221,15 +221,37 @@ class NumSparkRepositoryTest {
         practiceForFreya(14)
         val freya = GameCatalog.getMascotById(GameCatalog.FROST_QUEEN_MASCOT_ID)
         val before = dao.currentProfile().sparkCoins
-        assertFalse(repo.buyOrEquipMascot(freya, false))
+        assertFalse(repo.buyOrEquipMascot(freya, false, claimFreyaStreak = true))
         practiceForFreya(15)
-        assertTrue(repo.buyOrEquipMascot(freya, false))
+        assertTrue(repo.buyOrEquipMascot(freya, false, claimFreyaStreak = true))
         assertTrue(dao.isRewardUnlocked(freya.id))
         assertTrue(dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID))
         assertEquals(freya.id, dao.currentProfile().equippedMascotId)
         assertFalse(repo.claimFreyaOwnerCoins())
         assertEquals(before, dao.currentProfile().sparkCoins)
         assertEquals(1, repo.pendingCurrencyEvents().count { it.sourceType == "FREYA_STREAK" })
+    }
+
+    @Test
+    fun buyingFreyaBeforeDayFifteenPreservesOneRefundAndHerTheme() = runBlocking {
+        practiceForFreya(14)
+        val freya = GameCatalog.getMascotById(GameCatalog.FROST_QUEEN_MASCOT_ID)
+        assertEquals(6000, freya.costCoins)
+        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 5999))
+        assertFalse(repo.buyOrEquipMascot(freya, false))
+        dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 7000))
+        assertFalse(repo.buyOrEquipMascot(freya, false, claimFreyaStreak = true))
+        assertTrue(repo.buyOrEquipMascot(freya, false))
+        assertEquals(1000, dao.currentProfile().sparkCoins)
+        assertTrue(dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID))
+        assertFalse(repo.claimFreyaOwnerCoins())
+        practiceForFreya(15)
+        assertTrue(repo.claimFreyaOwnerCoins())
+        assertFalse(repo.claimFreyaOwnerCoins())
+        assertEquals(7000, dao.currentProfile().sparkCoins)
+        assertTrue(dao.isRewardUnlocked(freya.id))
+        assertTrue(dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID))
+        assertEquals(freya.id, dao.currentProfile().equippedMascotId)
     }
 
     @Test
@@ -1230,7 +1252,7 @@ class NumSparkRepositoryTest {
             val id = mascot.id
             GameCatalog.resetHiddenEventOverridesForTesting()
             assertEquals(id == GameCatalog.FROST_QUEEN_MASCOT_ID, GameCatalog.isMascotVisibleInShop(mascot, false, start, today))
-            assertFalse(repo.buyOrEquipMascot(mascot, false))
+            assertEquals(id == GameCatalog.FROST_QUEEN_MASCOT_ID, repo.buyOrEquipMascot(mascot, false))
             val gear = GameCatalog.rewards.filter { it.exclusiveMascotId == id }
             assertTrue(id, gear.isNotEmpty())
             // Restore just ownership, without a promo marker or a running event.

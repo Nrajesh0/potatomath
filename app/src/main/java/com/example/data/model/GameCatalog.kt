@@ -224,12 +224,12 @@ object GameCatalog {
             speciesLabel = "Lunar Rider",
             personality = "A moonboard pilot who races the aurora with Orbit, her snowy owl",
             perkLabel = "+25% All Rewards",
-            costCoins = 0,
+            costCoins = FREYA_OWNER_COINS,
             defaultColorHex = 0xFF14B8A6,
             accentHex = 0xFF38BDF8,
             isLimitedTime = true,
             limitedDurationDays = 0,
-            limitedTagline = "Limited Edition · Play 15 days in a row"
+            limitedTagline = "Limited Edition · 6,000 coins or 15 days of practice in a row"
         ),
         MascotDefinition(
             id = AURELIA_MASCOT_ID,
