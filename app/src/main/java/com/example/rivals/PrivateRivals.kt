@@ -37,13 +37,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 @Composable
-fun PrivateRivals(uid: String?, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): RivalsEntry? {
+fun PrivateRivals(uid: String?, canPrompt: Boolean, online: Boolean, equippedMascot: String, onPractice: (String) -> Unit, refreshRewards: suspend () -> Unit): RivalsEntry? {
     if (uid == null) return null
-    return key(uid) { RivalSession(uid, canPrompt && online, online, equippedMascot, refreshRewards) }
+    return key(uid) { RivalSession(uid, canPrompt && online, online, equippedMascot, onPractice, refreshRewards) }
 }
 
 @Composable
-private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equippedMascot: String, refreshRewards: suspend () -> Unit): RivalsEntry? {
+private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equippedMascot: String, onPractice: (String) -> Unit, refreshRewards: suspend () -> Unit): RivalsEntry? {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
@@ -75,6 +75,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
     var deadline by remember { mutableLongStateOf(0L) }
     val enabled = state["enabled"] == true
     val phase = state.text("phase")
+    var playedRound by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     val id = state.text("id")
     val signals = remember(id) { com.example.DuelSignals() }
     LaunchedEffect(online, owner, id, phase) {
@@ -138,6 +139,12 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
                 finally { if (room === current) room = null }
                 delay(600L * attempts)
             }
+        }
+    }
+    LaunchedEffect(phase, id) {
+        if (phase == "result" && id.isNotBlank() && id == playedRound) {
+            playedRound = ""
+            onPractice(id)
         }
     }
     val refreshBalance by rememberUpdatedState(refreshRewards)
@@ -288,6 +295,7 @@ private fun RivalSession(uid: String, canPrompt: Boolean, online: Boolean, equip
         if (action == "answer") {
             if (pending.size >= 4 || state.text("phase") != "playing" ||
                 extra.number("index") != state.number("index") + pending.size) return
+            playedRound = id
             pending = pending + extra.number("answer")
             return
         }

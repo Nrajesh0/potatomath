@@ -905,6 +905,11 @@ export async function handleSyncCloudWallet(
   }
 
   const userPath = `users/${uid}`;
+  const freyaId = "mascot_frost_queen";
+  // One lifetime reward, with at most 15 additional claim reads per upload.
+  if (parsedEvents.filter(e => e.sourceType === "FREYA_STREAK").length > 1) {
+    throw new ApiError("invalid-argument", "Only one Freya claim can be synced at once.");
+  }
   const orderedEvents = parsedEvents.sort(
     (a, b) => Number(b.sourceType === "LEGACY_BALANCE") - Number(a.sourceType === "LEGACY_BALANCE")
   );
@@ -1016,7 +1021,21 @@ export async function handleSyncCloudWallet(
     for (const id of rates.keys()) eligible.add(id);
     const launches = orderedEvents.some(ev=>ev.sourceType==="MASCOT_PURCHASE" && campaigns.ids.includes(ev.sourceId))
       ? campaigns.plan((await tx.get(campaigns.path)).data()).rows : [];
+    const practicePaths = new Map<number, string>();
+    const acceptedPractice = new Set<number>();
     const evaluatedList = orderedEvents.map((ev) => {
+      if (ev.sourceType === "FREYA_STREAK") {
+        const end = Number(ev.metadata.earnedDay);
+        const valid = ev.direction === "EARN" && ev.sourceId === freyaId && ev.gemsDelta === 0 &&
+          (ev.coinsDelta === 0 || ev.coinsDelta === 6000) && Number.isSafeInteger(end) && end >= 15 &&
+          end <= ev.epochDay && ev.epochDay <= Math.floor(Date.now()/86400000) + 1 &&
+          Number(profile?.lastPlayedEpochDay) >= end && Number(profile?.bestStreak) >= 15;
+        if (valid) eligible.add(freyaId);
+        const evalRes: ReturnType<typeof evaluateIncomingEvent> = {
+          valid, serverCoins: 0, serverGems: 0, heldReason: "Freya requires 15 consecutive days of practice."
+        };
+        return { ev: { ...ev, claimKey: "freya_streak" }, evalRes };
+      }
       if (ev.sourceType === "TESTER_COINS") {
         const authorized = access?.coins === true;
         const valid = authorized && ev.direction === "EARN" && ev.gemsDelta === 0 &&
@@ -1059,6 +1078,14 @@ export async function handleSyncCloudWallet(
     });
 
     for (const { ev, evalRes } of evaluatedList) {
+      if (ev.sourceType === "FREYA_STREAK" && evalRes.valid) {
+        const end = Number(ev.metadata.earnedDay);
+        for (let day = end - 14; day <= end; day++) {
+          const path = `${userPath}/claimed_rewards/${await safeFirestoreDocId("streak_day:" + day)}`;
+          practicePaths.set(day, path);
+          claimPaths.add(path);
+        }
+      }
       eventPaths.add(`${userPath}/currency_events/${await safeFirestoreDocId(ev.eventId)}`);
       if (ev.claimKey) {
         claimPaths.add(`${userPath}/claimed_rewards/${await safeFirestoreDocId(ev.claimKey)}`);
@@ -1086,6 +1113,7 @@ export async function handleSyncCloudWallet(
       revertPaths.push(rp);
     }
 
+    if (revertPaths.length) claimPaths.add(`${userPath}/claimed_rewards/${await safeFirestoreDocId("freya_streak")}`);
     const flatSnaps = await tx.getAll(userPath, ...eventPaths, ...claimPaths);
 
     const snapByPath = new Map<string, FirestoreDocSnapshot>();
@@ -1248,6 +1276,7 @@ export async function handleSyncCloudWallet(
       const sId = String(revData.sourceId ?? "");
       if ((sType === "MASCOT_PURCHASE" || sType === "REWARD_PURCHASE") && sId) {
         for (const item of purchaseItems(sId)) {
+          if (sId === freyaId && await isClaimUsed("freya_streak")) continue;
           unlockedSet.delete(item);
           revokedRewardIds.push(item);
         }
@@ -1295,7 +1324,10 @@ export async function handleSyncCloudWallet(
         !unlockedSet.has(mascot) && !(tester && testIds.has(mascot)) && !rates.has(mascot) && !previewMascots.has(mascot);
       const needsOwner = ev.sourceType==="REWARD_PURCHASE" && Object.hasOwn(wardrobe,ev.sourceId) &&
         !unlockedSet.has(wardrobe[ev.sourceId]);
-      if (!evalRes.valid || missingMascot || needsOwner) {
+      const missingPractice = ev.sourceType === "FREYA_STREAK" && (practicePaths.size !== 15 ||
+        [...practicePaths].some(([day, path]) => !acceptedPractice.has(day) &&
+          snapByPath.get(path)?.data()?.practice !== true));
+      if (!evalRes.valid || missingMascot || needsOwner || missingPractice) {
         if (ev.direction === "EARN") {
           batch.count(ev.sourceType,"held");
           diagnostics.add("held");
@@ -1400,7 +1432,14 @@ export async function handleSyncCloudWallet(
       const eligibleCoins = finalServerCoins;
       const eligibleGems = finalServerGems;
       let carryCoins=0,carryGems=0,reviewCoins=0,reviewGems=0;
-      if (ev.sourceType === "TESTER_COINS") {
+      if (ev.sourceType === "FREYA_STREAK") {
+        // Never undo the original purchase. Make even tester ownership permanent.
+        const owned = unlockedSet.has(freyaId) || (tester && testIds.has(freyaId));
+        finalServerCoins = owned ? 6000 : 0;
+        earnedCoins += finalServerCoins;
+        for (const item of purchaseItems(freyaId)) unlockedSet.add(item);
+        inventoryChanged = true;
+      } else if (ev.sourceType === "TESTER_COINS") {
         // Authorized test grants are separate from the daily practice allowance.
         earnedCoins += finalServerCoins;
       } else if (ev.direction === "EARN") {
@@ -1507,7 +1546,10 @@ export async function handleSyncCloudWallet(
         const cPath = await getClaimPath(ev.claimKey);
         claimedInTx.add(cPath);
         paidPaths.set(cPath,evPath);
+        const practice = ev.sourceType === "STREAK_DAY" && ev.metadata.practice === 1;
+        if (practice) acceptedPractice.add(ev.epochDay);
         tx.create(cPath, {
+          ...(practice ? { practice: true } : {}),
           userId: uid,
           claimKey: ev.claimKey,
           sourceType: ev.sourceType,

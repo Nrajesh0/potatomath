@@ -249,7 +249,7 @@ class NumSparkRepository(
         epochDay: Long = currentEpochDay(),
         metadataJson: String = "{}"
     ) {
-        if (coinsDelta <= 0 && gemsDelta <= 0) return
+        if (coinsDelta <= 0 && gemsDelta <= 0 && sourceType != "FREYA_STREAK") return
         val id = if (!claimKey.isNullOrBlank()) {
             "ev_${claimKey.replace(Regex("[^a-zA-Z0-9_:\\-]"), "_")}_${UUID.randomUUID().toString().take(8)}"
         } else {
@@ -982,7 +982,7 @@ class NumSparkRepository(
             .toMutableSet()
 
         val streakDayClaimKey = "streak_day:$today"
-        if (correctCount > 0 && profile.canClaimStreak(today) && claimSingleKey(streakDayClaimKey)) {
+        if (totalAnswered > 0 && profile.canClaimStreak(today) && claimSingleKey(streakDayClaimKey)) {
             val dayReward = GameCatalog.streakRewardForStreak(newStreak)
             coinsEarned += dayReward.coins
             gemsEarned += dayReward.gems
@@ -997,7 +997,7 @@ class NumSparkRepository(
                 gemsDelta = dayReward.gems,
                 epochDay = today,
                 createdAtMillis = System.currentTimeMillis(),
-                metadataJson = buildMetadataJson("streak" to newStreak, "dayInCycle" to dayReward.dayInCycle, "epochDay" to today),
+                metadataJson = buildMetadataJson("streak" to newStreak, "dayInCycle" to dayReward.dayInCycle, "epochDay" to today, "practice" to 1),
                 syncStatus = "PENDING"
             )
             val rewardParts = buildList {
@@ -1005,10 +1005,10 @@ class NumSparkRepository(
                 if (dayReward.coins > 0) add("+${dayReward.coins}c")
             }
             dailyStreakRewardLabel = "Day ${dayReward.dayInCycle} Streak · ${rewardParts.joinToString(" & ")}"
-        } else if (correctCount > 0 && profile.canClaimStreak(today)) {
+        } else if (totalAnswered > 0 && profile.canClaimStreak(today)) {
             nextStreakRewardDay = today
         }
-        if (correctCount > 0) {
+        if (totalAnswered > 0) {
             GameCatalog.streakMilestones.forEach { milestone ->
                 val milestoneClaimKey = "streak_milestone:${milestone.streakDays}"
                 if (newStreak >= milestone.streakDays &&
@@ -1235,18 +1235,18 @@ class NumSparkRepository(
         )
     }
 
-    /**
-     * Collects today's 7-day streak reward directly from the Home screen streak bar.
-     * Returns a toast summary string if claimed, or `null` if already claimed today.
-     */
-    suspend fun claimDailyStreakReward(): String? = walletMutation {
+    suspend fun recordRivalPractice(roundId: String) = walletMutation {
+        if (roundId.isNotBlank() && claimSingleKey("played_duel:$roundId")) awardActivityDay()
+    }
+
+    private suspend fun awardActivityDay() {
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val today = currentEpochDay()
-        if (!profile.canClaimStreak(today)) return@walletMutation null
+        if (!profile.canClaimStreak(today)) return
         val streakClaimKey = "streak_day:$today"
         if (!claimSingleKey(streakClaimKey)) {
             dao.upsertLocalProfileMutation(profile.copy(lastStreakRewardEpochDay = today))
-            return@walletMutation null
+            return
         }
 
         val streak = profile.streakAfterPractice(today)
@@ -1269,14 +1269,8 @@ class NumSparkRepository(
             coinsDelta = dayReward.coins,
             gemsDelta = dayReward.gems,
             epochDay = today,
-            metadataJson = buildMetadataJson("streak" to newStreak, "dayInCycle" to dayReward.dayInCycle, "epochDay" to today)
+            metadataJson = buildMetadataJson("streak" to newStreak, "dayInCycle" to dayReward.dayInCycle, "epochDay" to today, "practice" to 1)
         )
-
-        val rewardParts = buildList {
-            if (dayReward.gems > 0) add("+${dayReward.gems} Gems")
-            if (dayReward.coins > 0) add("+${dayReward.coins}c")
-        }
-        var label = "Day ${dayReward.dayInCycle} Streak · ${rewardParts.joinToString(" & ")}"
 
         GameCatalog.streakMilestones.forEach { milestone ->
             val milestoneClaimKey = "streak_milestone:${milestone.streakDays}"
@@ -1298,7 +1292,7 @@ class NumSparkRepository(
                     epochDay = today,
                     metadataJson = buildMetadataJson("streakDays" to milestone.streakDays)
                 )
-                label = "${milestone.streakDays}-Day Streak! +${milestone.gems} Gems"
+
             }
         }
 
@@ -1316,7 +1310,6 @@ class NumSparkRepository(
                 streakFreezes = nextStreakFreezes
             )
         )
-        return@walletMutation label
     }
 
     suspend fun claimMission(mission: DailyMissionEntity): Boolean =
@@ -1440,6 +1433,31 @@ class NumSparkRepository(
         return@walletMutation true
     }
 
+    private suspend fun recordFreyaClaim(coins: Int): Boolean {
+        val today = currentEpochDay()
+        val earned = freyaProgress(dao.freyaHistory(), today).earnedDay ?: return false
+        recordCurrencyEvent(
+            direction = "EARN", sourceType = "FREYA_STREAK", sourceId = GameCatalog.FROST_QUEEN_MASCOT_ID,
+            claimKey = "freya_streak", coinsDelta = coins, epochDay = today,
+            metadataJson = buildMetadataJson("earnedDay" to earned)
+        )
+        return true
+    }
+
+    // A credit, never a reversal of the original purchase. Preserve equipment.
+    suspend fun claimFreyaOwnerCoins(): Boolean = walletMutation {
+        val profile = dao.getProfileOnce() ?: return@walletMutation false
+        val id = GameCatalog.FROST_QUEEN_MASCOT_ID
+        val coins = GameCatalog.FREYA_OWNER_COINS
+        if (!dao.isRewardUnlocked(id) || !recordFreyaClaim(coins)) return@walletMutation false
+        GameCatalog.giftThemeIdsForMascot(id).forEach { dao.insertUnlockedReward(UnlockedRewardEntity(it)) }
+        dao.upsertLocalProfileMutation(profile.copy(
+            sparkCoins = profile.sparkCoins + coins, earnedCoins = profile.earnedCoins + coins,
+            frostThemeTourEligible = true
+        ))
+        true
+    }
+
     suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean = walletMutation {
         if (mascot !in GameCatalog.mascots || !GameCatalog.isMascotEnabled(mascot.id)) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
@@ -1460,8 +1478,11 @@ class NumSparkRepository(
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
         val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
 
+        if (isFreya && !isOwnedInDb && !recordFreyaClaim(0)) return@walletMutation false
+
         // Persist the outgoing mascot's currently equipped coat and restore the target mascot's saved coat.
         val savedCoats = parseSavedCoats(profile.mascotSavedCoats)
+
         if (isCoatValidForMascot(profile.equippedColorId, profile.equippedMascotId)) {
             savedCoats[profile.equippedMascotId] = profile.equippedColorId
         }
@@ -1779,7 +1800,8 @@ class NumSparkRepository(
         reminderHour: Int,
         reminderMinute: Int,
         welcomeCoins: Int = 60,
-        welcomeXp: Int = 40
+        welcomeXp: Int = 40,
+        practiced: Boolean = false
     ): Boolean = walletMutation {
         ensureInitialized()
         val p = dao.getProfileOnce() ?: UserProfileEntity()
@@ -1808,6 +1830,7 @@ class NumSparkRepository(
                 level = newLv
             )
         )
+        if (practiced && firstCompletion) awardActivityDay()
         return@walletMutation firstCompletion
     }
 
@@ -1900,6 +1923,7 @@ class NumSparkRepository(
                 dailySplitDuelBonusEpochDay = if (bonus > 0) today else p.dailySplitDuelBonusEpochDay
             )
         )
+        awardActivityDay()
         return@walletMutation bonus
     }
 
@@ -1941,6 +1965,7 @@ class NumSparkRepository(
                 dailyWorkoutStepsMask = curMask or 2
             )
         )
+        awardActivityDay()
         return@walletMutation firstTime
     }
 
@@ -2216,6 +2241,7 @@ class NumSparkRepository(
                 dailyWorkoutStepsMask = curMask or workoutStepBit
             )
         )
+        if (solvedCount > 0) awardActivityDay()
         true
     }
 

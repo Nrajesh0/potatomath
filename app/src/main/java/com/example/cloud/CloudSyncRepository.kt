@@ -2301,7 +2301,9 @@ internal fun revokedPurchaseItems(
         pending.filter { it.direction == "SPEND" }.map { it.sourceId }
     val gifts = history.filter { (it.sourceType == "PUBLIC_PROMO" || it.sourceType == "INBOX_GIFT") && it.direction == "EARN" &&
         it.syncStatus == "ACCEPTED" }.map { it.sourceId }.toSet()
-    return purchaseItems(returned) - purchaseItems(active) - testerItems.toSet() - gifts
+    val streakGifts = (history + pending).filter { it.sourceType == "FREYA_STREAK" &&
+        it.syncStatus in setOf("PENDING", "ACCEPTED") }.map { it.sourceId }
+    return purchaseItems(returned) - purchaseItems(active) - testerItems.toSet() - gifts - purchaseItems(streakGifts)
 }
 
 private fun walletIds(map: Map<String, Any?>, key: String): Set<String> {

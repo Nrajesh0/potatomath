@@ -145,6 +145,7 @@ fun OnboardingTourScreen(
         reminderHour: Int,
         reminderMinute: Int
     ) -> Unit,
+    onFinish: (String, Int, Difficulty, Boolean, Int, Int) -> Unit = onComplete,
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
@@ -570,10 +571,10 @@ fun OnboardingTourScreen(
                         )
 
                         else -> ChunkyButton(
-                            text = "Start (+60 Coins)",
+                            text = "Continue",
                             leadingIcon = Icons.Rounded.AutoAwesome,
                             onClick = {
-                                onComplete(
+                                onFinish(
                                     resolvedName,
                                     selectedGoalMinutes,
                                     recommendedDifficulty,

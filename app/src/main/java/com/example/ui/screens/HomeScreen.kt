@@ -131,7 +131,8 @@ fun HomeScreen(
     totalLessonCount: Int,
     todayEpochDay: Long,
     showStreakReward: Boolean,
-    onClaimStreakReward: () -> Unit,
+    onClaimFreya: () -> Unit,
+    freyaProgress: com.example.data.repository.FreyaProgress,
     onOpenSettings: () -> Unit,
     onSelectDifficulty: (Difficulty) -> Unit,
     onSelectDuration: (Int) -> Unit,
@@ -620,24 +621,7 @@ fun HomeScreen(
                 }
             }
 
-            // 1A. 30-DAY LIMITED FROST EVENT BANNER (Shown while active & unowned)
-            val frostOwned = unlockedRewardIds.contains(GameCatalog.FROST_QUEEN_MASCOT_ID)
-            val frostDaysLeft = GameCatalog.limitedEventDaysRemaining(
-                firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-                todayEpochDay = todayEpochDay
-            )
-            if (!frostOwned && frostDaysLeft > 0) {
-                item(key = "home_limited_frost_event") {
-                    LimitedBanner(
-                        id = GameCatalog.FROST_QUEEN_MASCOT_ID, dawn = !palette.isDark,
-                        action = "Open Studio", offer = "6,000 coins · ${frostDaysLeft}d left",
-                        modifier = Modifier.testTag("home_limited_frost_banner")
-                    ) {
-                        SoundEffectEngine.playTap()
-                        onOpenStudioTab()
-                    }
-                }
-            }
+
 
             // 1A-2. LIMITED EDITION AURELIA BANNER (Shown Dec 15 8 AM – Jan 15 while not yet owned)
             val aureliaOwned = unlockedRewardIds.contains(GameCatalog.AURELIA_MASCOT_ID)
@@ -658,13 +642,17 @@ fun HomeScreen(
                 }
             }
 
-            if (showStreakReward && profile.canClaimStreak(todayEpochDay)) {
+            if (showStreakReward) {
                 item(key = "home_streak_reward_bar") {
                     StreakDailyPulseCard(
                         profile = profile,
                         heatmapActivity = heatmapActivity,
                         todayEpochDay = todayEpochDay,
-                        onClaimReward = onClaimStreakReward
+                        onPractice = onStartSpeedDrill,
+                        progress = freyaProgress,
+                        freyaOwned = GameCatalog.FROST_QUEEN_MASCOT_ID in unlockedRewardIds,
+                        onClaimFreya = onClaimFreya,
+                        onStudio = onOpenStudioTab
                     )
                 }
             }

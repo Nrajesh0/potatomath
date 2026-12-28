@@ -574,6 +574,10 @@ internal fun NumSparkApp(
     }
 
     val today by appViewModel.calendarDay.collectAsStateWithLifecycle()
+    val practiceHistory by appViewModel.freyaHistory.collectAsStateWithLifecycle()
+    val freyaProgress = remember(practiceHistory, today) {
+        com.example.data.repository.freyaProgress(practiceHistory, today)
+    }
     LaunchedEffect(lifecycleOwner, remoteConfigManager, internetAvailable) {
         if (!internetAvailable) {
             remoteConfigManager.closeLaunchControls()
@@ -637,7 +641,7 @@ internal fun NumSparkApp(
     ) {
         if (loadedProfile?.onboardingCompleted == true && !showAppTour) {
             appViewModel.checkAureliaPromoPopupOnLaunch()
-            appViewModel.checkFrostPromoPopupOnLaunch()
+
             if (!showFrostPromoPopup && !showAureliaPromoPopup && unlockEvent == null) {
                 appViewModel.checkFrostThemeTourOnLaunch()
             }
@@ -732,6 +736,7 @@ internal fun NumSparkApp(
                 currentRoute in listOf(ROUTE_HOME, ROUTE_QUESTS, ROUTE_GAMES, ROUTE_STATS, ROUTE_VAULT),
             online = rivalsOnline,
             equippedMascot = profile.equippedMascotId,
+            onPractice = appViewModel::recordRivalPractice,
             refreshRewards = {
                 if (onlineFeatures) cloudViewModel?.let { account ->
                     account.isSyncing.first { !it }
@@ -1089,7 +1094,8 @@ internal fun NumSparkApp(
                                 totalLessonCount = ExamTricksCatalog.lessons.size,
                                 todayEpochDay = today,
                                 showStreakReward = !showAppTour && loadedProfile?.onboardingCompleted == true,
-                                onClaimStreakReward = appViewModel::claimDailyStreakReward,
+                                onClaimFreya = appViewModel::claimFreya,
+                                freyaProgress = freyaProgress,
                                 onOpenSettings = openSettings,
                                 onSelectDifficulty = appViewModel::selectDifficulty,
                                 onSelectDuration = appViewModel::selectDuration,
@@ -1456,6 +1462,8 @@ internal fun NumSparkApp(
                             val canLaunchThemeGuide = profile.frostThemeTourEligible ||
                                 unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID)
                             VaultProfileScreen(
+                                freyaProgress = freyaProgress,
+                                onClaimFreya = appViewModel::claimFreya,
                                 journalAccount = currentUser?.uid?.let { "account:$it" } ?: "guest",
                                 profile = profile,
                                 unlockedRewardIds = unlockedRewards,
@@ -1608,6 +1616,7 @@ internal fun NumSparkApp(
                             }
                             AuthScreen(
                                 profile = profile,
+                                onboarding = entry.arguments?.getString("mode") == "ONBOARDING",
                                 currentUser = currentUser,
                                 isSyncing = isCloudSyncing,
                                 isSigningIn = isSigningIn || signInState != com.example.cloud.SignInAttempt.State.Idle,
@@ -1967,13 +1976,21 @@ internal fun NumSparkApp(
             } else if (currentLoaded != null && !currentLoaded.onboardingCompleted && !isCloudSyncing && pendingConflict == null) {
                 OnboardingTourScreen(
                     profile = currentLoaded,
-                    onComplete = appViewModel::completeOnboarding
+                    onComplete = { name, goal, difficulty, reminder, hour, minute ->
+                    appViewModel.completeOnboarding(name, goal, difficulty, reminder, hour, minute)
+                },
+                onFinish = { name, goal, difficulty, reminder, hour, minute ->
+                    appViewModel.completeOnboarding(name, goal, difficulty, reminder, hour, minute, true)
+                    if (currentUser == null && currentRoute != ROUTE_AUTH) {
+                        navController.navigate("sub/auth?mode=ONBOARDING") { launchSingleTop = true }
+                    }
+                }
                 )
             }
 
             // Live 5-tab Mascot Walkthrough Overlay
             GuidedAppTourOverlay(
-                visible = showAppTour,
+                visible = showAppTour && currentRoute != ROUTE_AUTH,
                 profile = profile,
                 onNavigateTab = ::navigateTab,
                 onFinish = appViewModel::dismissAppTour
@@ -2000,41 +2017,20 @@ internal fun NumSparkApp(
                 onDismiss = appViewModel::dismissAureliaPromoPopup
             )
 
-            // Limited-Time Freya Launch Popup Banner (first 3 opens after update, hidden once owned)
-            val frostDaysLeft = GameCatalog.limitedEventDaysRemaining(
-                firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-                todayEpochDay = today
-            )
-            val frostPromoVisible = showFrostPromoPopup && campaigns.mode(GameCatalog.FROST_QUEEN_MASCOT_ID) == "legacy" &&
-                !aureliaPromoVisible &&
-                !unlockedRewards.contains(GameCatalog.FROST_QUEEN_MASCOT_ID) &&
-                frostDaysLeft > 0 &&
-                !showAppTour &&
-                (loadedProfile?.onboardingCompleted == true) &&
-                unlockEvent == null
-            LimitedFrostPromoDialog(
-                visible = frostPromoVisible,
-                daysLeft = frostDaysLeft,
-                hapticsEnabled = profile.hapticsEnabled,
-                onOpenStudio = {
-                    appViewModel.dismissFrostPromoPopup()
-                    navigateTab(ROUTE_VAULT)
-                },
-                onDismiss = appViewModel::dismissFrostPromoPopup
-            )
+
 
             val launchPrefs = remember { context.getSharedPreferences("limited_launches", 0) }
             val launchAccount = currentUser?.uid ?: "guest"
             var launchHandled by remember(launchAccount) { mutableStateOf(false) }
             val nextLaunch = if (!launchHandled && currentRoute == ROUTE_HOME && internetAvailable &&
                 !giftsOpen && !showAppTour && profile.onboardingCompleted && !showFrostThemeTour &&
-                !frostPromoVisible && !aureliaPromoVisible && unlockEvent == null && pendingConflict == null &&
+                !aureliaPromoVisible && unlockEvent == null && pendingConflict == null &&
                 pendingAccountSwitch == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
                 heldCurrencyNotice == null && overspendConflict.isEmpty() &&
                 (campaigns.update ?: remoteFlags.updatePrompt)?.targetCode?.let { it > com.example.BuildConfig.VERSION_CODE } != true
             ) GameCatalog.mascots.firstOrNull { candidate ->
                 val row = campaigns.rows[candidate.id]
-                row != null && campaigns.mode(candidate.id) == "live" && candidate.id !in unlockedRewards &&
+                candidate.id != GameCatalog.FROST_QUEEN_MASCOT_ID && row != null && campaigns.mode(candidate.id) == "live" && candidate.id !in unlockedRewards &&
                     launchPrefs.getLong("$launchAccount:${candidate.id}", -1L) != row.start
             } else null
             if (nextLaunch != null) {
@@ -2055,7 +2051,7 @@ internal fun NumSparkApp(
                     prompt = campaigns.update ?: remoteFlags.updatePrompt,
                     onHome = currentRoute == ROUTE_HOME,
                     unobstructed = nextLaunch == null && internetAvailable && profile.onboardingCompleted && !showAppTour &&
-                        !aureliaPromoVisible && !frostPromoVisible && !showFrostThemeTour &&
+                        !aureliaPromoVisible && !showFrostThemeTour &&
                         unlockEvent == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
                         pendingConflict == null && pendingAccountSwitch == null &&
                         heldCurrencyNotice == null && overspendConflict.isEmpty(),
@@ -2069,7 +2065,6 @@ internal fun NumSparkApp(
                 visible = showFrostThemeTour &&
                     !showAppTour &&
                     !aureliaPromoVisible &&
-                    !frostPromoVisible &&
                     (loadedProfile?.onboardingCompleted == true) &&
                     unlockEvent == null,
                 profile = profile,

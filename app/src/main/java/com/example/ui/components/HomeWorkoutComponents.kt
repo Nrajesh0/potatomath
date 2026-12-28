@@ -83,7 +83,11 @@ fun StreakDailyPulseCard(
     profile: UserProfileEntity,
     heatmapActivity: Map<Long, Int>,
     todayEpochDay: Long,
-    onClaimReward: () -> Unit = {},
+    onPractice: () -> Unit = {},
+    progress: com.example.data.repository.FreyaProgress = com.example.data.repository.FreyaProgress(),
+    freyaOwned: Boolean = false,
+    onClaimFreya: () -> Unit = {},
+    onStudio: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val palette = LocalNumSparkPalette.current
@@ -96,12 +100,8 @@ fun StreakDailyPulseCard(
     val accentColor = if (isGemReward) Color(0xFF38BDF8) else Color(0xFFF59E0B)
     val accentGlow = if (isGemReward) Color(0xFF0EA5E9) else Color(0xFFFB923C)
 
-    val claimText = when {
-        claimedToday -> "Collected"
-        todayReward.gems > 0 && todayReward.coins > 0 -> "Claim +${todayReward.gems}G"
-        todayReward.gems > 0 -> "Claim +${todayReward.gems}G"
-        else -> "Claim +${todayReward.coins}c"
-    }
+    val claimText = if (claimedToday) "Done" else "Practice"
+    val activeDays = if (claimedToday) projectedStreak else projectedStreak - 1
 
     // 2026 Fluid Motion Drivers (lifecycle-gated & read only in draw/graphicsLayer phases)
     val shouldAnimate = rememberIsLifecycleStarted() && !claimedToday
@@ -164,18 +164,7 @@ fun StreakDailyPulseCard(
                 scaleY = s
             }
             .clip(cardShape)
-            .then(
-                if (!claimedToday) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = ripple(color = accentColor),
-                        onClick = {
-                            SoundEffectEngine.playTap()
-                            onClaimReward()
-                        }
-                    )
-                } else Modifier
-            )
+
             .testTag("streak_daily_pulse_card")
     ) {
         Box(
@@ -288,7 +277,7 @@ fun StreakDailyPulseCard(
 
                         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
                             Text(
-                                text = "$projectedStreak-Day Streak",
+                                text = "$activeDays-Day Streak",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = BricolageFontFamily,
                                     fontWeight = FontWeight.ExtraBold
@@ -300,10 +289,11 @@ fun StreakDailyPulseCard(
                             Text(
                                 text = if (claimedToday) {
                                     "Day $activeCycleDay of 7 complete"
-                                } else if (todayReward.gems > 0 && todayReward.coins > 0) {
-                                    "Day $activeCycleDay · +${todayReward.gems}G & +${todayReward.coins}c ready"
-                                } else {
-                                    "Day $activeCycleDay of 7 · Reward ready"
+                        } else {
+                            "Play for " + listOfNotNull(
+                                "+${todayReward.coins} coins".takeIf { todayReward.coins > 0 },
+                                "+${todayReward.gems} gems".takeIf { todayReward.gems > 0 }
+                            ).joinToString(" & ")
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = palette.heroMutedInk,
@@ -333,7 +323,10 @@ fun StreakDailyPulseCard(
                                     scaleY = s
                                 }
                             }
-                            .testTag("claim_daily_streak_btn")
+                            .clip(RoundedCornerShape(14.dp))
+                        .clickable(interactionSource = interactionSource, indication = ripple(color = accentColor),
+                            enabled = !claimedToday, onClick = onPractice)
+                        .testTag("streak_practice_btn")
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 13.dp, vertical = 8.dp),
@@ -465,6 +458,70 @@ fun StreakDailyPulseCard(
                             }
                         }
                     }
+                }
+                FreyaStreakReward(progress, freyaOwned, onClaimFreya, onStudio)
+            }
+        }
+    }
+}
+
+@Composable
+fun FreyaStreakReward(
+    progress: com.example.data.repository.FreyaProgress,
+    owned: Boolean,
+    onClaim: () -> Unit,
+    onStudio: () -> Unit
+) {
+    val ice = Color(0xFF83EDFF)
+    val ready = progress.earnedDay != null
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(20.dp))
+        .background(Brush.linearGradient(listOf(Color(0xFF122142), Color(0xFF203A68))))
+        .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Text(when {
+                    progress.claimed -> "Freya unlocked"
+                    owned -> "6,000 coins"
+                    ready -> "Freya is ready!"
+                    else -> "Unlock Freya"
+                }, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                if (progress.claimed) {
+                    androidx.compose.material3.TextButton(onClick = onStudio) {
+                        Text("View in Studio →", color = ice)
+                    }
+                } else {
+                    Text(when {
+                        ready && owned -> "Keep Freya and collect your coins."
+                        ready -> "15 days of practice complete."
+                        owned -> "You own Freya! Play 15 days in a row for coins."
+                        else -> "Play or learn 15 days in a row."
+                    }, color = Color(0xFFD2DEF1), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            MascotAvatar2D(mascotId = GameCatalog.FROST_QUEEN_MASCOT_ID, mood = PipMood.CHEER,
+                hatId = "hat_none", colorId = "color_default", fxId = "fx_none", size = 80.dp, animated = false)
+        }
+        if (!progress.claimed) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                repeat(15) { index ->
+                    Box(Modifier.weight(1f).height(6.dp).clip(CircleShape)
+                        .background(if (index < progress.days) ice else Color.White.copy(alpha = 0.18f)))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("${progress.days} / 15 days", color = ice, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                if (ready) {
+                    Surface(onClick = onClaim, shape = CircleShape, color = ice,
+                        modifier = Modifier.testTag("claim_freya")) {
+                        Text(if (owned) "Claim 6,000 coins" else "Claim Freya",
+                            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                            color = Color(0xFF102144), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    }
+                } else {
+                    val left = 15 - progress.days
+                    Text(if (left == 1) "1 more day" else "$left more days",
+                        color = Color(0xFFD2DEF1), style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

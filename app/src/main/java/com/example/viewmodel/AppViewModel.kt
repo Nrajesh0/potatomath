@@ -336,6 +336,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         storeAction(mascot.id) { alreadyUnlocked ->
             val ok = repository.buyOrEquipMascot(mascot, alreadyUnlocked)
             when {
+                !ok && mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID ->
+                    _toastMessage.value = "Play or learn 15 days in a row to unlock Freya."
                 !ok && profile.pendingSpendConflict -> _toastMessage.value = "Spending is paused. Keep practicing and sync your rewards."
                 !ok -> {
                     val expired = mascot.isLimitedTime && !alreadyUnlocked && if (mascot.id == GameCatalog.AURELIA_MASCOT_ID) {
@@ -665,12 +667,23 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    fun claimDailyStreakReward() {
-        viewModelScope.launch {
-            val label = repository.claimDailyStreakReward()
-            if (label != null) {
+    val freyaHistory = repository.localDao.observeFreyaHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    fun recordRivalPractice(id: String) {
+        viewModelScope.launch { repository.recordRivalPractice(id) }
+    }
+
+    fun claimFreya() {
+        val id = GameCatalog.FROST_QUEEN_MASCOT_ID
+        if (id !in unlockedRewardIds.value) {
+            buyOrEquipMascot(GameCatalog.getMascotById(id))
+            return
+        }
+        storeAction(id) {
+            if (repository.claimFreyaOwnerCoins()) {
                 SoundEffectEngine.playCoinSparkle()
-                _toastMessage.value = label
+                _toastMessage.value = "+6,000 coins · Freya is yours to keep!"
             }
         }
     }
@@ -769,7 +782,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         recommendedDifficulty: Difficulty,
         reminderEnabled: Boolean,
         reminderHour: Int,
-        reminderMinute: Int
+        reminderMinute: Int,
+        practiced: Boolean = false
     ) {
         _quickConfig.value = _quickConfig.value.copy(difficulty = recommendedDifficulty)
         viewModelScope.launch {
@@ -778,7 +792,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
                 dailyGoalMinutes = dailyGoalMinutes,
                 reminderEnabled = reminderEnabled,
                 reminderHour = reminderHour,
-                reminderMinute = reminderMinute
+                reminderMinute = reminderMinute,
+                practiced = practiced
             )
             if (firstTime) {
                 SoundEffectEngine.playUnlockFanfare()
