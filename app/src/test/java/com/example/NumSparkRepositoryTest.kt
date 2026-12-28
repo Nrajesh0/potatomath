@@ -165,7 +165,7 @@ class NumSparkRepositoryTest {
         val after = dao.currentProfile()
         val events = repo.pendingCurrencyEvents()
         assertEquals(220, events.single { it.sourceType == "TRAINING_BONUS" }.coinsDelta)
-        assertEquals(before.sparkCoins + 220 + events.filter { it.sourceType == "LEVEL_UP" }.sumOf { it.coinsDelta }, after.sparkCoins)
+        assertEquals(before.sparkCoins + 220 + 25 + events.filter { it.sourceType == "LEVEL_UP" }.sumOf { it.coinsDelta }, after.sparkCoins)
         assertEquals(before.xp + 972, after.xp)
         assertEquals(before.totalCorrect + count, after.totalCorrect)
     }
@@ -202,6 +202,70 @@ class NumSparkRepositoryTest {
         assertTrue(queue.all { it.numericAnswer != null })
     }
 
+    private suspend fun practiceForFreya(days: Int) {
+        repo.ensureInitialized()
+        val today = repo.currentEpochDay()
+        for (i in days - 1 downTo 0) {
+            val day = today - i
+            dao.upsertCurrencyEvent(CurrencyChangeEventEntity(
+                eventId = "practice_$day", direction = "EARN", sourceType = "STREAK_DAY",
+                sourceId = "1", claimKey = "streak_day:$day", coinsDelta = 25, gemsDelta = 0,
+                epochDay = day, createdAtMillis = System.currentTimeMillis(),
+                metadataJson = "{\"practice\":1}", syncStatus = "ACCEPTED"
+            ))
+        }
+    }
+
+    @Test
+    fun dayFifteenUnlocksAndEquipsFreyaOnceWithHerTheme() = runBlocking {
+        practiceForFreya(14)
+        val freya = GameCatalog.getMascotById(GameCatalog.FROST_QUEEN_MASCOT_ID)
+        val before = dao.currentProfile().sparkCoins
+        assertFalse(repo.buyOrEquipMascot(freya, false))
+        practiceForFreya(15)
+        assertTrue(repo.buyOrEquipMascot(freya, false))
+        assertTrue(dao.isRewardUnlocked(freya.id))
+        assertTrue(dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID))
+        assertEquals(freya.id, dao.currentProfile().equippedMascotId)
+        assertFalse(repo.claimFreyaOwnerCoins())
+        assertEquals(before, dao.currentProfile().sparkCoins)
+        assertEquals(1, repo.pendingCurrencyEvents().count { it.sourceType == "FREYA_STREAK" })
+    }
+
+    @Test
+    fun freyaOwnerKeepsHerAndEquipmentAndReceivesOneCredit() = runBlocking {
+        practiceForFreya(14)
+        val id = GameCatalog.FROST_QUEEN_MASCOT_ID
+        dao.insertUnlockedReward(UnlockedRewardEntity(id))
+        val before = dao.currentProfile()
+        assertFalse(repo.claimFreyaOwnerCoins())
+        practiceForFreya(15)
+        assertTrue(repo.claimFreyaOwnerCoins())
+        assertFalse(repo.claimFreyaOwnerCoins())
+        val after = dao.currentProfile()
+        assertEquals(before.sparkCoins + 6000, after.sparkCoins)
+        assertEquals(before.earnedCoins + 6000, after.earnedCoins)
+        assertEquals(before.spentCoins, after.spentCoins)
+        assertEquals(before.equippedMascotId, after.equippedMascotId)
+        assertTrue(dao.isRewardUnlocked(id))
+        assertTrue(dao.isRewardUnlocked(GameCatalog.FROST_THEME_BOREALIS_ID))
+    }
+
+    @Test
+    fun attemptedPracticeCountsOnceAndGapsResetOnlyUnfinishedProgress() = runBlocking {
+        repo.ensureInitialized()
+        val today = repo.currentEpochDay()
+        assertTrue(dao.freyaHistory().isEmpty())
+        repo.recordCompletedSession(GameMode.SPEED_DRILL, Difficulty.EASY, 60, 60, 0, 1, 0, 0, 0, emptyList())
+        assertEquals(listOf(today), dao.freyaHistory())
+        repo.grantTrainingBonus(10, 5, 1, 2)
+        assertEquals(listOf(today), dao.freyaHistory())
+        practiceForFreya(14)
+        assertEquals(0, com.example.data.repository.freyaProgress(dao.freyaHistory(), today + 2).days)
+        practiceForFreya(15)
+        assertEquals(today, com.example.data.repository.freyaProgress(dao.freyaHistory(), today + 2).earnedDay)
+    }
+
     @Test
     fun westboundCalendarChangeDoesNotResetOrDoublePayStreak() = runBlocking {
         repo.ensureInitialized()
@@ -211,7 +275,7 @@ class NumSparkRepositoryTest {
         repo.grantTrainingBonus(10, 5, 1, 2)
         assertEquals(9, dao.currentProfile().currentStreak)
         assertEquals(tomorrow, dao.currentProfile().lastPlayedEpochDay)
-        assertEquals(null, repo.claimDailyStreakReward())
+        assertTrue(dao.freyaHistory().isEmpty())
         repo.recordCompletedSession(GameMode.SPEED_DRILL, Difficulty.EASY, 60, 60, 1, 0, 10, 1, 1, emptyList())
         assertEquals(9, dao.currentProfile().currentStreak)
         assertEquals(tomorrow, dao.currentProfile().lastPlayedEpochDay)
@@ -499,7 +563,7 @@ class NumSparkRepositoryTest {
         repo.grantTrainingBonus(coins = 30, xp = 40, solvedCount = 1, workoutStepBit = 4)
 
         val updated = dao.currentProfile()
-        assertEquals(80, updated.sparkCoins)
+        assertEquals(80 + 100, updated.sparkCoins)
         assertEquals(6, updated.currentStreak)
         assertEquals(0, updated.streakFreezes)
         assertEquals(today, updated.lastPlayedEpochDay)
@@ -1117,7 +1181,7 @@ class NumSparkRepositoryTest {
         for (mascot in GameCatalog.mascots.filter { it.isLimitedTime && GameCatalog.isMascotEnabled(it.id) }) {
             val id = mascot.id
             GameCatalog.resetHiddenEventOverridesForTesting()
-            assertFalse(GameCatalog.isMascotVisibleInShop(mascot, false, start, today))
+            assertEquals(id == GameCatalog.FROST_QUEEN_MASCOT_ID, GameCatalog.isMascotVisibleInShop(mascot, false, start, today))
             assertFalse(repo.buyOrEquipMascot(mascot, false))
             val gear = GameCatalog.rewards.filter { it.exclusiveMascotId == id }
             assertTrue(id, gear.isNotEmpty())
@@ -2320,7 +2384,7 @@ class NumSparkRepositoryTest {
         dao.upsertProfile(afterChest.copy(xp = xpJustBelowNext, sparkCoins = 0))
         repo.grantTrainingBonus(coins = 10, xp = 1, solvedCount = 1)
         assertEquals(nextLevel, dao.currentProfile().level)
-        assertEquals(10 + 50, dao.currentProfile().sparkCoins)
+        assertEquals(10 + 50 + 25, dao.currentProfile().sparkCoins)
 
         var xpJustBelowLessonLv = dao.currentProfile().xp
         val lessonNextLevel = dao.currentProfile().level + 1
@@ -2686,6 +2750,19 @@ private class FakeNumSparkDao : NumSparkDao {
     override fun observePendingLeagueEvents(): Flow<Int> = currencyEventsFlow.map { map ->
         map.values.count { it.syncStatus == "PENDING" && it.direction == "EARN" && "leagueTicket" in it.metadataJson }
     }
+
+    private fun history(events: List<CurrencyChangeEventEntity>) = events
+        .filter { it.direction == "EARN" && it.syncStatus in listOf("PENDING", "ACCEPTED") }
+        .mapNotNull {
+            when {
+                it.sourceType == "FREYA_STREAK" -> -1L
+                it.sourceType == "STREAK_DAY" && it.metadataJson.contains("\"practice\":1") -> it.epochDay
+                else -> null
+            }
+        }.distinct().sortedDescending()
+
+    override fun observeFreyaHistory() = observeCurrencyEvents().map { history(it) }
+    override suspend fun freyaHistory() = history(getAllCurrencyEventsOnce())
 
     override fun observeCurrencyEvents(): Flow<List<CurrencyChangeEventEntity>> =
         currencyEventsFlow.map { map -> map.values.sortedBy { it.createdAtMillis } }

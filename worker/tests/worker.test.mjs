@@ -5077,3 +5077,39 @@ test("Closed lobby falls back for new requests and removed friendships",async()=
   await call(bob,"unfriend",{code:"123456",linkId:link});
   assert.ok(!(await call(alice,"state",hint)).friends.some(f=>f.linkId===link));
 });
+
+test("Freya requires 15 consecutive activity receipts and pays exactly one lifetime reward", async () => {
+  const day = Math.floor(Date.now()/86400000);
+  const freya = "mascot_frost_queen";
+  for (const source of ["new", "inventory", "tester"]) {
+    const owned = source !== "new";
+    const db = memoryFirestore({"users/alice": {syncVersion:1, bestStreak:15, lastPlayedEpochDay:day,
+      unlockedRewardIds:source === "inventory" ? [freya] : [],
+      testerRewardIds:source === "tester" ? [freya] : []}});
+    if (source === "tester") db.docs.set("dev_testers/alice",{enabled:true,allowDevCharacters:true});
+    const profile = () => db.docs.get("users/alice");
+    const sync = events => workerMod.handleSyncCloudWallet(db,"alice",{backupVersion:profile().syncVersion, events});
+    const days = Array.from({length:15}, (_,i) => ({
+      eventId:"practice_"+i, sourceType:"STREAK_DAY", direction:"EARN",
+      sourceId:String(i%7+1),epochDay:day-14+i,createdAtMillis:Date.now()-(14-i)*86400000,
+      coinsDelta:[25,40,0,60,80,100,150][i%7],gemsDelta:[0,0,5,0,0,0,15][i%7],
+      metadataJson:JSON.stringify({practice:1,streak:i+1})
+    }));
+    const claim = eventId => ({eventId,sourceId:freya,direction:"EARN",sourceType:"FREYA_STREAK",
+      epochDay:day,createdAtMillis:Date.now(),metadataJson:JSON.stringify({earnedDay:day}),
+      coinsDelta:owned ? 6000 : 0});
+    await sync(days.slice(0,14));
+    const before = profile().earnedCoins;
+    assert.ok((await sync([claim("early")])).heldEventIds.includes("early"));
+    assert.equal(profile().unlockedRewardIds.includes(freya),source === "inventory");
+    const reply = await sync([days[14],claim("claim_freya")]);
+    assert.ok(reply.acceptedEventIds.includes("claim_freya"));
+    assert.equal(profile().earnedCoins,before + 25 + (owned ? 6000 : 0));
+    for (const item of [freya,"fx_frost_blizzard"]) assert.ok(profile().unlockedRewardIds.includes(item));
+    const paid = profile().earnedCoins;
+    db.docs.delete("dev_testers/alice");
+    await sync([{...claim("claim_again"),coinsDelta:6000}]);
+    assert.equal(profile().earnedCoins,paid);
+    assert.ok(profile().unlockedRewardIds.includes(freya));
+  }
+});

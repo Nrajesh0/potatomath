@@ -15,6 +15,61 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [36])
 class ReleaseUpgradeTest {
+    @Test fun fifteenActiveDaysSurviveReopeningWithoutPayingTwice() = runBlocking {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val catalog = com.example.data.model.GameCatalog
+        val freya = catalog.getMascotById(catalog.FROST_QUEEN_MASCOT_ID)
+        val calendar = java.util.Calendar.getInstance().apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 12)
+            add(java.util.Calendar.DAY_OF_YEAR, -14)
+        }
+        for (owned in listOf(false, true)) {
+            val name = "freya-$owned.db"
+            fun open() = Room.databaseBuilder(context, NumSparkDatabase::class.java, name)
+                .allowMainThreadQueries().build()
+            context.deleteDatabase(name)
+            try {
+                val db = open()
+                val expectedCoins = try {
+                    val dao = db.numSparkDao()
+                    val repo = com.example.data.repository.NumSparkRepository(dao, db, nowMillis = { calendar.timeInMillis })
+                    repo.ensureInitialized()
+                    if (owned) dao.insertUnlockedReward(UnlockedRewardEntity(freya.id))
+                    repeat(14) {
+                        assertTrue(repo.grantTrainingBonus(10, 5, 1))
+                        calendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
+                    }
+                    assertEquals(14, dao.freyaHistory().size)
+                    assertTrue(if (owned) !repo.claimFreyaOwnerCoins() else !repo.buyOrEquipMascot(freya, false))
+                    repo.recordCompletedSession(com.example.data.model.GameMode.SPEED_DRILL,
+                        com.example.data.model.Difficulty.EASY, 60, 60, 2, 0, 20, 2, 1, emptyList())
+                    assertEquals(15, dao.freyaHistory().size)
+                    val before = requireNotNull(dao.getProfileOnce())
+                    assertTrue(if (owned) repo.claimFreyaOwnerCoins() else repo.buyOrEquipMascot(freya, false))
+                    before.sparkCoins + if (owned) 6000 else 0
+                } finally {
+                    db.close()
+                }
+                val reopened = open()
+                try {
+                    val dao = reopened.numSparkDao()
+                    val repo = com.example.data.repository.NumSparkRepository(dao, reopened)
+                    repo.ensureInitialized()
+                    assertTrue(dao.isRewardUnlocked(freya.id))
+                    assertTrue(dao.isRewardUnlocked(catalog.FROST_THEME_BOREALIS_ID))
+                    assertTrue(!repo.claimFreyaOwnerCoins())
+                    assertEquals(expectedCoins, requireNotNull(dao.getProfileOnce()).sparkCoins)
+                    assertEquals(1, dao.getAllCurrencyEventsOnce().count { it.sourceType == "FREYA_STREAK" })
+                } finally {
+                    reopened.close()
+                }
+            } finally {
+                calendar.add(java.util.Calendar.DAY_OF_YEAR, -14)
+                context.deleteDatabase(name)
+            }
+        }
+    }
+
     @Test fun allSupportedVersionsHaveAnUpgradePath() {
         val steps = NumSparkDatabase.ALL_MIGRATIONS.map { it.startVersion to it.endVersion }
         assertEquals((7 until 24).map { it to it + 1 }, steps)

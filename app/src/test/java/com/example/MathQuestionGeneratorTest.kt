@@ -666,11 +666,11 @@ class MathQuestionGeneratorTest {
     }
 
     @Test
-    fun `limited time frost mascot lasts 30 days costs 6000c and stays permanently if owned`() {
+    fun `Freya is a permanent limited streak reward`() {
         val freya = GameCatalog.mascots.first { it.id == GameCatalog.FROST_QUEEN_MASCOT_ID }
-        assertEquals(6000, freya.costCoins)
+        assertEquals(0, freya.costCoins)
         assertTrue(freya.isLimitedTime)
-        assertEquals(30, freya.limitedDurationDays)
+        assertEquals(0, freya.limitedDurationDays)
         assertEquals("GETFREYA", GameCatalog.FROST_PROMO_CODE)
         assertEquals(3, GameCatalog.FROST_PROMO_MAX_POPUPS)
 
@@ -686,10 +686,10 @@ class MathQuestionGeneratorTest {
         assertEquals(0, GameCatalog.limitedEventDaysRemaining(firstSeen, firstSeen + 30))
         assertEquals(0, GameCatalog.limitedEventDaysRemaining(firstSeen, firstSeen + 45))
 
-        // Unowned: visible during 30-day window, hidden once expired
+        // Available beyond the old event window
         assertTrue(GameCatalog.isMascotVisibleInShop(freya, isOwned = false, firstSeen, firstSeen))
         assertTrue(GameCatalog.isMascotVisibleInShop(freya, isOwned = false, firstSeen, firstSeen + 29))
-        assertFalse(GameCatalog.isMascotVisibleInShop(freya, isOwned = false, firstSeen, firstSeen + 30))
+        assertTrue(GameCatalog.isMascotVisibleInShop(freya, isOwned = false, firstSeen, firstSeen + 30))
         assertFalse(GameCatalog.isRewardVisibleInShop(tiara, emptySet(), firstSeen, firstSeen + 30))
         assertFalse(GameCatalog.isRewardVisibleInShop(blizzard, emptySet(), firstSeen, firstSeen + 30))
 

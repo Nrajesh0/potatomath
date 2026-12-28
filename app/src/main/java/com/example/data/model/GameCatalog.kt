@@ -32,6 +32,7 @@ object GameCatalog {
     fun isMascotEnabled(id: String): Boolean =
         id != CINDERELLA_MASCOT_ID && (unreleasedCompanionsEnabled || !id.startsWith("mascot_dev_"))
 
+    const val FREYA_OWNER_COINS = 6000
     const val FROST_QUEEN_MASCOT_ID = "mascot_frost_queen"
     const val CINDERELLA_MASCOT_ID = "mascot_cinderella"
     const val AURELIA_MASCOT_ID = "mascot_aurelia"
@@ -161,7 +162,7 @@ object GameCatalog {
         if (BuildConfig.DEVELOPER_FEATURES) return installed
         val config = CompanionFeed.current.value
         return installed.map { mascot ->
-            config.rows[mascot.id]?.let { mascot.copy(costCoins = it.price) } ?: mascot
+            if (mascot.id == FROST_QUEEN_MASCOT_ID) mascot else config.rows[mascot.id]?.let { mascot.copy(costCoins = it.price) } ?: mascot
         }
     }
 
@@ -223,12 +224,12 @@ object GameCatalog {
             speciesLabel = "Lunar Rider",
             personality = "A moonboard pilot who races the aurora with Orbit, her snowy owl",
             perkLabel = "+25% All Rewards",
-            costCoins = 6000,
+            costCoins = 0,
             defaultColorHex = 0xFF14B8A6,
             accentHex = 0xFF38BDF8,
             isLimitedTime = true,
-            limitedDurationDays = FROST_EVENT_DURATION_DAYS,
-            limitedTagline = "30-Day Limited Event · Keep Forever Once Unlocked"
+            limitedDurationDays = 0,
+            limitedTagline = "Limited Edition · Play 15 days in a row"
         ),
         MascotDefinition(
             id = AURELIA_MASCOT_ID,
@@ -733,7 +734,7 @@ object GameCatalog {
         if (id.startsWith("mascot_dev_") || isDeveloperGear(id)) return false
         val owner = if (id.startsWith("mascot_")) id
             else rewards.firstOrNull { it.id == id }?.exclusiveMascotId ?: return true
-        return installed.none { it.id == owner && it.isLimitedTime } || feed.allowsOwned(owner, false)
+        return owner == FROST_QUEEN_MASCOT_ID || installed.none { it.id == owner && it.isLimitedTime } || feed.allowsOwned(owner, false)
     }
 
     fun isMascotVisibleInShop(
@@ -744,7 +745,7 @@ object GameCatalog {
     ): Boolean {
         if (!isMascotEnabled(mascot.id)) return false
         // The event gates first acquisition only. Managed kits still require a live grant.
-        if (!mascot.isLimitedTime) return true
+        if (!mascot.isLimitedTime || mascot.id == FROST_QUEEN_MASCOT_ID) return true
         if (isOwned) return CompanionFeed.current.value.allowsOwned(mascot.id, unreleasedCompanionsEnabled)
         if (!BuildConfig.DEVELOPER_FEATURES) {
             return when (CompanionFeed.current.value.mode(mascot.id)) {
@@ -790,6 +791,7 @@ object GameCatalog {
     ): Boolean {
         val id = item.exclusiveMascotId ?: return !isDeveloperGear(item.id)
         if (!isMascotEnabled(id)) return false
+        if (id == FROST_QUEEN_MASCOT_ID && id !in unlockedRewardIds) return false
         if (!isPublicInventory(id, CompanionFeed.current.value, unreleasedCompanionsEnabled)) return false
         if (requiresKit(id) || isDeveloperGear(item.id)) {
             return id in unlockedRewardIds && item.id in unlockedRewardIds

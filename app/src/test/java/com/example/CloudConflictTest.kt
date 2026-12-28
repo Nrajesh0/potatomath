@@ -165,6 +165,9 @@ class CloudConflictTest {
         assertEquals(setOf(freya), revokedPurchaseItems(history, emptyList(), listOf(gift)))
         assertTrue(revokedPurchaseItems(history, listOf(fresh), emptyList()).isEmpty())
         assertTrue(revokedPurchaseItems(history + fresh.copy(syncStatus = "ACCEPTED"), emptyList(), emptyList()).isEmpty())
+        val claim = returned.copy(eventId = "streak", direction = "EARN",
+            sourceType = "FREYA_STREAK", syncStatus = "ACCEPTED", coinsDelta = 6000)
+        assertTrue(revokedPurchaseItems(history + claim, emptyList(), emptyList()).isEmpty())
         val p = UserProfileEntity(equippedMascotId = freya, equippedThemeId = gift)
         val result = applyCloudRevocations(p, UserCloudBackup(), history, emptyList(), removed)
         assertEquals("mascot_pip", result.equippedMascotId)

@@ -4,7 +4,7 @@ import { DocData, FirestoreTx, SERVER_TIMESTAMP } from "./firestoreRest";
 export const DAY = 86400000;
 const sources = new Set(("SESSION DAILY_MISSION WEEKLY_MISSION DAILY_MILESTONE_CHEST WEEKLY_ALL_MISSIONS_GEM "+
  "QUEST_FIRST_CLEAR QUEST_REPLAY CHAPTER_CHEST DAILY_CHALLENGE_MEDAL DAILY_ARCADE_BONUS BOT_DAILY_WIN BOT_REPEAT_WIN "+
- "STREAK_DAY STREAK_MILESTONE LEVEL_UP LEVEL_UP_BONUS TRAINING_BONUS SPLIT_DUEL_BONUS MISTAKE_MASTERY HIGH_FIVE "+
+ "FREYA_STREAK STREAK_DAY STREAK_MILESTONE LEVEL_UP LEVEL_UP_BONUS TRAINING_BONUS SPLIT_DUEL_BONUS MISTAKE_MASTERY HIGH_FIVE "+
  "EXAM_LESSON_FIRST EXAM_LESSON_REPLAY ONBOARDING_WELCOME INBOX_GIFT PUBLIC_PROMO LEAGUE_PRIZE RIVALS_REWARD SUPPORT_GRANT TESTER_COINS TESTER_GEMS "+
  "MASCOT_PURCHASE REWARD_PURCHASE STREAK_FREEZE_BUY PRESTIGE_STAR_BUY LEGACY_BALANCE LEGACY_SPEND").split(" "));
 const number=(n:unknown)=>typeof n==="number" && Number.isSafeInteger(n) && n>=0?n:0;
@@ -51,7 +51,7 @@ export function retryAt(n:number, now:number) {return n<attempts.length ? now+at
 export function proofFor(ev:IncomingCurrencyEvent) {
   // Never retain arbitrary client metadata, questions, answer text or authentication material.
   const proof:DocData={};
-  for (const k of ["sessionTimestamp","correctCount","wrongCount","maxCombo","elapsedSeconds","solvedCount","workoutStepBit","streak"]) {
+  for (const k of ["sessionTimestamp","correctCount","wrongCount","maxCombo","elapsedSeconds","solvedCount","workoutStepBit","streak","practice","earnedDay"]) {
     if (Number.isSafeInteger(ev.metadata[k])) proof[k]=ev.metadata[k];
   }
   for (const k of ["sessionMode","mode","difficulty","mascotId"]) {

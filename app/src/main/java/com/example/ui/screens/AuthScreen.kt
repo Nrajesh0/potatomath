@@ -145,9 +145,19 @@ fun AuthScreen(
     onShowToast: (String) -> Unit = {},
     onBack: () -> Unit,
     initialMode: AuthMode = AuthMode.LOGIN,
+    onboarding: Boolean = false,
+    returnToGame: Boolean = false,
     modifier: Modifier = Modifier
 ) {
-    BackHandler { if (!isSigningIn || stayingGuest) onBack() }
+    var welcome by rememberSaveable { mutableStateOf(onboarding) }
+    fun back() {
+        if (isSigningIn && !stayingGuest) return
+        if (onboarding && currentUser == null && !welcome) welcome = true else onBack()
+    }
+    BackHandler { back() }
+    androidx.compose.runtime.LaunchedEffect(currentUser?.uid, emailVerified, isSigningIn) {
+        if ((onboarding || returnToGame) && currentUser != null && emailVerified == true && !isSigningIn) onBack()
+    }
     val palette = LocalNumSparkPalette.current
     val focusManager = LocalFocusManager.current
 
@@ -195,7 +205,113 @@ fun AuthScreen(
         }
     }
 
-    Box(modifier = modifier.fillMaxSize()) {
+    @Composable
+    fun GoogleButton() {
+        OutlinedButton(
+            onClick = {
+                SoundEffectEngine.playTap()
+                localError = null
+                onGoogleSignIn()
+            },
+            enabled = !isSigningIn,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .testTag("auth_google_button"),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.2.dp, palette.border.copy(alpha = 0.8f)),
+            colors = ButtonDefaults.outlinedButtonColors(
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            )
+        ) {
+            Surface(
+                shape = CircleShape,
+                color = palette.emeraldSoft,
+                modifier = Modifier.size(24.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "G",
+                        fontFamily = BricolageFontFamily,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 13.sp,
+                        color = palette.emeraldDeep
+                    )
+                }
+            }
+            Spacer(Modifier.width(10.dp))
+            Text(
+                text = "Continue with Google",
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+            )
+        }
+    }
+
+    if (welcome && currentUser == null) {
+        val blue = Color(0xFF2650D9)
+        LazyColumn(
+            modifier = modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)
+                .statusBarsPadding().navigationBarsPadding().testTag("onboarding_account"),
+            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(blue))
+                    Spacer(Modifier.width(16.dp))
+                    TextButton(onClick = { back() }, enabled = !isSigningIn,
+                        modifier = Modifier.testTag("onboarding_skip")) { Text("Skip") }
+                }
+                Box(Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(28.dp))
+                    .background(Brush.radialGradient(listOf(Color(0xFF355BA2), Color(0xFF101D42)))),
+                    contentAlignment = Alignment.Center) {
+                    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+                        for (i in 1..23) drawCircle(Color.White.copy(alpha = 0.55f),
+                            radius = (if (i % 4 == 0) 1.6.dp else 0.8.dp).toPx(),
+                            center = androidx.compose.ui.geometry.Offset(
+                                size.width * (i * 47 % 101) / 101, size.height * (i * 31 % 97) / 97))
+                        drawCircle(Color(0x5585EDFF), radius = size.height * 0.43f,
+                            style = androidx.compose.ui.graphics.drawscope.Stroke(1.dp.toPx()))
+                    }
+                    MascotAvatar2D(mascotId = com.example.data.model.GameCatalog.FROST_QUEEN_MASCOT_ID,
+                        mood = PipMood.CHEER, hatId = "hat_none", colorId = "color_default",
+                        fxId = "fx_none", size = 190.dp, animated = true)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text("Play 15 days in a row to unlock me!", color = Color(0xFF1D40C4),
+                    fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
+                        .background(Color(0xFFDCE7FF)).padding(10.dp))
+                Spacer(Modifier.height(24.dp))
+                Text("Save your progress", fontFamily = BricolageFontFamily, fontWeight = FontWeight.ExtraBold,
+                    style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onBackground)
+                Text("Create an account to keep your streak, quests and companions across devices.",
+                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 12.dp))
+                displayedError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Spacer(Modifier.height(8.dp))
+                GoogleButton()
+                Spacer(Modifier.height(12.dp))
+                Button(onClick = { mode = AuthMode.SIGN_UP; welcome = false }, enabled = !isSigningIn,
+                    colors = ButtonDefaults.buttonColors(containerColor = blue, contentColor = Color.White),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(52.dp).testTag("onboarding_email")) {
+                    Text("Sign up with email", fontWeight = FontWeight.Bold)
+                }
+                TextButton(onClick = { mode = AuthMode.LOGIN; welcome = false }, enabled = !isSigningIn,
+                    modifier = Modifier.testTag("onboarding_login")) {
+                    Text("Already have an account?  Sign in")
+                }
+                Text("By continuing, you agree to our", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.TERMS_OF_SERVICE }) { Text("Terms of Service") }
+                    TextButton(onClick = { activeLegalDoc = LegalDocumentKind.PRIVACY_POLICY }) { Text("Privacy Policy") }
+                }
+            }
+        }
+    } else Box(modifier = modifier.fillMaxSize()) {
         AtmosphericScreenCanvas(modifier = Modifier.fillMaxSize(), auraColor = palette.emerald) {
             LazyColumn(
             modifier = Modifier
@@ -216,7 +332,7 @@ fun AuthScreen(
                     IconButton(
                         onClick = {
                             SoundEffectEngine.playTap()
-                            onBack()
+                            back()
                         },
                         modifier = Modifier
                             .size(48.dp)
@@ -946,46 +1062,7 @@ fun AuthScreen(
                                         color = palette.border.copy(alpha = 0.5f)
                                     )
                                 }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        SoundEffectEngine.playTap()
-                                        localError = null
-                                        onGoogleSignIn()
-                                    },
-                                    enabled = !isSigningIn,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(50.dp)
-                                        .testTag("auth_google_button"),
-                                    shape = RoundedCornerShape(16.dp),
-                                    border = BorderStroke(1.2.dp, palette.border.copy(alpha = 0.8f)),
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surface,
-                                        contentColor = MaterialTheme.colorScheme.onSurface
-                                    )
-                                ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = palette.emeraldSoft,
-                                        modifier = Modifier.size(24.dp)
-                                    ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Text(
-                                                text = "G",
-                                                fontFamily = BricolageFontFamily,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 13.sp,
-                                                color = palette.emeraldDeep
-                                            )
-                                        }
-                                    }
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = "Continue with Google",
-                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
-                                    )
-                                }
+                                GoogleButton()
 
                                 Column(
                                     modifier = Modifier
@@ -995,7 +1072,7 @@ fun AuthScreen(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "Guest practice needs no account. If you need a parent’s permission, ask first. By signing in or creating an account, you agree to our",
+                                        text = "By signing in or creating an account, you agree to our",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center
@@ -1070,7 +1147,7 @@ fun AuthScreen(
                     }
                 }
 
-                item {
+                if (!onboarding) item {
                     Box(
                         modifier = Modifier.fillMaxWidth(),
                         contentAlignment = Alignment.Center

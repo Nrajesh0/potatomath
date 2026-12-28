@@ -15,8 +15,20 @@ data class PracticeDay(
     val paceSum: Double
 )
 
+// Negative sentinel represents the single claim, separate from calendar days.
+private const val FREYA_HISTORY = """SELECT DISTINCT CASE WHEN sourceType = 'FREYA_STREAK' THEN -1 ELSE epochDay END AS day
+    FROM currency_events WHERE direction = 'EARN' AND syncStatus IN ('PENDING','ACCEPTED')
+    AND (sourceType = 'FREYA_STREAK' OR (sourceType = 'STREAK_DAY' AND metadataJson LIKE '%"practice":1%'))
+    ORDER BY day DESC"""
+
 @Dao
 interface NumSparkDao {
+    @Query(FREYA_HISTORY)
+    fun observeFreyaHistory(): Flow<List<Long>>
+
+    @Query(FREYA_HISTORY)
+    suspend fun freyaHistory(): List<Long>
+
     @Query("""
         SELECT epochDay, SUM(totalAnswered) AS answered, SUM(correctCount) AS correct,
                COUNT(*) AS runs, SUM(qpm) AS paceSum

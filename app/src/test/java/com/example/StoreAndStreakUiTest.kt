@@ -934,17 +934,85 @@ class StoreAndStreakUiTest {
     }
 
     @Test
-    fun claimedStreakCardStaysGoneWhenHomeReopens() {
-        ActivityScenario.launch(MainActivity::class.java).use { activity ->
-            val tag = "streak_daily_pulse_card"
-            compose.waitUntil(8000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
-            compose.onNodeWithTag(tag).performClick()
-            compose.waitUntil(8000) { compose.onAllNodesWithTag(tag).fetchSemanticsNodes().isEmpty() }
-            activity.recreate()
-            compose.waitUntil(8000) {
-                compose.onAllNodesWithTag("nav_home", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty()
+    fun rivalsExplainsOfflinePlayAndShowsAccountActionsOnReconnect() {
+        val online = mutableStateOf(false)
+        val guest = mutableStateOf(true)
+        var action = ""
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { host ->
+                host.setContent {
+                    NumSparkTheme {
+                        com.example.rivals.RivalsAccessDialog(online.value, guest.value, "mascot_pip",
+                            signUp = { action = "signup" }, signIn = { action = "login" },
+                            splitDuel = { action = "split" }, dismiss = {})
+                    }
+                }
             }
-            compose.onNodeWithTag(tag).assertDoesNotExist()
+            compose.onNodeWithText("Create account").assertDoesNotExist()
+            compose.onNodeWithText("Split-Screen Duel").performClick()
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals("split", action)
+                online.value = true
+            }
+            compose.onNodeWithText("Create account").performClick()
+            compose.runOnIdle { org.junit.Assert.assertEquals("signup", action) }
+            compose.onNodeWithText("Sign in").performClick()
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals("login", action)
+                guest.value = false
+                online.value = false
+            }
+            compose.onNodeWithText("Sign in").assertDoesNotExist()
+            compose.onNodeWithText("Create account").assertDoesNotExist()
+            compose.onNodeWithText("Reconnect to play", substring = true).assertExists()
+        }
+    }
+
+    @Test
+    fun onboardingHasOneSkipAndOpensEmailSignup() {
+        var skipped = false
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            activity.onActivity { host ->
+                host.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.AuthScreen(profile = UserProfileEntity(),
+                            onboarding = true, onBack = { skipped = true })
+                    }
+                }
+            }
+            compose.onNodeWithTag("onboarding_skip").performClick()
+            compose.runOnIdle { org.junit.Assert.assertTrue(skipped) }
+            compose.onNodeWithTag("auth_continue_offline_button").assertDoesNotExist()
+            compose.onNodeWithTag("onboarding_email").performScrollTo().performClick()
+            compose.onNodeWithText("Create your account").assertExists()
+        }
+    }
+
+    @Test
+    fun freyaClaimAppearsOnlyAtFifteenAndChangesForOwners() {
+        val progress = mutableStateOf(com.example.data.repository.FreyaProgress(14))
+        val owner = mutableStateOf(false)
+        var clicks = 0
+        ActivityScenario.launch(MainActivity::class.java).use { activity ->
+            activity.onActivity { host ->
+                host.setContent {
+                    NumSparkTheme {
+                        com.example.ui.components.FreyaStreakReward(progress.value, owner.value, { clicks++ }) {}
+                    }
+                }
+            }
+            compose.onNodeWithText("14 / 15 days").assertExists()
+            compose.onNodeWithTag("claim_freya").assertDoesNotExist()
+            compose.runOnIdle { progress.value = com.example.data.repository.FreyaProgress(15, 20000L) }
+            compose.onNodeWithText("Claim Freya").performClick()
+            compose.runOnIdle { owner.value = true }
+            compose.onNodeWithText("Claim 6,000 coins").performClick()
+            compose.runOnIdle {
+                org.junit.Assert.assertEquals(2, clicks)
+                progress.value = com.example.data.repository.FreyaProgress(15, claimed = true)
+            }
+            compose.onNodeWithTag("claim_freya").assertDoesNotExist()
+            compose.onNodeWithText("Freya unlocked").assertExists()
         }
     }
 
