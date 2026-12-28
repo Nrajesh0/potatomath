@@ -1,0 +1,55 @@
+package com.example
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.os.SystemClock
+import android.view.View
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
+import com.example.ui.theme.NumSparkTheme
+import java.io.File
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+// Only the CI preview job opts in. No authentication, invitations or live data.
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], qualifiers = "w412dp-h892dp-port-xhdpi")
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class SignupPreviewTest {
+    @get:Rule val ui = createComposeRule()
+
+    @Test fun signup() {
+        lateinit var host: View
+        ui.mainClock.autoAdvance = false
+        ui.setContent {
+            host = LocalView.current
+            NumSparkTheme {
+                com.example.ui.screens.AuthScreen(
+                    profile = com.example.data.local.UserProfileEntity(onboardingCompleted = true, currentStreak = 1),
+                    onboarding = true, onBack = {}
+                )
+            }
+        }
+        ui.mainClock.advanceTimeBy(760)
+        ui.waitForIdle()
+        ui.onNodeWithText("Save your progress").assertIsDisplayed()
+        ui.runOnIdle {
+            val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
+            host.draw(Canvas(bitmap))
+            File("build/signup.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            bitmap.recycle()
+        }
+    }
+}
