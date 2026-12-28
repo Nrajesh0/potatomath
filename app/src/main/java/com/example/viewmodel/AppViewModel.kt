@@ -332,15 +332,16 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    fun buyOrEquipMascot(mascot: MascotDefinition) {
+    fun buyOrEquipMascot(mascot: MascotDefinition) = unlockOrEquip(mascot, claimStreak = false)
+
+    private fun unlockOrEquip(mascot: MascotDefinition, claimStreak: Boolean) {
         storeAction(mascot.id) { alreadyUnlocked ->
-            val ok = repository.buyOrEquipMascot(mascot, alreadyUnlocked)
+            val ok = repository.buyOrEquipMascot(mascot, alreadyUnlocked, claimFreyaStreak = claimStreak)
             when {
-                !ok && mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID ->
-                    _toastMessage.value = "Play or learn 15 days in a row to unlock Freya."
+                !ok && claimStreak -> _toastMessage.value = "Check your streak and try again."
                 !ok && profile.pendingSpendConflict -> _toastMessage.value = "Spending is paused. Keep practicing and sync your rewards."
                 !ok -> {
-                    val expired = mascot.isLimitedTime && !alreadyUnlocked && if (mascot.id == GameCatalog.AURELIA_MASCOT_ID) {
+                    val expired = mascot.isLimitedTime && mascot.id != GameCatalog.FROST_QUEEN_MASCOT_ID && !alreadyUnlocked && if (mascot.id == GameCatalog.AURELIA_MASCOT_ID) {
                         !GameCatalog.isAureliaBannerOpenNow()
                     } else {
                         GameCatalog.limitedEventDaysRemaining(
@@ -682,7 +683,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     fun claimFreya() {
         val id = GameCatalog.FROST_QUEEN_MASCOT_ID
         if (id !in unlockedRewardIds.value) {
-            buyOrEquipMascot(GameCatalog.getMascotById(id))
+            unlockOrEquip(GameCatalog.getMascotById(id), claimStreak = true)
             return
         }
         storeAction(id) {

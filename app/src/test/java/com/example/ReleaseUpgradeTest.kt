@@ -40,12 +40,12 @@ class ReleaseUpgradeTest {
                         calendar.add(java.util.Calendar.DAY_OF_YEAR, 1)
                     }
                     assertEquals(14, dao.freyaHistory().size)
-                    assertTrue(if (owned) !repo.claimFreyaOwnerCoins() else !repo.buyOrEquipMascot(freya, false))
+                    assertTrue(if (owned) !repo.claimFreyaOwnerCoins() else !repo.buyOrEquipMascot(freya, false, claimFreyaStreak = true))
                     repo.recordCompletedSession(com.example.data.model.GameMode.SPEED_DRILL,
                         com.example.data.model.Difficulty.EASY, 60, 60, 2, 0, 20, 2, 1, emptyList())
                     assertEquals(15, dao.freyaHistory().size)
                     val before = requireNotNull(dao.getProfileOnce())
-                    assertTrue(if (owned) repo.claimFreyaOwnerCoins() else repo.buyOrEquipMascot(freya, false))
+                    assertTrue(if (owned) repo.claimFreyaOwnerCoins() else repo.buyOrEquipMascot(freya, false, claimFreyaStreak = true))
                     before.sparkCoins + if (owned) 6000 else 0
                 } finally {
                     db.close()

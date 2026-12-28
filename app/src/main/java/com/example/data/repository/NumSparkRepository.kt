@@ -1464,7 +1464,11 @@ class NumSparkRepository(
         true
     }
 
-    suspend fun buyOrEquipMascot(mascot: MascotDefinition, alreadyUnlocked: Boolean): Boolean = walletMutation {
+    suspend fun buyOrEquipMascot(
+        mascot: MascotDefinition,
+        alreadyUnlocked: Boolean,
+        claimFreyaStreak: Boolean = false
+    ): Boolean = walletMutation {
         if (mascot !in GameCatalog.mascots || !GameCatalog.isMascotEnabled(mascot.id)) return@walletMutation false
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(mascot.id) || mascot.id == "mascot_pip"
@@ -1484,7 +1488,9 @@ class NumSparkRepository(
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
         val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
 
-        if (isFreya && !isOwnedInDb && !recordFreyaClaim(0)) return@walletMutation false
+        // A stale claim button must never fall back to spending coins.
+        if (claimFreyaStreak && (!isFreya || isOwnedInDb || !recordFreyaClaim(0))) return@walletMutation false
+        val price = if (claimFreyaStreak) 0 else mascot.costCoins
 
         // Persist the outgoing mascot's currently equipped coat and restore the target mascot's saved coat.
         val savedCoats = parseSavedCoats(profile.mascotSavedCoats)
@@ -1505,7 +1511,7 @@ class NumSparkRepository(
         val encodedSavedCoats = encodeSavedCoats(savedCoats)
 
         if (!isOwnedInDb) {
-            if (mascot.costCoins > 0 && (profile.pendingSpendConflict || profile.sparkCoins < mascot.costCoins)) return@walletMutation false
+            if (price > 0 && (profile.pendingSpendConflict || profile.sparkCoins < price)) return@walletMutation false
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(mascot.id))
             giftThemeIds.forEach { giftId ->
                 dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
@@ -1521,7 +1527,7 @@ class NumSparkRepository(
                 )
                 return@walletMutation true
             }
-            val mascotSpend = mascot.costCoins.coerceAtLeast(0).coerceAtMost(profile.sparkCoins.coerceAtLeast(0))
+            val mascotSpend = price.coerceAtLeast(0).coerceAtMost(profile.sparkCoins.coerceAtLeast(0))
             if (mascotSpend > 0) {
                 recordCurrencyEvent(
                     direction = "SPEND",

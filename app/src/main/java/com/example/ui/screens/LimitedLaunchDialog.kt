@@ -85,7 +85,9 @@ internal fun LimitedLaunchDialog(
                             Column(Modifier.fillMaxWidth().padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Text("Unlock once. Keep forever.", color = art.accent,
                                     style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-                                Text("You can keep unlocking exclusive gear even after the event ends.",
+                                Text(if (id == GameCatalog.FROST_QUEEN_MASCOT_ID)
+                        "Play 15 days in a row to claim Freya free, or unlock her now for 6,000 coins and claim them back when you reach day 15."
+                    else "You can keep unlocking exclusive gear even after the event ends.",
                                     style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                             }
                         }

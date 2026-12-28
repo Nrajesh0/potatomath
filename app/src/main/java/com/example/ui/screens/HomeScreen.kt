@@ -622,6 +622,20 @@ fun HomeScreen(
 
 
 
+            if (GameCatalog.FROST_QUEEN_MASCOT_ID !in unlockedRewardIds && !freyaProgress.claimed) {
+                item(key = "home_limited_freya") {
+                    LimitedBanner(
+                        id = GameCatalog.FROST_QUEEN_MASCOT_ID, dawn = !palette.isDark,
+                        action = "Open Studio",
+                        offer = if (freyaProgress.earnedDay != null) "Claim free now" else "6,000 coins or a 15-day streak",
+                        modifier = Modifier.testTag("home_limited_freya_banner")
+                    ) {
+                        SoundEffectEngine.playTap()
+                        onOpenStudioTab()
+                    }
+                }
+            }
+
             // 1A-2. LIMITED EDITION AURELIA BANNER (Shown Dec 15 8 AM – Jan 15 while not yet owned)
             val aureliaOwned = unlockedRewardIds.contains(GameCatalog.AURELIA_MASCOT_ID)
             val (aureliaMonth, aureliaDay, aureliaHour) = GameCatalog.currentCalendarDateTime()
