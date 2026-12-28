@@ -143,7 +143,8 @@ fun OnboardingTourScreen(
         recommendedDifficulty: Difficulty,
         reminderEnabled: Boolean,
         reminderHour: Int,
-        reminderMinute: Int
+        reminderMinute: Int,
+        practiced: Boolean
     ) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -386,20 +387,23 @@ fun OnboardingTourScreen(
                     )
                 }
 
+                val displayedStep = step
                 Surface(
                     onClick = {
                         SoundEffectEngine.playTap()
                         focusManager.clearFocus()
-                        if (step < 3) {
-                            step++
-                        } else {
-                            onComplete(
+                        when (displayedStep) {
+                            0 -> step = 1
+                            1 -> step = 2
+                            // Reminder's Continue offers the optional warm-up. Skip goes to account setup.
+                            else -> onComplete(
                                 resolvedName,
                                 selectedGoalMinutes,
                                 if (calDone) recommendedDifficulty else Difficulty.MEDIUM,
                                 reminderEnabled,
                                 reminderHour,
-                                reminderMinute
+                                reminderMinute,
+                                calIndex > 0 || calDone
                             )
                         }
                     },
@@ -584,7 +588,8 @@ fun OnboardingTourScreen(
                                     recommendedDifficulty,
                                     reminderEnabled,
                                     reminderHour,
-                                    reminderMinute
+                                    reminderMinute,
+                                    calDone
                                 )
                             },
                             testTag = "tour_finish_button",

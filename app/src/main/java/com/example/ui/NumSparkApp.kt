@@ -2002,8 +2002,8 @@ internal fun NumSparkApp(
             } else if (currentLoaded != null && !currentLoaded.onboardingCompleted && !isCloudSyncing && pendingConflict == null) {
                 OnboardingTourScreen(
                     profile = currentLoaded,
-                    onComplete = { name, goal, difficulty, reminder, hour, minute ->
-                        appViewModel.completeOnboarding(name, goal, difficulty, reminder, hour, minute, true)
+                    onComplete = { name, goal, difficulty, reminder, hour, minute, practiced ->
+                        appViewModel.completeOnboarding(name, goal, difficulty, reminder, hour, minute, practiced)
                         if (currentUser == null && currentRoute != ROUTE_AUTH) {
                             navController.navigate("sub/auth?mode=ONBOARDING") { launchSingleTop = true }
                         }
