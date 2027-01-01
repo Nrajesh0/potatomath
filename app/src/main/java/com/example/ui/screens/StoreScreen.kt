@@ -278,13 +278,6 @@ fun StoreScreen(
                     selected = selectedTab,
                     labelFor = { it.label },
                     tagFor = { "store_tab_${it.name.lowercase()}" },
-                    showDot = { tab ->
-                        when (tab) {
-                            StoreTab.THEMES -> allLimitedThemes.any { it.id in fresh }
-                            StoreTab.COATS -> allCollectorCoats.any { it.id in fresh }
-                            StoreTab.FEATURED -> storeCurrencyPacks.any { it.productId in fresh }
-                        }
-                    },
                     onSelect = {
                         SoundEffectEngine.playTap()
                         selectedTab = it
