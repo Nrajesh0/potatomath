@@ -238,7 +238,7 @@ class NumSparkRepositoryTest {
         val freya = GameCatalog.getMascotById(GameCatalog.FROST_QUEEN_MASCOT_ID)
         dao.upsertProfile(dao.currentProfile().copy(sparkCoins = 4900))
         val before = dao.currentProfile()
-        assertEquals("You need 1100 more coins to unlock Freya.", repo.mascotActionError(freya, false))
+        assertEquals("Not enough coins. You need 1100 more coins to unlock Freya.", repo.mascotActionError(freya, false))
         assertEquals(before, dao.currentProfile())
         assertFalse(dao.isRewardUnlocked(freya.id))
         assertFalse(repo.pendingCurrencyEvents().any { it.sourceType == "MASCOT_PURCHASE" })

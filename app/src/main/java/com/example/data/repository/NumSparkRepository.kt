@@ -1523,7 +1523,9 @@ class NumSparkRepository(
                 return@walletMutation "Spending is paused. Keep practicing and sync your rewards."
             }
             if (price > 0 && profile.sparkCoins < price) {
-                return@walletMutation "You need ${price - profile.sparkCoins} more coins to unlock ${mascot.name}."
+                val missing = price - profile.sparkCoins
+                val unit = if (missing == 1) "coin" else "coins"
+                return@walletMutation "Not enough coins. You need $missing more $unit to unlock ${mascot.name}."
             }
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(mascot.id))
             giftThemeIds.forEach { giftId ->
