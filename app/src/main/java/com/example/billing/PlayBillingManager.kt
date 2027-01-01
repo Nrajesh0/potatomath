@@ -55,7 +55,9 @@ data class StoreProductOffer(
     val formattedPrice: String,
     val isAvailableInPlay: Boolean,
     val formattedFullPrice: String? = null,
-    val discountBadge: String? = null
+    val discountBadge: String? = null,
+    val priceMicros: Long = 0,
+    val currencyCode: String = ""
 )
 
 data class BillingUiState(
@@ -80,6 +82,25 @@ data class BillingUiState(
         !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
             !checkoutPaused && !ordersUnavailable && !checkingOrders && verifyingProductIds.isEmpty() &&
             productId !in pendingProductIds && hasLiveOffer(productId)
+}
+
+// Compare current unit prices, separately from Play's temporary offer discounts.
+internal fun BillingUiState.gemSavings(): Map<String, Int> {
+    if (isConnecting || isLoadingOffers) return emptyMap()
+    val baseId = "pack_gems_starter"
+    val base = offers[baseId] ?: return emptyMap()
+    if (!hasLiveOffer(baseId) || base.priceMicros <= 0 || base.currencyCode.isBlank()) return emptyMap()
+    val baseGems = StorePackCatalog.byProductId(baseId)?.gemsGranted ?: return emptyMap()
+    return StorePackCatalog.packs.mapNotNull { pack ->
+        if (pack.coinsGranted != 0 || pack.gemsGranted <= baseGems) return@mapNotNull null
+        val offer = offers[pack.productId] ?: return@mapNotNull null
+        if (!hasLiveOffer(pack.productId) || offer.currencyCode != base.currencyCode ||
+            offer.priceMicros <= 0 || offer.discountBadge != null || offer.formattedFullPrice != null
+        ) return@mapNotNull null
+        val ratio = offer.priceMicros.toDouble() * baseGems / (base.priceMicros.toDouble() * pack.gemsGranted)
+        val percent = ((1 - ratio) * 100).roundToInt()
+        if (percent in 1..99) pack.productId to percent else null
+    }.toMap()
 }
 
 object StorePackCatalog {
@@ -123,8 +144,7 @@ object StorePackCatalog {
             amountLabel = "5,000 Coins",
             coinsGranted = 5000,
             gemsGranted = 0,
-            fallbackPriceLabel = "Play SKU",
-            badgeText = "MASCOT PACK"
+            fallbackPriceLabel = "Play SKU"
         )
     )
 
@@ -347,7 +367,9 @@ class PlayBillingManager(
                             formattedPrice = offerPrice,
                             isAvailableInPlay = true,
                             formattedFullPrice = discountMetadata.first,
-                            discountBadge = discountMetadata.second
+                            discountBadge = discountMetadata.second,
+                            priceMicros = selectedOffer.priceAmountMicros,
+                            currencyCode = selectedOffer.priceCurrencyCode
                         )
                     }
                 }
