@@ -573,8 +573,10 @@ internal fun NumSparkApp(
 
     val today by appViewModel.calendarDay.collectAsStateWithLifecycle()
     val practiceHistory by appViewModel.freyaHistory.collectAsStateWithLifecycle()
+    val offersReady = syncedRewards.isNotEmpty() && practiceHistory != null &&
+        (currentUser == null || firstSaveChecked)
     val freyaProgress = remember(practiceHistory, today) {
-        com.example.data.repository.freyaProgress(practiceHistory, today)
+        com.example.data.repository.freyaProgress(practiceHistory.orEmpty(), today)
     }
     LaunchedEffect(lifecycleOwner, remoteConfigManager, internetAvailable) {
         if (!internetAvailable) {
@@ -1089,7 +1091,8 @@ internal fun NumSparkApp(
                                 completedLessonCount = completedLessons,
                                 totalLessonCount = ExamTricksCatalog.lessons.size,
                                 todayEpochDay = today,
-                                showStreakReward = !showAppTour && loadedProfile?.onboardingCompleted == true,
+                                offersReady = offersReady,
+                                showStreakReward = offersReady && !showAppTour && loadedProfile?.onboardingCompleted == true,
                                 onClaimFreya = appViewModel::claimFreya,
                                 freyaProgress = freyaProgress,
                                 onOpenSettings = openSettings,
@@ -2043,33 +2046,41 @@ internal fun NumSparkApp(
 
             val launchPrefs = remember { context.getSharedPreferences("limited_launches", 0) }
             val launchAccount = currentUser?.uid ?: "guest"
-            var launchHandled by remember(launchAccount) { mutableStateOf(false) }
             val freyaId = GameCatalog.FROST_QUEEN_MASCOT_ID
-            val freyaOfferKey = "$launchAccount:freya_coin_offer"
-            val nextLaunch = if (!launchHandled && currentRoute == ROUTE_HOME && internetAvailable &&
+            val canShowOffer = offersReady && !deletionUnknown &&
+                (developerBuild || campaigns.fetched > 0L) &&
+                currentRoute == ROUTE_HOME && internetAvailable &&
                 !giftsOpen && !showAppTour && profile.onboardingCompleted && !showFrostThemeTour &&
                 !aureliaPromoVisible && unlockEvent == null && pendingConflict == null &&
                 pendingAccountSwitch == null && !isSigningIn && !isDeletingAccount && !requiresReauthForDelete &&
                 heldCurrencyNotice == null && overspendConflict.isEmpty() &&
                 (campaigns.update ?: remoteFlags.updatePrompt)?.targetCode?.let { it > com.example.BuildConfig.VERSION_CODE } != true
-            ) GameCatalog.mascots.firstOrNull { candidate ->
-                val row = campaigns.rows[candidate.id]
-                candidate.id != GameCatalog.FROST_QUEEN_MASCOT_ID && row != null && campaigns.mode(candidate.id) == "live" && candidate.id !in unlockedRewards &&
-                    launchPrefs.getLong("$launchAccount:${candidate.id}", -1L) != row.start
-            } ?: GameCatalog.getMascotById(freyaId).takeIf {
-                freyaId !in unlockedRewards && !freyaProgress.claimed && freyaProgress.earnedDay == null &&
-                    !launchPrefs.getBoolean(freyaOfferKey, false)
-            } else null
-            if (nextLaunch != null) {
-                val dismiss: () -> Unit = {
-                    if (nextLaunch.id == freyaId) {
-                        launchPrefs.edit().putBoolean(freyaOfferKey, true).apply()
-                    } else {
-                        launchPrefs.edit().putLong("$launchAccount:${nextLaunch.id}",
-                            campaigns.rows.getValue(nextLaunch.id).start).apply()
+            val liveOffers = remember(campaigns, freyaProgress.earnedDay, freyaProgress.claimed) {
+                buildList {
+                    for (mascot in GameCatalog.mascots) {
+                        val row = campaigns.rows[mascot.id] ?: continue
+                        if (mascot.id != freyaId && campaigns.mode(mascot.id) == "live") {
+                            add(LaunchOffer(mascot.id, row.start))
+                        }
                     }
-                    launchHandled = true
+                    if (!freyaProgress.claimed && freyaProgress.earnedDay == null) add(LaunchOffer(freyaId, 0L))
                 }
+            }
+            var activeOffer by remember(launchAccount, today) { mutableStateOf<LaunchOffer?>(null) }
+            var decided by remember(launchAccount) { mutableStateOf(false) }
+            LaunchedEffect(launchAccount, today, canShowOffer, isCloudSyncing, syncedRewards, liveOffers) {
+                if (canShowOffer && !isCloudSyncing && !decided) {
+                    activeOffer = nextOffer(launchPrefs, launchAccount, today, liveOffers, syncedRewards)
+                    decided = true
+                }
+            }
+            val offer = activeOffer?.takeIf { canShowOffer && it in liveOffers && it.id !in syncedRewards }
+            val nextLaunch = offer?.let { GameCatalog.getMascotById(it.id) }
+            if (offer != null && nextLaunch != null) {
+                LaunchedEffect(launchAccount, offer, today) {
+                    recordOfferShown(launchPrefs, launchAccount, offer, today)
+                }
+                val dismiss: () -> Unit = { activeOffer = null }
                 com.example.ui.screens.LimitedLaunchDialog(nextLaunch, dawn = !palette.isDark,
                     preview = false, close = dismiss, openStudio = {
                         dismiss()

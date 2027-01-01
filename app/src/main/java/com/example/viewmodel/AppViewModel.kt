@@ -104,14 +104,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     val unlockedRewardIds: StateFlow<Set<String>> = repository.unlockedRewardIds.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = setOf(
-            "mascot_pip",
-            "title_spark",
-            "hat_none",
-            "color_default",
-            "fx_none",
-            GameCatalog.DEFAULT_THEME_ID
-        )
+        initialValue = emptySet() // The first database snapshot always includes the starter mascot.
     )
 
     val claimedChestIds: StateFlow<Set<String>> = repository.claimedChestIds.stateIn(
@@ -668,8 +661,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    val freyaHistory = repository.localDao.observeFreyaHistory()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val freyaHistory: StateFlow<List<Long>?> = repository.localDao.observeFreyaHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun recordPracticeAttempt() {
         if (profile.lastStreakRewardEpochDay == repository.currentEpochDay()) return
