@@ -41,7 +41,12 @@ class StoreArtTest {
     private fun render(dark:Boolean, receipt:Boolean=false) {
         assumeTrue(System.getenv("STORE_PREVIEWS")=="true")
         val folder=File("build/store-art").apply { mkdirs() }
-        val offers=StorePackCatalog.packs.zip(listOf(39,39,89,199,49)).associate { (p,n)-> p.productId to StoreProductOffer(p.productId,"₹$n",true,priceMicros=n*1000000L,currencyCode="INR") }
+        val offers = StorePackCatalog.packs.mapIndexed { index, p ->
+            val n = listOf(39,39,89,199,49)[index]
+            val full = listOf(79,99,199,449,99)[index]
+            val (old, badge) = buildOfferDiscountDisplay(n*1000000L,full*1000000L,"INR",null,null)
+            p.productId to StoreProductOffer(p.productId,"₹$n",true,formattedFullPrice=old,discountBadge=badge,priceMicros=n*1000000L,currencyCode="INR")
+        }.toMap()
         lateinit var host:View
         ui.mainClock.autoAdvance=receipt
         ui.setContent {

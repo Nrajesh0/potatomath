@@ -557,7 +557,7 @@ fun StoreScreen(
                             billingState.isPurchasingProductId == null,
                         modifier = Modifier.testTag("recover_play_order")
                     ) {
-                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Recover a Google Play purchase")
+                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Preview only · Sample full prices")
                     }
                 }
             }
