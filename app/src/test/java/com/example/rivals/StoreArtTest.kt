@@ -41,7 +41,7 @@ class StoreArtTest {
         val folder=File("build/store-art").apply { mkdirs() }
         val offers=StorePackCatalog.packs.zip(listOf(39,39,89,199,49)).associate { (p,n)-> p.productId to StoreProductOffer(p.productId,"₹$n",true,priceMicros=n*1000000L,currencyCode="INR") }
         lateinit var host:View
-        ui.mainClock.autoAdvance=false
+        ui.mainClock.autoAdvance=receipt
         ui.setContent {
             host=LocalView.current
             NumSparkTheme(surfaceThemeId=if(dark) "dark_navy" else "light_paper", darkThemeFallback=dark) {
@@ -50,17 +50,17 @@ class StoreArtTest {
                     remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=!receipt),isSignedIn=true,onBack={})
             }
         }
-        ui.mainClock.advanceTimeBy(128)
+        if (!receipt) ui.mainClock.advanceTimeBy(128)
         if(receipt) {
             ui.onNodeWithTag("recover_play_order").performClick()
-            ui.mainClock.advanceTimeBy(256)
+            ui.onNodeWithText("Check order").assertIsNotEnabled()
             ui.onNodeWithTag("play_order_number").performTextInput("GPA.1234-5678-9012-34567")
-            ui.mainClock.advanceTimeBy(128)
             ui.onNodeWithText("Check order").assertIsEnabled()
         }
         if (receipt) {
-            val bitmap = ui.onNode(isDialog()).captureToImage().asAndroidBitmap()
-            File(folder,"receipt.png").outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it)) }
+            ui.onNodeWithText("Cancel").performClick()
+            ui.onNodeWithTag("play_order_number").assertDoesNotExist()
+            ui.onNodeWithTag("store_buy_pack_pack_bundle_starter").assertDoesNotExist()
             return
         }
         ui.runOnIdle {
