@@ -51,7 +51,7 @@ class StoreArtTest {
             NumSparkTheme(surfaceThemeId=if(dark) "dark_navy" else "light_paper", darkThemeFallback=dark) {
                 if (receipt) {
                     val visible = remember { androidx.compose.runtime.mutableStateOf(true) }
-                    if (visible.value) ReceiptDialog({ visible.value = false }, { error("unexpected submission") })
+                    if (visible.value) ReceiptForm({ visible.value = false }, { error("unexpected submission") })
                 } else
                 StoreScreen(UserProfileEntity(),emptySet(),20819L,{},{},{},{},{},
                     billingState=BillingUiState(orderLookupEnabled=true,isBillingReady=true,ordersUnavailable=false,offers=offers),

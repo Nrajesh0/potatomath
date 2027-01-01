@@ -37,13 +37,13 @@ class StoreAndStreakUiTest {
     @get:Rule val compose = createEmptyComposeRule()
     private lateinit var context: Context
 
-    @Test fun receipt() {
+    @Test fun receiptValidationAndCancellation() {
         val visible = mutableStateOf(true)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity ->
                 activity.setContent {
                     NumSparkTheme {
-                        if (visible.value) com.example.ui.screens.ReceiptDialog(
+                        if (visible.value) com.example.ui.screens.ReceiptForm(
                             { visible.value = false }, { error("unexpected submission") })
                     }
                 }

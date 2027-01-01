@@ -184,12 +184,6 @@ fun StoreScreen(
     val savings = billingState.gemSavings()
     var showReceipt by remember(onRecoverReceipt) { mutableStateOf(false) }
     val allowLookup = isSignedIn && !checkoutPaused && billingState.orderLookupEnabled
-    if (showReceipt && allowLookup) {
-        ReceiptDialog(onDismiss = { showReceipt = false }, onConfirm = {
-            showReceipt = false
-            onRecoverReceipt(it)
-        })
-    }
     val isLoadingPrices = billingState.isConnecting || billingState.isLoadingOffers
 
     fun checkoutLabel(productId: String): String = when {
@@ -551,10 +545,16 @@ fun StoreScreen(
 
             if (allowLookup) {
                 item(key = "recover_play_order") {
-                    TextButton(
+                    val canRecover = !billingState.recoveringReceipt && !billingState.checkingOrders &&
+                        billingState.isPurchasingProductId == null
+                    if (showReceipt && canRecover) {
+                        ReceiptForm(onDismiss = { showReceipt = false }, onConfirm = {
+                            showReceipt = false
+                            onRecoverReceipt(it)
+                        })
+                    } else TextButton(
                         onClick = { showReceipt = true },
-                        enabled = !billingState.recoveringReceipt && !billingState.checkingOrders &&
-                            billingState.isPurchasingProductId == null,
+                        enabled = canRecover,
                         modifier = Modifier.testTag("recover_play_order")
                     ) {
                         Text(if (billingState.recoveringReceipt) "Checking order…" else "Preview only · Sample full prices")
@@ -1338,31 +1338,24 @@ private fun PackArt(productId: String, modifier: Modifier) {
 }
 
 @Composable
-internal fun ReceiptDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun ReceiptForm(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     // Keep receipt numbers out of persisted UI state and analytics.
     var number by remember { mutableStateOf("") }
-    androidx.compose.material3.AlertDialog(
-        modifier = Modifier.fillMaxWidth(),
-        onDismissRequest = onDismiss,
-        title = { Text("Recover purchase") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Use the Google Play receipt for this Potato Math account. Only completed payments can be recovered.")
-                androidx.compose.material3.OutlinedTextField(
-                    value = number,
-                    onValueChange = { if (it.length <= 32) number = it },
-                    label = { Text("Google Play order number") },
-                    placeholder = { Text("GPA.1234-5678-9012-34567") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("play_order_number")
-                )
-            }
-        },
-        confirmButton = {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Use the Google Play receipt for this Potato Math account. Only completed payments can be recovered.")
+        androidx.compose.material3.OutlinedTextField(
+            value = number,
+            onValueChange = { if (it.length <= 32) number = it },
+            label = { Text("Google Play order number") },
+            placeholder = { Text("GPA.1234-5678-9012-34567") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("play_order_number")
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
             TextButton(onClick = { onConfirm(number.trim().uppercase()) }, enabled = validPlayOrder(number)) {
                 Text("Check order")
             }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
-    )
+        }
+    }
 }
