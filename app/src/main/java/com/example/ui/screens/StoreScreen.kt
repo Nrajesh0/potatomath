@@ -533,7 +533,7 @@ fun StoreScreen(
                         billingState.verifyingProductIds.isNotEmpty() -> "Checking your purchase. If it takes a while, retry Google Play. Please don’t buy again."
                         billingState.statusNotice != null -> billingState.statusNotice
                         !isSignedIn -> "Sign in to buy packs with Google Play."
-                        savings.isNotEmpty() -> "Savings per gem compared with Spark Pouch. Checkout through Google Play."
+                        savings.isNotEmpty() -> "Savings per gem vs. Spark Pouch."
                         else -> "Checkout through Google Play."
                     }
                 )
@@ -811,7 +811,7 @@ fun StoreScreen(
                                         ) {
                                             if (saving != null) {
                                                 Text(
-                                                    text = if (best == pack.productId) "Best value per gem" else "Per gem vs Spark",
+                                                    text = if (best == pack.productId) "Best value per gem" else "Per gem",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
