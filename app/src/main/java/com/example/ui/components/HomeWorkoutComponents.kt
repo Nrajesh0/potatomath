@@ -94,7 +94,9 @@ fun StreakDailyPulseCard(
     val claimedToday = !profile.canClaimStreak(todayEpochDay)
     val projectedStreak = if (claimedToday) maxOf(1, profile.currentStreak)
         else profile.streakAfterPractice(todayEpochDay).days
-    val activeCycleDay = ((projectedStreak - 1) % 7) + 1
+    val cycleSize = GameCatalog.streakCalendarRewards.size
+    val activeCycleDay = ((projectedStreak - 1) % cycleSize) + 1
+    val cycleOffset = projectedStreak - activeCycleDay
     val todayReward = GameCatalog.streakRewardForStreak(projectedStreak)
     val isGemReward = todayReward.gems > 0
     val accentColor = if (isGemReward) Color(0xFF38BDF8) else Color(0xFFF59E0B)
@@ -102,6 +104,10 @@ fun StreakDailyPulseCard(
 
     val claimText = if (claimedToday) "Done" else "Practice"
     val activeDays = if (claimedToday) projectedStreak else projectedStreak - 1
+    val nextMilestone = remember(activeDays, profile.claimedStreakMilestones) {
+        val claimed = profile.claimedStreakMilestones.split(',').mapNotNull { it.trim().toIntOrNull() }
+        GameCatalog.streakMilestones.firstOrNull { it.streakDays > activeDays && it.streakDays !in claimed }
+    }
 
     // 2026 Fluid Motion Drivers (lifecycle-gated & read only in draw/graphicsLayer phases)
     val shouldAnimate = rememberIsLifecycleStarted() && !claimedToday
@@ -288,7 +294,7 @@ fun StreakDailyPulseCard(
                             )
                             Text(
                                 text = if (claimedToday) {
-                                    "Day $activeCycleDay of 7 complete"
+                                    "Day $projectedStreak complete"
                         } else {
                             "Play for " + listOfNotNull(
                                 "+${todayReward.coins} coins".takeIf { todayReward.coins > 0 },
@@ -370,7 +376,7 @@ fun StreakDailyPulseCard(
                     modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center
                 ) {
-                    val railProgress = ((activeCycleDay - 1).coerceAtLeast(0)) / 6f
+                    val railProgress = (activeCycleDay - 1).toFloat() / (cycleSize - 1).coerceAtLeast(1)
                     // Track behind nodes
                     Box(
                         modifier = Modifier
@@ -395,7 +401,7 @@ fun StreakDailyPulseCard(
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.SpaceEvenly,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         GameCatalog.streakCalendarRewards.forEach { reward ->
@@ -408,54 +414,91 @@ fun StreakDailyPulseCard(
                                 hasGems -> Color(0xFF38BDF8).copy(alpha = 0.22f)
                                 else -> palette.heroSurfaceElevated
                             }
-                            Surface(
-                                shape = CircleShape,
-                                color = nodeColor,
-                                border = BorderStroke(
-                                    width = if (isCurrent) 1.5.dp else 1.dp,
-                                    color = when {
-                                        isCurrent -> Color.White.copy(alpha = 0.88f)
-                                        isDone -> palette.emerald.copy(alpha = 0.6f)
-                                        hasGems -> Color(0xFF38BDF8).copy(alpha = 0.45f)
-                                        else -> Color.White.copy(alpha = 0.12f)
-                                    }
-                                ),
-                                modifier = Modifier
-                                    .size(if (isCurrent) 30.dp else 26.dp)
-                                    .graphicsLayer {
-                                        if (isCurrent) {
-                                            val s = 1f + flamePulseState.value * 0.08f
-                                            scaleX = s
-                                            scaleY = s
+                            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = nodeColor,
+                                    border = BorderStroke(
+                                        width = if (isCurrent) 1.5.dp else 1.dp,
+                                        color = when {
+                                            isCurrent -> Color.White.copy(alpha = 0.88f)
+                                            isDone -> palette.emerald.copy(alpha = 0.6f)
+                                            hasGems -> Color(0xFF38BDF8).copy(alpha = 0.45f)
+                                            else -> Color.White.copy(alpha = 0.12f)
                                         }
-                                    }
-                            ) {
-                                Box(contentAlignment = Alignment.Center) {
-                                    when {
-                                        isDone -> Icon(
-                                            imageVector = Icons.Rounded.Check,
-                                            contentDescription = null,
-                                            tint = Color(0xFF042318),
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        hasGems -> Icon(
-                                            imageVector = Icons.Rounded.Diamond,
-                                            contentDescription = null,
-                                            tint = if (isCurrent) Color(0xFF041629) else Color(0xFF7DD3FC),
-                                            modifier = Modifier.size(13.dp)
-                                        )
-                                        else -> Text(
-                                            text = "${reward.dayInCycle}",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.ExtraBold
-                                            ),
-                                            color = if (isCurrent) Color(0xFF1F1503) else palette.heroMutedInk
-                                        )
+                                    ),
+                                    modifier = Modifier
+                                        .size(if (isCurrent) 30.dp else 26.dp)
+                                        .graphicsLayer {
+                                            if (isCurrent) {
+                                                val s = 1f + flamePulseState.value * 0.08f
+                                                scaleX = s
+                                                scaleY = s
+                                            }
+                                        }
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        when {
+                                            isDone -> Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = null,
+                                                tint = Color(0xFF042318),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            hasGems -> Icon(
+                                                imageVector = Icons.Rounded.Diamond,
+                                                contentDescription = null,
+                                                tint = if (isCurrent) Color(0xFF041629) else Color(0xFF7DD3FC),
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                            else -> Icon(
+                                                imageVector = Icons.Rounded.MonetizationOn,
+                                                contentDescription = null,
+                                                tint = if (isCurrent) Color(0xFF1F1503) else Color(0xFFFBBF24),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
                                     }
                                 }
                             }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth()) {
+                    GameCatalog.streakCalendarRewards.forEach { reward ->
+                        val day = cycleOffset + reward.dayInCycle
+                        Text(
+                            text = day.toString(),
+                            modifier = Modifier.weight(1f),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMonoFontFamily,
+                            fontWeight = if (day == projectedStreak) FontWeight.ExtraBold else FontWeight.Medium,
+                            color = if (day == projectedStreak) palette.heroInk else palette.heroMutedInk,
+                            maxLines = 1
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(palette.heroSurfaceElevated)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(Icons.Rounded.CardGiftcard, contentDescription = null,
+                        modifier = Modifier.size(20.dp), tint = palette.heroAccent)
+                    Column(Modifier.weight(1f)) {
+                        if (nextMilestone != null) {
+                            Text("Next milestone · Day ${nextMilestone.streakDays}",
+                                style = MaterialTheme.typography.labelMedium, color = palette.heroMutedInk)
+                            val freeze = nextMilestone.bonusFreezes
+                            Text("${nextMilestone.gems} gems" + if (freeze > 0) " + $freeze streak freeze" else "",
+                                style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold,
+                                color = palette.heroInk)
+                        } else {
+                            Text("Milestones complete · Daily rewards continue",
+                                style = MaterialTheme.typography.labelMedium, color = palette.heroInk)
                         }
                     }
                 }
