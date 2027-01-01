@@ -33,9 +33,9 @@ import org.robolectric.annotation.GraphicsMode
 class StoreArtTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test fun cute() = render(0)
-    @Test fun potato() = render(1)
-    @Test fun fantasy() = render(2)
+    @Test(timeout=60000) fun cute() = render(0)
+    @Test(timeout=60000) fun potato() = render(1)
+    @Test(timeout=60000) fun fantasy() = render(2)
     private fun render(col:Int) {
         assumeTrue(System.getenv("STORE_PREVIEWS")=="true")
         val folder=File("build/store-art").apply { mkdirs() }
@@ -66,9 +66,7 @@ class StoreArtTest {
                     remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=true),isSignedIn=true,onBack={})
             }
         }
-        ui.mainClock.advanceTimeBy(760)
-        ui.onNodeWithTag("store_screen").performScrollToNode(hasTestTag("store_pack_pack_coins_treasury"))
-        ui.mainClock.advanceTimeBy(500)
+        ui.mainClock.advanceTimeBy(128)
         ui.runOnIdle {
             val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))
