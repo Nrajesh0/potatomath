@@ -343,3 +343,9 @@ Do not enable sales as part of this change. The existing v3 switch is for older 
 The Android Store reads up to ten verified receipts from the signed-in owner's receipts collection when they open history or request a page. There is no live listener or scheduled history refresh. The times shown are verification times. Pending transactions come from account reconciliation and can disappear after settlement. For missing records use Google Play order history.
 
 The optional order check displays a verified INR total from the same Google Play lookup, when available. Never substitute today's catalog price for a historical charge. Support email drafts are reviewed locally and can omit the order number. Keep support@potatomath.net monitored for the stated 24-hour first response. Use server records to investigate missing credits, duplicate payments and partial refunds. Never issue currency solely from a message or screenshot.
+
+### Private checkout trial
+
+New checkout readiness requires recoveryProtocol 1, healthy reconciliation and an exact verified Firebase Gmail address in the private Worker secret PLAY_CHECKOUT_EMAILS. Use comma-separated addresses. Missing, empty or malformed lists close checkout. Case is ignored. Dots and plus tags are significant. Never store real tester addresses in this repository or CI logs. Removing a tester takes effect on the next readiness check. Outstanding payments, refunds and receipt recovery stay independent of the sales gate.
+
+This controls checkout in the supported app. It cannot restrict Google Play itself or guarantee which Play account pays. Keep products inactive and both app checkout flags off until license testing is confirmed. Before any separate trial, check the Play billing sheet shows the approved account and a test instrument. Never proceed with a real payment method. Do not enable sales globally.
