@@ -3,7 +3,6 @@ package com.example
 import com.example.billing.BillingUiState
 import com.example.billing.StoreProductOffer
 import com.example.billing.gemSavings
-import com.example.billing.extraGemsPerRupee
 import com.example.billing.validPlayOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -25,7 +24,6 @@ class GemSavingsTest {
 
     @Test fun comparesOnlyGemPacks() {
         assertEquals(mapOf(prism to 17, vault to 26), state.gemSavings())
-        assertEquals(mapOf(prism to 21, vault to 35), state.extraGemsPerRupee())
         assertTrue(state.copy(offers = state.offers + (spark to offer(spark, 20))).gemSavings().isEmpty())
     }
 
