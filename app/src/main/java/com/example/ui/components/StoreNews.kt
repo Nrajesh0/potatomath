@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import android.content.SharedPreferences
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -82,11 +81,15 @@ internal fun availablePacks(enabled: Boolean, billing: BillingUiState): Set<Stri
     }
 }
 
-internal class StoreNews(private val prefs: SharedPreferences, private val account: String) {
+internal class StoreNews(
+    account: String,
+    read: (String) -> Set<String>,
+    private val save: (String, Set<String>) -> Unit
+) {
     private val visitKey = "visit:$account"
     private val viewedKey = "viewed:$account"
-    private var visited by mutableStateOf(prefs.getStringSet(visitKey, null).orEmpty())
-    private var viewed = prefs.getStringSet(viewedKey, null).orEmpty()
+    private var visited by mutableStateOf(read(visitKey))
+    private var viewed = read(viewedKey)
 
     fun hasUpdates(ids: Set<String>) = ids.any { it !in visited }
     fun viewedSnapshot(): Set<String> = viewed
@@ -94,13 +97,13 @@ internal class StoreNews(private val prefs: SharedPreferences, private val accou
     fun visit(ids: Set<String>) {
         if (!hasUpdates(ids)) return
         visited = visited + ids
-        prefs.edit().putStringSet(visitKey, visited).apply()
+        save(visitKey, visited)
     }
 
     fun markViewed(ids: Set<String>) {
         if (viewed.containsAll(ids)) return
         viewed = viewed + ids
-        prefs.edit().putStringSet(viewedKey, viewed).apply()
+        save(viewedKey, viewed)
     }
 }
 
@@ -114,7 +117,10 @@ internal fun rememberStoreUpdates(
 ): StoreUpdates {
     val context = LocalContext.current.applicationContext
     val news = remember(context, account) {
-        StoreNews(context.getSharedPreferences("store_discovery", 0), account)
+        val prefs = context.getSharedPreferences("store_discovery", 0)
+        StoreNews(account, { prefs.getStringSet(it, null).orEmpty() }) { key, ids ->
+            prefs.edit().putStringSet(key, ids).apply()
+        }
     }
     val catalog = rememberStoreCatalog(profile, owned, today)
     return remember(news, catalog, owned, enabled, billing) {

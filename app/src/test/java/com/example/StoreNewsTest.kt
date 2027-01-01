@@ -1,18 +1,11 @@
 package com.example
 
-import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import com.example.billing.*
 import com.example.ui.components.StoreNews
 import com.example.ui.components.availablePacks
 import org.junit.Assert.*
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
 
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36])
 class StoreNewsTest {
     private val gemPacks = StorePackCatalog.packs.filter { it.coinsGranted == 0 }
     private fun prices(vararg amounts: Int) = BillingUiState(
@@ -49,18 +42,21 @@ class StoreNewsTest {
     }
 
     @Test fun visitsAndViewedRowsAreIndependentAndScopedToAccount() {
-        val prefs = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("news_test", 0)
-        val alice = StoreNews(prefs, "alice")
+        val prefs = mutableMapOf<String, Set<String>>()
+        fun news(account: String) = StoreNews(account, { prefs[it].orEmpty() }) { key, ids ->
+            prefs[key] = ids
+        }
+        val alice = news("alice")
         val items = setOf("theme", "coat")
         assertTrue(alice.hasUpdates(items))
         alice.visit(items)
         val before = alice.viewedSnapshot()
         alice.markViewed(setOf("coat"))
         assertTrue(before.isEmpty())
-        val restored = StoreNews(prefs, "alice")
+        val restored = news("alice")
         assertFalse(restored.hasUpdates(items))
         assertTrue(restored.hasUpdates(items + "new"))
         assertEquals(setOf("theme"), items - restored.viewedSnapshot())
-        assertTrue(StoreNews(prefs, "guest").hasUpdates(items))
+        assertTrue(news("guest").hasUpdates(items))
     }
 }
