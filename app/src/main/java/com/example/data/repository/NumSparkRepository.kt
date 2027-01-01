@@ -1468,28 +1468,36 @@ class NumSparkRepository(
         mascot: MascotDefinition,
         alreadyUnlocked: Boolean,
         claimFreyaStreak: Boolean = false
-    ): Boolean = walletMutation {
-        if (mascot !in GameCatalog.mascots || !GameCatalog.isMascotEnabled(mascot.id)) return@walletMutation false
+    ): Boolean = mascotActionError(mascot, alreadyUnlocked, claimFreyaStreak) == null
+
+    // Return the reason from the same transaction that checked the offer and wallet.
+    internal suspend fun mascotActionError(
+        mascot: MascotDefinition,
+        alreadyUnlocked: Boolean,
+        claimFreyaStreak: Boolean = false
+    ): String? = walletMutation {
+        val unavailable = "Check your connection and refresh ${mascot.name}’s offer in Studio."
+        if (mascot !in GameCatalog.mascots || !GameCatalog.isMascotEnabled(mascot.id)) return@walletMutation unavailable
         val profile = dao.getProfileOnce() ?: UserProfileEntity()
         val isOwnedInDb = dao.isRewardUnlocked(mascot.id) || mascot.id == "mascot_pip"
         if (!isOwnedInDb) {
-            if (GameCatalog.requiresKit(mascot.id)) return@walletMutation false
+            if (GameCatalog.requiresKit(mascot.id)) return@walletMutation unavailable
             if (BuildConfig.DEVELOPER_FEATURES) {
             // A visibility override in another save cannot authorise a purchase.
             if (mascot.id == GameCatalog.WUKONG_MASCOT_ID && !GameCatalog.SHOW_WUKONG_EVENT &&
-                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)) return@walletMutation false
+                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_4_MARKER)) return@walletMutation unavailable
             if (mascot.id == GameCatalog.AURELIA_MASCOT_ID && !GameCatalog.SHOW_AURELIA_EVENT &&
-                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)) return@walletMutation false
+                !dao.isRewardUnlocked(GameCatalog.UNHIDE_LIMITED_2_MARKER)) return@walletMutation unavailable
             }
             if (!GameCatalog.isMascotVisibleInShop(mascot, false, profile.frostEventFirstSeenEpochDay,
-                    currentEpochDay())) return@walletMutation false
+                    currentEpochDay())) return@walletMutation unavailable
         }
-        if ((alreadyUnlocked || mascot.id.startsWith("mascot_dev_")) && !isOwnedInDb) return@walletMutation false
+        if ((alreadyUnlocked || mascot.id.startsWith("mascot_dev_")) && !isOwnedInDb) return@walletMutation unavailable
         val giftThemeIds = GameCatalog.giftThemeIdsForMascot(mascot.id)
         val isFreya = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
 
         // A stale claim button must never fall back to spending coins.
-        if (claimFreyaStreak && (!isFreya || isOwnedInDb || !recordFreyaClaim(0))) return@walletMutation false
+        if (claimFreyaStreak && (!isFreya || isOwnedInDb || !recordFreyaClaim(0))) return@walletMutation "Check your streak and try again."
         val price = if (claimFreyaStreak) 0 else mascot.costCoins
 
         // Persist the outgoing mascot's currently equipped coat and restore the target mascot's saved coat.
@@ -1511,7 +1519,14 @@ class NumSparkRepository(
         val encodedSavedCoats = encodeSavedCoats(savedCoats)
 
         if (!isOwnedInDb) {
-            if (price > 0 && (profile.pendingSpendConflict || profile.sparkCoins < price)) return@walletMutation false
+            if (price > 0 && profile.pendingSpendConflict) {
+                return@walletMutation "Spending is paused. Keep practicing and sync your rewards."
+            }
+            if (price > 0 && profile.sparkCoins < price) {
+                val missing = price - profile.sparkCoins
+                val unit = if (missing == 1) "coin" else "coins"
+                return@walletMutation "Not enough coins. You need $missing more $unit to unlock ${mascot.name}."
+            }
             val inserted = dao.insertUnlockedReward(UnlockedRewardEntity(mascot.id))
             giftThemeIds.forEach { giftId ->
                 dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
@@ -1525,7 +1540,7 @@ class NumSparkRepository(
                         frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
                     )
                 )
-                return@walletMutation true
+                return@walletMutation null
             }
             val mascotSpend = price.coerceAtLeast(0).coerceAtMost(profile.sparkCoins.coerceAtLeast(0))
             if (mascotSpend > 0) {
@@ -1550,7 +1565,7 @@ class NumSparkRepository(
                     frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
                 )
             )
-            return@walletMutation true
+            return@walletMutation null
         } else {
             giftThemeIds.forEach { giftId ->
                 dao.insertUnlockedReward(UnlockedRewardEntity(giftId))
@@ -1563,7 +1578,7 @@ class NumSparkRepository(
                     frostThemeTourEligible = profile.frostThemeTourEligible || isFreya
                 )
             )
-            return@walletMutation true
+            return@walletMutation null
         }
     }
 

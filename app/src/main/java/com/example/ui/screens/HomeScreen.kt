@@ -149,6 +149,7 @@ fun HomeScreen(
     onOpenMistakeNotebook: () -> Unit = {},
     onStartDailyWarmup: () -> Unit = {},
     unlockedRewardIds: Set<String> = emptySet(),
+    offersReady: Boolean = true,
     masteredMemoryCount: Int = 0,
     activeMistakeCount: Int = 0,
     onClaimDailyChest: (tier: Int, title: String, coins: Int, xp: Int) -> Unit,
@@ -622,7 +623,7 @@ fun HomeScreen(
 
 
 
-            if (GameCatalog.FROST_QUEEN_MASCOT_ID !in unlockedRewardIds && !freyaProgress.claimed) {
+            if (offersReady && GameCatalog.FROST_QUEEN_MASCOT_ID !in unlockedRewardIds && !freyaProgress.claimed) {
                 item(key = "home_limited_freya") {
                     LimitedBanner(
                         id = GameCatalog.FROST_QUEEN_MASCOT_ID, dawn = !palette.isDark,
@@ -640,7 +641,7 @@ fun HomeScreen(
             val aureliaOwned = unlockedRewardIds.contains(GameCatalog.AURELIA_MASCOT_ID)
             val (aureliaMonth, aureliaDay, aureliaHour) = GameCatalog.currentCalendarDateTime()
             val aureliaDaysLeft = GameCatalog.aureliaBannerDaysRemaining(aureliaMonth, aureliaDay, aureliaHour)
-            if (GameCatalog.isAureliaBannerOpenNow(aureliaMonth, aureliaDay, aureliaHour) && !aureliaOwned) {
+            if (offersReady && GameCatalog.isAureliaBannerOpenNow(aureliaMonth, aureliaDay, aureliaHour) && !aureliaOwned) {
                 item(key = "home_limited_aurelia") {
                     val dates = if (GameCatalog.AURELIA_ENFORCE_SCHEDULE_DATES)
                         "${aureliaDaysLeft}d left" else GameCatalog.AURELIA_EVENT_DATE_LABEL

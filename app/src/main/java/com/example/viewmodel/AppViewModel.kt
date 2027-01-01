@@ -104,14 +104,7 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
     val unlockedRewardIds: StateFlow<Set<String>> = repository.unlockedRewardIds.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
-        initialValue = setOf(
-            "mascot_pip",
-            "title_spark",
-            "hat_none",
-            "color_default",
-            "fx_none",
-            GameCatalog.DEFAULT_THEME_ID
-        )
+        initialValue = emptySet() // The first database snapshot always includes the starter mascot.
     )
 
     val claimedChestIds: StateFlow<Set<String>> = repository.claimedChestIds.stateIn(
@@ -336,26 +329,9 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
 
     private fun unlockOrEquip(mascot: MascotDefinition, claimStreak: Boolean) {
         storeAction(mascot.id) { alreadyUnlocked ->
-            val ok = repository.buyOrEquipMascot(mascot, alreadyUnlocked, claimFreyaStreak = claimStreak)
+            val error = repository.mascotActionError(mascot, alreadyUnlocked, claimFreyaStreak = claimStreak)
             when {
-                !ok && claimStreak -> _toastMessage.value = "Check your streak and try again."
-                !ok && profile.pendingSpendConflict -> _toastMessage.value = "Spending is paused. Keep practicing and sync your rewards."
-                !ok -> {
-                    val expired = mascot.isLimitedTime && mascot.id != GameCatalog.FROST_QUEEN_MASCOT_ID && !alreadyUnlocked && if (mascot.id == GameCatalog.AURELIA_MASCOT_ID) {
-                        !GameCatalog.isAureliaBannerOpenNow()
-                    } else {
-                        GameCatalog.limitedEventDaysRemaining(
-                            firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-                            todayEpochDay = todayEpochDay,
-                            durationDays = mascot.limitedDurationDays
-                        ) <= 0
-                    }
-                    _toastMessage.value = if (expired) {
-                        "${mascot.name}'s limited event has ended"
-                    } else {
-                        "Need ${mascot.costCoins} coins to unlock ${mascot.name}"
-                    }
-                }
+                error != null -> _toastMessage.value = error
                 !alreadyUnlocked -> {
                     val isFreyaUnlock = mascot.id == GameCatalog.FROST_QUEEN_MASCOT_ID
                     val isAureliaUnlock = mascot.id == GameCatalog.AURELIA_MASCOT_ID
@@ -668,8 +644,8 @@ class AppViewModel(private val repository: NumSparkRepository) : ViewModel() {
         }
     }
 
-    val freyaHistory = repository.localDao.observeFreyaHistory()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    val freyaHistory: StateFlow<List<Long>?> = repository.localDao.observeFreyaHistory()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     fun recordPracticeAttempt() {
         if (profile.lastStreakRewardEpochDay == repository.currentEpochDay()) return
