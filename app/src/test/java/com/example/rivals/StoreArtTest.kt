@@ -60,36 +60,58 @@ class StoreArtTest {
         lateinit var host:View
         val dark=i==1||i==3
         ui.mainClock.autoAdvance=false
+        val destination=androidx.compose.runtime.mutableStateOf<String?>(null)
         ui.setContent {
             host=LocalView.current
             NumSparkTheme(surfaceThemeId=if(dark) "dark_navy" else "light_paper", darkThemeFallback=dark) {
                 Box(Modifier.fillMaxSize()){
+                    androidx.compose.runtime.key(destination.value) {
                     StoreScreen(UserProfileEntity(sparkCoins=if(i<2)850 else 100,sparkGems=65),emptySet(),20819L,{},{},{},{},{},
                         billingState=BillingUiState(orderLookupEnabled=true,isBillingReady=true,ordersUnavailable=false,offers=offers),
-                        remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=true),isSignedIn=true,onBack={})
-                    if(i>=7) orders(i) else if(i!=2){
+                        remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=true),isSignedIn=true,onBack={},previewCurrency=destination.value)
+                    }
+                    if(i>=7) orders(i) else if(i!=2 && destination.value==null){
                         Box(Modifier.fillMaxSize().background(Color(0x78041229)))
                         Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),shape=RoundedCornerShape(topStart=30.dp,topEnd=30.dp)){
-                            sheet(i)
+                            sheet(i) { destination.value=if(i==0)"gems" else "coins" }
                         }
                     }
                 }
             }
         }
         ui.mainClock.advanceTimeBy(240)
-        ui.runOnIdle {
+        fun capture(name:String) = ui.runOnIdle {
             val bitmap=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))
-            File(folder,listOf("gems","coins","store","pending","failed","partial","email","history","detail")[i]+".png").outputStream().use {
+            File(folder,name+".png").outputStream().use {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
             }
             bitmap.recycle()
         }
+        val name=listOf("gems","coins","store","pending","failed","partial","email","history","detail")[i]
+        capture(name)
+        if(i<2){
+            ui.onNodeWithText(if(i==0)"Buy gems in Store" else "Buy coins in Store").performClick()
+            ui.mainClock.advanceTimeBy(320)
+            ui.onNodeWithText(if(i==0)"Gem Packs" else "Coin Packs").assertExists()
+            ui.onNodeWithText(if(i==0)"Coin Treasury" else "Spark Pouch").assertDoesNotExist()
+            capture(name+"-store")
+        }
     }
-    @Composable fun sheet(i:Int){
+    @Composable fun sheet(i:Int,go:()->Unit){
         val c=MaterialTheme.colorScheme
         val t=MaterialTheme.typography
         val accent=if(i==1) Color(0xFFFFCB58) else c.primary
+        if(i<2){
+            val currency=if(i==0)"gems" else "coins"
+            Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)){
+                Box(Modifier.size(42.dp,4.dp).background(c.outlineVariant,RoundedCornerShape(4.dp)))
+                Text(if(i==0)"You need 55 more gems" else "You need 2,650 more coins",style=t.headlineSmall,fontWeight=FontWeight.Bold)
+                ChunkyButton(text="Buy $currency in Store",onClick=go,containerColor=Color(0xFF3155D9),contentColor=Color.White,modifier=Modifier.fillMaxWidth())
+                Text("Not now",color=accent,style=t.titleMedium,fontWeight=FontWeight.Bold)
+            }
+            return
+        }
         val label=listOf("PRISM GLASS UI","BYTE","", "PAYMENT PENDING","PAYMENT FAILED","MISSING REWARDS","PAYMENT HELP")[i]
         val heading=listOf("You need 55 more gems","You need 2,650 more coins","","Waiting for Google Play","Payment didn’t go through","Only got part of your pack?","Review your email")[i]
         val detail=listOf("You have 65 gems. This theme costs 120.","You have 850 coins. Byte costs 3,500.","","Please don’t buy again. We’ll check for your gems when you reopen Potato Math online.","Check your Google Play order history first. If you see a charge or a pending order, don’t pay again.","Check your balance again before buying anything else. If something is still missing, tell us which reward you received.","To  ·  support@potatomath.net")[i]
