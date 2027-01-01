@@ -391,7 +391,7 @@ fun StoreScreen(
                                     unlockedRewardIds = unlockedRewardIds,
                                     onBuyOrEquipReward = onBuyOrEquipReward,
                                     onOpenStudio = onOpenStudio,
-                                    modifier = Modifier.weight(1f).storeDot(item.id in fresh, 16)
+                                    modifier = Modifier.weight(1f).storeDot(coat.id in fresh, 16)
                                 )
                             }
                             if (pair.size == 1) {
@@ -503,7 +503,7 @@ fun StoreScreen(
                                     unlockedRewardIds = unlockedRewardIds,
                                     onBuyOrEquipReward = onBuyOrEquipReward,
                                     onOpenStudio = onOpenStudio,
-                                    modifier = Modifier.weight(1f).storeDot(item.id in fresh, 16)
+                                    modifier = Modifier.weight(1f).storeDot(coat.id in fresh, 16)
                                 )
                             }
                             if (pair.size == 1) {
