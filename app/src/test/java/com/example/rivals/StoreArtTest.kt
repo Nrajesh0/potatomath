@@ -44,6 +44,8 @@ import org.robolectric.annotation.GraphicsMode
 class StoreArtTest {
     @get:Rule val ui = createComposeRule()
 
+    @Test fun history() = render(7)
+    @Test fun detail() = render(8)
     @Test fun gems() = render(0)
     @Test fun coins() = render(1)
     @Test fun store() = render(2)
@@ -65,7 +67,7 @@ class StoreArtTest {
                     StoreScreen(UserProfileEntity(sparkCoins=if(i<2)850 else 100,sparkGems=65),emptySet(),20819L,{},{},{},{},{},
                         billingState=BillingUiState(orderLookupEnabled=true,isBillingReady=true,ordersUnavailable=false,offers=offers),
                         remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=true),isSignedIn=true,onBack={})
-                    if(i!=2){
+                    if(i>=7) orders(i) else if(i!=2){
                         Box(Modifier.fillMaxSize().background(Color(0x78041229)))
                         Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),shape=RoundedCornerShape(topStart=30.dp,topEnd=30.dp)){
                             sheet(i)
@@ -78,7 +80,7 @@ class StoreArtTest {
         ui.runOnIdle {
             val bitmap=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))
-            File(folder,listOf("gems","coins","store","pending","failed","partial","email")[i]+".png").outputStream().use {
+            File(folder,listOf("gems","coins","store","pending","failed","partial","email","history","detail")[i]+".png").outputStream().use {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
             }
             bitmap.recycle()
@@ -123,6 +125,63 @@ class StoreArtTest {
             if(i>=3) Text("support@potatomath.net  ·  Reply within 24 hours",style=t.labelMedium,color=accent)
             ChunkyButton(text=listOf("View gem packs","View coin packs","","Check order status","Open Play order history","Check my balance","Open email app")[i],onClick={},containerColor=Color(0xFF3155D9),contentColor=Color.White,modifier=Modifier.fillMaxWidth())
             Text(if(i<2)"Keep playing" else if(i==6)"Edit details" else "Email support",Modifier.align(Alignment.CenterHorizontally).padding(bottom=12.dp),color=accent,style=t.titleMedium,fontWeight=FontWeight.Bold)
+        }
+    }
+    @Composable fun orders(i:Int){
+        val c=MaterialTheme.colorScheme
+        val t=MaterialTheme.typography
+        val ids=listOf("pack_bundle_starter","pack_gems_starter","pack_gems_scholar","pack_coins_treasury")
+        val labels=listOf("Starter Pack","Spark Pouch","Prism Satchel","Coin Treasury")
+        val amounts=listOf("₹39","₹39","₹89","₹49")
+        val states=listOf("Delivered","Pending","Refunded","Delivered")
+        val colors=listOf(Color(0xFF00765C),Color(0xFF954900),Color(0xFF6246AD),Color(0xFF00765C))
+        val dates=listOf("1 Jan 2027","31 Dec 2026","24 Dec 2026","12 Dec 2026")
+        val rewards=listOf("50 gems + 2,000 coins","80 gems","220 gems","5,000 coins")
+        Column(Modifier.fillMaxSize().background(Color(0xFFF0F4FC)).padding(horizontal=18.dp,vertical=26.dp),verticalArrangement=Arrangement.spacedBy(12.dp)){
+            Text(if(i==7)"←  Store" else "←  Order history",color=c.primary,style=t.titleMedium)
+            Text(if(i==7)"Order history" else "Order details",style=t.headlineMedium,fontWeight=FontWeight.Bold,color=c.onSurface)
+            Text(if(i==7)"Google Play purchases linked to this account" else "1 Jan 2027  ·  4:20 pm IST",style=t.bodyMedium,color=c.onSurfaceVariant)
+            repeat(if(i==7)4 else 1){n->
+                Surface(shape=RoundedCornerShape(22.dp),color=Color.White){
+                    Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                        PackArt(ids[n],Modifier.size(62.dp))
+                        Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                            Text(labels[n],style=t.titleMedium,fontWeight=FontWeight.Bold)
+                            Text(rewards[n],style=t.bodyMedium)
+                            Text(states[n],color=colors[n],style=t.labelLarge,fontWeight=FontWeight.Bold)
+                        }
+                        Column(horizontalAlignment=Alignment.End,verticalArrangement=Arrangement.spacedBy(6.dp)){
+                            Text(amounts[n],style=t.titleLarge,fontWeight=FontWeight.Bold)
+                            if(i==7) Text(dates[n],style=t.labelSmall,color=c.onSurfaceVariant)
+                            if(i==7) Text("Details ›",style=t.labelLarge,color=c.primary)
+                        }
+                    }
+                }
+            }
+            if(i==8){
+                Surface(shape=RoundedCornerShape(22.dp),color=Color.White){
+                    Column(Modifier.fillMaxWidth().padding(18.dp),verticalArrangement=Arrangement.spacedBy(14.dp)){
+                        Text("Google Play receipt",style=t.titleLarge,fontWeight=FontWeight.Bold)
+                        Text("GPA.••••-••••-••••-34567     Copy",color=c.primary,style=t.titleMedium)
+                        HorizontalDivider()
+                        listOf("Payment" to "Paid  ·  ₹39","Gems credited" to "+50","Coins credited" to "+2,000","Refund" to "None").forEach{(k,v)->
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+                                Text(k,style=t.bodyMedium)
+                                Text(v,style=t.titleSmall,fontWeight=FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+                Text("Something missing?",style=t.titleLarge,fontWeight=FontWeight.Bold)
+                Text("Our records show both rewards were added. Check your wallet again or report what’s missing. Don’t buy again.",style=t.bodyLarge)
+                ChunkyButton("Refresh wallet",{},modifier=Modifier.fillMaxWidth(),containerColor=Color(0xFF3155D9),contentColor=Color.White)
+                Text("Report a problem with this order",color=c.primary,style=t.titleMedium,modifier=Modifier.align(Alignment.CenterHorizontally))
+            } else {
+                Text("Can’t find an order?",style=t.titleLarge,fontWeight=FontWeight.Bold)
+                Text("Look for the Google Play receipt in your email. You can still contact us without a receipt.",style=t.bodyMedium)
+                ChunkyButton("Find by order number",{},modifier=Modifier.fillMaxWidth(),containerColor=Color(0xFF3155D9),contentColor=Color.White)
+            }
+            Text("Email support  ·  Reply within 24 hours",color=c.primary,modifier=Modifier.align(Alignment.CenterHorizontally),style=t.labelLarge)
         }
     }
 }

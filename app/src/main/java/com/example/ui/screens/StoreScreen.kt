@@ -557,7 +557,7 @@ fun StoreScreen(
                         enabled = canRecover,
                         modifier = Modifier.testTag("recover_play_order")
                     ) {
-                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Payment help  ·  Email support  ↗")
+                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Order history   •   Email support  ↗")
                     }
                 }
             }
