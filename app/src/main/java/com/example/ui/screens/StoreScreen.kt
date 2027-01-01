@@ -63,7 +63,6 @@ import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.billing.BillingUiState
 import com.example.billing.gemSavings
-import com.example.billing.extraGemsPerRupee
 import com.example.billing.validPlayOrder
 import com.example.billing.StorePackCatalog
 import com.example.cloud.RemoteFeatureFlags
@@ -184,8 +183,6 @@ fun StoreScreen(
 
     val storeCurrencyPacks = remember { StorePackCatalog.packs }
     val savings = billingState.gemSavings()
-    val extraGems = if (billingState.offers["pack_gems_starter"]?.currencyCode == "INR")
-        billingState.extraGemsPerRupee() else emptyMap()
     var showReceipt by remember(onRecoverReceipt) { mutableStateOf(false) }
     val allowLookup = isSignedIn && !checkoutPaused && billingState.orderLookupEnabled
     if (showReceipt && allowLookup) {
@@ -767,7 +764,6 @@ fun StoreScreen(
                             val buttonText = checkoutLabel(pack.productId)
                             val saving = savings[pack.productId]
                             val promoPillText = liveOffer?.discountBadge
-                                ?: extraGems[pack.productId]?.let { "+$it% GEMS/₹" }
                                 ?: saving?.let { "SAVE $it%" }
                                 ?: pack.badgeText
                             val isPlayDiscountActive = liveOffer?.discountBadge != null
@@ -784,29 +780,32 @@ fun StoreScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
-                                        modifier = Modifier.height(32.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (!promoPillText.isNullOrBlank()) {
-                                            Box(
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(
-                                                        if (isPlayDiscountActive) palette.coralSoft
-                                                        else if (best == pack.productId) Color(0xFF6334CC) else Color(0xFF006457)
-                                                    )
-                                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(if (isPlayDiscountActive) palette.coralSoft else Color(0xFFB51D48))
+                                                    .padding(horizontal = 4.dp, vertical = 5.dp)
                                             ) {
                                                 Text(
                                                     text = promoPillText,
-                                                    style = MaterialTheme.typography.labelLarge.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        letterSpacing = 0.4.sp
-                                                    ),
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Black,
                                                     color = if (isPlayDiscountActive) palette.coralDeep else Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                                 )
+                                                if (saving != null) {
+                                                    Text(
+                                                        "per gem vs Spark",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color.White
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -836,13 +835,7 @@ fun StoreScreen(
                                             modifier = Modifier.heightIn(min = 16.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            if (saving != null) {
-                                                Text(
-                                                    text = "Save $saving% per gem",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            } else if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
+                                            if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
                                                 Text(
                                                     text = liveOffer.formattedFullPrice,
                                                     style = MaterialTheme.typography.labelSmall.copy(

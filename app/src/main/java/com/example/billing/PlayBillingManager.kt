@@ -87,10 +87,7 @@ data class BillingUiState(
 }
 
 // Compare current unit prices, separately from Play's temporary offer discounts.
-internal fun BillingUiState.gemSavings(): Map<String, Int> = gemComparison(false)
-internal fun BillingUiState.extraGemsPerRupee(): Map<String, Int> = gemComparison(true)
-
-private fun BillingUiState.gemComparison(extra: Boolean): Map<String, Int> {
+internal fun BillingUiState.gemSavings(): Map<String, Int> {
     if (isConnecting || isLoadingOffers) return emptyMap()
     val baseId = "pack_gems_starter"
     val base = offers[baseId] ?: return emptyMap()
@@ -103,7 +100,7 @@ private fun BillingUiState.gemComparison(extra: Boolean): Map<String, Int> {
             offer.priceMicros <= 0 || offer.discountBadge != null || offer.formattedFullPrice != null
         ) return@mapNotNull null
         val ratio = offer.priceMicros.toDouble() * baseGems / (base.priceMicros.toDouble() * pack.gemsGranted)
-        val percent = ((if (extra) 1 / ratio - 1 else 1 - ratio) * 100).roundToInt()
+        val percent = ((1 - ratio) * 100).roundToInt()
         if (percent in 1..99) pack.productId to percent else null
     }.toMap()
 }
