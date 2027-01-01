@@ -82,6 +82,7 @@ data class CloudSyncSummary(
 )
 
 data class PlayReconcileSummary(
+    val orderLookupEnabled: Boolean,
     val checkoutReady: Boolean,
     val incomplete: Boolean,
     val newlyCreditedCount: Int,
@@ -1574,6 +1575,7 @@ class CloudSyncRepository(
                 batch: List<Pair<String, String>>, hashes: List<String> = recoveryPages.firstOrNull().orEmpty()
             ): Map<String, Any?> {
                 val payload = hashMapOf(
+                    "recoveryProtocol" to 1,
                     "recoverHashes" to hashes,
                     "checkedHashes" to checked.toList(),
                     "purchases" to batch.map { (productId, token) ->
@@ -1728,6 +1730,7 @@ class CloudSyncRepository(
 
             Result.success(
                 PlayReconcileSummary(
+                    orderLookupEnabled = response["orderLookupEnabled"] == true,
                     checkoutReady = response["checkoutReady"] == true,
                     incomplete = incomplete || response["hasMore"] == true ||
                         outstanding.requiresVerification,

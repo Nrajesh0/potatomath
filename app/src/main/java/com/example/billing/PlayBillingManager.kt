@@ -72,6 +72,8 @@ data class BillingUiState(
     val checkoutPaused: Boolean = false,
     val checkingOrders: Boolean = false,
     val recoveryVersion: Long = 0,
+    val orderLookupEnabled: Boolean = false,
+    val recoveringReceipt: Boolean = false,
     val refundedNotice: String? = null,
     val statusNotice: String? = null
 ) {
@@ -80,12 +82,15 @@ data class BillingUiState(
 
     fun canStartCheckout(productId: String): Boolean =
         !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
-            !checkoutPaused && !ordersUnavailable && !checkingOrders && verifyingProductIds.isEmpty() &&
+            !recoveringReceipt && !checkoutPaused && !ordersUnavailable && !checkingOrders && verifyingProductIds.isEmpty() &&
             productId !in pendingProductIds && hasLiveOffer(productId)
 }
 
 // Compare current unit prices, separately from Play's temporary offer discounts.
-internal fun BillingUiState.gemSavings(): Map<String, Int> {
+internal fun BillingUiState.gemSavings(): Map<String, Int> = gemComparison(false)
+internal fun BillingUiState.extraGemsPerRupee(): Map<String, Int> = gemComparison(true)
+
+private fun BillingUiState.gemComparison(extra: Boolean): Map<String, Int> {
     if (isConnecting || isLoadingOffers) return emptyMap()
     val baseId = "pack_gems_starter"
     val base = offers[baseId] ?: return emptyMap()
@@ -98,7 +103,7 @@ internal fun BillingUiState.gemSavings(): Map<String, Int> {
             offer.priceMicros <= 0 || offer.discountBadge != null || offer.formattedFullPrice != null
         ) return@mapNotNull null
         val ratio = offer.priceMicros.toDouble() * baseGems / (base.priceMicros.toDouble() * pack.gemsGranted)
-        val percent = ((1 - ratio) * 100).roundToInt()
+        val percent = ((if (extra) 1 / ratio - 1 else 1 - ratio) * 100).roundToInt()
         if (percent in 1..99) pack.productId to percent else null
     }.toMap()
 }
@@ -270,6 +275,39 @@ class PlayBillingManager(
         start()
     }
 
+    fun recoverReceipt(orderId: String) {
+        val uid = activeAccount() ?: return
+        val state = _uiState.value
+        if (!state.orderLookupEnabled || state.recoveringReceipt || state.checkingOrders ||
+            state.isPurchasingProductId != null || !validPlayOrder(orderId)) return
+        _uiState.value = state.copy(recoveringReceipt = true)
+        scope.launch {
+            try {
+                val reply = AccountRequests.serial {
+                    check(activeAccount() == uid)
+                    WorkerApiClient.callFunction(
+                        baseUrl = workerBaseUrl, functionName = "recoverPlayOrder",
+                        expectedUid = uid, payload = mapOf("orderId" to orderId.trim().uppercase())
+                    )
+                }
+                if (activeAccount() != uid) return@launch
+                check(reply["verified"] == true)
+                onBillingMessage(if (reply["alreadyCredited"] == true)
+                    "Already credited. Refreshing your balance." else "Order verified. Refreshing your balance.")
+                requestRecovery()
+                start()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (activeAccount() == uid) onBillingMessage(
+                    "Couldn’t confirm this order. Check the account and order number, then try later."
+                )
+            } finally {
+                _uiState.value = _uiState.value.copy(recoveringReceipt = false)
+            }
+        }
+    }
+
     fun requestRecovery() {
         val state = _uiState.value
         _uiState.value = state.copy(ordersUnavailable = true, recoveryVersion = state.recoveryVersion + 1)
@@ -309,6 +347,7 @@ class PlayBillingManager(
             if (!summary.incomplete) lastRecoveryMillis = android.os.SystemClock.elapsedRealtime()
             _uiState.value = state.copy(
                 ordersUnavailable = summary.incomplete,
+                orderLookupEnabled = summary.orderLookupEnabled,
                 checkoutPaused = !summary.checkoutReady,
                 pendingProductIds = if (summary.incomplete) state.pendingProductIds + summary.pendingProductIds
                     else summary.pendingProductIds.toSet(),
@@ -745,3 +784,7 @@ internal fun formatMicrosPrice(micros: Long, currencyCode: String): String? {
         null
     }
 }
+
+
+internal fun validPlayOrder(value: String) =
+    Regex("GPA[.][0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{5}").matches(value.trim().uppercase())

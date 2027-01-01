@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.billing.BillingUiState
 import com.example.billing.gemSavings
+import com.example.billing.extraGemsPerRupee
+import com.example.billing.validPlayOrder
 import com.example.billing.StorePackCatalog
 import com.example.cloud.RemoteFeatureFlags
 import com.example.data.local.UserProfileEntity
@@ -113,7 +116,8 @@ fun StoreScreen(
     onRetryBilling: () -> Unit = {},
     onDismissRefundNotice: () -> Unit = {},
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRecoverReceipt: (String) -> Unit = {}
 ) {
     val palette = LocalNumSparkPalette.current
     val activity = LocalActivity.current
@@ -180,6 +184,16 @@ fun StoreScreen(
 
     val storeCurrencyPacks = remember { StorePackCatalog.packs }
     val savings = billingState.gemSavings()
+    val extraGems = if (billingState.offers["pack_gems_starter"]?.currencyCode == "INR")
+        billingState.extraGemsPerRupee() else emptyMap()
+    var showReceipt by remember(onRecoverReceipt) { mutableStateOf(false) }
+    val allowLookup = isSignedIn && !checkoutPaused && billingState.orderLookupEnabled
+    if (showReceipt && allowLookup) {
+        ReceiptDialog(onDismiss = { showReceipt = false }, onConfirm = {
+            showReceipt = false
+            onRecoverReceipt(it)
+        })
+    }
     val isLoadingPrices = billingState.isConnecting || billingState.isLoadingOffers
 
     fun checkoutLabel(productId: String): String = when {
@@ -539,6 +553,18 @@ fun StoreScreen(
                 )
             }
 
+            if (allowLookup) {
+                item(key = "recover_play_order") {
+                    TextButton(
+                        onClick = { showReceipt = true },
+                        enabled = !billingState.recoveringReceipt && !billingState.checkingOrders &&
+                            billingState.isPurchasingProductId == null,
+                        modifier = Modifier.testTag("recover_play_order")
+                    ) {
+                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Recover a Google Play purchase")
+                    }
+                }
+            }
             if (billingState.pendingProductIds.isNotEmpty()) {
                 item {
                     val pendingNames = billingState.pendingProductIds.mapNotNull { pid ->
@@ -741,6 +767,7 @@ fun StoreScreen(
                             val buttonText = checkoutLabel(pack.productId)
                             val saving = savings[pack.productId]
                             val promoPillText = liveOffer?.discountBadge
+                                ?: extraGems[pack.productId]?.let { "+$it% GEMS/₹" }
                                 ?: saving?.let { "SAVE $it%" }
                                 ?: pack.badgeText
                             val isPlayDiscountActive = liveOffer?.discountBadge != null
@@ -757,7 +784,7 @@ fun StoreScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
-                                        modifier = Modifier.height(22.dp),
+                                        modifier = Modifier.height(32.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (!promoPillText.isNullOrBlank()) {
@@ -766,17 +793,17 @@ fun StoreScreen(
                                                     .clip(RoundedCornerShape(999.dp))
                                                     .background(
                                                         if (isPlayDiscountActive) palette.coralSoft
-                                                        else accentColor.copy(alpha = 0.16f)
+                                                        else if (best == pack.productId) Color(0xFF6334CC) else Color(0xFF006457)
                                                     )
                                                     .padding(horizontal = 9.dp, vertical = 3.dp)
                                             ) {
                                                 Text(
                                                     text = promoPillText,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                    style = MaterialTheme.typography.labelLarge.copy(
                                                         fontWeight = FontWeight.ExtraBold,
                                                         letterSpacing = 0.4.sp
                                                     ),
-                                                    color = if (isPlayDiscountActive) palette.coralDeep else MaterialTheme.colorScheme.onSurface,
+                                                    color = if (isPlayDiscountActive) palette.coralDeep else Color.White,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
@@ -806,12 +833,12 @@ fun StoreScreen(
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Box(
-                                            modifier = Modifier.height(16.dp),
+                                            modifier = Modifier.heightIn(min = 16.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (saving != null) {
                                                 Text(
-                                                    text = if (best == pack.productId) "Best value per gem" else "Per gem",
+                                                    text = "Save $saving% per gem",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )
@@ -827,6 +854,10 @@ fun StoreScreen(
                                                 )
                                             }
                                         }
+                                    }
+                                    if (best == pack.productId) {
+                                        Text("Best value", style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     }
                                     Spacer(Modifier.weight(1f))
                                     ChunkyButton(
@@ -1333,5 +1364,34 @@ private fun PackArt(productId: String, modifier: Modifier) {
         painter = androidx.compose.ui.res.painterResource(asset),
         contentDescription = null,
         modifier = modifier
+    )
+}
+
+@Composable
+private fun ReceiptDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    // Keep receipt numbers out of persisted UI state and analytics.
+    var number by remember { mutableStateOf("") }
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Recover purchase") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Use the Google Play receipt for this Potato Math account. Only completed payments can be recovered.")
+                androidx.compose.material3.OutlinedTextField(
+                    value = number,
+                    onValueChange = { if (it.length <= 32) number = it },
+                    label = { Text("Google Play order number") },
+                    placeholder = { Text("GPA.1234-5678-9012-34567") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("play_order_number")
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onConfirm(number.trim().uppercase()) }, enabled = validPlayOrder(number)) {
+                Text("Check order")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
     )
 }

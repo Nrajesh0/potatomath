@@ -1544,6 +1544,7 @@ internal fun NumSparkApp(
                                         billingManager.start()
                                     } else retryBackup()
                                 },
+                                onRecoverReceipt = billingManager::recoverReceipt,
                                 onDismissRefundNotice = billingManager::dismissRefundedNotice,
                                 onBack = { leaveScreen() }
                             )
