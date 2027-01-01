@@ -1,10 +1,18 @@
 package com.example.ui.screens
 
 import androidx.activity.compose.LocalActivity
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import com.example.billing.bestGemPack
+import com.example.billing.promotion
+import com.example.ui.components.LocalStoreUpdates
+import com.example.ui.components.rememberStoreCatalog
+import com.example.ui.components.storeDot
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -119,47 +127,10 @@ fun StoreScreen(
     var selectedTab by remember { mutableStateOf(StoreTab.FEATURED) }
     var selectedCoatFilter by remember { mutableStateOf(CoatFilter.ALL) }
 
-    val limitedMascotIds = remember {
-        setOf(
-            GameCatalog.FROST_QUEEN_MASCOT_ID,
-            GameCatalog.AURELIA_MASCOT_ID,
-            GameCatalog.WUKONG_MASCOT_ID,
-            GameCatalog.RUNE_MASCOT_ID,
-            GameCatalog.REI_MASCOT_ID,
-            GameCatalog.VESPA_MASCOT_ID,
-            GameCatalog.RIO_MASCOT_ID,
-            GameCatalog.AKARI_MASCOT_ID
-        )
-    }
-
-    // Show only released/active Limited Character Full-App UI Themes in the Store
-    val allLimitedThemes = remember(com.example.data.model.CompanionFeed.current.value, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
-        GameCatalog.rewards.filter { reward ->
-            reward.category == RewardCategory.THEME &&
-                reward.id != GameCatalog.DEFAULT_THEME_ID &&
-                GameCatalog.isRewardVisibleInShop(
-                    item = reward,
-                    unlockedRewardIds = unlockedRewardIds,
-                    firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-                    todayEpochDay = todayEpochDay
-                )
-        }
-    }
-
-    // Collector Coats moved out of Featured into the dedicated Coats tab (excluding unreleased mascots)
-    val allCollectorCoats = remember(com.example.data.model.CompanionFeed.current.value, unlockedRewardIds, profile.frostEventFirstSeenEpochDay, todayEpochDay) {
-        GameCatalog.rewards.filter { reward ->
-            reward.category == RewardCategory.COLOR &&
-                reward.id != "color_default" &&
-                (reward.exclusiveMascotId in limitedMascotIds || reward.costGems > 0 || reward.costCoins >= 550) &&
-                GameCatalog.isRewardVisibleInShop(
-                    item = reward,
-                    unlockedRewardIds = unlockedRewardIds,
-                    firstSeenEpochDay = profile.frostEventFirstSeenEpochDay,
-                    todayEpochDay = todayEpochDay
-                )
-        }
-    }
+    val catalog = rememberStoreCatalog(profile, unlockedRewardIds, todayEpochDay)
+    val limitedMascotIds = catalog.limited
+    val allLimitedThemes = catalog.themes
+    val allCollectorCoats = catalog.coats
 
     val filteredCollectorCoats = remember(allCollectorCoats, selectedCoatFilter, limitedMascotIds) {
         when (selectedCoatFilter) {
@@ -191,6 +162,27 @@ fun StoreScreen(
     }
 
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val updates = LocalStoreUpdates.current
+    // Hold the markers steady during a visit, even as rows scroll out and back.
+    val viewedBeforeVisit = remember(updates?.news) { updates?.news?.viewedSnapshot().orEmpty() }
+    val fresh = remember(updates, viewedBeforeVisit) { updates?.ids.orEmpty() - viewedBeforeVisit }
+    val bestGemPack = remember(billingState) { billingState.bestGemPack() }
+    val introductory = todayEpochDay < remoteFlags.storeIntroEndDay
+    LaunchedEffect(updates, fresh, listState) {
+        if (updates == null) return@LaunchedEffect
+        updates.news.visit(updates.ids)
+        if (fresh.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            val layout = listState.layoutInfo
+            layout.visibleItemsInfo.filter { row ->
+                minOf(row.offset + row.size, layout.viewportEndOffset) -
+                    maxOf(row.offset, layout.viewportStartOffset) >= row.size / 3
+            }.map { it.key }
+        }.collect { keys ->
+            val visible = keys.filterIsInstance<String>().flatMap { it.split('|') }
+            updates.news.markViewed(visible.toSet().intersect(fresh))
+        }
+    }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = Color(0xFF38BDF8)) {
         LazyColumn(
             state = listState,
@@ -286,6 +278,13 @@ fun StoreScreen(
                     selected = selectedTab,
                     labelFor = { it.label },
                     tagFor = { "store_tab_${it.name.lowercase()}" },
+                    showDot = { tab ->
+                        when (tab) {
+                            StoreTab.THEMES -> allLimitedThemes.any { it.id in fresh }
+                            StoreTab.COATS -> allCollectorCoats.any { it.id in fresh }
+                            StoreTab.FEATURED -> storeCurrencyPacks.any { it.productId in fresh }
+                        }
+                    },
                     onSelect = {
                         SoundEffectEngine.playTap()
                         selectedTab = it
@@ -316,7 +315,7 @@ fun StoreScreen(
 
                     items(
                         items = limitedThemePairs,
-                        key = { pair -> "featured_theme_${pair.joinToString("_") { it.id }}" }
+                        key = { pair -> "featured_theme_${pair.joinToString("|", prefix = "|") { it.id }}" }
                     ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -329,7 +328,7 @@ fun StoreScreen(
                                     unlockedRewardIds = unlockedRewardIds,
                                     onBuyOrEquipReward = onBuyOrEquipReward,
                                     onOpenStudio = onOpenStudio,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).storeDot(item.id in fresh, 16)
                                 )
                             }
                             if (pair.size == 1) {
@@ -379,7 +378,7 @@ fun StoreScreen(
 
                     items(
                         items = featuredCoatPairs,
-                        key = { pair -> "featured_coat_${pair.joinToString("_") { it.id }}" }
+                        key = { pair -> "featured_coat_${pair.joinToString("|", prefix = "|") { it.id }}" }
                     ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -392,7 +391,7 @@ fun StoreScreen(
                                     unlockedRewardIds = unlockedRewardIds,
                                     onBuyOrEquipReward = onBuyOrEquipReward,
                                     onOpenStudio = onOpenStudio,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).storeDot(item.id in fresh, 16)
                                 )
                             }
                             if (pair.size == 1) {
@@ -412,7 +411,7 @@ fun StoreScreen(
 
                     items(
                         items = limitedThemePairs,
-                        key = { pair -> "themes_tab_${pair.joinToString("_") { it.id }}" }
+                        key = { pair -> "themes_tab_${pair.joinToString("|", prefix = "|") { it.id }}" }
                     ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -425,7 +424,7 @@ fun StoreScreen(
                                     unlockedRewardIds = unlockedRewardIds,
                                     onBuyOrEquipReward = onBuyOrEquipReward,
                                     onOpenStudio = onOpenStudio,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).storeDot(item.id in fresh, 16)
                                 )
                             }
                             if (pair.size == 1) {
@@ -491,7 +490,7 @@ fun StoreScreen(
 
                     items(
                         items = filteredCollectorCoatPairs,
-                        key = { pair -> "coats_tab_${selectedCoatFilter.name}_${pair.joinToString("_") { it.id }}" }
+                        key = { pair -> "coats_tab_${selectedCoatFilter.name}_${pair.joinToString("|", prefix = "|") { it.id }}" }
                     ) { pair ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -504,7 +503,7 @@ fun StoreScreen(
                                     unlockedRewardIds = unlockedRewardIds,
                                     onBuyOrEquipReward = onBuyOrEquipReward,
                                     onOpenStudio = onOpenStudio,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).storeDot(item.id in fresh, 16)
                                 )
                             }
                             if (pair.size == 1) {
@@ -618,13 +617,14 @@ fun StoreScreen(
                     val accentColor = Color(0xFF10B981)
                     val liveOffer = billingState.offers[pack.productId]
                     val buttonText = checkoutLabel(pack.productId)
-                    val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
+                    val promoPillText = pack.promotion(liveOffer, bestGemPack, introductory)
                     val isPlayDiscountActive = liveOffer?.discountBadge != null
                     CleanCard(
                         contentPadding = PaddingValues(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("store_pack_${pack.productId}")
+                                    .storeDot(pack.productId in fresh, 16)
                     ) {
                         Column(
                             modifier = Modifier.fillMaxWidth(),
@@ -735,7 +735,7 @@ fun StoreScreen(
 
                 items(
                     items = standardPacks.chunked(2),
-                    key = { pair -> "pack_row_${pair.joinToString("_") { it.productId }}" }
+                    key = { pair -> "pack_row_${pair.joinToString("|", prefix = "|") { it.productId }}" }
                 ) { pair ->
                     Row(
                         modifier = Modifier
@@ -753,7 +753,7 @@ fun StoreScreen(
                             }
                             val liveOffer = billingState.offers[pack.productId]
                             val buttonText = checkoutLabel(pack.productId)
-                            val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
+                            val promoPillText = pack.promotion(liveOffer, bestGemPack, introductory)
                             val isPlayDiscountActive = liveOffer?.discountBadge != null
                             CleanCard(
                                 contentPadding = PaddingValues(16.dp),
@@ -761,6 +761,7 @@ fun StoreScreen(
                                     .weight(1f)
                                     .fillMaxHeight()
                                     .testTag("store_pack_${pack.productId}")
+                                    .storeDot(pack.productId in fresh, 16)
                             ) {
                                 Column(
                                     modifier = Modifier.fillMaxSize(),
@@ -768,7 +769,7 @@ fun StoreScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
-                                        modifier = Modifier.height(22.dp),
+                                        modifier = Modifier.heightIn(min = 22.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (!promoPillText.isNullOrBlank()) {
@@ -787,7 +788,7 @@ fun StoreScreen(
                                                         fontWeight = FontWeight.ExtraBold,
                                                         letterSpacing = 0.4.sp
                                                     ),
-                                                    color = if (isPlayDiscountActive) palette.coralDeep else accentColor,
+                                                    color = if (isPlayDiscountActive) palette.coralDeep else MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )

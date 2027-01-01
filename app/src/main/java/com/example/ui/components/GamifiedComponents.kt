@@ -2301,7 +2301,8 @@ fun <T> SegmentedControl(
     labelFor: (T) -> String,
     tagFor: (T) -> String = { "" },
     onSelect: (T) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showDot: (T) -> Boolean = { false }
 ) {
     val palette = LocalNumSparkPalette.current
     val glassBorder = if (palette.isSpatialGlass) {
@@ -2363,7 +2364,8 @@ fun <T> SegmentedControl(
                         modifier = Modifier
                             .widthIn(min = minWidth)
                             .heightIn(min = 48.dp)
-                            .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier),
+                            .then(if (tag.isNotEmpty()) Modifier.testTag(tag) else Modifier)
+                        .storeDot(showDot(option), 11),
                         shape = RoundedCornerShape(50),
                         color = bg,
                         border = if (isSelected) selectedGlassBorder else null,
@@ -2586,6 +2588,7 @@ fun StoreHeaderButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .testTag("open_store_button")
+            .storeDot(LocalStoreUpdates.current?.let { it.news.hasUpdates(it.ids) } == true, 9)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

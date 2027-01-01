@@ -717,6 +717,10 @@ internal fun NumSparkApp(
         var historyOpen by remember(currentUser?.uid) { mutableStateOf(false) }
         val openRewardActivity: (() -> Unit)? = if (cloudViewModel != null) ({ historyOpen = true }) else null
         CompositionLocalProvider(
+            com.example.ui.components.LocalStoreUpdates provides com.example.ui.components.rememberStoreUpdates(
+                currentUser?.uid ?: "guest", profile, unlockedRewards, today,
+                onlineFeatures && remoteFlags.storeCurrencyPacksEnabled, billingState
+            ),
             com.example.ui.components.LocalRewardActivity provides openRewardActivity,
             androidx.compose.material3.LocalContentColor provides MaterialTheme.colorScheme.onSurface,
             LocalCalculatorNumpadLayout provides profile.numpadCalculatorLayout,

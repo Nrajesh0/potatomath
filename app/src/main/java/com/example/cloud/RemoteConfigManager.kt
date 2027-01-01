@@ -26,7 +26,8 @@ data class RemoteFeatureFlags(
     val storeCurrencyPacksEnabled: Boolean = false,
     val weeklyLeaderboardEnabled: Boolean = false,
     val potatoLeague: Boolean = false,
-    val updatePrompt: UpdatePrompt? = null
+    val updatePrompt: UpdatePrompt? = null,
+    val storeIntroEndDay: Long = 0L
 )
 
 // Versioned controls leave older clients on their existing preview defaults.
@@ -102,6 +103,7 @@ class RemoteConfigManager {
                     "store_banner_tagline" to "Signature themes & boosts",
                     "bonus_coins_multiplier" to 1.0,
                     "season_two_preview_enabled" to false,
+                    "store_intro_end_epoch_day" to 0L,
                     CHECKOUT_KEY to RemoteFeatureFlags().storeCurrencyPacksEnabled,
                     POTATO_KEY to false,
                     LEAGUE_KEY to false,
@@ -142,6 +144,7 @@ class RemoteConfigManager {
             .coerceIn(1.0, 5.0),
         seasonTwoPreviewEnabled = remoteConfig.getBoolean("season_two_preview_enabled"),
         storeCurrencyPacksEnabled = remoteConfig.getBoolean(CHECKOUT_KEY),
+        storeIntroEndDay = remoteConfig.getLong("store_intro_end_epoch_day"),
         weeklyLeaderboardEnabled = remoteConfig.getBoolean(LEAGUE_KEY),
         potatoLeague = remoteConfig.getBoolean(POTATO_KEY),
         updatePrompt = remoteConfig.getLong(updateCodeKey(BuildConfig.DEVELOPER_FEATURES))
