@@ -2586,6 +2586,7 @@ fun StoreHeaderButton(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .testTag("open_store_button")
+            .storeDot(LocalStoreUpdates.current?.let { it.news.hasUpdates(it.ids) } == true, 9)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,

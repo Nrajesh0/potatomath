@@ -55,7 +55,9 @@ data class StoreProductOffer(
     val formattedPrice: String,
     val isAvailableInPlay: Boolean,
     val formattedFullPrice: String? = null,
-    val discountBadge: String? = null
+    val discountBadge: String? = null,
+    val priceMicros: Long = 0,
+    val currency: String = ""
 )
 
 data class BillingUiState(
@@ -347,7 +349,9 @@ class PlayBillingManager(
                             formattedPrice = offerPrice,
                             isAvailableInPlay = true,
                             formattedFullPrice = discountMetadata.first,
-                            discountBadge = discountMetadata.second
+                            discountBadge = discountMetadata.second,
+                            priceMicros = selectedOffer.priceAmountMicros,
+                            currency = selectedOffer.priceCurrencyCode
                         )
                     }
                 }
@@ -722,4 +726,28 @@ internal fun formatMicrosPrice(micros: Long, currencyCode: String): String? {
     } catch (_: Exception) {
         null
     }
+}
+
+/** Compare pure gem packs only. Never infer value from translated price strings. */
+internal fun BillingUiState.bestGemPack(): String? {
+    if (!isBillingReady || isLoadingOffers || isConnecting) return null
+    val packs = StorePackCatalog.packs.filter { it.coinsGranted == 0 && it.gemsGranted > 0 }
+    val rates = packs.map { pack ->
+        val offer = offers[pack.productId] ?: return null
+        if (!hasLiveOffer(pack.productId) || offer.priceMicros <= 0 || offer.currency.isBlank()) return null
+        offer to offer.priceMicros.toDouble() / pack.gemsGranted
+    }
+    if (rates.size < 2 || rates.map { it.first.currency }.distinct().size != 1) return null
+    val lowest = rates.minOf { it.second }
+    return rates.singleOrNull { it.second == lowest }?.first?.productId
+}
+
+internal fun StoreCurrencyPackCatalogItem.promotion(
+    offer: StoreProductOffer?, bestGemPack: String?, introductory: Boolean
+): String? = when {
+    offer == null || !offer.isAvailableInPlay || offer.formattedPrice.isBlank() -> badgeText
+    !offer.discountBadge.isNullOrBlank() -> offer.discountBadge
+    productId == bestGemPack -> "BEST VALUE"
+    introductory && badgeText == null -> "INTRO PRICE"
+    else -> badgeText
 }
