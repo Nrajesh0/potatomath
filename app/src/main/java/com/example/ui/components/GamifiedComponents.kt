@@ -2205,7 +2205,8 @@ fun ChunkyButton(
     height: Dp = 52.dp,
     horizontalPadding: Dp = if (height <= 42.dp) 14.dp else 20.dp,
     testTag: String = "",
-    wrapLabel: Boolean = false
+    wrapLabel: Boolean = false,
+    originalPrice: String? = null
 ) {
     val palette = LocalNumSparkPalette.current
     val interactionSource = remember { MutableInteractionSource() }
@@ -2274,7 +2275,19 @@ fun ChunkyButton(
                 Spacer(Modifier.width(6.dp))
             }
             Text(
-                text = text,
+                text = androidx.compose.ui.text.buildAnnotatedString {
+                    if (!originalPrice.isNullOrBlank()) {
+                        pushStyle(androidx.compose.ui.text.SpanStyle(
+                            textDecoration = androidx.compose.ui.text.style.TextDecoration.LineThrough,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium
+                        ))
+                        append(originalPrice)
+                        pop()
+                        append("  ")
+                    }
+                    append(text)
+                },
                 color = resolvedContentColor,
                 maxLines = if (wrapLabel) Int.MAX_VALUE else 1,
                 softWrap = wrapLabel,
