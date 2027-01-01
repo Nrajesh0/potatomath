@@ -74,6 +74,8 @@ data class BillingUiState(
     val recoveryVersion: Long = 0,
     val orderLookupEnabled: Boolean = false,
     val recoveringReceipt: Boolean = false,
+    val checkedOrderHash: String? = null,
+    val checkedTotal: String? = null,
     val needsPaymentHelp: Boolean = false,
     val helpProduct: String? = null,
     val refundedNotice: String? = null,
@@ -279,7 +281,7 @@ class PlayBillingManager(
         val state = _uiState.value
         if (!state.orderLookupEnabled || state.recoveringReceipt || state.checkingOrders ||
             state.isPurchasingProductId != null || !validPlayOrder(orderId)) return
-        _uiState.value = state.copy(recoveringReceipt = true)
+        _uiState.value = state.copy(recoveringReceipt = true, checkedTotal = null, checkedOrderHash = null)
         scope.launch {
             try {
                 val reply = AccountRequests.serial {
@@ -291,6 +293,11 @@ class PlayBillingManager(
                 }
                 if (activeAccount() != uid) return@launch
                 check(reply["verified"] == true)
+                val paid = (reply["paidPaise"] as? Number)?.toLong()?.takeIf { it in 0L..99_999_999_999L }
+                _uiState.value = _uiState.value.copy(
+                    checkedOrderHash = orderFingerprint(orderId),
+                    checkedTotal = paid?.let { if (it == 0L) "₹0" else formatMicrosPrice(it * 10_000L, "INR") }
+                )
                 onBillingMessage(if (reply["alreadyCredited"] == true)
                     "Already credited. Refreshing your balance." else "Order verified. Refreshing your balance.")
                 requestRecovery()

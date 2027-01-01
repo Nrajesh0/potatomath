@@ -48,6 +48,7 @@ internal fun supportDraft(order: StoreOrder?, issue: String, note: String, inclu
         order?.let {
             appendLine("Pack: ${it.title} × ${it.quantity}")
             appendLine("Status: ${it.status}")
+            it.paid?.let { paid -> appendLine("Google Play total: $paid") }
             it.date?.let { date -> appendLine("Verified: $date (${java.util.TimeZone.getDefault().id})") }
             if (includeNumber) it.number?.let { id -> appendLine("Google Play order: $id") }
             if (it.rewards.isNotEmpty()) appendLine("Original credit: ${it.rewards}")
@@ -151,7 +152,10 @@ internal fun PaymentHelp(
     val pending = state.pendingProductIds.map { StoreOrder(it, null, null, 0, 0, 0, 0, "Pending") }
     val busy = state.checkingOrders || state.recoveringReceipt || state.isPurchasingProductId != null ||
         state.verifyingProductIds.isNotEmpty()
-    val order = selected
+    val order = selected?.let { row ->
+        if (row.number != null && state.checkedOrderHash == orderFingerprint(row.number))
+            row.copy(paid = state.checkedTotal) else row
+    }
     val scroll = key(page, lookup) { rememberScrollState() }
     Surface(Modifier.fillMaxSize()) {
         Column(Modifier.safeDrawingPadding().verticalScroll(scroll).padding(18.dp),
@@ -186,6 +190,8 @@ internal fun PaymentHelp(
                         if (!loading && more != null) TextButton(onClick = { fetch(more) }) { Text("Load older orders") }
                         if (!loading) TextButton(onClick = { fetch() }) { Text("Refresh history") }
                     }
+                    if (state.recoveringReceipt) Text("Checking receipt…")
+                    if (state.checkedOrderHash != null) Text("Receipt verified. Refresh history to see the latest credit.")
                     Text("Can’t find an order?", style = t.titleMedium)
                     Text("Check the Google account on your receipt. Cancelled or unconfirmed payments may only appear in Google Play.")
                     if (signedIn && online && state.orderLookupEnabled) {
@@ -212,7 +218,15 @@ internal fun PaymentHelp(
                         Text("Reversed • ${order.gemsRemoved} gems + ${order.coinsRemoved} coins")
                         Text("Net credit • ${order.gems - order.gemsRemoved} gems + ${order.coins - order.coinsRemoved} coins")
                     }
-                    Text("See Google Play for the amount paid and refund details.")
+                    val number = order.number
+                    if (order.paid != null) Text("Paid • ${order.paid}", style = t.titleMedium)
+                    else if (number != null && state.orderLookupEnabled && online && signedIn &&
+                        order.status == "Delivered" && state.checkedOrderHash != orderFingerprint(number)) {
+                        TextButton(onClick = { recover(number) }, enabled = !busy) {
+                            Text(if (busy) "Checking…" else "Verify order and show amount paid")
+                        }
+                    }
+                    Text("See Google Play for the original charge and refund details.")
                     PlayHistoryLink()
                     Text("Missing rewards? Check your wallet before making another purchase.")
                     ChunkyButton(if (busy) "Checking…" else "Refresh wallet", retry, Modifier.fillMaxWidth(), enabled = !busy && online)
@@ -225,7 +239,7 @@ internal fun PaymentHelp(
                         PackArt(pack.productId, Modifier.size(72.dp))
                         Text(pack.title, style = t.titleLarge)
                     }
-                    val waiting = product in state.pendingProductIds
+                    val waiting = product != null && product in state.pendingProductIds
                     Text(if (waiting) "Waiting for Google Play. Reopen Potato Math online to check for delivery."
                         else "We couldn’t confirm this payment. Check Google Play before trying again.")
                     Text("If you see a debit or a pending order, don’t pay again. If Play says Failed, check your payment method.")
@@ -237,6 +251,7 @@ internal fun PaymentHelp(
                 }
                 HelpPage.REPORT -> {
                     order?.let { Text(it.title, style = t.titleMedium) }
+                    if (order == null) TextButton(onClick = { page = HelpPage.HISTORY }) { Text("Choose a purchase from order history") }
                     Text("If you were charged, don’t pay again. Select the problem and review your message.")
                     listOf("Missing gems", "Missing coins", "Nothing received", "Payment pending",
                         "Payment failed or debited", "Duplicate charge", "Refund question", "Other").forEach { kind ->

@@ -83,6 +83,41 @@ class StoreAndStreakUiTest {
         }
     }
 
+    @Test fun currencyButtonsNavigateWithoutStartingPayment() {
+        val gap = mutableStateOf<com.example.billing.Shortfall?>(com.example.billing.Shortfall(true, 55))
+        val filter = mutableStateOf<String?>(null)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        val missing = gap.value
+                        if (missing != null) {
+                            com.example.ui.screens.CurrencyPrompt(missing, { gap.value = null }) {
+                                filter.value = missing.unit
+                                gap.value = null
+                            }
+                        } else StoreScreen(UserProfileEntity(), emptySet(), 20_000L, {}, {}, {}, {}, {},
+                            billingState = BillingUiState(isBillingReady = true, ordersUnavailable = false),
+                            remoteFlags = RemoteFeatureFlags(storeCurrencyPacksEnabled = true),
+                            isSignedIn = true, onPurchasePack = { _, _ -> error("Unexpected purchase") },
+                            onBack = {}, currency = filter.value)
+                    }
+                }
+            }
+            for (gems in listOf(true, false)) {
+                if (!gems) compose.runOnIdle { gap.value = com.example.billing.Shortfall(false, 2650) }
+                compose.onNodeWithText("₹", substring = true).assertDoesNotExist()
+                compose.onNodeWithText("Spark Pouch").assertDoesNotExist()
+                compose.onNodeWithText("Coin Treasury").assertDoesNotExist()
+                compose.onNodeWithTag("open_currency_store").performClick()
+                compose.onNodeWithText(if (gems) "Gem Packs" else "Coin Packs").assertExists()
+                compose.onNodeWithTag("store_screen").performScrollToNode(
+                    hasText(if (gems) "Spark Pouch" else "Coin Treasury"))
+                compose.onNodeWithText(if (gems) "Coin Treasury" else "Spark Pouch").assertDoesNotExist()
+            }
+        }
+    }
+
     @Before
     fun prepare() {
         context = ApplicationProvider.getApplicationContext()

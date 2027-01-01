@@ -408,6 +408,7 @@ export async function recoverPlayOrder(env: Env, db: FirestoreRestClient, getTok
     const res = await fetch(url, {headers: {Authorization: "Bearer " + auth}, redirect: "error"});
     if (!res.ok) throw Error();
     const order = await res.json<{orderId?:string; purchaseToken?:string; state?:string;
+      total?: {currencyCode?:string; units?:string; nanos?:number};
       lineItems?: {productId?:string; oneTimePurchaseDetails?:object}[]}>();
     const item = order.lineItems?.[0];
     if (order.orderId !== orderId || order.state !== "PROCESSED" ||
@@ -416,7 +417,15 @@ export async function recoverPlayOrder(env: Env, db: FirestoreRestClient, getTok
         typeof order.purchaseToken !== "string" || !order.purchaseToken.trim()) throw Error();
     const result = await processPlayOrder(env, db, async () => auth, uid, item.productId, order.purchaseToken, orderId);
     if (!result.verified) throw Error();
-    return {verified: true, alreadyCredited: result.alreadyCredited};
+    // Use only the Play customer total. Never infer past charges from the current SKU.
+    const total = order.total;
+    const nanos = total?.nanos ?? 0;
+    const units = total?.units ?? "0";
+    const paid = total?.currencyCode === "INR" && (total.units != null || total.nanos != null) &&
+      typeof units === "string" && /^\d{1,9}$/.test(units) && Number.isInteger(nanos) &&
+      nanos >= 0 && nanos < 1_000_000_000 && nanos % 10_000_000 === 0
+      ? {paidPaise: Number(units) * 100 + nanos / 10_000_000} : {};
+    return {verified: true, alreadyCredited: result.alreadyCredited, ...paid};
   } catch {
     throw new ApiError("failed-precondition", "Unable to confirm this order for the signed-in account.");
   }

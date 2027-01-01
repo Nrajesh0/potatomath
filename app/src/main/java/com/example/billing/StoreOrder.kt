@@ -13,7 +13,8 @@ internal data class StoreOrder(
     val coinsRemoved: Long,
     val gemsRemoved: Long,
     val status: String,
-    val quantity: Long = 1
+    val quantity: Long = 1,
+    val paid: String? = null
 ) {
     val title get() = StorePackCatalog.byProductId(product)?.title ?: "Google Play purchase"
     val date get() = verifiedAt?.let { DateFormat.getDateTimeInstance().format(Date(it)) }
@@ -47,3 +48,8 @@ internal data class Shortfall(val gems: Boolean, val missing: Int) {
 
 internal fun shortfall(cost: Int, balance: Int, gems: Boolean, owned: Boolean): Shortfall? =
     if (owned || cost <= 0 || cost <= balance) null else Shortfall(gems, cost - balance.coerceAtLeast(0))
+
+
+internal fun orderFingerprint(id: String): String =
+    java.security.MessageDigest.getInstance("SHA-256").digest(id.trim().uppercase().toByteArray())
+        .joinToString("") { "%02x".format(it) }

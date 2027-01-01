@@ -5144,6 +5144,24 @@ test("order lookup credits all five catalog packs once and never returns tokens"
   }
 });
 
+test("receipt exposes only the verified INR total, with no customer data or current price fallback", async t => {
+  const id = await catalog.sha256Hex("potatomath:play:v1:alice");
+  let total;
+  t.mock.method(globalThis,"fetch",async url => {
+    if (url.includes("/orders/")) return Response.json({...orderFixture(),total,buyerAddress:{country:"IN"}});
+    if (url.endsWith(":consume")) return new Response(null,{status:204});
+    return playResponse(0,{orderId:receiptId,consumptionState:0,obfuscatedExternalAccountId:"p1."+id.slice(0,60)});
+  });
+  for (const [value,expected] of [
+    [{currencyCode:"INR",units:"38",nanos:500000000},{paidPaise:3850}],
+    [{currencyCode:"USD",units:"39"},{}], [{currencyCode:"INR"},{}],
+    [{currencyCode:"INR",units:"39",nanos:-1},{}]
+  ]) {
+    total=value;
+    assert.deepEqual(await recover(memoryFirestore({"users/alice":{}})),{verified:true,alreadyCredited:false,...expected});
+  }
+});
+
 test("receipt lookup rejects malformed, unrelated, pending, refunded and previously consumed orders", async t=>{
   let order, product;
   t.mock.method(globalThis,"fetch",async url=>url.includes("/orders/") ? Response.json(order) :
