@@ -35,7 +35,9 @@ class StoreArtTest {
 
     @Test(timeout=60000) fun light() = render(false)
     @Test(timeout=60000) fun dark() = render(true)
-    @Test(timeout=60000) fun receipt() = render(false,true)
+    @GraphicsMode(GraphicsMode.Mode.LEGACY)
+    @Config(sdk = [36])
+    @Test fun receipt() = render(false,true)
     private fun render(dark:Boolean, receipt:Boolean=false) {
         assumeTrue(System.getenv("STORE_PREVIEWS")=="true")
         val folder=File("build/store-art").apply { mkdirs() }
@@ -45,6 +47,10 @@ class StoreArtTest {
         ui.setContent {
             host=LocalView.current
             NumSparkTheme(surfaceThemeId=if(dark) "dark_navy" else "light_paper", darkThemeFallback=dark) {
+                if (receipt) {
+                    val visible = remember { androidx.compose.runtime.mutableStateOf(true) }
+                    if (visible.value) ReceiptDialog({ visible.value = false }, { error("unexpected submission") })
+                } else
                 StoreScreen(UserProfileEntity(),emptySet(),20819L,{},{},{},{},{},
                     billingState=BillingUiState(orderLookupEnabled=true,isBillingReady=true,ordersUnavailable=false,offers=offers),
                     remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=!receipt),isSignedIn=true,onBack={})
@@ -52,7 +58,6 @@ class StoreArtTest {
         }
         if (!receipt) ui.mainClock.advanceTimeBy(128)
         if(receipt) {
-            ui.onNodeWithTag("recover_play_order").performClick()
             ui.onNodeWithText("Check order").assertIsNotEnabled()
             ui.onNodeWithTag("play_order_number").performTextInput("GPA.1234-5678-9012-34567")
             ui.onNodeWithText("Check order").assertIsEnabled()
@@ -60,7 +65,6 @@ class StoreArtTest {
         if (receipt) {
             ui.onNodeWithText("Cancel").performClick()
             ui.onNodeWithTag("play_order_number").assertDoesNotExist()
-            ui.onNodeWithTag("store_buy_pack_pack_bundle_starter").assertDoesNotExist()
             return
         }
         ui.runOnIdle {

@@ -1361,7 +1361,7 @@ private fun PackArt(productId: String, modifier: Modifier) {
 }
 
 @Composable
-private fun ReceiptDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+internal fun ReceiptDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     // Keep receipt numbers out of persisted UI state and analytics.
     var number by remember { mutableStateOf("") }
     androidx.compose.material3.AlertDialog(
