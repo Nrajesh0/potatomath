@@ -1342,6 +1342,7 @@ internal fun ReceiptDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
     // Keep receipt numbers out of persisted UI state and analytics.
     var number by remember { mutableStateOf("") }
     androidx.compose.material3.AlertDialog(
+        modifier = Modifier.fillMaxWidth(),
         onDismissRequest = onDismiss,
         title = { Text("Recover purchase") },
         text = {
@@ -1353,7 +1354,7 @@ internal fun ReceiptDialog(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
                     label = { Text("Google Play order number") },
                     placeholder = { Text("GPA.1234-5678-9012-34567") },
                     singleLine = true,
-                    modifier = Modifier.testTag("play_order_number")
+                    modifier = Modifier.fillMaxWidth().testTag("play_order_number")
                 )
             }
         },
