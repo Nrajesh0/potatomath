@@ -635,27 +635,7 @@ fun StoreScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                colors = listOf(
-                                                    Color(0xFF38BDF8).copy(alpha = 0.2f),
-                                                    Color(0xFFF59E0B).copy(alpha = 0.22f)
-                                                )
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Diamond,
-                                        contentDescription = null,
-                                        tint = Color(0xFF0284C7),
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
+                                PackArt(pack.productId,52)
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -794,20 +774,7 @@ fun StoreScreen(
                                             }
                                         }
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(accentColor.copy(alpha = 0.14f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isGemPack) Icons.Rounded.Diamond else Icons.Rounded.MonetizationOn,
-                                            contentDescription = null,
-                                            tint = accentColor,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
+                                    PackArt(pack.productId,48)
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -1335,4 +1302,9 @@ private fun StoreRewardGridCard(
             }
         }
     }
+}
+
+internal var art = emptyMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+@androidx.compose.runtime.Composable private fun PackArt(id:String, size:Int) {
+    androidx.compose.foundation.Image(art.getValue(id),null,Modifier.size(size.dp))
 }
