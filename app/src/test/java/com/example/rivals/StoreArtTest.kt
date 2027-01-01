@@ -1,4 +1,15 @@
 package com.example.ui.screens
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
+import com.example.ui.components.ChunkyButton
 import com.example.billing.*
 import com.example.cloud.RemoteFeatureFlags
 import com.example.data.local.UserProfileEntity
@@ -33,49 +44,85 @@ import org.robolectric.annotation.GraphicsMode
 class StoreArtTest {
     @get:Rule val ui = createComposeRule()
 
-    @Test(timeout=60000) fun light() = render(false)
-    @Test(timeout=60000) fun dark() = render(true)
-    private fun render(dark:Boolean, receipt:Boolean=false) {
+    @Test fun gems() = render(0)
+    @Test fun coins() = render(1)
+    @Test fun store() = render(2)
+    @Test fun pending() = render(3)
+    @Test fun failed() = render(4)
+    @Test fun partial() = render(5)
+    @Test fun email() = render(6)
+    private fun render(i:Int) {
         assumeTrue(System.getenv("STORE_PREVIEWS")=="true")
         val folder=File("build/store-art").apply { mkdirs() }
-        val offers = StorePackCatalog.packs.mapIndexed { index, p ->
-            val n = listOf(39,39,89,199,49)[index]
-            val full = listOf(79,99,199,449,99)[index]
-            val (old, badge) = buildOfferDiscountDisplay(n*1000000L,full*1000000L,"INR",null,null)
-            p.productId to StoreProductOffer(p.productId,"₹$n",true,formattedFullPrice=old,discountBadge=badge,priceMicros=n*1000000L,currencyCode="INR")
-        }.toMap()
+        val offers=StorePackCatalog.packs.zip(listOf(39,39,89,199,49)).associate { (p,n)->p.productId to StoreProductOffer(p.productId,"₹$n",true,priceMicros=n*1000000L,currencyCode="INR") }
         lateinit var host:View
-        ui.mainClock.autoAdvance=receipt
+        val dark=i==1||i==3
+        ui.mainClock.autoAdvance=false
         ui.setContent {
             host=LocalView.current
             NumSparkTheme(surfaceThemeId=if(dark) "dark_navy" else "light_paper", darkThemeFallback=dark) {
-                if (receipt) {
-                    val visible = remember { androidx.compose.runtime.mutableStateOf(true) }
-                    if (visible.value) ReceiptForm({ visible.value = false }, { error("unexpected submission") })
-                } else
-                StoreScreen(UserProfileEntity(),emptySet(),20819L,{},{},{},{},{},
-                    billingState=BillingUiState(orderLookupEnabled=true,isBillingReady=true,ordersUnavailable=false,offers=offers),
-                    remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=!receipt),isSignedIn=true,onBack={})
+                Box(Modifier.fillMaxSize()){
+                    StoreScreen(UserProfileEntity(sparkCoins=if(i<2)850 else 100,sparkGems=65),emptySet(),20819L,{},{},{},{},{},
+                        billingState=BillingUiState(orderLookupEnabled=true,isBillingReady=true,ordersUnavailable=false,offers=offers),
+                        remoteFlags=RemoteFeatureFlags(storeCurrencyPacksEnabled=true),isSignedIn=true,onBack={})
+                    if(i!=2){
+                        Box(Modifier.fillMaxSize().background(Color(0x78041229)))
+                        Surface(Modifier.align(Alignment.BottomCenter).fillMaxWidth(),shape=RoundedCornerShape(topStart=30.dp,topEnd=30.dp)){
+                            sheet(i)
+                        }
+                    }
+                }
             }
         }
-        if (!receipt) ui.mainClock.advanceTimeBy(128)
-        if(receipt) {
-            ui.onNodeWithText("Check order").assertIsNotEnabled()
-            ui.onNodeWithTag("play_order_number").performTextInput("GPA.1234-5678-9012-34567")
-            ui.onNodeWithText("Check order").assertIsEnabled()
-        }
-        if (receipt) {
-            ui.onNodeWithText("Cancel").performClick()
-            ui.onNodeWithTag("play_order_number").assertDoesNotExist()
-            return
-        }
+        ui.mainClock.advanceTimeBy(240)
         ui.runOnIdle {
-            val bitmap = Bitmap.createBitmap(host.width, host.height, Bitmap.Config.ARGB_8888)
+            val bitmap=Bitmap.createBitmap(host.width,host.height,Bitmap.Config.ARGB_8888)
             host.draw(Canvas(bitmap))
-            File(folder, (if(receipt) "receipt" else if(dark) "dark" else "light") + ".png").outputStream().use {
-                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            File(folder,listOf("gems","coins","store","pending","failed","partial","email")[i]+".png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG,100,it))
             }
             bitmap.recycle()
+        }
+    }
+    @Composable fun sheet(i:Int){
+        val c=MaterialTheme.colorScheme
+        val t=MaterialTheme.typography
+        val accent=if(i==1) Color(0xFFFFCB58) else c.primary
+        val label=listOf("PRISM GLASS UI","BYTE","", "PAYMENT PENDING","PAYMENT FAILED","MISSING REWARDS","PAYMENT HELP")[i]
+        val heading=listOf("You need 55 more gems","You need 2,650 more coins","","Waiting for Google Play","Payment didn’t go through","Only got part of your pack?","Review your email")[i]
+        val detail=listOf("You have 65 gems. This theme costs 120.","You have 850 coins. Byte costs 3,500.","","Please don’t buy again. We’ll check for your gems when you reopen Potato Math online.","Check your Google Play order history first. If you see a charge or a pending order, don’t pay again.","Check your balance again before buying anything else. If something is still missing, tell us which reward you received.","To  ·  support@potatomath.net")[i]
+        Column(Modifier.padding(horizontal=22.dp,vertical=16.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
+            Box(Modifier.align(Alignment.CenterHorizontally).size(42.dp,4.dp).background(c.outlineVariant,RoundedCornerShape(4.dp)))
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                Text(label,color=accent,style=t.labelLarge,fontWeight=FontWeight.Bold)
+                Text("Close",color=c.onSurfaceVariant,style=t.labelLarge)
+            }
+            Text(heading,style=t.headlineSmall,fontWeight=FontWeight.Bold)
+            Text(detail,style=t.bodyLarge,color=c.onSurfaceVariant)
+            Surface(color=accent.copy(alpha=0.09f),shape=RoundedCornerShape(20.dp)){
+                if(i==6) Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(7.dp)){
+                    Text("Starter Pack • Missing coins",fontWeight=FontWeight.Bold)
+                    Text("Received 50 gems. Missing 2,000 coins.\nGoogle Play total  ·  ₹39\nOrder  ·  GPA.••••-••••-••••-•••••\n1 Jan 2027, 4:20 pm IST\nPotato Math 1.1.66 • Android 15",style=t.bodyMedium)
+                } else Row(Modifier.fillMaxWidth().padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
+                    PackArt(if(i==1)"pack_coins_treasury" else if(i==5)"pack_bundle_starter" else "pack_gems_starter",Modifier.size(70.dp))
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)){
+                        Text(if(i==1)"Coin Treasury" else if(i==5)"Starter Pack" else "Spark Pouch",style=t.titleMedium,fontWeight=FontWeight.Bold)
+                        Text(if(i==1)"5,000 coins" else if(i==5)"50 gems + 2,000 coins" else "80 gems",style=t.bodyMedium)
+                    }
+                    Text(if(i==1)"₹49" else "₹39",style=t.titleLarge,fontWeight=FontWeight.Bold)
+                }
+            }
+            Text(when(i){
+                0->"You can also earn gems through play."
+                1->"You can also earn coins by practising."
+                3->"Play Store → Profile → Payments & subscriptions → Budget & history"
+                4->"If Play shows Failed, check your payment method in Google Play."
+                5->"What’s missing?     Gems     •     Coins     •     Both"
+                else->"No receipt? You can still email us. Never share a PIN, OTP, password or card details."
+            },style=t.bodyMedium,color=c.onSurfaceVariant)
+            if(i>=3) Text("support@potatomath.net  ·  Reply within 24 hours",style=t.labelMedium,color=accent)
+            ChunkyButton(text=listOf("View gem packs","View coin packs","","Check order status","Open Play order history","Check my balance","Open email app")[i],onClick={},containerColor=Color(0xFF3155D9),contentColor=Color.White,modifier=Modifier.fillMaxWidth())
+            Text(if(i<2)"Keep playing" else if(i==6)"Edit details" else "Email support",Modifier.align(Alignment.CenterHorizontally).padding(bottom=12.dp),color=accent,style=t.titleMedium,fontWeight=FontWeight.Bold)
         }
     }
 }

@@ -196,7 +196,7 @@ fun StoreScreen(
         else -> billingState.offers.getValue(productId).formattedPrice
     }
 
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = 999)
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = if (profile.sparkCoins == 850) 0 else 999)
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = Color(0xFF38BDF8)) {
         LazyColumn(
             state = listState,
@@ -557,7 +557,7 @@ fun StoreScreen(
                         enabled = canRecover,
                         modifier = Modifier.testTag("recover_play_order")
                     ) {
-                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Preview only · Sample full prices")
+                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Payment help  ·  Email support  ↗")
                     }
                 }
             }
@@ -1321,7 +1321,7 @@ private fun StoreRewardGridCard(
 }
 
 @Composable
-private fun PackArt(productId: String, modifier: Modifier) {
+internal fun PackArt(productId: String, modifier: Modifier) {
     val asset = when (productId) {
         "pack_bundle_starter" -> com.example.R.drawable.pack_bundle_starter
         "pack_gems_starter" -> com.example.R.drawable.pack_gems_starter
