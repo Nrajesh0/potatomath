@@ -115,7 +115,11 @@ fun StoreScreen(
     onDismissRefundNotice: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onRecoverReceipt: (String) -> Unit = {}
+    onRecoverReceipt: (String) -> Unit = {},
+    currency: String? = null,
+    clearCurrency: () -> Unit = {},
+    onOrders: () -> Unit = {},
+    onSupport: () -> Unit = {}
 ) {
     val palette = LocalNumSparkPalette.current
     val activity = LocalActivity.current
@@ -180,8 +184,16 @@ fun StoreScreen(
     }
     val filteredCollectorCoatPairs = remember(filteredCollectorCoats) { filteredCollectorCoats.chunked(2) }
 
-    val storeCurrencyPacks = remember { StorePackCatalog.packs }
-    val savings = billingState.gemSavings()
+    val storeCurrencyPacks = remember(currency) {
+        StorePackCatalog.packs.filter {
+            when (currency) {
+                "gems" -> it.gemsGranted > 0
+                "coins" -> it.coinsGranted > 0
+                else -> true
+            }
+        }
+    }
+    val savings = if (currency == "coins") emptyMap() else billingState.gemSavings()
     var showReceipt by remember(onRecoverReceipt) { mutableStateOf(false) }
     val allowLookup = isSignedIn && !checkoutPaused && billingState.orderLookupEnabled
     val isLoadingPrices = billingState.isConnecting || billingState.isLoadingOffers
@@ -196,7 +208,8 @@ fun StoreScreen(
         else -> billingState.offers.getValue(productId).formattedPrice
     }
 
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = androidx.compose.runtime.key(currency) { androidx.compose.foundation.lazy.rememberLazyListState() }
+    androidx.activity.compose.BackHandler(enabled = currency != null) { clearCurrency() }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = Color(0xFF38BDF8)) {
         LazyColumn(
             state = listState,
@@ -223,7 +236,7 @@ fun StoreScreen(
                         IconButton(
                             onClick = {
                                 SoundEffectEngine.playTap()
-                                onBack()
+                                if (currency == null) onBack() else clearCurrency()
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -285,8 +298,15 @@ fun StoreScreen(
                 }
             }
 
+            item(key = "payment_help") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = onOrders, modifier = Modifier.testTag("store_history")) { Text("Order history") }
+                    TextButton(onClick = onSupport, modifier = Modifier.testTag("store_support")) { Text("Email support") }
+                }
+            }
+
             // Tab Switcher
-            item {
+            if (currency == null) item {
                 SegmentedControl(
                     options = StoreTab.entries,
                     selected = selectedTab,
@@ -299,7 +319,7 @@ fun StoreScreen(
                 )
             }
 
-            when (selectedTab) {
+            if (currency == null) when (selectedTab) {
                 StoreTab.FEATURED -> {
                     val featured = GameCatalog.mascots.filter {
                         it.isLimitedTime && it.id != GameCatalog.RUNE_MASCOT_ID && it.id in unlockedRewardIds &&
@@ -524,7 +544,11 @@ fun StoreScreen(
             // Gem & Coin Packs
             item {
                 SectionHeader(
-                    title = "Gem & Coin Packs",
+                    title = when (currency) {
+                        "coins" -> "Coin Packs"
+                        "gems" -> "Gem Packs"
+                        else -> "Gem & Coin Packs"
+                    },
                     subtitle = when {
                         checkoutPaused && !isSignedIn -> "Sign in to check purchases and pack availability."
                         checkoutPaused -> "Connect and finish account sync to check purchases."
@@ -1321,7 +1345,7 @@ private fun StoreRewardGridCard(
 }
 
 @Composable
-private fun PackArt(productId: String, modifier: Modifier) {
+internal fun PackArt(productId: String, modifier: Modifier) {
     val asset = when (productId) {
         "pack_bundle_starter" -> com.example.R.drawable.pack_bundle_starter
         "pack_gems_starter" -> com.example.R.drawable.pack_gems_starter

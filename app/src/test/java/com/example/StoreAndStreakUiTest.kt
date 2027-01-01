@@ -56,6 +56,33 @@ class StoreAndStreakUiTest {
         }
     }
 
+    @Test fun orderSupportCanRemoveOrderNumberBeforeMail() {
+        val receipt = com.example.billing.StoreOrder("pack_bundle_starter", "GPA.1234-5678-9012-34567",
+            100L, 2000, 50, 0, 0, "Delivered")
+        var loads = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.PaymentHelp(com.example.ui.screens.HelpPage.HISTORY,
+                            BillingUiState(), true, true, {
+                                loads++
+                                com.example.billing.OrderPage(listOf(receipt))
+                            }, {}, {}, {})
+                    }
+                }
+            }
+            compose.onNodeWithText("Starter Pack").performClick()
+            compose.onNodeWithText("Report a problem with this order").performScrollTo().performClick()
+            compose.onNodeWithText("Missing coins").performClick()
+            compose.onNodeWithText("GPA.1234", substring = true).assertExists()
+            compose.onNode(isToggleable()).performClick()
+            compose.onNodeWithText("GPA.1234", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("Open email app").assertExists()
+            assertEquals(1, loads)
+        }
+    }
+
     @Before
     fun prepare() {
         context = ApplicationProvider.getApplicationContext()

@@ -271,6 +271,24 @@ class CloudSyncRepository(
         accountUid?.let { checkpoints?.getLong("rewardDue:$it", 0L) } ?: 0L
     )
 
+    // Only an explicit history request reads receipts. A snapshot cursor handles identical timestamps.
+    internal suspend fun orderHistory(after: DocumentSnapshot? = null): com.example.billing.OrderPage {
+        val uid = requireUserId()
+        check(localDao.getProfileOnce()?.ownerUid == uid)
+        val query = db.collection("users").document(uid).collection("receipts")
+            .orderBy("verifiedAt", com.google.firebase.firestore.Query.Direction.DESCENDING)
+        val docs = (after?.let { query.startAfter(it) } ?: query).limit(10).get(Source.SERVER).await().documents
+        check(requireUserId() == uid && localDao.getProfileOnce()?.ownerUid == uid)
+        val orders = docs.map { doc ->
+            val data = checkNotNull(doc.data)
+            check(data["userId"] == uid)
+            com.example.billing.orderFromReceipt(data, doc.getTimestamp("verifiedAt")?.toDate()?.time)
+        }
+        val cursor = docs.lastOrNull()
+        return com.example.billing.OrderPage(orders,
+            if (docs.size == 10 && cursor != null) ({ orderHistory(cursor) }) else null)
+    }
+
     internal suspend fun rewardHistory(): List<RewardEntry> {
         val uid = requireUserId()
         check(localDao.getProfileOnce()?.ownerUid == uid)
