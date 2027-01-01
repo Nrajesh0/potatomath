@@ -46,6 +46,7 @@ class StoreArtTest {
         art=packs.mapIndexed { i,p ->
             val l=if(col==0 && i==4) 116 else xs[col]
             val icon=Bitmap.createBitmap(sheet,l,ys[i],xs[col+1]-l,ys[i+1]-ys[i]).copy(Bitmap.Config.ARGB_8888,true)!!
+            icon.setHasAlpha(true)
             for(x in 0 until icon.width) for(y in 0 until icon.height){
                 val c=icon.getPixel(x,y)
                 val r=android.graphics.Color.red(c)
