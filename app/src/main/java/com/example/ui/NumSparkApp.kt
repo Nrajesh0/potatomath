@@ -1,5 +1,11 @@
 package com.example.ui
 
+import com.example.billing.Shortfall
+import com.example.billing.shortfall
+import com.example.ui.screens.CurrencyPrompt
+import com.example.ui.screens.HelpPage
+import com.example.ui.screens.PaymentHelp
+
 import com.google.firebase.Firebase
 
 import com.google.firebase.auth.auth
@@ -456,9 +462,16 @@ internal fun NumSparkApp(
             }
         }
     }
-    fun spend(action: () -> Unit) {
+    var gap by remember(currentUser?.uid) { mutableStateOf<Shortfall?>(null) }
+    var packFilter by remember(currentUser?.uid) { mutableStateOf<String?>(null) }
+    fun spend(cost: Int, gems: Boolean = false, owned: Boolean = false, action: () -> Unit) {
         if (pendingConflict != null) appViewModel.showToast("Review your saves in Account before spending.")
-        else if (!isDeletingAccount) action()
+        else if (!isDeletingAccount) {
+            val missing = shortfall(cost, if (gems) profile.sparkGems else profile.sparkCoins, gems, owned)
+            if (missing != null && !profile.pendingSpendConflict && remoteFlags.storeCurrencyPacksEnabled) {
+                gap = missing
+            } else action()
+        }
     }
     var dismissedAccountNotice by remember(currentUser?.uid, deviceAccess) { mutableStateOf(false) }
     LaunchedEffect(internetAvailable) {
@@ -769,8 +782,25 @@ internal fun NumSparkApp(
         }
 
         val openStore: () -> Unit = {
+            packFilter = null
             SoundEffectEngine.playTap()
             navController.navigate(ROUTE_STORE)
+        }
+
+        if (currentRoute == ROUTE_STORE || currentRoute == ROUTE_VAULT) {
+            gap?.takeIf { remoteFlags.storeCurrencyPacksEnabled }?.let { missing ->
+                CurrencyPrompt(missing, close = { gap = null }, open = {
+                    gap = null
+                    if (remoteConfigManager.activeFlags().storeCurrencyPacksEnabled) {
+                        packFilter = missing.unit
+                        if (currentRoute != ROUTE_STORE) navController.navigate(ROUTE_STORE)
+                    }
+                })
+            }
+        }
+        LaunchedEffect(currentRoute, remoteFlags.storeCurrencyPacksEnabled) {
+            gap = null
+            if (currentRoute != ROUTE_STORE || !remoteFlags.storeCurrencyPacksEnabled) packFilter = null
         }
 
         val openAuth: () -> Unit = {
@@ -1500,10 +1530,11 @@ internal fun NumSparkApp(
                                 canLaunchThemeGuide = canLaunchThemeGuide,
                                 onOpenThemeGuide = appViewModel::openFrostThemeTour,
                                 onOpenAureliaBannerPreview = appViewModel::openAureliaPromoPreview,
-                                onBuyOrEquipMascot = { spend { appViewModel.buyOrEquipMascot(it) } },
-                                onBuyOrEquipReward = { spend { appViewModel.buyOrEquipReward(it) } },
-                                onBuyStreakFreeze = { spend { appViewModel.buyStreakFreeze() } },
-                                onBuyPrestigeStar = { spend { appViewModel.buyPrestigeStar() } },
+                                onBuyOrEquipMascot = { spend(it.costCoins, owned = it.id in unlockedRewards) { appViewModel.buyOrEquipMascot(it) } },
+                                onBuyOrEquipReward = { spend(if (it.costGems > 0) it.costGems else it.costCoins,
+                                    it.costGems > 0, it.id in unlockedRewards) { appViewModel.buyOrEquipReward(it) } },
+                                onBuyStreakFreeze = { spend(GameCatalog.STREAK_FREEZE_COST, owned = profile.streakFreezes >= GameCatalog.STREAK_FREEZE_MAX) { appViewModel.buyStreakFreeze() } },
+                                onBuyPrestigeStar = { spend(GameCatalog.PRESTIGE_STAR_COST) { appViewModel.buyPrestigeStar() } },
                                 onUpdateDisplayName = appViewModel::updateDisplayName,
                                 onOpenStore = openStore,
                                 onOpenSettings = openSettings
@@ -1514,14 +1545,38 @@ internal fun NumSparkApp(
                             LaunchedEffect(billingManager, remoteFlags.storeCurrencyPacksEnabled) {
                                 if (remoteFlags.storeCurrencyPacksEnabled) billingManager.refreshStore()
                             }
-                            StoreScreen(
+                            var help by remember(currentUser?.uid) { mutableStateOf<HelpPage?>(null) }
+                            val retryOrders: () -> Unit = {
+                                if (onlineFeatures) {
+                                    billingManager.requestRecovery()
+                                    billingManager.start()
+                                } else retryBackup()
+                            }
+                            LaunchedEffect(billingState.needsPaymentHelp, billingState.pendingProductIds) {
+                                if (help == null && (billingState.needsPaymentHelp || billingState.pendingProductIds.isNotEmpty()))
+                                    help = HelpPage.CHECK
+                            }
+                            val activeHelp = help
+                            if (activeHelp != null) {
+                                androidx.compose.runtime.key(currentUser?.uid) {
+                                    PaymentHelp(activeHelp, billingState, currentUser != null, onlineFeatures,
+                                        load = { checkNotNull(cloudViewModel).orderHistory() },
+                                        retry = retryOrders, recover = billingManager::recoverReceipt,
+                                        close = { help = null; billingManager.dismissPaymentHelp() })
+                                }
+                            } else StoreScreen(
+                                currency = packFilter,
+                                clearCurrency = { packFilter = null },
+                                onOrders = { help = HelpPage.HISTORY },
+                                onSupport = { help = HelpPage.REPORT },
                                 profile = profile,
                                 unlockedRewardIds = unlockedRewards,
                                 todayEpochDay = today,
-                                onBuyOrEquipMascot = { spend { appViewModel.buyOrEquipMascot(it) } },
-                                onBuyOrEquipReward = { spend { appViewModel.buyOrEquipReward(it) } },
-                                onBuyStreakFreeze = { spend { appViewModel.buyStreakFreeze() } },
-                                onBuyPrestigeStar = { spend { appViewModel.buyPrestigeStar() } },
+                                onBuyOrEquipMascot = { spend(it.costCoins, owned = it.id in unlockedRewards) { appViewModel.buyOrEquipMascot(it) } },
+                                onBuyOrEquipReward = { spend(if (it.costGems > 0) it.costGems else it.costCoins,
+                                    it.costGems > 0, it.id in unlockedRewards) { appViewModel.buyOrEquipReward(it) } },
+                                onBuyStreakFreeze = { spend(GameCatalog.STREAK_FREEZE_COST, owned = profile.streakFreezes >= GameCatalog.STREAK_FREEZE_MAX) { appViewModel.buyStreakFreeze() } },
+                                onBuyPrestigeStar = { spend(GameCatalog.PRESTIGE_STAR_COST) { appViewModel.buyPrestigeStar() } },
                                 onOpenStudio = {
                                     navController.popBackStack()
                                     navigateTab(ROUTE_VAULT)
@@ -1538,12 +1593,8 @@ internal fun NumSparkApp(
                                     }
                                 },
                                 checkoutPaused = !onlineFeatures,
-                                onRetryBilling = {
-                                    if (onlineFeatures) {
-                                        billingManager.requestRecovery()
-                                        billingManager.start()
-                                    } else retryBackup()
-                                },
+                                onRetryBilling = retryOrders,
+                                onRecoverReceipt = billingManager::recoverReceipt,
                                 onDismissRefundNotice = billingManager::dismissRefundedNotice,
                                 onBack = { leaveScreen() }
                             )

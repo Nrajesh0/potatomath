@@ -72,6 +72,12 @@ data class BillingUiState(
     val checkoutPaused: Boolean = false,
     val checkingOrders: Boolean = false,
     val recoveryVersion: Long = 0,
+    val orderLookupEnabled: Boolean = false,
+    val recoveringReceipt: Boolean = false,
+    val checkedOrderHash: String? = null,
+    val checkedTotal: String? = null,
+    val needsPaymentHelp: Boolean = false,
+    val helpProduct: String? = null,
     val refundedNotice: String? = null,
     val statusNotice: String? = null
 ) {
@@ -80,7 +86,7 @@ data class BillingUiState(
 
     fun canStartCheckout(productId: String): Boolean =
         !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
-            !checkoutPaused && !ordersUnavailable && !checkingOrders && verifyingProductIds.isEmpty() &&
+            !recoveringReceipt && !checkoutPaused && !ordersUnavailable && !checkingOrders && verifyingProductIds.isEmpty() &&
             productId !in pendingProductIds && hasLiveOffer(productId)
 }
 
@@ -270,6 +276,44 @@ class PlayBillingManager(
         start()
     }
 
+    fun recoverReceipt(orderId: String) {
+        val uid = activeAccount() ?: return
+        val state = _uiState.value
+        if (!state.orderLookupEnabled || state.recoveringReceipt || state.checkingOrders ||
+            state.isPurchasingProductId != null || !validPlayOrder(orderId)) return
+        _uiState.value = state.copy(recoveringReceipt = true, checkedTotal = null, checkedOrderHash = null)
+        scope.launch {
+            try {
+                val reply = AccountRequests.serial {
+                    check(activeAccount() == uid)
+                    WorkerApiClient.callFunction(
+                        baseUrl = workerBaseUrl, functionName = "recoverPlayOrder",
+                        expectedUid = uid, payload = mapOf("orderId" to orderId.trim().uppercase())
+                    )
+                }
+                if (activeAccount() != uid) return@launch
+                check(reply["verified"] == true)
+                val paid = (reply["paidPaise"] as? Number)?.toLong()?.takeIf { it in 0L..99_999_999_999L }
+                _uiState.value = _uiState.value.copy(
+                    checkedOrderHash = orderFingerprint(orderId),
+                    checkedTotal = paid?.let { if (it == 0L) "₹0" else formatMicrosPrice(it * 10_000L, "INR") }
+                )
+                onBillingMessage(if (reply["alreadyCredited"] == true)
+                    "Already credited. Refreshing your balance." else "Order verified. Refreshing your balance.")
+                requestRecovery()
+                start()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (activeAccount() == uid) onBillingMessage(
+                    "Couldn’t confirm this order. Check the account and order number, then try later."
+                )
+            } finally {
+                _uiState.value = _uiState.value.copy(recoveringReceipt = false)
+            }
+        }
+    }
+
     fun requestRecovery() {
         val state = _uiState.value
         _uiState.value = state.copy(ordersUnavailable = true, recoveryVersion = state.recoveryVersion + 1)
@@ -309,6 +353,7 @@ class PlayBillingManager(
             if (!summary.incomplete) lastRecoveryMillis = android.os.SystemClock.elapsedRealtime()
             _uiState.value = state.copy(
                 ordersUnavailable = summary.incomplete,
+                orderLookupEnabled = summary.orderLookupEnabled,
                 checkoutPaused = !summary.checkoutReady,
                 pendingProductIds = if (summary.incomplete) state.pendingProductIds + summary.pendingProductIds
                     else summary.pendingProductIds.toSet(),
@@ -323,6 +368,14 @@ class PlayBillingManager(
         } finally {
             _uiState.value = _uiState.value.copy(checkingOrders = false)
         }
+    }
+
+    fun dismissPaymentHelp() {
+        _uiState.value = _uiState.value.copy(needsPaymentHelp = false, helpProduct = null)
+    }
+
+    private fun paymentHelp(product: String?) {
+        _uiState.value = _uiState.value.copy(needsPaymentHelp = true, helpProduct = product)
     }
 
     fun dismissRefundedNotice() {
@@ -424,7 +477,7 @@ class PlayBillingManager(
         val shown = _uiState.value.offers[productId] ?: return
         val shownToken = offerTokens[productId]
         val version = _uiState.value.recoveryVersion
-        _uiState.value = _uiState.value.copy(isPurchasingProductId = productId)
+        _uiState.value = _uiState.value.copy(isPurchasingProductId = productId, needsPaymentHelp = false, helpProduct = null)
         scope.launch {
             var launched = false
             try {
@@ -453,7 +506,8 @@ class PlayBillingManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                onBillingMessage("Couldn’t open Google Play. Please retry.")
+                paymentHelp(productId)
+                onBillingMessage("Couldn’t open Google Play. Check your orders first.")
             } finally {
                 if (!launched && activeAccount() == uid) {
                     _uiState.value = _uiState.value.copy(isPurchasingProductId = null)
@@ -484,7 +538,10 @@ class PlayBillingManager(
         if (launchResult.responseCode != BillingClient.BillingResponseCode.OK) {
             _uiState.value = _uiState.value.copy(isPurchasingProductId = null)
             requestRecovery()
-            onBillingMessage("Checkout canceled or unavailable. Checking orders.")
+            if (launchResult.responseCode != BillingClient.BillingResponseCode.USER_CANCELED) {
+                paymentHelp(details.productId)
+                onBillingMessage("Checkout unavailable. Checking orders.")
+            }
             return false
         }
         return true
@@ -492,10 +549,12 @@ class PlayBillingManager(
 
     override fun onPurchasesUpdated(billingResult: BillingResult, purchases: MutableList<Purchase>?) {
         if (activeAccount() == null) return
+        val attempted = _uiState.value.isPurchasingProductId
         requestRecovery()
         _uiState.value = _uiState.value.copy(isPurchasingProductId = null)
         when (billingResult.responseCode) {
             BillingClient.BillingResponseCode.OK -> {
+                if (purchases.isNullOrEmpty()) paymentHelp(attempted)
                 purchases?.forEach { handlePurchase(it) }
             }
             BillingClient.BillingResponseCode.USER_CANCELED -> {
@@ -505,10 +564,12 @@ class PlayBillingManager(
                 onBillingMessage("Checking your existing Google Play purchase.")
             }
             BillingClient.BillingResponseCode.BILLING_UNAVAILABLE -> {
+                paymentHelp(attempted)
                 onBillingMessage("Google Play Billing is unavailable on this device.")
             }
             else -> {
-                onBillingMessage("Play Billing returned status ${billingResult.responseCode}.")
+                paymentHelp(attempted)
+                onBillingMessage("Check your Google Play order before trying again.")
             }
         }
     }
@@ -624,6 +685,7 @@ class PlayBillingManager(
                     }
 
                     if (!verified) {
+                        paymentHelp(productId)
                         onBillingMessage("Purchase verification failed. Contact support if charged.")
                         return@serial null
                     }
@@ -681,6 +743,7 @@ class PlayBillingManager(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: WorkerApiException) {
+                if (activeAccount() == uid) paymentHelp(productId)
                 Log.w(TAG, "Server verification incomplete")
                 val message = when (e.code) {
                     "permission-denied" ->
@@ -691,6 +754,7 @@ class PlayBillingManager(
                 }
                 onBillingMessage(message)
             } catch (e: Exception) {
+                if (activeAccount() == uid) paymentHelp(productId)
                 Log.w(TAG, "Server verification incomplete")
                 onBillingMessage("Checking your purchase. Reopen the app online. Please don’t buy again.")
             } finally {
@@ -745,3 +809,7 @@ internal fun formatMicrosPrice(micros: Long, currencyCode: String): String? {
         null
     }
 }
+
+
+internal fun validPlayOrder(value: String) =
+    Regex("GPA[.][0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{5}").matches(value.trim().uppercase())

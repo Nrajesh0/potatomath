@@ -93,6 +93,8 @@ export interface Env {
   FIRESTORE_DATABASE_ID: string;
   PLAY_PACKAGE_NAME: string;
   PLAY_RTDN_SUBSCRIPTION?: string;
+  PLAY_ORDER_LOOKUP?: string;
+  PLAY_RECOVERY_CHECKOUT?: string;
   GOOGLE_SERVICE_ACCOUNT_JSON: string;
 }
 
@@ -389,11 +391,51 @@ export async function handleVerifyPlayPurchase(
   return processPlayOrder(env, db, getToken, uid, productId, purchaseToken);
 }
 
+// Deliberately independent from sales. A paused shop must still support existing orders.
+export async function recoverPlayOrder(env: Env, db: FirestoreRestClient, getToken: () => Promise<string>,
+  uid: string, data: DocData) {
+  const orderId = typeof data.orderId === "string" ? data.orderId.trim().toUpperCase() : "";
+  if (!/^GPA[.]\d{4}-\d{4}-\d{4}-\d{5}$/.test(orderId)) {
+    throw new ApiError("invalid-argument", "Enter the Google Play GPA order number.");
+  }
+  if (env.PLAY_ORDER_LOOKUP !== "true") throw new ApiError("failed-precondition", "Order lookup is closed.");
+  await enforceRateLimit(db, uid, "recoverPlayOrder", 3, 15 * 60_000);
+  // Never return the order, customer data, token or ownership information to the requester.
+  try {
+    const auth = await getToken();
+    const url = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/" +
+      encodeURIComponent(env.PLAY_PACKAGE_NAME) + "/orders/" + encodeURIComponent(orderId);
+    const res = await fetch(url, {headers: {Authorization: "Bearer " + auth}, redirect: "error"});
+    if (!res.ok) throw Error();
+    const order = await res.json<{orderId?:string; purchaseToken?:string; state?:string;
+      total?: {currencyCode?:string; units?:string; nanos?:number};
+      lineItems?: {productId?:string; oneTimePurchaseDetails?:object}[]}>();
+    const item = order.lineItems?.[0];
+    if (order.orderId !== orderId || order.state !== "PROCESSED" ||
+        !Array.isArray(order.lineItems) || order.lineItems.length !== 1 || !item?.oneTimePurchaseDetails ||
+        typeof item.productId !== "string" || !Object.hasOwn(PACK_REWARDS, item.productId) ||
+        typeof order.purchaseToken !== "string" || !order.purchaseToken.trim()) throw Error();
+    const result = await processPlayOrder(env, db, async () => auth, uid, item.productId, order.purchaseToken, orderId);
+    if (!result.verified) throw Error();
+    // Use only the Play customer total. Never infer past charges from the current SKU.
+    const total = order.total;
+    const nanos = total?.nanos ?? 0;
+    const units = total?.units ?? "0";
+    const paid = total?.currencyCode === "INR" && (total.units != null || total.nanos != null) &&
+      typeof units === "string" && /^\d{1,9}$/.test(units) && Number.isInteger(nanos) &&
+      nanos >= 0 && nanos < 1_000_000_000 && nanos % 10_000_000 === 0
+      ? {paidPaise: Number(units) * 100 + nanos / 10_000_000} : {};
+    return {verified: true, alreadyCredited: result.alreadyCredited, ...paid};
+  } catch {
+    throw new ApiError("failed-precondition", "Unable to confirm this order for the signed-in account.");
+  }
+}
+
 // Interactive verification, pending sweeps, notifications and client recovery
 // share one state transition. Each caller enforces its own batch/rate limits.
 async function processPlayOrder(
   env: Env, db: FirestoreRestClient, getToken: () => Promise<string>,
-  uid: string, productId: string, purchaseToken: string
+  uid: string, productId: string, purchaseToken: string, expectedOrderId?: string
 ) {
   const tokenHash = await sha256Hex(purchaseToken);
   const globalTokenPath = `play_purchase_tokens/${tokenHash}`;
@@ -432,6 +474,10 @@ async function processPlayOrder(
     throw new ApiError("permission-denied", "Google Play purchase belongs to a different account.");
   }
 
+  if (expectedOrderId && (verification.orderId !== expectedOrderId || verification.purchaseState !== 0 ||
+      (!existing && verification.consumptionState !== 0))) {
+    throw new ApiError("failed-precondition", "Order could not be confirmed.");
+  }
   const playState = verification.purchaseState;
   if (playState === 2) {
     const pending = await recordPendingPurchase(db, userPath, pendingPath, {
@@ -770,16 +816,25 @@ export async function handleReconcilePlayPurchases(
       coins: Number(row.coinsAdded ?? 0) - Number(row.coinsRefunded ?? 0),
       gems: Number(row.gemsAdded ?? 0) - Number(row.gemsRefunded ?? 0) }] : [];
   });
-  const [finalUserSnap, notificationStatus] = await db.batchGet([userPath, "billing_jobs/play_notifications"]);
+  // Replace the heartbeat read, never add polling. Never fall back silently from stale RTDN.
+  const useRecovery = !env.PLAY_RTDN_SUBSCRIPTION && env.PLAY_ORDER_LOOKUP === "true" &&
+    env.PLAY_RECOVERY_CHECKOUT === "true" && data.recoveryProtocol === 1;
+  const [finalUserSnap, notificationStatus] = await db.batchGet([userPath,
+    useRecovery ? "billing_jobs/voided_play_purchases" : "billing_jobs/play_notifications"]);
   const health = notificationStatus.data();
   const age = Date.now() - Number(health?.checkedMillis ?? 0);
   const uData = finalUserSnap.data();
-  const checkoutReady = !!env.PLAY_RTDN_SUBSCRIPTION && health?.subscription === env.PLAY_RTDN_SUBSCRIPTION &&
+  const scanAge = Date.now() - Number(health?.throughMillis ?? 0);
+  const checkoutReady = useRecovery
+    ? Number.isSafeInteger(health?.throughMillis) && scanAge >= 0 && scanAge < 45 * 60_000 &&
+      !health?.pendingPageToken && !health?.pendingThroughMillis && !failedCount && !hasMore
+    : !!env.PLAY_RTDN_SUBSCRIPTION && health?.subscription === env.PLAY_RTDN_SUBSCRIPTION &&
     age >= 0 && age < 15 * 60_000;
   if (env.PLAY_RTDN_SUBSCRIPTION && !checkoutReady) commerce("checkout", "stale", "error");
   return {
     recoveredOrders,
     checkoutReady,
+    orderLookupEnabled: env.PLAY_ORDER_LOOKUP === "true",
     processedPendingCount: batchCandidates.length,
     checkedHashes: batchCandidates.map(([hash]) => hash),
     failedCount,
@@ -2275,7 +2330,7 @@ const MAX_REQUEST_BYTES = 512 * 1024;
 const routes = new Set([
   "rivals",
   "claimDevice", "readStandings", "potatoLeague", "redeemCode", "giftInbox", "developerCode",
-  "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
+  "recoverPlayOrder", "verifyPlayPurchase", "reconcilePlayPurchases", "syncCloudWallet",
   "startLeaderboardChallenge", "publishWeeklyLeaderboard", "deleteUserAccountData",
 ]);
 
@@ -2409,7 +2464,7 @@ const handlers = {
       const data:DocData = upgrade ? {
         action:"state",protocol:2,liveId:request.headers.get("X-Match"),
         liveCode:request.headers.get("X-Opponent"),deviceKey:request.headers.get("X-Device-Key")
-      } : await readRequestData(request, route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
+      } : await readRequestData(request, route === "recoverPlayOrder" || route === "redeemCode" || route === "giftInbox" || route === "developerCode" ? 1024 : MAX_REQUEST_BYTES);
       const privateIds=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="private"
         ? await rosterFor(createClients(env).db,env):undefined;
       const openRivals=route==="rivals"&&user.emailVerified&&env.RIVALS_ACCESS==="public";
@@ -2505,6 +2560,9 @@ const handlers = {
         }
         case "verifyPlayPurchase":
           result = await handleVerifyPlayPurchase(env, db, getToken, user.uid, data);
+          break;
+        case "recoverPlayOrder":
+          result = await recoverPlayOrder(env, db, getToken, user.uid, data);
           break;
         case "reconcilePlayPurchases":
           result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data);

@@ -37,6 +37,8 @@ class CloudAccountViewModel(
     private val leaderboardRepository: LeaderboardRepository,
     val currentUserId: String
 ) : ViewModel() {
+    internal suspend fun orderHistory() = syncRepository.orderHistory()
+
 
     private val _firstSaveChecked = MutableStateFlow(false)
     val firstSaveChecked = _firstSaveChecked.asStateFlow()

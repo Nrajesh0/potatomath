@@ -1,0 +1,32 @@
+package com.example
+
+import com.example.billing.orderFromReceipt
+import com.example.billing.shortfall
+import org.junit.Assert.*
+import org.junit.Test
+
+class StoreOrderTest {
+    @Test fun onlyAnUnownedUnaffordableItemPrompts() {
+        assertNull(shortfall(0, 0, true, false))
+        assertNull(shortfall(120, 120, true, false))
+        assertNull(shortfall(3500, 850, false, true))
+        assertEquals(55, shortfall(120, 65, true, false)?.missing)
+        assertEquals(2650, shortfall(3500, 850, false, false)?.missing)
+        assertEquals("coins", shortfall(3500, 0, false, false)?.unit)
+        assertEquals("gems", shortfall(120, 0, true, false)?.unit)
+    }
+
+    @Test fun receiptUsesOriginalGrantAndReversals() {
+        val original = mapOf("productId" to "pack_bundle_starter", "orderId" to "GPA.1234-5678-9012-34567",
+            "quantity" to 2L, "status" to "VERIFIED", "coinsAdded" to 3800L, "gemsAdded" to 100L)
+        val delivered = orderFromReceipt(original, 1L)
+        assertEquals("Delivered", delivered.status)
+        assertEquals(3800L, delivered.coins)
+        assertFalse(delivered.masked!!.contains("1234"))
+        val partial = orderFromReceipt(original + mapOf("refundedQuantity" to 1, "coinsRefunded" to 1900L), 1L)
+        assertEquals("Partially refunded", partial.status)
+        assertEquals(1900L, partial.coinsRemoved)
+        assertEquals("Refunded", orderFromReceipt(original + ("refunded" to true), 1L).status)
+        assertNull(orderFromReceipt(mapOf("orderId" to "secret"), null).number)
+    }
+}

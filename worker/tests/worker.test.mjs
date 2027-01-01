@@ -5113,3 +5113,100 @@ test("Freya requires 15 consecutive activity receipts and pays exactly one lifet
     assert.ok(profile().unlockedRewardIds.includes(freya));
   }
 });
+
+const receiptId = "GPA.1234-5678-9012-34567";
+const lookupEnv = {...playEnv, PLAY_ORDER_LOOKUP:"true"};
+const recover = (db, env = lookupEnv, orderId = receiptId) =>
+  workerMod.recoverPlayOrder(env, db, async () => "test", "alice", {orderId});
+const orderFixture = (productId = "pack_gems_starter") => ({
+  orderId:receiptId, purchaseToken:"server-only", state:"PROCESSED",
+  lineItems:[{productId,oneTimePurchaseDetails:{}}]
+});
+
+test("order lookup credits all five catalog packs once and never returns tokens", async t => {
+  let sku, consumed;
+  const id = await catalog.sha256Hex("potatomath:play:v1:alice");
+  t.mock.method(globalThis,"fetch",async url=>{
+    if (url.endsWith("/orders/"+receiptId)) return Response.json(orderFixture(sku));
+    if (url.endsWith(":consume")) { consumed = true; return new Response(null,{status:204}); }
+    assert.ok(url.endsWith("/products/"+sku+"/tokens/server-only"));
+    return playResponse(0,{orderId:receiptId,consumptionState:consumed?1:0,obfuscatedExternalAccountId:"p1."+id.slice(0,60)});
+  });
+  for (const [product,rewards] of Object.entries(catalog.PACK_REWARDS)) {
+    sku=product;
+    consumed=false;
+    const db=memoryFirestore({"users/alice":{}});
+    assert.deepEqual(await recover(db),{verified:true,alreadyCredited:false});
+    assert.equal(consumed,true);
+    assert.deepEqual(await recover(db),{verified:true,alreadyCredited:true});
+    assert.equal(db.docs.get("users/alice").purchasedGems,rewards.gems);
+    assert.equal(db.docs.get("users/alice").purchasedCoins,rewards.coins);
+  }
+});
+
+test("receipt exposes only the verified INR total, with no customer data or current price fallback", async t => {
+  const id = await catalog.sha256Hex("potatomath:play:v1:alice");
+  let total;
+  t.mock.method(globalThis,"fetch",async url => {
+    if (url.includes("/orders/")) return Response.json({...orderFixture(),total,buyerAddress:{country:"IN"}});
+    if (url.endsWith(":consume")) return new Response(null,{status:204});
+    return playResponse(0,{orderId:receiptId,consumptionState:0,obfuscatedExternalAccountId:"p1."+id.slice(0,60)});
+  });
+  for (const [value,expected] of [
+    [{currencyCode:"INR",units:"38",nanos:500000000},{paidPaise:3850}],
+    [{currencyCode:"USD",units:"39"},{}], [{currencyCode:"INR"},{}],
+    [{currencyCode:"INR",units:"39",nanos:-1},{}]
+  ]) {
+    total=value;
+    assert.deepEqual(await recover(memoryFirestore({"users/alice":{}})),{verified:true,alreadyCredited:false,...expected});
+  }
+});
+
+test("receipt lookup rejects malformed, unrelated, pending, refunded and previously consumed orders", async t=>{
+  let order, product;
+  t.mock.method(globalThis,"fetch",async url=>url.includes("/orders/") ? Response.json(order) :
+    playResponse(0,{orderId:receiptId,consumptionState:0,...product}));
+  for (const [patch,details] of [
+    [{state:"PENDING"},{}], [{state:"REFUNDED"},{}], [{orderId:"other"},{}],
+    [{lineItems:[]},{}], [{lineItems:[...orderFixture().lineItems,...orderFixture().lineItems]},{}],
+    [orderFixture("unknown"),{}], [{purchaseToken:""},{}], [{},{purchaseState:2}],
+    [{},{purchaseState:1}], [{},{orderId:"other"}], [{},{obfuscatedExternalAccountId:"bob"}],
+    [{},{consumptionState:1}]
+  ]) {
+    order={...orderFixture(),...patch};
+    product=details;
+    const db=memoryFirestore({"users/alice":{}});
+    await assert.rejects(recover(db),/Unable to confirm/);
+    assert.deepEqual(db.docs.get("users/alice"),{});
+  }
+});
+
+test("manual recovery defaults off, bounds requests and does not leak failed lookups",async t=>{
+  const db=memoryFirestore({"users/alice":{}});
+  let calls=0;
+  t.mock.method(globalThis,"fetch",async()=>{calls++;return new Response(null,{status:404})});
+  await assert.rejects(recover(db,playEnv),/closed/);
+  await assert.rejects(recover(db,lookupEnv,"GPA.12"),/order number/);
+  for(let i=0;i<3;i++) await assert.rejects(recover(db),/Unable to confirm/);
+  await assert.rejects(recover(db),/Too many/);
+  assert.equal(calls,3);
+});
+
+test("alternative checkout requires opt-in, current client, fresh completed refund scan and no stale RTDN", async()=>{
+  const path="billing_jobs/voided_play_purchases";
+  const db=memoryFirestore({"users/alice":{}});
+  const ready={...lookupEnv, PLAY_RECOVERY_CHECKOUT:"true"};
+  const check=async(env=ready,protocol=1)=>(await workerMod.handleReconcilePlayPurchases(
+    env,db,async()=>"test","alice",{recoveryProtocol:protocol})).checkoutReady;
+  assert.equal(await check(),false);
+  db.docs.set(path,{throughMillis:Date.now()});
+  assert.equal(await check(playEnv),false);
+  assert.equal(await check(lookupEnv),false);
+  assert.equal(await check(ready,0),false);
+  assert.equal(await check({...ready,PLAY_RTDN_SUBSCRIPTION:"configured"}),false);
+  assert.equal(await check(),true);
+  db.docs.set(path,{throughMillis:Date.now(),pendingPageToken:"more"});
+  assert.equal(await check(),false);
+  db.docs.set(path,{throughMillis:Date.now()-46*60000});
+  assert.equal(await check(),false);
+});

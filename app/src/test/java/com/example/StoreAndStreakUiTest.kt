@@ -37,6 +37,87 @@ class StoreAndStreakUiTest {
     @get:Rule val compose = createEmptyComposeRule()
     private lateinit var context: Context
 
+    @Test fun receiptValidationAndCancellation() {
+        val visible = mutableStateOf(true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        if (visible.value) com.example.ui.screens.ReceiptForm(
+                            { visible.value = false }, { error("unexpected submission") })
+                    }
+                }
+            }
+            compose.onNodeWithText("Check order").assertIsNotEnabled()
+            compose.onNodeWithTag("play_order_number").performTextInput("GPA.1234-5678-9012-34567")
+            compose.onNodeWithText("Check order").assertIsEnabled()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithTag("play_order_number").assertDoesNotExist()
+        }
+    }
+
+    @Test fun orderSupportCanRemoveOrderNumberBeforeMail() {
+        val receipt = com.example.billing.StoreOrder("pack_bundle_starter", "GPA.1234-5678-9012-34567",
+            100L, 2000, 50, 0, 0, "Delivered")
+        var loads = 0
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        com.example.ui.screens.PaymentHelp(com.example.ui.screens.HelpPage.HISTORY,
+                            BillingUiState(), true, true, {
+                                loads++
+                                com.example.billing.OrderPage(listOf(receipt))
+                            }, {}, {}, {})
+                    }
+                }
+            }
+            compose.onNodeWithText("Starter Pack").performClick()
+            compose.onNodeWithText("Report a problem with this order").performScrollTo().performClick()
+            compose.onNodeWithText("Missing coins").performClick()
+            compose.onNodeWithText("GPA.1234", substring = true).assertExists()
+            compose.onNode(isToggleable()).performClick()
+            compose.onNodeWithText("GPA.1234", substring = true).assertDoesNotExist()
+            compose.onNodeWithText("Open email app").assertExists()
+            assertEquals(1, loads)
+        }
+    }
+
+    @Test fun currencyButtonsNavigateWithoutStartingPayment() {
+        val gap = mutableStateOf<com.example.billing.Shortfall?>(com.example.billing.Shortfall(true, 55))
+        val filter = mutableStateOf<String?>(null)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        val missing = gap.value
+                        if (missing != null) {
+                            com.example.ui.screens.CurrencyPrompt(missing, { gap.value = null }) {
+                                filter.value = missing.unit
+                                gap.value = null
+                            }
+                        } else StoreScreen(UserProfileEntity(), emptySet(), 20_000L, {}, {}, {}, {}, {},
+                            billingState = BillingUiState(isBillingReady = true, ordersUnavailable = false),
+                            remoteFlags = RemoteFeatureFlags(storeCurrencyPacksEnabled = true),
+                            isSignedIn = true, onPurchasePack = { _, _ -> error("Unexpected purchase") },
+                            onBack = {}, currency = filter.value)
+                    }
+                }
+            }
+            for (gems in listOf(true, false)) {
+                if (!gems) compose.runOnIdle { gap.value = com.example.billing.Shortfall(false, 2650) }
+                compose.onNodeWithText("₹", substring = true).assertDoesNotExist()
+                compose.onNodeWithText("Spark Pouch").assertDoesNotExist()
+                compose.onNodeWithText("Coin Treasury").assertDoesNotExist()
+                compose.onNodeWithTag("open_currency_store").performClick()
+                compose.onNodeWithText(if (gems) "Gem Packs" else "Coin Packs").assertExists()
+                compose.onNodeWithTag("store_screen").performScrollToNode(
+                    hasText(if (gems) "Spark Pouch" else "Coin Treasury"))
+                compose.onNodeWithText(if (gems) "Coin Treasury" else "Spark Pouch").assertDoesNotExist()
+            }
+        }
+    }
+
     @Before
     fun prepare() {
         context = ApplicationProvider.getApplicationContext()

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,13 +56,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.billing.BillingUiState
 import com.example.billing.gemSavings
+import com.example.billing.validPlayOrder
 import com.example.billing.StorePackCatalog
 import com.example.cloud.RemoteFeatureFlags
 import com.example.data.local.UserProfileEntity
@@ -113,7 +114,12 @@ fun StoreScreen(
     onRetryBilling: () -> Unit = {},
     onDismissRefundNotice: () -> Unit = {},
     onBack: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRecoverReceipt: (String) -> Unit = {},
+    currency: String? = null,
+    clearCurrency: () -> Unit = {},
+    onOrders: () -> Unit = {},
+    onSupport: () -> Unit = {}
 ) {
     val palette = LocalNumSparkPalette.current
     val activity = LocalActivity.current
@@ -178,8 +184,18 @@ fun StoreScreen(
     }
     val filteredCollectorCoatPairs = remember(filteredCollectorCoats) { filteredCollectorCoats.chunked(2) }
 
-    val storeCurrencyPacks = remember { StorePackCatalog.packs }
-    val savings = billingState.gemSavings()
+    val storeCurrencyPacks = remember(currency) {
+        StorePackCatalog.packs.filter {
+            when (currency) {
+                "gems" -> it.gemsGranted > 0
+                "coins" -> it.coinsGranted > 0
+                else -> true
+            }
+        }
+    }
+    val savings = if (currency == "coins") emptyMap() else billingState.gemSavings()
+    var showReceipt by remember(onRecoverReceipt) { mutableStateOf(false) }
+    val allowLookup = isSignedIn && !checkoutPaused && billingState.orderLookupEnabled
     val isLoadingPrices = billingState.isConnecting || billingState.isLoadingOffers
 
     fun checkoutLabel(productId: String): String = when {
@@ -192,7 +208,8 @@ fun StoreScreen(
         else -> billingState.offers.getValue(productId).formattedPrice
     }
 
-    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val listState = androidx.compose.runtime.key(currency) { androidx.compose.foundation.lazy.rememberLazyListState() }
+    androidx.activity.compose.BackHandler(enabled = currency != null) { clearCurrency() }
     AtmosphericScreenCanvas(scrollState = listState, modifier = modifier, auraColor = Color(0xFF38BDF8)) {
         LazyColumn(
             state = listState,
@@ -219,7 +236,7 @@ fun StoreScreen(
                         IconButton(
                             onClick = {
                                 SoundEffectEngine.playTap()
-                                onBack()
+                                if (currency == null) onBack() else clearCurrency()
                             },
                             modifier = Modifier
                                 .size(48.dp)
@@ -281,8 +298,15 @@ fun StoreScreen(
                 }
             }
 
+            item(key = "payment_help") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = onOrders, modifier = Modifier.testTag("store_history")) { Text("Order history") }
+                    TextButton(onClick = onSupport, modifier = Modifier.testTag("store_support")) { Text("Email support") }
+                }
+            }
+
             // Tab Switcher
-            item {
+            if (currency == null) item {
                 SegmentedControl(
                     options = StoreTab.entries,
                     selected = selectedTab,
@@ -295,7 +319,7 @@ fun StoreScreen(
                 )
             }
 
-            when (selectedTab) {
+            if (currency == null) when (selectedTab) {
                 StoreTab.FEATURED -> {
                     val featured = GameCatalog.mascots.filter {
                         it.isLimitedTime && it.id != GameCatalog.RUNE_MASCOT_ID && it.id in unlockedRewardIds &&
@@ -520,7 +544,11 @@ fun StoreScreen(
             // Gem & Coin Packs
             item {
                 SectionHeader(
-                    title = "Gem & Coin Packs",
+                    title = when (currency) {
+                        "coins" -> "Coin Packs"
+                        "gems" -> "Gem Packs"
+                        else -> "Gem & Coin Packs"
+                    },
                     subtitle = when {
                         checkoutPaused && !isSignedIn -> "Sign in to check purchases and pack availability."
                         checkoutPaused -> "Connect and finish account sync to check purchases."
@@ -539,6 +567,24 @@ fun StoreScreen(
                 )
             }
 
+            if (allowLookup) {
+                item(key = "recover_play_order") {
+                    val canRecover = !billingState.recoveringReceipt && !billingState.checkingOrders &&
+                        billingState.isPurchasingProductId == null
+                    if (showReceipt && canRecover) {
+                        ReceiptForm(onDismiss = { showReceipt = false }, onConfirm = {
+                            showReceipt = false
+                            onRecoverReceipt(it)
+                        })
+                    } else TextButton(
+                        onClick = { showReceipt = true },
+                        enabled = canRecover,
+                        modifier = Modifier.testTag("recover_play_order")
+                    ) {
+                        Text(if (billingState.recoveringReceipt) "Checking order…" else "Recover a Google Play purchase")
+                    }
+                }
+            }
             if (billingState.pendingProductIds.isNotEmpty()) {
                 item {
                     val pendingNames = billingState.pendingProductIds.mapNotNull { pid ->
@@ -621,7 +667,7 @@ fun StoreScreen(
                 val standardPacks = storeCurrencyPacks.filterNot { it.coinsGranted > 0 && it.gemsGranted > 0 }
 
                 items(bundlePacks, key = { it.productId }) { pack ->
-                    val accentColor = Color(0xFF10B981)
+                    val accentColor = Color(0xFF00785C)
                     val liveOffer = billingState.offers[pack.productId]
                     val buttonText = checkoutLabel(pack.productId)
                     val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
@@ -651,7 +697,7 @@ fun StoreScreen(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(
-                                                    if (isPlayDiscountActive) palette.coralSoft
+                                                    if (isPlayDiscountActive) Color(0xFFB51D48)
                                                     else accentColor.copy(alpha = 0.16f)
                                                 )
                                                 .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -662,7 +708,7 @@ fun StoreScreen(
                                                     fontWeight = FontWeight.ExtraBold,
                                                     letterSpacing = 0.4.sp
                                                 ),
-                                                color = if (isPlayDiscountActive) palette.coralDeep else palette.emeraldDeep,
+                                                color = if (isPlayDiscountActive) Color.White else palette.emeraldDeep,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -689,19 +735,11 @@ fun StoreScreen(
                                     horizontalAlignment = Alignment.End,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
-                                        Text(
-                                            text = liveOffer.formattedFullPrice,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                textDecoration = TextDecoration.LineThrough
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                            maxLines = 1
-                                        )
-                                    }
                                     ChunkyButton(
                                         text = buttonText,
+                                        originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
+                                        horizontalPadding = 8.dp,
+                                        wrapLabel = true,
                                         enabled = billingState.canStartCheckout(pack.productId),
                                         containerColor = accentColor,
                                         contentColor = Color.White,
@@ -732,9 +770,9 @@ fun StoreScreen(
                         pair.forEach { pack ->
                             val isGemPack = pack.gemsGranted > 0
                             val accentColor = when (pack.productId) {
-                                "pack_gems_starter" -> Color(0xFF38BDF8)
-                                "pack_gems_scholar" -> Color(0xFF0284C7)
-                                "pack_gems_sovereign" -> Color(0xFF818CF8)
+                                "pack_gems_starter" -> Color(0xFF036994)
+                                "pack_gems_scholar" -> Color(0xFF075DB3)
+                                "pack_gems_sovereign" -> Color(0xFF6334CC)
                                 else -> Color(0xFFF59E0B)
                             }
                             val liveOffer = billingState.offers[pack.productId]
@@ -743,7 +781,6 @@ fun StoreScreen(
                             val promoPillText = liveOffer?.discountBadge
                                 ?: saving?.let { "SAVE $it%" }
                                 ?: pack.badgeText
-                            val isPlayDiscountActive = liveOffer?.discountBadge != null
                             CleanCard(
                                 contentPadding = PaddingValues(16.dp),
                                 modifier = Modifier
@@ -757,29 +794,32 @@ fun StoreScreen(
                                     verticalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Box(
-                                        modifier = Modifier.height(22.dp),
+                                        modifier = Modifier.heightIn(min = 48.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         if (!promoPillText.isNullOrBlank()) {
-                                            Box(
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(
-                                                        if (isPlayDiscountActive) palette.coralSoft
-                                                        else accentColor.copy(alpha = 0.16f)
-                                                    )
-                                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .background(Color(0xFFB51D48))
+                                                    .padding(horizontal = 4.dp, vertical = 5.dp)
                                             ) {
                                                 Text(
                                                     text = promoPillText,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        letterSpacing = 0.4.sp
-                                                    ),
-                                                    color = if (isPlayDiscountActive) palette.coralDeep else MaterialTheme.colorScheme.onSurface,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    style = MaterialTheme.typography.titleMedium,
+                                                    fontWeight = FontWeight.Black,
+                                                    color = Color.White,
+                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                                 )
+                                                if (saving != null) {
+                                                    Text(
+                                                        "per gem vs Spark",
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color.White
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -805,32 +845,17 @@ fun StoreScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Box(
-                                            modifier = Modifier.height(16.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (saving != null) {
-                                                Text(
-                                                    text = if (best == pack.productId) "Best value per gem" else "Per gem",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                                )
-                                            } else if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
-                                                Text(
-                                                    text = liveOffer.formattedFullPrice,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        textDecoration = TextDecoration.LineThrough
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
+                                    }
+                                    if (best == pack.productId) {
+                                        Text("Best value", style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                     }
                                     Spacer(Modifier.weight(1f))
                                     ChunkyButton(
                                         text = buttonText,
+                                        originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
+                                        horizontalPadding = 8.dp,
+                                        wrapLabel = true,
                                         enabled = billingState.canStartCheckout(pack.productId),
                                         containerColor = accentColor,
                                         contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
@@ -1320,7 +1345,7 @@ private fun StoreRewardGridCard(
 }
 
 @Composable
-private fun PackArt(productId: String, modifier: Modifier) {
+internal fun PackArt(productId: String, modifier: Modifier) {
     val asset = when (productId) {
         "pack_bundle_starter" -> com.example.R.drawable.pack_bundle_starter
         "pack_gems_starter" -> com.example.R.drawable.pack_gems_starter
@@ -1334,4 +1359,27 @@ private fun PackArt(productId: String, modifier: Modifier) {
         contentDescription = null,
         modifier = modifier
     )
+}
+
+@Composable
+internal fun ReceiptForm(onDismiss: () -> Unit, onConfirm: (String) -> Unit) {
+    // Keep receipt numbers out of persisted UI state and analytics.
+    var number by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Use the Google Play receipt for this Potato Math account. Only completed payments can be recovered.")
+        androidx.compose.material3.OutlinedTextField(
+            value = number,
+            onValueChange = { if (it.length <= 32) number = it },
+            label = { Text("Google Play order number") },
+            placeholder = { Text("GPA.1234-5678-9012-34567") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth().testTag("play_order_number")
+        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onDismiss) { Text("Cancel") }
+            TextButton(onClick = { onConfirm(number.trim().uppercase()) }, enabled = validPlayOrder(number)) {
+                Text("Check order")
+            }
+        }
+    }
 }

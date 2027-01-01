@@ -3,6 +3,7 @@ package com.example
 import com.example.billing.BillingUiState
 import com.example.billing.StoreProductOffer
 import com.example.billing.gemSavings
+import com.example.billing.validPlayOrder
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -24,6 +25,13 @@ class GemSavingsTest {
     @Test fun comparesOnlyGemPacks() {
         assertEquals(mapOf(prism to 17, vault to 26), state.gemSavings())
         assertTrue(state.copy(offers = state.offers + (spark to offer(spark, 20))).gemSavings().isEmpty())
+    }
+
+    @Test fun onlyOneTimeOrderNumbersAreAccepted() {
+        assertTrue(validPlayOrder(" gpa.1234-5678-9012-34567 "))
+        assertTrue(!validPlayOrder("GPA.1234-5678-9012-34567..1"))
+        assertTrue(!validPlayOrder("123456"))
+        assertTrue(!state.copy(recoveringReceipt = true, ordersUnavailable = false).canStartCheckout(spark))
     }
 
     @Test fun requiresCurrentComparablePrices() {

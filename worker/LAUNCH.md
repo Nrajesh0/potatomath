@@ -327,3 +327,19 @@ immediately. Redeeming a code before installing the matching build saves the gra
 Rotating a code leaves existing grants intact. To pause the kit, turn off enabled.
 Built-in FRENCHFRIES, GETFREYA and GETLIMITED codes use their existing path.
 Public giveaway codes cannot use the DEV- prefix or TESTGEMS.
+
+## 1.1.66 recovery-only alternative (not enabled)
+
+Do not enable sales as part of this change. The existing v3 switch is for older apps only. Keep it false. The owner dashboard legacy checkout switch is not the v4 control.
+
+- Without RTDN the default is closed. Keep PLAY_ORDER_LOOKUP and PLAY_RECOVERY_CHECKOUT unset and Firebase play_checkout_v4_enabled false. No additional cron, service, Pub/Sub or billing plan is required. The existing refund scan must finish within 45 minutes. Its cursor substitutes for the notification heartbeat read in explicit recovery mode. It does not prove all callbacks were received.
+- Before a separately authorized trial, verify Android Publisher Orders API permissions and test lookup independently of sales. PLAY_ORDER_LOOKUP=true allows a signed-in active device to request an order by GPA number, up to three valid requests per account per 15 minutes. The server obtains the SKU and token from Play, checks the token against Play again, requires the signed-in account, then uses the common credit and consumption transaction. Do not log customer receipts. Protect support records as private data.
+- Only after testing, a separate PLAY_RECOVERY_CHECKOUT=true and v4 Remote Config targeting the tested Play cohort can allow new sales without RTDN. The app requests recoveryProtocol 1. Old clients cannot use this readiness path. A configured RTDN subscription still requires a fresh heartbeat. Keep the v4 flag off until the signed Play tests pass. A public client flag is not server authorization.
+- Verify all five packs on the Play track with license test instruments. Exercise pending approval, lost callback, force-stop, offline and account-switch cases, repeated recovery, consumed orders, cancellations, partial and full refunds, and second-device sync. Check balances and the delivery retry queue. Recheck both Play price and wallet after every attempt.
+- If Play completes an order that never reached the server, delivery may wait for reconnect or manual recovery. Unacknowledged payments may auto-refund after three days. Never grant currency from an order number alone. Stop sales via v4 and the Worker checkout switch, keeping verification, refund jobs and lookup available for prior orders.
+
+### Order history and support in 1.1.66
+
+The Android Store reads up to ten verified receipts from the signed-in owner's receipts collection when they open history or request a page. There is no live listener or scheduled history refresh. The times shown are verification times. Pending transactions come from account reconciliation and can disappear after settlement. For missing records use Google Play order history.
+
+The optional order check displays a verified INR total from the same Google Play lookup, when available. Never substitute today's catalog price for a historical charge. Support email drafts are reviewed locally and can omit the order number. Keep support@potatomath.net monitored for the stated 24-hour first response. Use server records to investigate missing credits, duplicate payments and partial refunds. Never issue currency solely from a message or screenshot.
