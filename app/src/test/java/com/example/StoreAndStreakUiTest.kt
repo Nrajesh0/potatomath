@@ -37,6 +37,25 @@ class StoreAndStreakUiTest {
     @get:Rule val compose = createEmptyComposeRule()
     private lateinit var context: Context
 
+    @Test fun receipt() {
+        val visible = mutableStateOf(true)
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                activity.setContent {
+                    NumSparkTheme {
+                        if (visible.value) com.example.ui.screens.ReceiptDialog(
+                            { visible.value = false }, { error("unexpected submission") })
+                    }
+                }
+            }
+            compose.onNodeWithText("Check order").assertIsNotEnabled()
+            compose.onNodeWithTag("play_order_number").performTextInput("GPA.1234-5678-9012-34567")
+            compose.onNodeWithText("Check order").assertIsEnabled()
+            compose.onNodeWithText("Cancel").performClick()
+            compose.onNodeWithTag("play_order_number").assertDoesNotExist()
+        }
+    }
+
     @Before
     fun prepare() {
         context = ApplicationProvider.getApplicationContext()

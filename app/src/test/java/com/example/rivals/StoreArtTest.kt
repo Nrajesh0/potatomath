@@ -35,9 +35,6 @@ class StoreArtTest {
 
     @Test(timeout=60000) fun light() = render(false)
     @Test(timeout=60000) fun dark() = render(true)
-    @GraphicsMode(GraphicsMode.Mode.LEGACY)
-    @Config(sdk = [36])
-    @Test fun receipt() = render(false,true)
     private fun render(dark:Boolean, receipt:Boolean=false) {
         assumeTrue(System.getenv("STORE_PREVIEWS")=="true")
         val folder=File("build/store-art").apply { mkdirs() }
