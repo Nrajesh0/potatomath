@@ -47,6 +47,7 @@ import {
   getGoogleAccessToken,
   parseServiceAccount,
   verifyFirebaseIdToken,
+  type VerifiedUser,
 } from "./googleAuth";
 import {
   deleteFirebaseAuthUser,
@@ -95,6 +96,7 @@ export interface Env {
   PLAY_RTDN_SUBSCRIPTION?: string;
   PLAY_ORDER_LOOKUP?: string;
   PLAY_RECOVERY_CHECKOUT?: string;
+  PLAY_CHECKOUT_EMAILS?: string;
   GOOGLE_SERVICE_ACCOUNT_JSON: string;
 }
 
@@ -732,12 +734,22 @@ async function processPlayOrder(
 
 export const MAX_RECONCILE_TOKENS_PER_CALL = 4;
 
+// Gate new sales only. A removed tester must still receive previously paid orders.
+function checkoutTester(secret: string | undefined, uid: string, user?: VerifiedUser): boolean {
+  if (!user || user.uid !== uid || user.emailVerified !== true || typeof user.email !== "string" ||
+      typeof secret !== "string" || secret.length > 4096) return false;
+  const entries = secret.split(",").map(value => value.trim().toLowerCase());
+  const valid = (address: string) => /^[a-z0-9][a-z0-9._+-]*@gmail[.]com$/.test(address);
+  return entries.every(valid) && valid(user.email.toLowerCase()) && entries.includes(user.email.toLowerCase());
+}
+
 export async function handleReconcilePlayPurchases(
   env: Env,
   db: FirestoreRestClient,
   getToken: () => Promise<string>,
   uid: string,
-  data: DocData
+  data: DocData,
+  user?: VerifiedUser
 ) {
   await enforceRateLimit(db, uid, "reconcilePlayPurchases", 10, 60_000);
 
@@ -825,12 +837,14 @@ export async function handleReconcilePlayPurchases(
   const age = Date.now() - Number(health?.checkedMillis ?? 0);
   const uData = finalUserSnap.data();
   const scanAge = Date.now() - Number(health?.throughMillis ?? 0);
-  const checkoutReady = useRecovery
+  const healthy = useRecovery
     ? Number.isSafeInteger(health?.throughMillis) && scanAge >= 0 && scanAge < 45 * 60_000 &&
       !health?.pendingPageToken && !health?.pendingThroughMillis && !failedCount && !hasMore
     : !!env.PLAY_RTDN_SUBSCRIPTION && health?.subscription === env.PLAY_RTDN_SUBSCRIPTION &&
     age >= 0 && age < 15 * 60_000;
-  if (env.PLAY_RTDN_SUBSCRIPTION && !checkoutReady) commerce("checkout", "stale", "error");
+  const checkoutReady = healthy && data.recoveryProtocol === 1 &&
+    checkoutTester(env.PLAY_CHECKOUT_EMAILS, uid, user);
+  if (env.PLAY_RTDN_SUBSCRIPTION && !healthy) commerce("checkout", "stale", "error");
   return {
     recoveredOrders,
     checkoutReady,
@@ -2565,7 +2579,7 @@ const handlers = {
           result = await recoverPlayOrder(env, db, getToken, user.uid, data);
           break;
         case "reconcilePlayPurchases":
-          result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data);
+          result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data, user);
           break;
         case "developerCode":
           await enforceRateLimit(db, user.uid, "developerCode", 15, 60_000);
