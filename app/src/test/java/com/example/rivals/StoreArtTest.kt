@@ -106,6 +106,7 @@ class StoreArtTest {
             val currency=if(i==0)"gems" else "coins"
             Column(Modifier.fillMaxWidth().padding(24.dp),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(14.dp)){
                 Box(Modifier.size(42.dp,4.dp).background(c.outlineVariant,RoundedCornerShape(4.dp)))
+                PackArt(if(i==0)"pack_gems_starter" else "pack_coins_treasury",Modifier.size(82.dp))
                 Text(if(i==0)"You need 55 more gems" else "You need 2,650 more coins",style=t.headlineSmall,fontWeight=FontWeight.Bold)
                 ChunkyButton(text="Buy $currency in Store",onClick=go,containerColor=Color(0xFF3155D9),contentColor=Color.White,modifier=Modifier.fillMaxWidth())
                 Text("Not now",color=accent,style=t.titleMedium,fontWeight=FontWeight.Bold)
