@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.audio.SoundEffectEngine
 import com.example.billing.BillingUiState
+import com.example.billing.gemSavings
 import com.example.billing.StorePackCatalog
 import com.example.cloud.RemoteFeatureFlags
 import com.example.data.local.UserProfileEntity
@@ -178,6 +179,7 @@ fun StoreScreen(
     val filteredCollectorCoatPairs = remember(filteredCollectorCoats) { filteredCollectorCoats.chunked(2) }
 
     val storeCurrencyPacks = remember { StorePackCatalog.packs }
+    val savings = billingState.gemSavings()
     val isLoadingPrices = billingState.isConnecting || billingState.isLoadingOffers
 
     fun checkoutLabel(productId: String): String = when {
@@ -531,6 +533,7 @@ fun StoreScreen(
                         billingState.verifyingProductIds.isNotEmpty() -> "Checking your purchase. If it takes a while, retry Google Play. Please don’t buy again."
                         billingState.statusNotice != null -> billingState.statusNotice
                         !isSignedIn -> "Sign in to buy packs with Google Play."
+                        savings.isNotEmpty() -> "Savings per gem compared with Spark Pouch. Checkout through Google Play."
                         else -> "Checkout through Google Play."
                     }
                 )
@@ -612,6 +615,9 @@ fun StoreScreen(
 
             if (remoteFlags.storeCurrencyPacksEnabled) {
                 val bundlePacks = storeCurrencyPacks.filter { it.coinsGranted > 0 && it.gemsGranted > 0 }
+                val best = savings.maxByOrNull { it.value }?.takeIf { candidate ->
+                    savings.size == storeCurrencyPacks.count { it.coinsGranted == 0 && it.gemsGranted > 0 } - 1 && savings.values.count { it == candidate.value } == 1
+                }?.key
                 val standardPacks = storeCurrencyPacks.filterNot { it.coinsGranted > 0 && it.gemsGranted > 0 }
 
                 items(bundlePacks, key = { it.productId }) { pack ->
@@ -635,27 +641,7 @@ fun StoreScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(52.dp)
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(
-                                            Brush.linearGradient(
-                                                colors = listOf(
-                                                    Color(0xFF38BDF8).copy(alpha = 0.2f),
-                                                    Color(0xFFF59E0B).copy(alpha = 0.22f)
-                                                )
-                                            )
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Diamond,
-                                        contentDescription = null,
-                                        tint = Color(0xFF0284C7),
-                                        modifier = Modifier.size(26.dp)
-                                    )
-                                }
+                                PackArt(pack.productId, Modifier.size(72.dp))
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -725,7 +711,7 @@ fun StoreScreen(
                                             onPurchasePack(activity, pack.productId)
                                         },
                                         testTag = "store_buy_pack_${pack.productId}",
-                                        modifier = Modifier.width(124.dp)
+                                        modifier = Modifier.width(104.dp)
                                     )
                                 }
                             }
@@ -753,7 +739,10 @@ fun StoreScreen(
                             }
                             val liveOffer = billingState.offers[pack.productId]
                             val buttonText = checkoutLabel(pack.productId)
-                            val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
+                            val saving = savings[pack.productId]
+                            val promoPillText = liveOffer?.discountBadge
+                                ?: saving?.let { "SAVE $it%" }
+                                ?: pack.badgeText
                             val isPlayDiscountActive = liveOffer?.discountBadge != null
                             CleanCard(
                                 contentPadding = PaddingValues(16.dp),
@@ -787,27 +776,14 @@ fun StoreScreen(
                                                         fontWeight = FontWeight.ExtraBold,
                                                         letterSpacing = 0.4.sp
                                                     ),
-                                                    color = if (isPlayDiscountActive) palette.coralDeep else accentColor,
+                                                    color = if (isPlayDiscountActive) palette.coralDeep else MaterialTheme.colorScheme.onSurface,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
                                     }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .background(accentColor.copy(alpha = 0.14f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isGemPack) Icons.Rounded.Diamond else Icons.Rounded.MonetizationOn,
-                                            contentDescription = null,
-                                            tint = accentColor,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
+                                    PackArt(pack.productId, Modifier.size(84.dp))
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp)
@@ -833,7 +809,13 @@ fun StoreScreen(
                                             modifier = Modifier.height(16.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
+                                            if (saving != null) {
+                                                Text(
+                                                    text = if (best == pack.productId) "Best value per gem" else "Per gem vs Spark",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            } else if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
                                                 Text(
                                                     text = liveOffer.formattedFullPrice,
                                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -1335,4 +1317,21 @@ private fun StoreRewardGridCard(
             }
         }
     }
+}
+
+@Composable
+private fun PackArt(productId: String, modifier: Modifier) {
+    val asset = when (productId) {
+        "pack_bundle_starter" -> com.example.R.drawable.pack_bundle_starter
+        "pack_gems_starter" -> com.example.R.drawable.pack_gems_starter
+        "pack_gems_scholar" -> com.example.R.drawable.pack_gems_scholar
+        "pack_gems_sovereign" -> com.example.R.drawable.pack_gems_sovereign
+        "pack_coins_treasury" -> com.example.R.drawable.pack_coins_treasury
+        else -> return
+    }
+    androidx.compose.foundation.Image(
+        painter = androidx.compose.ui.res.painterResource(asset),
+        contentDescription = null,
+        modifier = modifier
+    )
 }
