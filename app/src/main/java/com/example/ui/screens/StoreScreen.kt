@@ -56,7 +56,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -644,7 +643,7 @@ fun StoreScreen(
                 val standardPacks = storeCurrencyPacks.filterNot { it.coinsGranted > 0 && it.gemsGranted > 0 }
 
                 items(bundlePacks, key = { it.productId }) { pack ->
-                    val accentColor = Color(0xFF10B981)
+                    val accentColor = Color(0xFF00785C)
                     val liveOffer = billingState.offers[pack.productId]
                     val buttonText = checkoutLabel(pack.productId)
                     val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
@@ -674,7 +673,7 @@ fun StoreScreen(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
                                                 .background(
-                                                    if (isPlayDiscountActive) palette.coralSoft
+                                                    if (isPlayDiscountActive) Color(0xFFB51D48)
                                                     else accentColor.copy(alpha = 0.16f)
                                                 )
                                                 .padding(horizontal = 9.dp, vertical = 3.dp)
@@ -685,7 +684,7 @@ fun StoreScreen(
                                                     fontWeight = FontWeight.ExtraBold,
                                                     letterSpacing = 0.4.sp
                                                 ),
-                                                color = if (isPlayDiscountActive) palette.coralDeep else palette.emeraldDeep,
+                                                color = if (isPlayDiscountActive) Color.White else palette.emeraldDeep,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
                                             )
@@ -712,19 +711,11 @@ fun StoreScreen(
                                     horizontalAlignment = Alignment.End,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
-                                        Text(
-                                            text = liveOffer.formattedFullPrice,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                textDecoration = TextDecoration.LineThrough
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                            maxLines = 1
-                                        )
-                                    }
                                     ChunkyButton(
                                         text = buttonText,
+                                        originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
+                                        horizontalPadding = 8.dp,
+                                        wrapLabel = true,
                                         enabled = billingState.canStartCheckout(pack.productId),
                                         containerColor = accentColor,
                                         contentColor = Color.White,
@@ -755,9 +746,9 @@ fun StoreScreen(
                         pair.forEach { pack ->
                             val isGemPack = pack.gemsGranted > 0
                             val accentColor = when (pack.productId) {
-                                "pack_gems_starter" -> Color(0xFF38BDF8)
-                                "pack_gems_scholar" -> Color(0xFF0284C7)
-                                "pack_gems_sovereign" -> Color(0xFF818CF8)
+                                "pack_gems_starter" -> Color(0xFF036994)
+                                "pack_gems_scholar" -> Color(0xFF075DB3)
+                                "pack_gems_sovereign" -> Color(0xFF6334CC)
                                 else -> Color(0xFFF59E0B)
                             }
                             val liveOffer = billingState.offers[pack.productId]
@@ -766,7 +757,6 @@ fun StoreScreen(
                             val promoPillText = liveOffer?.discountBadge
                                 ?: saving?.let { "SAVE $it%" }
                                 ?: pack.badgeText
-                            val isPlayDiscountActive = liveOffer?.discountBadge != null
                             CleanCard(
                                 contentPadding = PaddingValues(16.dp),
                                 modifier = Modifier
@@ -789,14 +779,14 @@ fun StoreScreen(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
                                                     .clip(RoundedCornerShape(12.dp))
-                                                    .background(if (isPlayDiscountActive) palette.coralSoft else Color(0xFFB51D48))
+                                                    .background(Color(0xFFB51D48))
                                                     .padding(horizontal = 4.dp, vertical = 5.dp)
                                             ) {
                                                 Text(
                                                     text = promoPillText,
                                                     style = MaterialTheme.typography.titleMedium,
                                                     fontWeight = FontWeight.Black,
-                                                    color = if (isPlayDiscountActive) palette.coralDeep else Color.White,
+                                                    color = Color.White,
                                                     textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                                 )
                                                 if (saving != null) {
@@ -831,22 +821,6 @@ fun StoreScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Box(
-                                            modifier = Modifier.heightIn(min = 16.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (!liveOffer?.formattedFullPrice.isNullOrBlank()) {
-                                                Text(
-                                                    text = liveOffer.formattedFullPrice,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = JetBrainsMonoFontFamily,
-                                                        textDecoration = TextDecoration.LineThrough
-                                                    ),
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.78f),
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
                                     }
                                     if (best == pack.productId) {
                                         Text("Best value", style = MaterialTheme.typography.labelMedium,
@@ -855,6 +829,9 @@ fun StoreScreen(
                                     Spacer(Modifier.weight(1f))
                                     ChunkyButton(
                                         text = buttonText,
+                                        originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
+                                        horizontalPadding = 8.dp,
+                                        wrapLabel = true,
                                         enabled = billingState.canStartCheckout(pack.productId),
                                         containerColor = accentColor,
                                         contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
