@@ -261,6 +261,9 @@ interface NumSparkDao {
     @Query("SELECT * FROM currency_events ORDER BY createdAtMillis ASC")
     suspend fun getAllCurrencyEventsOnce(): List<CurrencyChangeEventEntity>
 
+    @Query("SELECT * FROM currency_events WHERE syncStatus = 'ACCEPTED' AND direction IN ('EARN','SPEND') ORDER BY createdAtMillis DESC, eventId DESC LIMIT 20")
+    suspend fun recentSettledCurrency(): List<CurrencyChangeEventEntity>
+
     @Query("SELECT eventId FROM currency_events WHERE sourceType = 'RIVALS_REWARD'")
     suspend fun appliedRivalEventIds(): List<String>
 

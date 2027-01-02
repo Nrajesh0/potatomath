@@ -98,6 +98,8 @@ internal fun PaymentHelp(
     var selected by remember { mutableStateOf<StoreOrder?>(null) }
     var rows by remember { mutableStateOf<List<StoreOrder>>(emptyList()) }
     var more by remember { mutableStateOf<(suspend () -> OrderPage)?>(null) }
+    var activity by remember { mutableStateOf(emptyList<String>()) }
+    var expanded by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -115,6 +117,7 @@ internal fun PaymentHelp(
             try {
                 val result = (next ?: load)()
                 rows = if (next == null) result.orders else rows + result.orders
+                if (next == null) activity = result.activity
                 more = result.next
                 loaded = true
             } catch (e: CancellationException) {
@@ -189,6 +192,15 @@ internal fun PaymentHelp(
                         if (loaded && !loading && rows.isEmpty() && pending.isEmpty()) Text("No linked purchases yet.")
                         if (!loading && more != null) TextButton(onClick = { fetch(more) }) { Text("Load older orders") }
                         if (!loading) TextButton(onClick = { fetch() }) { Text("Refresh history") }
+                        if (activity.isNotEmpty()) {
+                            TextButton(onClick = { expanded = !expanded }) {
+                                Text(if (expanded) "Hide wallet activity" else "Recent wallet activity")
+                            }
+                            if (expanded) {
+                                Text("Last 20 synced earnings and spends on this device. Pack adjustments appear in order details.")
+                                activity.forEach { Text(it, style = t.bodySmall) }
+                            }
+                        }
                     }
                     if (state.recoveringReceipt) Text("Checking receipt…")
                     if (state.checkedOrderHash != null) Text("Receipt verified. Refresh history to see the latest credit.")

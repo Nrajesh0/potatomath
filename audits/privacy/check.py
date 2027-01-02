@@ -10,7 +10,7 @@ kt = Path("app/src/main/java/com/example/ui/components/LegalDocuments.kt").read_
 web = Path("docs/privacy-policy.html").read_text()
 deletion = Path("docs/delete-account.html").read_text()
 date = re.search(r"Last updated [^*\n]+", md)[0]
-if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2027010202L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
+if date not in web or date.removeprefix("Last updated ") not in kt or 'BUNDLED = if (kind == "privacy") 2027010203L else 2027010202L' not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
     raise SystemExit("Privacy dates differ")
 expected = re.findall(r"^## (\d+)\. (.+?)\n\n([\s\S]+?)(?=\n\n## |\Z)", md.strip(), re.M)
 android = [(num, json.loads(title), json.loads(body)) for num, title, body in
@@ -57,7 +57,8 @@ for kind, slug, filename in (("privacy", "privacy-policy", "PRIVACY_POLICY.md"),
     for target in (page, markdown, kt):
         if document["date"] not in target:
             raise SystemExit(f"{kind} date mismatch")
-    if document["revision"] != 2027010202 or 'data-revision="2027010202"' not in page:
+    revision = 2027010203 if kind == "privacy" else 2027010202
+    if document["revision"] != revision or f'data-revision="{revision}"' not in page:
         raise SystemExit(f"{kind} revision mismatch")
     wanted = [(f"{i:02}", row["title"], row["body"]) for i, row in enumerate(document["sections"], 1)]
     actual = [(n, clean(t), "\n\n".join(map(clean, re.findall(r"<p>(.*?)</p>", b))))

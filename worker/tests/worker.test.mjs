@@ -5377,3 +5377,29 @@ test("invalid tokens cannot trigger the shared verification hold",async t=>{
   await assert.rejects(verifySample(db));
   assert.equal(storeMod.storefront(db.docs.get(path)).paused,true);
 });
+
+test("order lookups enrich an older standard receipt once and never price a license test",async t=>{
+  let type,units="39";
+  const id=await catalog.sha256Hex("potatomath:play:v1:alice");
+  const hash=await catalog.sha256Hex("server-only");
+  t.mock.method(globalThis,"fetch",async url=>{
+    if(url.includes("/orders/"))return Response.json({...orderFixture(),total:{currencyCode:"INR",units}});
+    if(url.endsWith(":consume"))return new Response(null,{status:204});
+    return playResponse(0,{orderId:receiptId,purchaseType:type,consumptionState:0,obfuscatedExternalAccountId:"p1."+id.slice(0,60)});
+  });
+  const token="play_purchase_tokens/"+hash, receipt="users/alice/receipts/"+hash;
+  const old={userId:"alice",orderId:receiptId,productId:"pack_gems_starter",quantity:1,gemsAdded:80};
+  const db=memoryFirestore({"users/alice":{sparkGems:80,purchasedGems:80},[token]:old,[receipt]:{...old}});
+  await recover(db);
+  units="89";
+  await recover(db);
+  for(const path of [token,receipt])assert.equal(db.docs.get(path).paidPaise,3900);
+  assert.equal(db.docs.get("users/alice").sparkGems,80);
+  type=0;
+  const sample=memoryFirestore({"users/alice":{}});
+  await recover(sample);
+  for(const path of [token,receipt]){
+    assert.equal(sample.docs.get(path).purchaseKind,"test");
+    assert.equal(sample.docs.get(path).paidPaise,undefined);
+  }
+});

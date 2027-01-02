@@ -286,8 +286,21 @@ class CloudSyncRepository(
             com.example.billing.orderFromReceipt(data, doc.getTimestamp("verifiedAt")?.toDate()?.time)
         }
         val cursor = docs.lastOrNull()
+        // Optional, local-only activity. A display failure must not block recovery.
+        val activity = if (after != null) emptyList() else try {
+            val format = java.text.DateFormat.getDateTimeInstance()
+            localDao.recentSettledCurrency().map { event ->
+                val action = if (event.direction == "SPEND") "Spent" else "Earned"
+                val source = event.sourceType.lowercase().replace('_', ' ')
+                val time = format.format(java.util.Date(event.createdAtMillis))
+                "$time · $source · $action ${event.gemsDelta} gems and ${event.coinsDelta} coins"
+            }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (_: Exception) { emptyList() }
+        check(requireUserId() == uid && localDao.getProfileOnce()?.ownerUid == uid)
         return com.example.billing.OrderPage(orders,
-            if (docs.size == 10 && cursor != null) ({ orderHistory(cursor) }) else null)
+            if (docs.size == 10 && cursor != null) ({ orderHistory(cursor) }) else null, activity)
     }
 
     internal suspend fun rewardHistory(): List<RewardEntry> {

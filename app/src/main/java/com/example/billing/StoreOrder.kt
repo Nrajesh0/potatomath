@@ -27,7 +27,8 @@ internal data class StoreOrder(
     ).joinToString(" + ")
 }
 
-internal data class OrderPage(val orders: List<StoreOrder>, val next: (suspend () -> OrderPage)? = null)
+internal data class OrderPage(val orders: List<StoreOrder>, val next: (suspend () -> OrderPage)? = null,
+    val activity: List<String> = emptyList())
 
 internal fun orderFromReceipt(data: Map<String, Any>, verifiedAt: Long?): StoreOrder {
     fun amount(key: String) = (data[key] as? Number)?.toLong()?.coerceAtLeast(0) ?: 0L
