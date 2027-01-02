@@ -1,3 +1,4 @@
+import { storefront, STORE_PATH, pauseVerification } from "./storeControl";
 import {finishLobby,shareReceipt,lobbyAction,registerLobby,type LobbyContext} from "./lobbyBridge";
 import {usePass} from "./roomClient";
 import { prepareRoster, rosterFor, checkRoster, forgetSeat } from "./privateRoster";
@@ -475,7 +476,12 @@ async function processPlayOrder(
     env.PLAY_PACKAGE_NAME,
     productId,
     purchaseToken
-  );
+  ).catch(async error=>{
+    if(error instanceof PlayQueryError && (error.playStatus>=500 || [401,403,429].includes(error.playStatus))){
+      await pauseVerification(db).catch(()=>commerce("checkout","stale","error"));
+    }
+    throw error;
+  });
 
   if (!(await matchesPlayAccount(verification.obfuscatedExternalAccountId, uid))) {
     throw new ApiError("permission-denied", "Google Play purchase belongs to a different account.");
@@ -782,7 +788,9 @@ export async function checkPlayCheckout(env: Env, db: FirestoreRestClient, uid: 
   }
   await enforceRateLimit(db, uid, "checkPlayCheckout", 10, 60_000);
   const health = (await db.getDoc(checkoutHealthPath(env))).data();
-  return {allowLaunch: checkoutHealthy(env, health)};
+  const shop = storefront(env.PLAY_RTDN_SUBSCRIPTION ? (await db.getDoc(STORE_PATH)).data() : health);
+  return {allowLaunch: checkoutHealthy(env, health) && !shop.paused &&
+    shop.packs.some(p=>p.id===data.productId)};
 }
 
 export async function handleReconcilePlayPurchases(
@@ -873,13 +881,15 @@ export async function handleReconcilePlayPurchases(
   const [finalUserSnap, notificationStatus] = await db.batchGet([userPath, checkoutHealthPath(env)]);
   const uData = finalUserSnap.data();
   const healthy = checkoutHealthy(env, notificationStatus.data());
-  const checkoutReady = healthy && data.recoveryProtocol === 2 && !failedCount && !hasMore &&
+  const store = storefront(env.PLAY_RTDN_SUBSCRIPTION ? (await db.getDoc(STORE_PATH)).data() : notificationStatus.data());
+  const checkoutReady = healthy && !store.paused && data.recoveryProtocol === 2 && !failedCount && !hasMore &&
     eligibleBuyer(env, uid, user);
   if (!healthy && (env.PLAY_RTDN_SUBSCRIPTION || env.PLAY_RECOVERY_CHECKOUT === "true"))
     commerce("checkout", "stale", "error");
   return {
     recoveredOrders,
     checkoutReady,
+    store,
     orderLookupEnabled: env.PLAY_ORDER_LOOKUP === "true",
     processedPendingCount: batchCandidates.length,
     checkedHashes: batchCandidates.map(([hash]) => hash),
@@ -2265,7 +2275,7 @@ export async function runReconcileVoidedPlayPurchases(
     await db.runTransaction(async tx => {
       const latest = (await tx.get(checkpointPath)).data();
       if (Number(latest?.revision ?? 0) !== Number(prevData.revision ?? 0)) return;
-      tx.set(checkpointPath, { ...progress, revision: Number(prevData.revision ?? 0) + 1 });
+      tx.set(checkpointPath, { ...latest, ...progress, revision: Number(prevData.revision ?? 0) + 1 });
     });
   }
 

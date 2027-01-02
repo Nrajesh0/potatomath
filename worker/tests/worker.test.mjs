@@ -21,6 +21,7 @@ await esbuild.build({
     path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
+    path.join(__dirname, "../src/storeControl.ts"),
     path.join(__dirname, "../src/rewardReceipts.ts"),
     path.join(__dirname, "../src/league.ts"),
     path.join(__dirname, "../src/potatoLeague.ts"),
@@ -50,6 +51,7 @@ test("launch defaults, bounds and admin denial",async()=>{
   assert.equal(await manager.authorized(new Request("https://example.org/admin"),{}),false);
 });
 const receiptMod = await import(path.join(outDir, "rewardReceipts.js"));
+const storeMod = await import(path.join(outDir, "storeControl.js"));
 const workerMod = await import(path.join(outDir, "index.js"));
 const catalog = await import(path.join(outDir, "catalog.js"));
 const firestoreMod = await import(path.join(outDir, "firestoreRest.js"));
@@ -5294,4 +5296,33 @@ test("Orders permission errors are visible to operators without sending receipt 
   await assert.rejects(recover(memoryFirestore({"users/alice":{}})),/Unable to confirm/);
   assert.ok(events.some(e=>e.operation==="lookup" && e.outcome==="permission"));
   assert.doesNotMatch(JSON.stringify(events),/GPA\.|private diagnostics|alice/);
+});
+
+test("owner store controls protect each tap and preserve refund state",async()=>{
+  const path=storeMod.STORE_PATH;
+  const now=Date.now();
+  const db=memoryFirestore({"users/alice":{},[path]:{throughMillis:now}});
+  const env={...lookupEnv,PLAY_RECOVERY_CHECKOUT:"true",PLAY_CHECKOUT_MODE:"public"};
+  const launch=async(productId="pack_gems_starter")=>(await workerMod.checkPlayCheckout(
+    env,db,"alice",{productId,recoveryProtocol:2},checkoutIdentity)).allowLaunch;
+  const edit=body=>db.runTransaction(tx=>storeMod.storeAction(tx,body));
+  const {config}=await edit({action:"storeRead"});
+  const row=config.rows.find(r=>r.id==="pack_gems_starter");
+  row.starts=now+60000; row.ends=now+120000;
+  await edit({action:"storeSave",revision:0,config});
+  assert.equal(await launch(),false);
+  assert.equal(await launch("pack_gems_scholar"),true);
+  const visible=t=>storeMod.storefront(db.docs.get(path),t).packs.some(p=>p.id===row.id);
+  assert.equal(visible(row.starts),true);
+  assert.equal(visible(row.ends),false);
+  await assert.rejects(edit({action:"storeSave",revision:0,config}));
+  await edit({action:"storeRollback",revision:1});
+  assert.equal(await launch(),true);
+  await edit({action:"storeSave",revision:2,config:{...config,paused:true}});
+  assert.equal(await launch("pack_gems_scholar"),false);
+  await edit({action:"storeRollback",revision:3});
+  await storeMod.pauseVerification(db);
+  assert.equal(await launch("pack_gems_scholar"),false);
+  assert.equal(db.docs.get(path).throughMillis,now);
+  assert.equal(storeMod.storefront(db.docs.get(path),now+360000).paused,false);
 });

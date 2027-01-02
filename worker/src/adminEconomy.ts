@@ -1,3 +1,4 @@
+import { storeAction } from "./storeControl";
 import {sha256Hex} from "./catalog";
 import type { FirestoreTx } from "./firestoreRest";
 
@@ -53,6 +54,7 @@ export async function reserve(tx:FirestoreTx,day:number,coins:number,gems:number
 }
 
 export async function economyAction(tx:FirestoreTx,b:any){
+  if(["storeRead","storeSave","storeRollback"].includes(b?.action)) return storeAction(tx,b);
   if(b?.action==="inventory"||b?.action==="retire"){
     if(!["gift","code"].includes(b.kind))throw Error("Conflict");
     const collection=b.kind==="gift"?"global_gifts":"redeem_codes";

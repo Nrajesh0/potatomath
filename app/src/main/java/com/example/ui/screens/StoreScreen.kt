@@ -184,8 +184,8 @@ fun StoreScreen(
     }
     val filteredCollectorCoatPairs = remember(filteredCollectorCoats) { filteredCollectorCoats.chunked(2) }
 
-    val storeCurrencyPacks = remember(currency) {
-        StorePackCatalog.packs.filter {
+    val storeCurrencyPacks = remember(currency, billingState.catalog) {
+        billingState.catalog.packs.filter {
             when (currency) {
                 "gems" -> it.gemsGranted > 0
                 "coins" -> it.coinsGranted > 0
@@ -202,7 +202,7 @@ fun StoreScreen(
         billingState.isPurchasingProductId == productId -> "Opening..."
         productId in billingState.verifyingProductIds -> "Checking..."
         productId in billingState.pendingProductIds -> "Pending..."
-        isLoadingPrices -> "Loading..."
+        isLoadingPrices && !billingState.hasLiveOffer(productId) -> "Checking…"
         !billingState.hasLiveOffer(productId) -> "Unavailable"
         !isSignedIn -> "Sign in"
         else -> billingState.offers.getValue(productId).formattedPrice
@@ -555,8 +555,8 @@ fun StoreScreen(
                         billingState.checkingOrders -> "Checking Google Play orders and your balance…"
                         isSignedIn && billingState.ordersUnavailable -> "Order check incomplete. Retry Google Play. If you were charged, don’t buy again."
                         !remoteFlags.storeCurrencyPacksEnabled -> "New pack purchases are closed."
-                        billingState.checkoutPaused -> "New purchases are paused. You can still recover existing orders."
-                        isLoadingPrices -> "Loading prices from Google Play…"
+                        billingState.checkoutPaused -> billingState.catalog.message.ifBlank { "New purchases are paused." } + " You can still recover existing orders."
+                        isLoadingPrices && billingState.offers.isEmpty() -> "Loading prices from Google Play…"
                         billingState.ordersUnavailable -> "Can’t check past purchases. Retry Google Play before buying."
                         billingState.verifyingProductIds.isNotEmpty() -> "Checking your purchase. If it takes a while, retry Google Play. Please don’t buy again."
                         billingState.statusNotice != null -> billingState.statusNotice
@@ -687,7 +687,11 @@ fun StoreScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                PackArt(pack.productId, Modifier.size(72.dp))
+                                PackArt(StorePackCatalog.byProductId(pack.productId)?.productId ?: when {
+                                    pack.coinsGranted == 0 -> "pack_gems_starter"
+                                    pack.gemsGranted == 0 -> "pack_coins_treasury"
+                                    else -> "pack_bundle_starter"
+                                }, Modifier.size(72.dp))
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -779,6 +783,7 @@ fun StoreScreen(
                             val buttonText = checkoutLabel(pack.productId)
                             val saving = savings[pack.productId]
                             val promoPillText = liveOffer?.discountBadge
+                                ?: pack.badgeText?.takeIf { it == "FEATURED" }
                                 ?: saving?.let { "SAVE $it%" }
                                 ?: pack.badgeText
                             CleanCard(
@@ -823,7 +828,11 @@ fun StoreScreen(
                                             }
                                         }
                                     }
-                                    PackArt(pack.productId, Modifier.size(84.dp))
+                                    PackArt(StorePackCatalog.byProductId(pack.productId)?.productId ?: when {
+                                    pack.coinsGranted == 0 -> "pack_gems_starter"
+                                    pack.gemsGranted == 0 -> "pack_coins_treasury"
+                                    else -> "pack_bundle_starter"
+                                }, Modifier.size(84.dp))
                                     Column(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.spacedBy(2.dp)

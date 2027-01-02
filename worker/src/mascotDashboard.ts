@@ -9,7 +9,7 @@ export const dashboard = `<!doctype html><html lang="en"><meta charset="utf-8"><
 <script nonce="NONCE">
 const $=s=>document.querySelector(s), modal=$('dialog'),form=$('form'),fields=$('#fields'),grid=$('section');
 let names=[];
-const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website','Private Rivals','Job investigation','League','Budgets','Reward events'];
+const tabs=['Companions','Calendar','Update prompt','Redeem codes','Gifts','History','Security','Documents','Overview','Players','App controls','Operations','Moderation','Emergency','Announcements','Insights','Website','Private Rivals','Job investigation','League','Budgets','Reward events','Store manager'];
 const tools=$('#tools');
 const date=n=>new Date(n).toLocaleString(),iso=n=>new Date(n-new Date(n).getTimezoneOffset()*60000).toISOString().slice(0,16);
 let data,tab=0,busy=false;
@@ -507,6 +507,64 @@ function eventPanel(){
        button(list,'Stop remaining days',()=>review('Stop all remaining gifts for '+id+'? Existing claims and reservations stay final.',{action:'stop',id},'events'),'danger');
    }finally{busy=false}
  }
+}
+function storePanel(){
+ const card=panel('Store manager','New purchases only. Play Console controls final prices and countries. Keep every previously sold ID registered for recovery. Bundles appear first on Android.');
+ const note=add(card,'p','Verify your passkey to load the latest revision.');
+ note.setAttribute('role','status');
+ const list=add(grid,'article','','wide');
+ button(card,'Load store',async()=>{
+   if(busy)return;
+   busy=true;
+   try{
+     const r=await approve('admin/economy',{action:'storeRead'});
+     if(!card.isConnected||!session)return;
+     const c=structuredClone(r.config);
+     const iso=t=>t?new Date(t).toISOString().slice(0,16):'';
+     function save(config,rollback=false){
+       const body={action:rollback?'storeRollback':'storeSave',revision:r.revision,operation:crypto.randomUUID()};
+       if(!rollback)body.config=config;
+       const lines=config.rows.map(x=>[x.id,x.title,x.visible?'Visible':'Hidden',x.featured?'Featured':'',iso(x.starts),iso(x.ends)].join(' · '));
+       review([rollback?'Restore previous settings':'Publish store revision '+(r.revision+1),
+         config.paused?'PAUSE ALL NEW PURCHASES':'Allow eligible purchases',config.message,'Schedule in UTC',...lines].join('\\n'),body,'economy')
+     }
+     function render(){
+       list.replaceChildren();
+       note.textContent='Revision '+r.revision+' · '+(r.config.paused?'New purchases paused':'Owner pause off')+
+         (r.verificationUntil>Date.now()?' · Verification hold until '+date(r.verificationUntil):'');
+       if(data.keys.length<2){add(list,'p','Enroll a backup passkey to edit the store.');return}
+       if(!r.config.paused)button(list,'Emergency pause all',()=>save({...r.config,paused:true,message:'Store maintenance in progress.'}),'danger');
+       function field(parent,label,type,value,change){
+         const el=add(add(parent,'label',label),'input','');
+         el.type=type;
+         if(type==='checkbox')el.checked=value;else el.value=value;
+         el.oninput=()=>change(type==='checkbox'?el.checked:el.value);
+         return el
+       }
+       field(list,'Pause purchases','checkbox',c.paused,v=>c.paused=v);
+       field(list,'Maintenance message','text',c.message,v=>c.message=v).maxLength=120;
+       add(list,'p','Times are UTC. Leave both blank for no schedule. The end time is exclusive. Changes to order apply within each layout group.');
+       c.rows.forEach((row,i)=>{
+         const a=add(list,'fieldset',''),p=r.rewards[row.id];
+         add(a,'legend',row.id+' · '+p.gems+' gems · '+p.coins+' coins');
+         field(a,'Title','text',row.title,v=>row.title=v).maxLength=48;
+         field(a,'Visible','checkbox',row.visible,v=>row.visible=v);
+         field(a,'Featured','checkbox',row.featured,v=>row.featured=v);
+         for(const k of ['starts','ends'])field(a,k==='starts'?'Start UTC':'End UTC','datetime-local',iso(row[k]),v=>row[k]=v?Date.parse(v+'Z'):0);
+         function move(to){c.rows.splice(to,0,...c.rows.splice(i,1));render()}
+         if(i)button(a,'Move up',()=>move(i-1));
+         if(i<c.rows.length-1)button(a,'Move down',()=>move(i+1))
+       });
+       button(list,'Review store changes',()=>{
+         if(c.rows.some(x=>!x.title.trim()||(x.ends&&x.ends<=x.starts))){note.textContent='Check titles and schedule ranges.';return}
+         save(c)
+       },'primary');
+       if(r.previous)button(list,'Review rollback',()=>save(r.previous,true))
+     }
+     render()
+   }catch{note.textContent='Unable to load store. Verify owner access and retry.'}
+   finally{busy=false}
+ })
 }
 function economyPanel(){
  const card=panel('Issuance limits','Inbox gifts (including specific players) and codes allow one claim per account, up to 5,000 coins and 250 gems. Direct wallet grants and events always reserve their full payout. All campaigns count toward approval limits.');
@@ -1188,10 +1246,10 @@ function navigation(){
  const groups=[
    ['Home',[8,...(data.analytics?[15]:[])]],
    ['Players',[9,...(data.reasons?[12]:[]),...(data.privateRoster?[17]:[])]],
-   ['Economy',[4,3,...(data.economy?[20]:[])]],['Game',[0,1,...(data.events?[21]:[]),...(data.season?[19]:[])]],['Publishing',[...(data.announcements?[14]:[]),2,7]],
+   ['Economy',[4,3,...(data.economy?[22,20]:[])]],['Game',[0,1,...(data.events?[21]:[]),...(data.season?[19]:[])]],['Publishing',[...(data.announcements?[14]:[]),2,7]],
    ['Platform',[10,11,...(data.queues?[18]:[]),...(data.analytics?[16]:[]),5]],['Security',[6,...(data.incident?[13]:[])]]
  ];
- const labels={0:'price launches schedule',3:'coupons reward',4:'campaign inbox',15:'compare totals snapshots analytics',16:'homepage edit proposal publish',20:'uncapped limits budget inventory',21:'daily events reward campaign',9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite',18:'payments refunds retries pending deletion queue'};
+ const labels={22:'store checkout payments packs emergency pause prices rollback',0:'price launches schedule',3:'coupons reward',4:'campaign inbox',15:'compare totals snapshots analytics',16:'homepage edit proposal publish',20:'uncapped limits budget inventory',21:'daily events reward campaign',9:'account wallet payments devices testers support',11:'queue health jobs errors',12:'reports names safety',13:'incident pause stop',14:'messages home notice',6:'login passkey audit lock',10:'checkout leaderboard firebase',5:'restore revisions',17:'friends invite',18:'payments refunds retries pending deletion queue'};
  const search=add(nav,'input','');search.type='search';search.placeholder='Find a section';search.title='Search sections (Ctrl or ⌘ K)';search.autocomplete='off';
  search.setAttribute('aria-label','Find a section');
  const mobile=add(nav,'select','');mobile.setAttribute('aria-label','Dashboard section');
@@ -1231,7 +1289,7 @@ function render(){
  const c=data.current;names=c.rows.map(r=>data.labels?.[r.id]||r.id.replace('mascot_','').split('_').map(word=>word.charAt(0).toUpperCase()+word.slice(1)).join(' '));grid.replaceChildren();$('nav').replaceChildren();
  navigation();
  $('#workspace h1').textContent=tabs[tab];$('#hint').textContent=(location.hostname||'Preview')+' · '+Intl.DateTimeFormat().resolvedOptions().timeZone+' · Revision '+c.version;
- if(data.events&&tab===21){eventPanel()}else if(data.economy&&tab===20){economyPanel()}else if(data.season&&tab===19){leaguePanel()}else if(data.queues&&tab===18){queuePanel()}else if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
+ if(data.economy&&tab===22){storePanel()}else if(data.events&&tab===21){eventPanel()}else if(data.economy&&tab===20){economyPanel()}else if(data.season&&tab===19){leaguePanel()}else if(data.queues&&tab===18){queuePanel()}else if(data.privateRoster&&tab===17){privateRivals()}else if(data.analytics&&(tab===15||tab===16)){insightPanel(tab===16)}else if(tab===14&&data.announcements){noticePanel(c)}else if(tab===13&&data.incident){incidentPanel()}else if(tab===12&&data.reasons){moderation()}else if(tab===9){players()}else if(tab===10){appControls()}else if(tab===11){operationsPanel()}else if(tab===8){today(c)}else if(tab===7){legalPanel()}else if(tab===1){calendar()}else if(tab===0){
  const list=c.rows.map((r,i)=>({r,i}));
  for(const {r,i} of list){
 

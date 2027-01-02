@@ -79,13 +79,15 @@ data class BillingUiState(
     val needsPaymentHelp: Boolean = false,
     val helpProduct: String? = null,
     val refundedNotice: String? = null,
+    val catalog: StoreCatalog = StoreCatalog(StorePackCatalog.packs),
     val statusNotice: String? = null
 ) {
     fun hasLiveOffer(productId: String): Boolean = isBillingReady &&
         offers[productId]?.let { it.isAvailableInPlay && it.formattedPrice.isNotBlank() } == true
 
     fun canStartCheckout(productId: String): Boolean =
-        !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
+        !catalog.paused && catalog.packs.any { it.productId == productId } &&
+            !isConnecting && !isLoadingOffers && isPurchasingProductId == null &&
             !recoveringReceipt && !checkoutPaused && !ordersUnavailable && !checkingOrders && verifyingProductIds.isEmpty() &&
             productId !in pendingProductIds && hasLiveOffer(productId)
 }
@@ -101,8 +103,8 @@ internal fun BillingUiState.gemSavings(): Map<String, Int> {
     val baseId = "pack_gems_starter"
     val base = offers[baseId] ?: return emptyMap()
     if (!hasLiveOffer(baseId) || base.priceMicros <= 0 || base.currencyCode.isBlank()) return emptyMap()
-    val baseGems = StorePackCatalog.byProductId(baseId)?.gemsGranted ?: return emptyMap()
-    return StorePackCatalog.packs.mapNotNull { pack ->
+    val baseGems = catalog.packs.find { it.productId == baseId }?.gemsGranted ?: return emptyMap()
+    return catalog.packs.mapNotNull { pack ->
         if (pack.coinsGranted != 0 || pack.gemsGranted <= baseGems) return@mapNotNull null
         val offer = offers[pack.productId] ?: return@mapNotNull null
         if (!hasLiveOffer(pack.productId) || offer.currencyCode != base.currencyCode ||
@@ -201,6 +203,8 @@ class PlayBillingManager(
 
     private val appContext = context.applicationContext
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var lastPrices: Long? = null
+    private var catalogChanged = false
     private var lastRecoveryMillis: Long? = null
     private val offerTokens = mutableMapOf<String, String?>()
     private val processingTokens: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
@@ -222,7 +226,7 @@ class PlayBillingManager(
         if (_uiState.value.isConnecting || _uiState.value.isLoadingOffers) return
         if (billingClient.isReady) {
             _uiState.value = _uiState.value.copy(isBillingReady = true)
-            queryCatalog()
+            if (!pricesFresh(lastPrices, android.os.SystemClock.elapsedRealtime())) queryCatalog()
             return
         }
         _uiState.value = _uiState.value.copy(isConnecting = true, statusNotice = null)
@@ -343,7 +347,7 @@ class PlayBillingManager(
                 }
             } ?: return
             if (activeAccount() != uid) return
-            val owned = purchases.filter { it.belongsTo(uid) && it.products.firstOrNull()?.let(StorePackCatalog::byProductId) != null }
+            val owned = purchases.filter { it.belongsTo(uid) && it.products.firstOrNull()?.let(::supportedPack) == true }
             AccountRequests.serial {
                 for (purchase in owned) {
                     if (activeAccount() != uid) throw CancellationException("Account switched")
@@ -359,12 +363,17 @@ class PlayBillingManager(
             _uiState.value = state.copy(
                 ordersUnavailable = summary.incomplete,
                 orderLookupEnabled = summary.orderLookupEnabled,
-                checkoutPaused = !summary.checkoutReady,
+                catalog = summary.store,
+                checkoutPaused = !summary.checkoutReady || summary.store.paused,
                 pendingProductIds = if (summary.incomplete) state.pendingProductIds + summary.pendingProductIds
                     else summary.pendingProductIds.toSet(),
                 refundedNotice = if (summary.refundedTokenHashes.isNotEmpty())
                     "A canceled or refunded Google Play order was reconciled." else state.refundedNotice
             )
+            if (state.catalog != summary.store) {
+                lastPrices = null
+                if (state.isLoadingOffers) catalogChanged = true else queryCatalog()
+            }
             if (summary.newlyCreditedCount > 0) onBillingMessage("Google Play purchase restored. Your balance is updated.")
         } catch (e: CancellationException) {
             throw e
@@ -389,8 +398,14 @@ class PlayBillingManager(
 
     private fun queryCatalog() {
         if (_uiState.value.isLoadingOffers) return
+        val packs = _uiState.value.catalog.packs
+        if (packs.isEmpty()) {
+            offerTokens.clear()
+            _uiState.value = _uiState.value.copy(offers = emptyMap(), isLoadingOffers = false)
+            return
+        }
         _uiState.value = _uiState.value.copy(isLoadingOffers = true, statusNotice = null)
-        val productList = StorePackCatalog.packs.map { pack ->
+        val productList = packs.map { pack ->
             QueryProductDetailsParams.Product.newBuilder()
                 .setProductId(pack.productId)
                 .setProductType(BillingClient.ProductType.INAPP)
@@ -403,6 +418,12 @@ class PlayBillingManager(
         billingClient.queryProductDetailsAsync(queryParams) { result, queryProductDetailsResult ->
             if (!billingClient.isReady) {
                 markBillingUnavailable()
+                return@queryProductDetailsAsync
+            }
+            if (catalogChanged) {
+                catalogChanged = false
+                _uiState.value = _uiState.value.copy(isLoadingOffers = false)
+                queryCatalog()
                 return@queryProductDetailsAsync
             }
             offerTokens.clear()
@@ -431,6 +452,7 @@ class PlayBillingManager(
                         )
                     }
                 }
+                lastPrices = if (offersMap.size == packs.size) android.os.SystemClock.elapsedRealtime() else null
                 _uiState.value = _uiState.value.copy(
                     isLoadingOffers = false,
                     offers = offersMap,
@@ -548,6 +570,7 @@ class PlayBillingManager(
             } finally {
                 if (!launched && activeAccount() == uid) {
                     _uiState.value = _uiState.value.copy(isPurchasingProductId = null)
+                    lastPrices = null
                     start()
                 }
             }
@@ -632,7 +655,10 @@ class PlayBillingManager(
         val uid = activeAccount() ?: return
         if (!purchase.belongsTo(uid)) return
         val productId = purchase.products.firstOrNull() ?: return
-        val catalogPack = StorePackCatalog.byProductId(productId) ?: return
+        if (!supportedPack(productId)) return
+        val catalogPack = _uiState.value.catalog.packs.find { it.productId == productId }
+            ?: StorePackCatalog.byProductId(productId)
+            ?: StoreCurrencyPackCatalogItem(productId, "Google Play pack", productId, 0, 0, "Play SKU")
         val localTokenHash = sha256Hex(purchase.purchaseToken)
 
         if (purchase.purchaseState == Purchase.PurchaseState.PENDING) {
