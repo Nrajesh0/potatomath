@@ -332,7 +332,7 @@ fun StoreScreen(
                     if (featured.isNotEmpty()) item(key = "limited_companions") {
                         LimitedShelf(featured, dark = palette.isDark, open = onOpenStudio)
                     }
-                    item {
+                    if (limitedThemePairs.isNotEmpty()) item {
                         SectionHeader(
                             title = "Full-App UI Themes",
                             subtitle = remoteFlags.storeBannerTagline
@@ -1020,8 +1020,8 @@ private fun StoreRewardGridCard(
                     animated = equipped
                 )
 
-                val ink = if (isDarkPreview) Color.White else Color(0xFF23324A)
-                val glass = if (isDarkPreview) Color(0xCC111629) else Color(0xEFFFFFFF)
+                val ink = if (isDarkPreview || palette.isDark) Color.White else Color(0xFF23324A)
+                val glass = if (isDarkPreview || palette.isDark) Color(0xCC111629) else Color(0xEFFFFFFF)
                 if (exclusiveMascot != null) {
                     Text(exclusiveMascot.name, modifier = Modifier.align(Alignment.TopStart)
                         .padding(5.dp).clip(RoundedCornerShape(6.dp)).background(glass)
@@ -1064,7 +1064,7 @@ private fun StoreRewardGridCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }

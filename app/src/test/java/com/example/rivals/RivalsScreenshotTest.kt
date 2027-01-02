@@ -26,7 +26,11 @@ class RivalsScreenshotTest {
     @get:Rule val ui = createComposeRule()
     @Test fun light() = render("light", SurfaceThemePreset.LIGHT_PAPER)
     @Test fun dark() = render("dark", SurfaceThemePreset.DARK_NAVY)
-    private fun render(name:String, theme:SurfaceThemePreset) {
+    @Test fun lightCoins() = render("light", SurfaceThemePreset.LIGHT_PAPER,"coins")
+    @Test fun darkCoins() = render("dark", SurfaceThemePreset.DARK_NAVY,"coins")
+    @Test fun lightThemes() = render("light", SurfaceThemePreset.LIGHT_PAPER,null)
+    @Test fun darkThemes() = render("dark", SurfaceThemePreset.DARK_NAVY,null)
+    private fun render(name:String, theme:SurfaceThemePreset, filter:String?="gems") {
         val prices=mapOf("pack_bundle_starter" to 39,"pack_gems_starter" to 39,"pack_gems_scholar" to 89,"pack_gems_sovereign" to 199,"pack_coins_treasury" to 49)
         val offers=prices.mapValues { (id,p)-> StoreProductOffer(id,"₹$p",true,priceMicros=p*1000000L,currencyCode="INR") }
         lateinit var host:View
@@ -34,7 +38,7 @@ class RivalsScreenshotTest {
         ui.setContent {
             host=LocalView.current
             NumSparkTheme(surfaceThemeId=theme.id){
-                StoreScreen(profile=UserProfileEntity(),unlockedRewardIds=emptySet(),todayEpochDay=20820,
+                StoreScreen(currency=filter,profile=UserProfileEntity(),unlockedRewardIds=emptySet(),todayEpochDay=20820,
                     onBuyOrEquipMascot={},onBuyOrEquipReward={},onBuyStreakFreeze={},onBuyPrestigeStar={},
                     onOpenStudio={},onBack={},isSignedIn=true,
                     billingState=BillingUiState(isBillingReady=true,ordersUnavailable=false,offers=offers),
@@ -52,8 +56,6 @@ class RivalsScreenshotTest {
                 bmp.recycle()
             }
         }
-        capture("featured")
-        ui.onNodeWithTag("store_screen").performScrollToNode(hasTestTag("store_pack_pack_coins_treasury"))
-        capture("packs")
+        capture(filter ?: "featured")
     }
 }
