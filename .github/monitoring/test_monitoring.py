@@ -133,6 +133,15 @@ class AggregateTests(unittest.TestCase):
         self.assertEqual(signals.check(Mock(side_effect=Exception("PRIVATE"))),
                          "Aggregate telemetry unavailable")
 
+    def test_lookup_failures_share_existing_urgent_commerce_check(self):
+        for outcome in ("permission", "unavailable", "review", "grant_missing"):
+            def fetch(end, filters):
+                if signals.JOB in filters:
+                    return 1
+                return int(signals.COMMERCE in filters and any(
+                    f["key"] == "outcome" and outcome in f["value"].split(",") for f in filters))
+            self.assertEqual(signals.check(fetch), "Review private Worker and commerce signals")
+
     def test_aggregate_validation(self):
         data = {"success": True, "result": {"run": {"status": "COMPLETED"},
                 "calculations": [{"aggregates": [{"value": 3}]}]}}

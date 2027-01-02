@@ -510,21 +510,28 @@ class PlayBillingManager(
                 // A prior reconciliation can outlive an emergency stop. Only a
                 // fresh response for this tap can authorize opening the sheet.
                 val began = android.os.SystemClock.elapsedRealtime()
-                val allowed = kotlinx.coroutines.withTimeoutOrNull(10_000L) {
-                    AccountRequests.serial {
-                        check(activeAccount() == uid)
-                        WorkerApiClient.callFunction(
-                            baseUrl = workerBaseUrl, functionName = "reconcilePlayPurchases",
-                            expectedUid = uid, payload = mapOf(
-                                "checkLaunch" to true, "productId" to productId,
-                                "recoveryProtocol" to PLAY_RECOVERY_PROTOCOL
+                val allowed = try {
+                    kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                        AccountRequests.serial {
+                            check(activeAccount() == uid)
+                            WorkerApiClient.callFunction(
+                                baseUrl = workerBaseUrl, functionName = "reconcilePlayPurchases",
+                                expectedUid = uid, payload = mapOf(
+                                    "checkLaunch" to true, "productId" to productId,
+                                    "recoveryProtocol" to PLAY_RECOVERY_PROTOCOL
+                                )
                             )
-                        )
+                        }
                     }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A failed preflight never opened a payment sheet.
+                    null
                 }
                 val latest = _uiState.value
                 if (activeAccount() != uid || !stillEnabled() || activity.isFinishing || activity.isDestroyed ||
-                    latest.recoveryVersion != version || latest.isPurchasingProductId != productId ||
+                    !activity.hasWindowFocus() || latest.recoveryVersion != version || latest.isPurchasingProductId != productId ||
                     latest.offers[productId] != shown || offerTokens[productId] != shownToken ||
                     !latest.copy(isPurchasingProductId = null).canStartCheckout(productId)) return@launch
                 if (allowed == null || !checkoutLaunchAllowed(allowed, android.os.SystemClock.elapsedRealtime() - began)) {

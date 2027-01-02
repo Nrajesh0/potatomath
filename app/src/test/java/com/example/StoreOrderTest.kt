@@ -17,6 +17,20 @@ class StoreOrderTest {
         assertFalse(com.example.billing.checkoutLaunchAllowed(mapOf("allowLaunch" to false), 0))
     }
 
+    @Test fun paymentSupportOnlyIncludesTheSelectedReceiptWithConsent() {
+        val number = "GPA.1234-5678-9012-34567"
+        val order = orderFromReceipt(mapOf("productId" to "pack_bundle_starter",
+            "orderId" to number, "coinsAdded" to 2000, "gemsAdded" to 50,
+            "status" to "VERIFIED"), null)
+        val draft = com.example.ui.screens.supportDraft(order, "Missing gems", "", false)
+        assertFalse(draft.contains(number))
+        assertTrue(draft.contains("50 gems"))
+        assertTrue(draft.contains("2000 coins"))
+        assertFalse(draft.contains("Google Play total"))
+        val included = com.example.ui.screens.supportDraft(order, "Missing gems", "", true)
+        assertTrue(included.contains(number))
+    }
+
     @Test fun onlyAnUnownedUnaffordableItemPrompts() {
         assertNull(shortfall(0, 0, true, false))
         assertNull(shortfall(120, 120, true, false))
