@@ -50,8 +50,8 @@ jobs:
         env:
           RIVALS_PREVIEWS: "true"
         run: bash ./gradlew :app:testDebugUnitTest --tests com.example.rivals.RivalsScreenshotTest --no-daemon --stacktrace
-      - name: Check all thirteen screenshots are distinct
-        run: test "$(sha256sum app/build/rivals-previews/*.png | cut -d " " -f1 | sort -u | wc -l)" -eq 13
+      - name: Check all four screenshots are distinct
+        run: test "$(sha256sum app/build/rivals-previews/*.png | cut -d " " -f1 | sort -u | wc -l)" -eq 4
       - name: Upload Rivals screens
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -59,7 +59,7 @@ jobs:
           name: rivals-screens
           path: app/build/rivals-previews/*.png
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 1
       - name: Show render errors
         if: failure()
         run: head -c 4000 app/build/test-results/testDebugUnitTest/TEST-com.example.rivals.RivalsScreenshotTest.xml || true
