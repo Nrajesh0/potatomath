@@ -22,7 +22,7 @@ internal object PolicyUpdates : LegalReader("privacy", 11)
 internal object TermsUpdates : LegalReader("terms", 9)
 
 internal open class LegalReader(private val kind: String, private val minimum: Int) {
-    val BUNDLED = 2026122602L
+    val BUNDLED = 2027010201L
     private val LIMIT = 65536
     private val ENDPOINT = "https://potatomath.net/${kind}-v1.json"
     private val lock = Mutex()

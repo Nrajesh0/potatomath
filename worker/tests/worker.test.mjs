@@ -3843,7 +3843,7 @@ test("future and retrospectively expired campaigns do not unlock previews",()=>{
 test("private drafts, immutable publication snapshots, stale writes and safe legal text",async()=>{
  const api=await import(path.join(outDir,"legalPublishing.js"));
  const db=memoryFirestore({});
- const now=new Date("2026-12-26T12:00:00Z");
+ const now=new Date("2027-01-02T12:00:00Z");
  const write=body=>db.runTransaction(tx=>api.writeDocument(tx,body,now));
  for(const kind of ["privacy","terms"]){
   const source=api.original[kind];
@@ -3857,9 +3857,9 @@ test("private drafts, immutable publication snapshots, stale writes and safe leg
   assert.equal((await api.publicDocument(db,kind)).status,404);
   await assert.rejects(write(draft),/Conflict/);
   await write({...draft,version:1,operation:"publish"});
-  assert.equal(db.docs.get("legal_live/"+kind).revision,2026122603);
+  assert.equal(db.docs.get("legal_live/"+kind).revision,2027010202);
   const published=await (await api.publicDocument(db,kind)).json();
-  assert.equal(published.date,"December 26, 2026");
+  assert.equal(published.date,"January 2, 2027");
   assert.deepEqual(published.sections,source.sections);
   assert.equal(published.draft,undefined);
   assert.equal(db.docs.get("legal_live/"+kind+"/history/"+source.revision).revision,source.revision);
