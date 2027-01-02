@@ -59,6 +59,10 @@ article b{display:inline-block;padding:4px 10px;border-radius:8px;background:var
 .days [aria-current]{border:2px solid var(--teal)}
 dialog{width:min(660px,95vw);max-height:90dvh;color:inherit;padding:clamp(14px,3vw,28px);box-shadow:0 24px 95px #0b252552}
 dialog::backdrop{background:#09252bb5}form>.row{position:sticky;bottom:0;background:var(--paper);padding:12px 0 0;border-top:1px solid var(--line);justify-content:flex-end}
+.store-controls input[type=checkbox]{display:inline-block;width:22px;height:22px;min-height:0;vertical-align:middle;margin:0 8px;accent-color:#00785c}
+.store-controls label{display:block;margin:12px 0}
+.store-controls legend{max-width:100%;overflow-wrap:anywhere;font-weight:700}
+.store-controls input[type=datetime-local]{min-width:0;max-width:100%;box-sizing:border-box;padding-inline:4px}
 fieldset{min-width:0;border:1px solid var(--line);border-radius:14px;margin:14px 0;padding:14px}
 legend,summary{font-weight:700}details{margin:10px 0}summary{cursor:pointer;padding:7px 0}pre,.preview{white-space:pre-wrap;font:inherit}
 section.compact-list{grid-template-columns:minmax(0,1fr);gap:8px}

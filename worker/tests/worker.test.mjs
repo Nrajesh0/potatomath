@@ -21,6 +21,7 @@ await esbuild.build({
     path.join(__dirname, "../src/mascotDashboard.ts"),
     path.join(__dirname, "../src/developers.ts"),
     path.join(__dirname, "../src/catalog.ts"),
+    path.join(__dirname, "../src/storeControl.ts"),
     path.join(__dirname, "../src/rewardReceipts.ts"),
     path.join(__dirname, "../src/league.ts"),
     path.join(__dirname, "../src/potatoLeague.ts"),
@@ -50,6 +51,7 @@ test("launch defaults, bounds and admin denial",async()=>{
   assert.equal(await manager.authorized(new Request("https://example.org/admin"),{}),false);
 });
 const receiptMod = await import(path.join(outDir, "rewardReceipts.js"));
+const storeMod = await import(path.join(outDir, "storeControl.js"));
 const workerMod = await import(path.join(outDir, "index.js"));
 const catalog = await import(path.join(outDir, "catalog.js"));
 const firestoreMod = await import(path.join(outDir, "firestoreRest.js"));
@@ -3541,7 +3543,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       navSearch.value="wallet";navSearch.oninput();
       if(document.querySelector("nav button:not([hidden])")?.textContent!=="Players")throw Error('navigation search');
       navSearch.value="";navSearch.oninput();
-      if(document.querySelector("nav select").options.length!==22)throw Error("mobile destinations");
+      if(document.querySelector("nav select").options.length!==23)throw Error("mobile destinations");
       if((innerWidth<=840)!==!!document.querySelector("nav select").getClientRects().length)throw Error("responsive navigation");
       [...grid.querySelectorAll("button")].find(b=>b.textContent==="Pause").click();
       document.querySelector("#ok").click();
@@ -3593,7 +3595,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       const auditSearch=grid.querySelector('[aria-label="Search activity"]');
       auditSearch.value='login';auditSearch.oninput();
       if(grid.querySelectorAll('.ledger').length!==1||!grid.querySelector('.ledger').textContent.includes('Login'))throw Error('activity search');
-      for(tab=0;tab<22;tab++){
+      for(tab=0;tab<23;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");
@@ -3607,7 +3609,19 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector("pre")?.textContent.includes("Updated support@potatomath.net"))throw Error("document review");
       modal.close();
-      document.body.dataset.checked="passed";
+      tab=22;session='test';data.keys=[{id:'a'},{id:'b'}];render();
+      approve=async(action,body)=>{
+        if(action!=='admin/economy'||body.action!=='storeRead')throw Error('unexpected store request');
+        return {revision:8,rewards:{pack_gems_starter:{coins:0,gems:80}},config:{
+          message:'',paused:false,rows:[{id:'pack_gems_starter',title:'Spark Pouch',visible:true,featured:false,starts:0,ends:0}]}};
+      };
+      const loadStore=[...grid.querySelectorAll('button')].find(b=>b.textContent==='Load store');
+      loadStore.onclick().then(()=>{
+        if(!grid.textContent.includes('80 gems')||document.documentElement.scrollWidth>innerWidth+2)throw Error('store controls');
+        [...grid.querySelectorAll('button')].find(b=>b.textContent==='Emergency pause all').click();
+        if(!fields.textContent.includes('PAUSE ALL NEW PURCHASES'))throw Error('store emergency review');
+        document.body.dataset.checked="passed";
+      }).catch(e=>document.body.dataset.failure=String(e));
     </script>`);
     const file=path.join(dir,"test.html");
     writeFileSync(file,mock);
@@ -5294,4 +5308,59 @@ test("Orders permission errors are visible to operators without sending receipt 
   await assert.rejects(recover(memoryFirestore({"users/alice":{}})),/Unable to confirm/);
   assert.ok(events.some(e=>e.operation==="lookup" && e.outcome==="permission"));
   assert.doesNotMatch(JSON.stringify(events),/GPA\.|private diagnostics|alice/);
+});
+
+test("owner store controls protect each tap and preserve refund state",async()=>{
+  const path=storeMod.STORE_PATH;
+  const now=Date.now();
+  const db=memoryFirestore({"users/alice":{},[path]:{throughMillis:now}});
+  const env={...lookupEnv,PLAY_RECOVERY_CHECKOUT:"true",PLAY_CHECKOUT_MODE:"public"};
+  const launch=async(productId="pack_gems_starter")=>(await workerMod.checkPlayCheckout(
+    env,db,"alice",{productId,recoveryProtocol:2},checkoutIdentity)).allowLaunch;
+  const edit=body=>db.runTransaction(tx=>storeMod.storeAction(tx,body));
+  const {config}=await edit({action:"storeRead"});
+  const row=config.rows.find(r=>r.id==="pack_gems_starter");
+  row.starts=now+60000; row.ends=now+120000;
+  await edit({action:"storeSave",revision:0,config});
+  assert.equal(await launch(),false);
+  assert.equal(await launch("pack_gems_scholar"),true);
+  const visible=t=>storeMod.storefront(db.docs.get(path),t).packs.some(p=>p.id===row.id);
+  assert.equal(visible(row.starts),true);
+  assert.equal(visible(row.ends),false);
+  await assert.rejects(edit({action:"storeSave",revision:0,config}));
+  await edit({action:"storeRollback",revision:1});
+  assert.equal(await launch(),true);
+  await edit({action:"storeSave",revision:2,config:{...config,paused:true}});
+  assert.equal(await launch("pack_gems_scholar"),false);
+  await edit({action:"storeRollback",revision:3});
+  await storeMod.pauseVerification(db);
+  assert.equal(await launch("pack_gems_scholar"),false);
+  assert.equal(db.docs.get(path).throughMillis,now);
+  assert.equal(storeMod.storefront(db.docs.get(path),now+360000).paused,false);
+});
+
+test("paused sales still deliver paid orders once and survive scanner writes",async t=>{
+  const path=storeMod.STORE_PATH;
+  const db=memoryFirestore({"users/alice":{sparkGems:0},[path]:{throughMillis:Date.now()-1000}});
+  const edit=body=>db.runTransaction(tx=>storeMod.storeAction(tx,body));
+  const {config}=await edit({action:"storeRead"});
+  await edit({action:"storeSave",revision:0,config:{...config,paused:true}});
+  t.mock.method(globalThis,"fetch",async url=>String(url).includes("voidedpurchases")?Response.json({}):playResponse(0));
+  await workerMod.runReconcileVoidedPlayPurchases(playEnv,db,async()=>"test");
+  assert.equal(storeMod.storefront(db.docs.get(path)).paused,true);
+  assert.equal((await verifySample(db)).verified,true);
+  assert.equal((await verifySample(db)).alreadyCredited,true);
+  assert.equal(db.docs.get("users/alice").sparkGems,80);
+});
+
+test("invalid tokens cannot trigger the shared verification hold",async t=>{
+  const path=storeMod.STORE_PATH;
+  const db=memoryFirestore({"users/alice":{},[path]:{throughMillis:Date.now()}});
+  let status=404;
+  t.mock.method(globalThis,"fetch",async()=>new Response("",{status}));
+  await assert.rejects(verifySample(db));
+  assert.equal(storeMod.storefront(db.docs.get(path)).paused,false);
+  status=503;
+  await assert.rejects(verifySample(db));
+  assert.equal(storeMod.storefront(db.docs.get(path)).paused,true);
 });

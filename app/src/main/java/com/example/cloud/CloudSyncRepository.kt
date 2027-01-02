@@ -96,7 +96,8 @@ data class PlayReconcileSummary(
     val heldGems: Int,
     val refundDebtCoins: Int = 0,
     val refundDebtGems: Int = 0,
-    val heldReason: String
+    val heldReason: String,
+    val store: com.example.billing.StoreCatalog = com.example.billing.StoreCatalog(com.example.billing.StorePackCatalog.packs)
 )
 
 data class CloudConflictSnapshot(
@@ -1750,6 +1751,7 @@ class CloudSyncRepository(
                 PlayReconcileSummary(
                     orderLookupEnabled = response["orderLookupEnabled"] == true,
                     checkoutReady = response["checkoutReady"] == true,
+                    store = com.example.billing.parseStoreCatalog(response["store"]),
                     incomplete = incomplete || response["hasMore"] == true ||
                         outstanding.requiresVerification,
                     newlyCreditedCount = newlyCredited,

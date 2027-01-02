@@ -1116,6 +1116,9 @@ class StoreAndStreakUiTest {
             list.performScrollToNode(hasTestTag(buyTag))
             compose.onNodeWithTag(buyTag).assertTextContains("₹99.00").assertIsEnabled().performClick()
             assertEquals(productId, clicked)
+            compose.runOnIdle { billing.value = billing.value.copy(isLoadingOffers = true) }
+            compose.onNodeWithTag(buyTag).assertTextContains("₹99.00").assertIsNotEnabled()
+            compose.runOnIdle { billing.value = billing.value.copy(isLoadingOffers = false) }
             compose.runOnIdle { signedIn.value = false }
             compose.onNodeWithTag(buyTag).assertTextContains("Sign in").assertIsEnabled()
             compose.runOnIdle { billing.value = BillingUiState(statusNotice = "Couldn't connect to Google Play.") }

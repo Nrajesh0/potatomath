@@ -64,6 +64,8 @@ import com.example.billing.BillingUiState
 import com.example.billing.gemSavings
 import com.example.billing.validPlayOrder
 import com.example.billing.StorePackCatalog
+import com.example.billing.artId
+import com.example.billing.packSections
 import com.example.cloud.RemoteFeatureFlags
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.GameCatalog
@@ -184,8 +186,8 @@ fun StoreScreen(
     }
     val filteredCollectorCoatPairs = remember(filteredCollectorCoats) { filteredCollectorCoats.chunked(2) }
 
-    val storeCurrencyPacks = remember(currency) {
-        StorePackCatalog.packs.filter {
+    val storeCurrencyPacks = remember(currency, billingState.catalog) {
+        billingState.catalog.packs.filter {
             when (currency) {
                 "gems" -> it.gemsGranted > 0
                 "coins" -> it.coinsGranted > 0
@@ -202,7 +204,7 @@ fun StoreScreen(
         billingState.isPurchasingProductId == productId -> "Opening..."
         productId in billingState.verifyingProductIds -> "Checking..."
         productId in billingState.pendingProductIds -> "Pending..."
-        isLoadingPrices -> "Loading..."
+        isLoadingPrices && !billingState.hasLiveOffer(productId) -> "Checking…"
         !billingState.hasLiveOffer(productId) -> "Unavailable"
         !isSignedIn -> "Sign in"
         else -> billingState.offers.getValue(productId).formattedPrice
@@ -555,8 +557,8 @@ fun StoreScreen(
                         billingState.checkingOrders -> "Checking Google Play orders and your balance…"
                         isSignedIn && billingState.ordersUnavailable -> "Order check incomplete. Retry Google Play. If you were charged, don’t buy again."
                         !remoteFlags.storeCurrencyPacksEnabled -> "New pack purchases are closed."
-                        billingState.checkoutPaused -> "New purchases are paused. You can still recover existing orders."
-                        isLoadingPrices -> "Loading prices from Google Play…"
+                        billingState.checkoutPaused -> billingState.catalog.message.ifBlank { "New purchases are paused." } + " You can still recover existing orders."
+                        isLoadingPrices && billingState.offers.isEmpty() -> "Loading prices from Google Play…"
                         billingState.ordersUnavailable -> "Can’t check past purchases. Retry Google Play before buying."
                         billingState.verifyingProductIds.isNotEmpty() -> "Checking your purchase. If it takes a while, retry Google Play. Please don’t buy again."
                         billingState.statusNotice != null -> billingState.statusNotice
@@ -660,218 +662,220 @@ fun StoreScreen(
             }
 
             if (remoteFlags.storeCurrencyPacksEnabled) {
-                val bundlePacks = storeCurrencyPacks.filter { it.coinsGranted > 0 && it.gemsGranted > 0 }
                 val best = savings.maxByOrNull { it.value }?.takeIf { candidate ->
                     savings.size == storeCurrencyPacks.count { it.coinsGranted == 0 && it.gemsGranted > 0 } - 1 && savings.values.count { it == candidate.value } == 1
                 }?.key
-                val standardPacks = storeCurrencyPacks.filterNot { it.coinsGranted > 0 && it.gemsGranted > 0 }
+                for (section in packSections(storeCurrencyPacks)) {
+                    val (bundlePacks, standardPacks) = section.partition { it.coinsGranted > 0 && it.gemsGranted > 0 }
 
-                items(bundlePacks, key = { it.productId }) { pack ->
-                    val accentColor = Color(0xFF00785C)
-                    val liveOffer = billingState.offers[pack.productId]
-                    val buttonText = checkoutLabel(pack.productId)
-                    val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
-                    val isPlayDiscountActive = liveOffer?.discountBadge != null
-                    CleanCard(
-                        contentPadding = PaddingValues(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("store_pack_${pack.productId}")
-                    ) {
-                        Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                    items(bundlePacks, key = { it.productId }) { pack ->
+                        val accentColor = Color(0xFF00785C)
+                        val liveOffer = billingState.offers[pack.productId]
+                        val buttonText = checkoutLabel(pack.productId)
+                        val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
+                        val isPlayDiscountActive = liveOffer?.discountBadge != null
+                        CleanCard(
+                            contentPadding = PaddingValues(16.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("store_pack_${pack.productId}")
                         ) {
-                            Row(
+                            Column(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                PackArt(pack.productId, Modifier.size(72.dp))
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                                 ) {
-                                    if (!promoPillText.isNullOrBlank()) {
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(999.dp))
-                                                .background(
-                                                    if (isPlayDiscountActive) Color(0xFFB51D48)
-                                                    else accentColor.copy(alpha = 0.16f)
+                                    PackArt(pack.artId, Modifier.size(72.dp))
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        if (!promoPillText.isNullOrBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(
+                                                        if (isPlayDiscountActive) Color(0xFFB51D48)
+                                                        else accentColor.copy(alpha = 0.16f)
+                                                    )
+                                                    .padding(horizontal = 9.dp, vertical = 3.dp)
+                                            ) {
+                                                Text(
+                                                    text = promoPillText,
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.ExtraBold,
+                                                        letterSpacing = 0.4.sp
+                                                    ),
+                                                    color = if (isPlayDiscountActive) Color.White else palette.emeraldDeep,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                                .padding(horizontal = 9.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(
-                                                text = promoPillText,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.ExtraBold,
-                                                    letterSpacing = 0.4.sp
-                                                ),
-                                                color = if (isPlayDiscountActive) Color.White else palette.emeraldDeep,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                            }
                                         }
+                                        Text(
+                                            text = pack.title,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = BricolageFontFamily,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "${pack.gemsGranted} Gems + ${formatCompactCurrency(pack.coinsGranted)} Coins",
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontFamily = JetBrainsMonoFontFamily,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
                                     }
-                                    Text(
-                                        text = pack.title,
-                                        style = MaterialTheme.typography.titleMedium.copy(
-                                            fontFamily = BricolageFontFamily,
-                                            fontWeight = FontWeight.ExtraBold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = "${pack.gemsGranted} Gems + ${formatCompactCurrency(pack.coinsGranted)} Coins",
-                                        style = MaterialTheme.typography.labelMedium.copy(
-                                            fontFamily = JetBrainsMonoFontFamily,
-                                            fontWeight = FontWeight.Bold
-                                        ),
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                                Column(
-                                    horizontalAlignment = Alignment.End,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    ChunkyButton(
-                                        text = buttonText,
-                                        originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
-                                        horizontalPadding = 8.dp,
-                                        wrapLabel = true,
-                                        enabled = billingState.canStartCheckout(pack.productId),
-                                        containerColor = accentColor,
-                                        contentColor = Color.White,
-                                        height = 46.dp,
-                                        onClick = {
-                                            SoundEffectEngine.playTap()
-                                            onPurchasePack(activity, pack.productId)
-                                        },
-                                        testTag = "store_buy_pack_${pack.productId}",
-                                        modifier = Modifier.width(104.dp)
-                                    )
+                                    Column(
+                                        horizontalAlignment = Alignment.End,
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        ChunkyButton(
+                                            text = buttonText,
+                                            originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
+                                            horizontalPadding = 8.dp,
+                                            wrapLabel = true,
+                                            enabled = billingState.canStartCheckout(pack.productId),
+                                            containerColor = accentColor,
+                                            contentColor = Color.White,
+                                            height = 46.dp,
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                onPurchasePack(activity, pack.productId)
+                                            },
+                                            testTag = "store_buy_pack_${pack.productId}",
+                                            modifier = Modifier.width(104.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
-                }
 
-                items(
-                    items = standardPacks.chunked(2),
-                    key = { pair -> "pack_row_${pair.joinToString("_") { it.productId }}" }
-                ) { pair ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Max),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        pair.forEach { pack ->
-                            val isGemPack = pack.gemsGranted > 0
-                            val accentColor = when (pack.productId) {
-                                "pack_gems_starter" -> Color(0xFF036994)
-                                "pack_gems_scholar" -> Color(0xFF075DB3)
-                                "pack_gems_sovereign" -> Color(0xFF6334CC)
-                                else -> Color(0xFFF59E0B)
-                            }
-                            val liveOffer = billingState.offers[pack.productId]
-                            val buttonText = checkoutLabel(pack.productId)
-                            val saving = savings[pack.productId]
-                            val promoPillText = liveOffer?.discountBadge
-                                ?: saving?.let { "SAVE $it%" }
-                                ?: pack.badgeText
-                            CleanCard(
-                                contentPadding = PaddingValues(16.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
-                                    .testTag("store_pack_${pack.productId}")
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxSize(),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    items(
+                        items = standardPacks.chunked(2),
+                        key = { pair -> "pack_row_${pair.joinToString("_") { it.productId }}" }
+                    ) { pair ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Max),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            pair.forEach { pack ->
+                                val isGemPack = pack.gemsGranted > 0
+                                val accentColor = when (pack.productId) {
+                                    "pack_gems_starter" -> Color(0xFF036994)
+                                    "pack_gems_scholar" -> Color(0xFF075DB3)
+                                    "pack_gems_sovereign" -> Color(0xFF6334CC)
+                                    else -> Color(0xFFF59E0B)
+                                }
+                                val liveOffer = billingState.offers[pack.productId]
+                                val buttonText = checkoutLabel(pack.productId)
+                                val saving = savings[pack.productId]
+                                val promoPillText = liveOffer?.discountBadge
+                                    ?: pack.badgeText?.takeIf { it == "FEATURED" }
+                                    ?: saving?.let { "SAVE $it%" }
+                                    ?: pack.badgeText
+                                CleanCard(
+                                    contentPadding = PaddingValues(16.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .testTag("store_pack_${pack.productId}")
                                 ) {
-                                    Box(
-                                        modifier = Modifier.heightIn(min = 48.dp),
-                                        contentAlignment = Alignment.Center
+                                    Column(
+                                        modifier = Modifier.fillMaxSize(),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
                                     ) {
-                                        if (!promoPillText.isNullOrBlank()) {
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(12.dp))
-                                                    .background(Color(0xFFB51D48))
-                                                    .padding(horizontal = 4.dp, vertical = 5.dp)
-                                            ) {
-                                                Text(
-                                                    text = promoPillText,
-                                                    style = MaterialTheme.typography.titleMedium,
-                                                    fontWeight = FontWeight.Black,
-                                                    color = Color.White,
-                                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                )
-                                                if (saving != null) {
+                                        Box(
+                                            modifier = Modifier.heightIn(min = 48.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            if (!promoPillText.isNullOrBlank()) {
+                                                Column(
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(Color(0xFFB51D48))
+                                                        .padding(horizontal = 4.dp, vertical = 5.dp)
+                                                ) {
                                                     Text(
-                                                        "per gem vs Spark",
-                                                        style = MaterialTheme.typography.labelSmall,
-                                                        color = Color.White
+                                                        text = promoPillText,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        fontWeight = FontWeight.Black,
+                                                        color = Color.White,
+                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
                                                     )
+                                                    if (saving != null) {
+                                                        Text(
+                                                            "per gem vs Spark",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = Color.White
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                    PackArt(pack.productId, Modifier.size(84.dp))
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                                    ) {
-                                        Text(
-                                            text = pack.amountLabel,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.ExtraBold
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                        PackArt(pack.artId, Modifier.size(84.dp))
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                                        ) {
+                                            Text(
+                                                text = pack.amountLabel,
+                                                style = MaterialTheme.typography.titleMedium.copy(
+                                                    fontFamily = JetBrainsMonoFontFamily,
+                                                    fontWeight = FontWeight.ExtraBold
+                                                ),
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = pack.title,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (best == pack.productId) {
+                                            Text("Best value", style = MaterialTheme.typography.labelMedium,
+                                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
+                                        }
+                                        Spacer(Modifier.weight(1f))
+                                        ChunkyButton(
+                                            text = buttonText,
+                                            originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
+                                            horizontalPadding = 8.dp,
+                                            wrapLabel = true,
+                                            enabled = billingState.canStartCheckout(pack.productId),
+                                            containerColor = accentColor,
+                                            contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
+                                            height = 48.dp,
+                                            onClick = {
+                                                SoundEffectEngine.playTap()
+                                                onPurchasePack(activity, pack.productId)
+                                            },
+                                            testTag = "store_buy_pack_${pack.productId}",
+                                            modifier = Modifier.fillMaxWidth()
                                         )
-                                        Text(
-                                            text = pack.title,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
                                     }
-                                    if (best == pack.productId) {
-                                        Text("Best value", style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                    }
-                                    Spacer(Modifier.weight(1f))
-                                    ChunkyButton(
-                                        text = buttonText,
-                                        originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
-                                        horizontalPadding = 8.dp,
-                                        wrapLabel = true,
-                                        enabled = billingState.canStartCheckout(pack.productId),
-                                        containerColor = accentColor,
-                                        contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
-                                        height = 48.dp,
-                                        onClick = {
-                                            SoundEffectEngine.playTap()
-                                            onPurchasePack(activity, pack.productId)
-                                        },
-                                        testTag = "store_buy_pack_${pack.productId}",
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
                                 }
                             }
-                        }
-                        if (pair.size == 1) {
-                            Spacer(Modifier.weight(1f))
+                            if (pair.size == 1) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
