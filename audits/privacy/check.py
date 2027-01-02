@@ -10,7 +10,7 @@ kt = Path("app/src/main/java/com/example/ui/components/LegalDocuments.kt").read_
 web = Path("docs/privacy-policy.html").read_text()
 deletion = Path("docs/delete-account.html").read_text()
 date = re.search(r"Last updated [^*\n]+", md)[0]
-if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2027010201L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
+if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2027010202L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
     raise SystemExit("Privacy dates differ")
 expected = re.findall(r"^## (\d+)\. (.+?)\n\n([\s\S]+?)(?=\n\n## |\Z)", md.strip(), re.M)
 android = [(num, json.loads(title), json.loads(body)) for num, title, body in
@@ -57,7 +57,7 @@ for kind, slug, filename in (("privacy", "privacy-policy", "PRIVACY_POLICY.md"),
     for target in (page, markdown, kt):
         if document["date"] not in target:
             raise SystemExit(f"{kind} date mismatch")
-    if document["revision"] != 2027010201 or 'data-revision="2027010201"' not in page:
+    if document["revision"] != 2027010202 or 'data-revision="2027010202"' not in page:
         raise SystemExit(f"{kind} revision mismatch")
     wanted = [(f"{i:02}", row["title"], row["body"]) for i, row in enumerate(document["sections"], 1)]
     actual = [(n, clean(t), "\n\n".join(map(clean, re.findall(r"<p>(.*?)</p>", b))))
@@ -72,3 +72,10 @@ for kind, slug, filename in (("privacy", "privacy-policy", "PRIVACY_POLICY.md"),
         if bundled != wanted:
             raise SystemExit("Offline terms differ")
 print("Editor, offline, Markdown and HTML policy copies agree")
+
+guide = Path("docs/parents.html").read_text()
+for heading, body in re.findall(r'<h2><span>\d+</span> (.*?)</h2>\s*<p>(.*?)</p>', guide):
+    if json.dumps(clean(heading), ensure_ascii=False) not in kt or json.dumps(clean(body), ensure_ascii=False) not in kt:
+        raise SystemExit("Offline parent guide mismatch")
+if guide.count("<section>") != 5 or "legal_parents" not in kt:
+    raise SystemExit("Parent guide unavailable")

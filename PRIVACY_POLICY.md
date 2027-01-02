@@ -34,7 +34,7 @@ Private Rivals does not read your phone’s address book or import other people�
 
 The Store uses balances and owned items to show what you can unlock. Signed-in purchases and redemptions can update your cloud wallet and inventory. Paid coin and gem packs require sign-in. Google Play processes payments. We do not receive card or bank details. We send Play a hashed account identifier for new orders. Older orders may use a Firebase ID. Our server verifies product, quantity, purchase token, order ID, account and payment status with Play to deliver purchases, prevent fraud and apply refunds.
 
-We keep raw purchase tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We retain those limited records and settlement markers for duplicate prevention and refund checks without a fixed expiry.
+We keep raw purchase tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We keep those limited records and settlement markers without a fixed expiry. A matching token can be submitted again after an account is deleted. We use the records to prevent a second credit and check refunds. You can ask us to review whether a record still needs to be kept.
 
 If you enter a GPA order number, we send it to our service to check the order with Google Play against your signed-in account. Where available, the check can show the original amount reported by Play. The Store shows verified credits, reversals and pending items. It may not show every charge. Google Play keeps your payment history.
 
@@ -68,11 +68,13 @@ Before deleting your account, check your wallet and resolve any missing orders. 
 
 ## 09. Teenagers and families
 
-Potato Math is intended for teenagers aged 13 and older and adults. Local rules may require a parent or guardian’s permission for some features. If you need permission, ask before signing up, sharing information or buying anything. Use a nickname that does not identify you. Keep contact details out of your profile.
+Potato Math is intended for teenagers aged 13 and older and adults. Local rules may require a parent or guardian’s permission for some features. If permission is required, stay offline and do not create an account, share information or make purchases until that requirement is met. A Google Play purchase approval covers the payment only. It does not give consent for other uses of personal data. Use a nickname that does not identify you. Keep contact details out of your profile.
 
 Parents can use Google Play purchase controls and Family Link. If you believe a child shared personal information without the required permission, email support@potatomath.net so we can investigate and arrange removal where appropriate.
 
 A parent or guardian can contact us at support@potatomath.net about a purchase, safety concern or deletion. Tell us which feature is involved and how we can reach you. We may need to verify your authority before discussing an account.
+
+See the Parent’s Guide in the app or at https://potatomath.net/parents for purchase controls, safer play and help.
 
 ## 10. How we use and protect data
 
@@ -90,4 +92,4 @@ Email support@potatomath.net for help with privacy, deletion, purchases or a com
 
 We publish dated revisions at https://potatomath.net/privacy-policy. Compatible versions check for updates when you open this policy and keep a copy for offline reading. Older versions may show the policy supplied with the app. A policy update does not grant consent. Where required, we will give additional notice or ask permission before a change takes effect.
 
-For a privacy complaint, use the subject “Privacy request” and describe what you want us to check. If you disagree with a decision, reply to the same thread and ask for another review. See https://potatomath.net/support for help.
+For a privacy complaint, use the subject “Privacy request” and describe what you want us to check. If you disagree with a decision, reply in the same thread with the subject “Privacy appeal” and tell us what you want us to reconsider. If you cannot access the thread, start a new email with the date of your first request. You can contact the relevant authority without waiting for our review. See https://potatomath.net/support for help.
