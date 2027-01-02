@@ -96,6 +96,7 @@ export interface Env {
   PLAY_RTDN_SUBSCRIPTION?: string;
   PLAY_ORDER_LOOKUP?: string;
   PLAY_RECOVERY_CHECKOUT?: string;
+  PLAY_CHECKOUT_MODE?: string;
   PLAY_CHECKOUT_EMAILS?: string;
   GOOGLE_SERVICE_ACCOUNT_JSON: string;
 }
@@ -408,7 +409,11 @@ export async function recoverPlayOrder(env: Env, db: FirestoreRestClient, getTok
     const url = "https://androidpublisher.googleapis.com/androidpublisher/v3/applications/" +
       encodeURIComponent(env.PLAY_PACKAGE_NAME) + "/orders/" + encodeURIComponent(orderId);
     const res = await fetch(url, {headers: {Authorization: "Bearer " + auth}, redirect: "error"});
-    if (!res.ok) throw Error();
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403) commerce("lookup", "permission", "error");
+      else if (res.status === 429 || res.status >= 500) commerce("lookup", "unavailable", "warn");
+      throw Error();
+    }
     const order = await res.json<{orderId?:string; purchaseToken?:string; state?:string;
       total?: {currencyCode?:string; units?:string; nanos?:number};
       lineItems?: {productId?:string; oneTimePurchaseDetails?:object}[]}>();
@@ -743,6 +748,43 @@ function checkoutTester(secret: string | undefined, uid: string, user?: Verified
   return entries.every(valid) && valid(user.email.toLowerCase()) && entries.includes(user.email.toLowerCase());
 }
 
+// Protocol 2 clients also recheck eligibility at the point of opening Play.
+// Access decisions never gate settlement, refunds or receipt recovery.
+function eligibleBuyer(env: Env, uid: string, user?: VerifiedUser): boolean {
+  if (env.PLAY_CHECKOUT_MODE === "testing") return checkoutTester(env.PLAY_CHECKOUT_EMAILS, uid, user);
+  return env.PLAY_CHECKOUT_MODE === "public" && !!user && user.uid === uid &&
+    user.emailVerified === true && typeof user.email === "string" && /^[^@\s]+@[^@\s]+$/.test(user.email);
+}
+
+function checkoutHealthPath(env: Env) {
+  return env.PLAY_RTDN_SUBSCRIPTION ? "billing_jobs/play_notifications" : "billing_jobs/voided_play_purchases";
+}
+
+function checkoutHealthy(env: Env, health?: DocData): boolean {
+  if (env.PLAY_RTDN_SUBSCRIPTION) {
+    const age = Date.now() - Number(health?.checkedMillis);
+    return health?.subscription === env.PLAY_RTDN_SUBSCRIPTION &&
+      Number.isSafeInteger(health?.checkedMillis) && age >= 0 && age < 15 * 60_000;
+  }
+  const age = Date.now() - Number(health?.throughMillis);
+  return env.PLAY_ORDER_LOOKUP === "true" && env.PLAY_RECOVERY_CHECKOUT === "true" &&
+    Number.isSafeInteger(health?.throughMillis) && age >= 0 && age < 45 * 60_000 &&
+    !health?.pendingPageToken && !health?.pendingThroughMillis;
+}
+
+// One bounded check per buy tap, no scheduled polling or purchase API calls.
+// Keep the device guard, deletion lock and a separate budget from recovery.
+export async function checkPlayCheckout(env: Env, db: FirestoreRestClient, uid: string,
+    data: DocData, user: VerifiedUser) {
+  if (data.recoveryProtocol !== 2 || !eligibleBuyer(env, uid, user) ||
+      typeof data.productId !== "string" || !Object.hasOwn(PACK_REWARDS, data.productId)) {
+    return {allowLaunch: false};
+  }
+  await enforceRateLimit(db, uid, "checkPlayCheckout", 10, 60_000);
+  const health = (await db.getDoc(checkoutHealthPath(env))).data();
+  return {allowLaunch: checkoutHealthy(env, health)};
+}
+
 export async function handleReconcilePlayPurchases(
   env: Env,
   db: FirestoreRestClient,
@@ -828,23 +870,13 @@ export async function handleReconcilePlayPurchases(
       coins: Number(row.coinsAdded ?? 0) - Number(row.coinsRefunded ?? 0),
       gems: Number(row.gemsAdded ?? 0) - Number(row.gemsRefunded ?? 0) }] : [];
   });
-  // Replace the heartbeat read, never add polling. Never fall back silently from stale RTDN.
-  const useRecovery = !env.PLAY_RTDN_SUBSCRIPTION && env.PLAY_ORDER_LOOKUP === "true" &&
-    env.PLAY_RECOVERY_CHECKOUT === "true" && data.recoveryProtocol === 1;
-  const [finalUserSnap, notificationStatus] = await db.batchGet([userPath,
-    useRecovery ? "billing_jobs/voided_play_purchases" : "billing_jobs/play_notifications"]);
-  const health = notificationStatus.data();
-  const age = Date.now() - Number(health?.checkedMillis ?? 0);
+  const [finalUserSnap, notificationStatus] = await db.batchGet([userPath, checkoutHealthPath(env)]);
   const uData = finalUserSnap.data();
-  const scanAge = Date.now() - Number(health?.throughMillis ?? 0);
-  const healthy = useRecovery
-    ? Number.isSafeInteger(health?.throughMillis) && scanAge >= 0 && scanAge < 45 * 60_000 &&
-      !health?.pendingPageToken && !health?.pendingThroughMillis && !failedCount && !hasMore
-    : !!env.PLAY_RTDN_SUBSCRIPTION && health?.subscription === env.PLAY_RTDN_SUBSCRIPTION &&
-    age >= 0 && age < 15 * 60_000;
-  const checkoutReady = healthy && data.recoveryProtocol === 1 &&
-    checkoutTester(env.PLAY_CHECKOUT_EMAILS, uid, user);
-  if (env.PLAY_RTDN_SUBSCRIPTION && !healthy) commerce("checkout", "stale", "error");
+  const healthy = checkoutHealthy(env, notificationStatus.data());
+  const checkoutReady = healthy && data.recoveryProtocol === 2 && !failedCount && !hasMore &&
+    eligibleBuyer(env, uid, user);
+  if (!healthy && (env.PLAY_RTDN_SUBSCRIPTION || env.PLAY_RECOVERY_CHECKOUT === "true"))
+    commerce("checkout", "stale", "error");
   return {
     recoveredOrders,
     checkoutReady,
@@ -2579,7 +2611,9 @@ const handlers = {
           result = await recoverPlayOrder(env, db, getToken, user.uid, data);
           break;
         case "reconcilePlayPurchases":
-          result = await handleReconcilePlayPurchases(env, db, getToken, user.uid, data, user);
+          result = data.checkLaunch === true
+            ? await checkPlayCheckout(env, db, user.uid, data, user)
+            : await handleReconcilePlayPurchases(env, db, getToken, user.uid, data, user);
           break;
         case "developerCode":
           await enforceRateLimit(db, user.uid, "developerCode", 15, 60_000);

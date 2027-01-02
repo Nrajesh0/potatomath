@@ -1593,7 +1593,7 @@ class CloudSyncRepository(
                 batch: List<Pair<String, String>>, hashes: List<String> = recoveryPages.firstOrNull().orEmpty()
             ): Map<String, Any?> {
                 val payload = hashMapOf(
-                    "recoveryProtocol" to 1,
+                    "recoveryProtocol" to com.example.billing.PLAY_RECOVERY_PROTOCOL,
                     "recoverHashes" to hashes,
                     "checkedHashes" to checked.toList(),
                     "purchases" to batch.map { (productId, token) ->

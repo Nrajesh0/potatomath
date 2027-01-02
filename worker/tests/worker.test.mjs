@@ -2227,13 +2227,13 @@ test("cold-start refund scan resumes its original page on the next quarter hour"
 });
 
 const checkoutIdentity = {uid:"alice",authTime:1,emailVerified:true,email:"tester@gmail.com"};
-const checkoutSecret = {PLAY_CHECKOUT_EMAILS:"tester@gmail.com"};
+const checkoutSecret = {PLAY_CHECKOUT_MODE:"testing",PLAY_CHECKOUT_EMAILS:"tester@gmail.com"};
 
 test("new checkout requires a recent successful pull on the configured subscription", async t => {
   const db = memoryFirestore({"users/alice":{}});
   const sub = "projects/demo/subscriptions/play";
   const env = {...playEnv, ...checkoutSecret, PLAY_RTDN_SUBSCRIPTION:sub};
-  const reconcile = () => workerMod.handleReconcilePlayPurchases(env,db,async()=>"test","alice",{recoveryProtocol:1},checkoutIdentity);
+  const reconcile = () => workerMod.handleReconcilePlayPurchases(env,db,async()=>"test","alice",{recoveryProtocol:2},checkoutIdentity);
   assert.equal((await reconcile()).checkoutReady,false);
   t.mock.method(globalThis,"fetch",async () => Response.json({}));
   await notices.pullPlayOrders(db,sub,env.PLAY_PACKAGE_NAME,"test","test",verifySample);
@@ -2999,7 +2999,7 @@ test("commerce detects stale checkout notification heartbeat without exposing su
   const log = captureCommerce(t);
   const env = {...playEnv, ...checkoutSecret, PLAY_RTDN_SUBSCRIPTION:"SECRET"};
   const db = memoryFirestore({"users/alice":{}});
-  const run = ()=>workerMod.handleReconcilePlayPurchases(env,db,async()=>"test","alice",{purchases:[],recoveryProtocol:1},checkoutIdentity);
+  const run = ()=>workerMod.handleReconcilePlayPurchases(env,db,async()=>"test","alice",{purchases:[],recoveryProtocol:2},checkoutIdentity);
   assert.equal((await run()).checkoutReady,false);
   db.docs.set("billing_jobs/play_notifications",{subscription:"SECRET",checkedMillis:Date.now()});
   assert.equal((await run()).checkoutReady,true);
@@ -5199,7 +5199,7 @@ test("alternative checkout requires opt-in, current client, fresh completed refu
   const path="billing_jobs/voided_play_purchases";
   const db=memoryFirestore({"users/alice":{}});
   const ready={...lookupEnv,...checkoutSecret, PLAY_RECOVERY_CHECKOUT:"true"};
-  const check=async(env=ready,protocol=1)=>(await workerMod.handleReconcilePlayPurchases(
+  const check=async(env=ready,protocol=2)=>(await workerMod.handleReconcilePlayPurchases(
     env,db,async()=>"test","alice",{recoveryProtocol:protocol},checkoutIdentity)).checkoutReady;
   assert.equal(await check(),false);
   db.docs.set(path,{throughMillis:Date.now()});
@@ -5217,19 +5217,19 @@ test("alternative checkout requires opt-in, current client, fresh completed refu
 test("only a verified allowlisted identity can get new checkout on either readiness path", async () => {
   for (const rtdn of [false,true]) {
     for (const [secret,identity,protocol,expected] of [
-      [" tester@gmail.com, SECOND@gmail.com ",{email:"second@GMAIL.com"},1,true],
-      ["tester@gmail.com",{},1,true],
-      [undefined,{},1,false], ["",{},1,false], ["*",{},1,false],
-      ["tester@gmail.com,*",{},1,false], ["tester@gmail.com",{},0,false],
-      ["tester@gmail.com",{emailVerified:false},1,false],
-      ["tester@gmail.com",{email:undefined},1,false],
-      ["tester@gmail.com",{uid:"bob"},1,false],
-      ["tester@gmail.com",{email:"tester+other@gmail.com"},1,false],
-      ["tester@gmail.com",{email:"tester@gmail.com.invalid"},1,false],
-      ["tester@gmail.com",{email:"other@gmail.com"},1,false],
-      ["tester@gmail.com",null,1,false]
+      [" tester@gmail.com, SECOND@gmail.com ",{email:"second@GMAIL.com"},2,true],
+      ["tester@gmail.com",{},2,true],
+      [undefined,{},2,false], ["",{},2,false], ["*",{},2,false],
+      ["tester@gmail.com,*",{},2,false], ["tester@gmail.com",{},0,false],
+      ["tester@gmail.com",{emailVerified:false},2,false],
+      ["tester@gmail.com",{email:undefined},2,false],
+      ["tester@gmail.com",{uid:"bob"},2,false],
+      ["tester@gmail.com",{email:"tester+other@gmail.com"},2,false],
+      ["tester@gmail.com",{email:"tester@gmail.com.invalid"},2,false],
+      ["tester@gmail.com",{email:"other@gmail.com"},2,false],
+      ["tester@gmail.com",null,2,false]
     ]) {
-      const env={...lookupEnv,PLAY_RECOVERY_CHECKOUT:"true",PLAY_CHECKOUT_EMAILS:secret,
+      const env={...lookupEnv,PLAY_RECOVERY_CHECKOUT:"true",PLAY_CHECKOUT_MODE:"testing",PLAY_CHECKOUT_EMAILS:secret,
         PLAY_RTDN_SUBSCRIPTION:rtdn?"test-sub":undefined};
       const db=memoryFirestore({"users/alice":{sparkCoins:754},
         "billing_jobs/play_notifications":{subscription:"test-sub",checkedMillis:Date.now()},
@@ -5242,4 +5242,56 @@ test("only a verified allowlisted identity can get new checkout on either readin
       assert.doesNotMatch(JSON.stringify(result),/@gmail/i);
     }
   }
+});
+
+
+test("sales mode, identity and protocol are enforced on recovery and again at launch", async () => {
+  const path="billing_jobs/voided_play_purchases";
+  const request={productId:"pack_gems_starter",recoveryProtocol:2,checkLaunch:true,mode:"public"};
+  for (const [mode,claims,protocol,expected] of [
+    [undefined,{},2,false],["closed",{},2,false],["PUBLIC",{},2,false],["*",{},2,false],
+    ["testing",{},2,true],["testing",{email:"different@example.org"},2,false],
+    ["public",{email:"different@example.org"},2,true],["public",{emailVerified:false},2,false],
+    ["public",{uid:"other"},2,false],["public",{email:" "},2,false],
+    ["public",{},1,false],["testing",{},1,false],["public",{},3,false]
+  ]) {
+    const db=memoryFirestore({"users/alice":{},[path]:{throughMillis:Date.now()}});
+    const env={...lookupEnv,...checkoutSecret,PLAY_RECOVERY_CHECKOUT:"true",PLAY_CHECKOUT_MODE:mode};
+    const user={...checkoutIdentity,...claims};
+    const data={...request,recoveryProtocol:protocol};
+    const result=await workerMod.handleReconcilePlayPurchases(env,db,async()=>"test","alice",data,user);
+    assert.equal(result.checkoutReady,expected);
+    assert.equal(result.orderLookupEnabled,true);
+    assert.deepEqual(await workerMod.checkPlayCheckout(env,db,"alice",data,user),{allowLaunch:expected});
+  }
+});
+
+test("closing sales, stale refunds and account deletion stop an already displayed offer", async()=>{
+  const path="billing_jobs/voided_play_purchases";
+  const db=memoryFirestore({"users/alice":{},[path]:{throughMillis:Date.now()}});
+  const env={...lookupEnv,PLAY_RECOVERY_CHECKOUT:"true",PLAY_CHECKOUT_MODE:"public"};
+  const launch=async(overrides={},productId="pack_gems_starter")=>(await workerMod.checkPlayCheckout(
+    {...env,...overrides},db,"alice",{productId,recoveryProtocol:2},checkoutIdentity)).allowLaunch;
+  assert.equal(await launch(),true);
+  assert.equal(await launch({PLAY_CHECKOUT_MODE:"closed"}),false);
+  assert.equal(await launch({PLAY_ORDER_LOOKUP:"false"}),false);
+  assert.equal(await launch({PLAY_RECOVERY_CHECKOUT:"false"}),false);
+  assert.equal(await launch({},"unknown"),false);
+  assert.equal(await launch({PLAY_RTDN_SUBSCRIPTION:"stale"}),false);
+  for (const health of [{throughMillis:Date.now()-46*60000},{throughMillis:Date.now()+60000},
+    {throughMillis:Date.now(),pendingPageToken:"next"},{throughMillis:Date.now(),pendingThroughMillis:1}]) {
+    db.docs.set(path,health);
+    assert.equal(await launch(),false);
+  }
+  db.docs.set("users/alice",{deletingAccount:true});
+  await assert.rejects(launch(),/deletion/);
+});
+
+test("Orders permission errors are visible to operators without sending receipt data to logs",async t=>{
+  const events=[];
+  t.mock.method(console,"error",value=>events.push(value));
+  t.mock.method(globalThis,"fetch",async()=>new Response("private diagnostics",{status:403}));
+  await assert.rejects(recover(memoryFirestore({"users/alice":{}})),/Unable to confirm/);
+  assert.ok(events.some(e=>e.operation==="lookup" && e.outcome==="permission"));
+  assert.doesNotMatch(JSON.stringify(events),/GPA\.|private diagnostics|alice/);
 });

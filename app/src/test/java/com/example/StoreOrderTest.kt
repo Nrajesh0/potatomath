@@ -6,6 +6,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StoreOrderTest {
+    @Test fun checkoutRequiresExplicitFreshLaunchDecision() {
+        val allow = mapOf("allowLaunch" to true)
+        assertEquals(2, com.example.billing.PLAY_RECOVERY_PROTOCOL)
+        assertTrue(com.example.billing.checkoutLaunchAllowed(allow, 9999))
+        assertFalse(com.example.billing.checkoutLaunchAllowed(allow, 10000))
+        assertFalse(com.example.billing.checkoutLaunchAllowed(allow, -1))
+        assertFalse(com.example.billing.checkoutLaunchAllowed(mapOf("checkoutReady" to true), 0))
+        assertFalse(com.example.billing.checkoutLaunchAllowed(mapOf("allowLaunch" to "true"), 0))
+        assertFalse(com.example.billing.checkoutLaunchAllowed(mapOf("allowLaunch" to false), 0))
+    }
+
     @Test fun onlyAnUnownedUnaffordableItemPrompts() {
         assertNull(shortfall(0, 0, true, false))
         assertNull(shortfall(120, 120, true, false))
