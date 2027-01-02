@@ -1114,7 +1114,7 @@ class StoreAndStreakUiTest {
             }
             val list = compose.onNodeWithTag("store_screen")
             list.performScrollToNode(hasTestTag(buyTag))
-            val packHeight = compose.onNodeWithTag("store_pack_$productId").getUnclippedBoundsInRoot().height
+            val packHeight = compose.onNodeWithTag("store_pack_$productId").getUnclippedBoundsInRoot().let { it.bottom - it.top }
             org.junit.Assert.assertTrue("Compact pack should fit in 144dp, was $packHeight", packHeight <= 144.dp)
             compose.onNodeWithTag(buyTag).assertTextContains("₹99.00").assertIsEnabled().performClick()
             assertEquals(productId, clicked)
