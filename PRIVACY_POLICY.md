@@ -1,6 +1,6 @@
 # Potato Math Privacy Policy
 
-**Last updated December 26, 2026**
+**Last updated January 2, 2027**
 
 Offline by default. Transparent when you sync.
 
@@ -28,11 +28,17 @@ In Private Rivals, we use account links, friend codes, requests, nicknames, bloc
 
 Only add people you know. Choosing Report and block sends the current visible name or a request marker, mode and time to our moderation team under the reported account. We keep one unresolved item per mode for review. Moderators can hide names across both modes. League blocks use random references and hide names both ways. We clear reports on review or account deletion. Block settings last until you unblock or delete your account.
 
+Private Rivals does not read your phone’s address book or import other people’s phone numbers or email addresses. You choose whom to invite by exchanging a game code. We store the request and the connection between the two game accounts so you can play again. Share codes privately.
+
 ## 05. Store, purchases and refunds
 
 The Store uses balances and owned items to show what you can unlock. Signed-in purchases and redemptions can update your cloud wallet and inventory. Paid coin and gem packs require sign-in. Google Play processes payments. We do not receive card or bank details. We send Play a hashed account identifier for new orders. Older orders may use a Firebase ID. Our server verifies product, quantity, purchase token, order ID, account and payment status with Play to deliver purchases, prevent fraud and apply refunds.
 
 We keep raw purchase tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We retain those limited records and settlement markers for duplicate prevention and refund checks without a fixed expiry.
+
+If you enter a GPA order number, we send it to our service to check the order with Google Play against your signed-in account. Where available, the check can show the original amount reported by Play. The Store shows verified credits, reversals and pending items. It may not show every charge. Google Play keeps your payment history.
+
+When you report a problem, you can review the email and leave out the order number. If you send it, we receive your email address, message and any details you include, such as the pack, order status, credits, app version and Android version. We use these to investigate and reply. Keep passwords, verification codes, payment details and unrelated receipts out of your message.
 
 ## 06. Reminders, invitations and audio
 
@@ -58,11 +64,15 @@ If you see an error, cannot confirm your request or still see account data after
 
 Deletion does not remove local copies you keep, results shared elsewhere, Google Play’s order history or the limited records described in sections 5 and 7. Installation IDs have a separate lifecycle. Firebase may take up to 180 days to remove deleted authentication records from live and backup systems.
 
+Before deleting your account, check your wallet and resolve any missing orders. Deleting removes your cloud balance and linked purchase history from the app. It does not request a refund from Google Play. Keeping offline progress does not preserve a recoverable cloud wallet.
+
 ## 09. Teenagers and families
 
 Potato Math is intended for teenagers aged 13 and older and adults. Local rules may require a parent or guardian’s permission for some features. If you need permission, ask before signing up, sharing information or buying anything. Use a nickname that does not identify you. Keep contact details out of your profile.
 
 Parents can use Google Play purchase controls and Family Link. If you believe a child shared personal information without the required permission, email support@potatomath.net so we can investigate and arrange removal where appropriate.
+
+A parent or guardian can contact us at support@potatomath.net about a purchase, safety concern or deletion. Tell us which feature is involved and how we can reach you. We may need to verify your authority before discussing an account.
 
 ## 10. How we use and protect data
 
@@ -72,8 +82,12 @@ We use encrypted connections and access controls. We do not sell personal inform
 
 We may disclose limited information when legally required. We may retain specific records for a binding tax, security or preservation obligation, or where necessary to resolve a dispute. The applicable legal period or the duration of the claim determines how long this takes. This does not require keeping a complete player profile.
 
+Visiting potatomath.net is separate from signing into the game. Our web host processes connection details, including your IP address and requested page, to deliver and protect the site. Following a link to Google Play or opening your email app also involves that provider.
+
 ## 11. Your rights and updates
 
 Email support@potatomath.net for help with privacy, deletion, purchases or a complaint. Depending on your location, you may request access, a portable copy, correction or deletion, object to processing, ask us to restrict it or complain to your local data protection authority. We may need to verify your identity. We use your message and related records to handle your request and keep them as needed to resolve it and meet legal obligations.
 
 We publish dated revisions at https://potatomath.net/privacy-policy. Compatible versions check for updates when you open this policy and keep a copy for offline reading. Older versions may show the policy supplied with the app. A policy update does not grant consent. Where required, we will give additional notice or ask permission before a change takes effect.
+
+For a privacy complaint, use the subject “Privacy request” and describe what you want us to check. If you disagree with a decision, reply to the same thread and ask for another review. See https://potatomath.net/support for help.

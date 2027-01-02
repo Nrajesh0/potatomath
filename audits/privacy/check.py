@@ -10,7 +10,7 @@ kt = Path("app/src/main/java/com/example/ui/components/LegalDocuments.kt").read_
 web = Path("docs/privacy-policy.html").read_text()
 deletion = Path("docs/delete-account.html").read_text()
 date = re.search(r"Last updated [^*\n]+", md)[0]
-if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2026122602L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
+if date not in web or date.removeprefix("Last updated ") not in kt or "BUNDLED = 2027010201L" not in Path("app/src/main/java/com/example/ui/components/PolicyUpdates.kt").read_text():
     raise SystemExit("Privacy dates differ")
 expected = re.findall(r"^## (\d+)\. (.+?)\n\n([\s\S]+?)(?=\n\n## |\Z)", md.strip(), re.M)
 android = [(num, json.loads(title), json.loads(body)) for num, title, body in
@@ -45,3 +45,30 @@ for label in ("Delete cloud account", "Delete forever"):
     if label not in auth or label not in clean(deletion):
         raise SystemExit("Reconcile deletion instructions with " + label)
 print("Privacy defaults, declared permissions and deletion labels checked")
+
+# The owner editor seeds, app fallback and published HTML must agree before release.
+source = Path("worker/src/legalPublishing.ts").read_text()
+seeds = json.loads(source.split("export const original = ", 1)[1].split(";\ntype Kind", 1)[0])
+for kind, slug, filename in (("privacy", "privacy-policy", "PRIVACY_POLICY.md"),
+                             ("terms", "terms", "TERMS_OF_SERVICE.md")):
+    document = seeds[kind]
+    page = Path(f"docs/{slug}.html").read_text()
+    markdown = Path(filename).read_text()
+    for target in (page, markdown, kt):
+        if document["date"] not in target:
+            raise SystemExit(f"{kind} date mismatch")
+    if document["revision"] != 2027010201 or 'data-revision="2027010201"' not in page:
+        raise SystemExit(f"{kind} revision mismatch")
+    wanted = [(f"{i:02}", row["title"], row["body"]) for i, row in enumerate(document["sections"], 1)]
+    actual = [(n, clean(t), "\n\n".join(map(clean, re.findall(r"<p>(.*?)</p>", b))))
+              for n, t, b in re.findall(r"<h2><span>(\d+)</span> (.*?)</h2>(.*?)</section>", page, re.S)]
+    written = re.findall(r"^## (\d+)\. (.+?)\n\n([\s\S]+?)(?=\n\n## |\Z)", markdown.strip(), re.M)
+    if wanted != actual or wanted != written:
+        raise SystemExit(f"{kind} sections differ")
+    if kind == "terms":
+        terms = kt.split("private val termsOfServiceSections")[1]
+        bundled = [(n, json.loads(t), json.loads(b)) for n, t, b in re.findall(
+            r'number = "(\d+)",\s+mascotId = ".+?",\s+title = (".+?"),\s+body = (".+")', terms)]
+        if bundled != wanted:
+            raise SystemExit("Offline terms differ")
+print("Editor, offline, Markdown and HTML policy copies agree")

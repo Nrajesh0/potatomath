@@ -21,14 +21,14 @@ class PolicyUpdatesTest {
                 "Delete cloud account support@potatomath.net Rivals Google Play https://potatomath.net/delete-account https://potatomath.net/privacy-policy"))
         }
         return JSONObject().put("document", "potato-math-privacy-v1").put("revision", revision)
-            .put("date", "December 26, 2026").put("sections", rows).toString().toByteArray()
+            .put("date", "January 2, 2027").put("sections", rows).toString().toByteArray()
     }
 
     @Test fun offlineAndDowngradeKeepLastGoodCopy() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertNull(PolicyUpdates.cached(context))
         assertNull(PolicyUpdates.refresh(context) { error("offline") })
-        val next = 2026122603L
+        val next = 2027010202L
         assertEquals(next, PolicyUpdates.refresh(context) { feed(next) }?.revision)
         assertNull(PolicyUpdates.refresh(context) { feed(next - 1) })
         assertNull(PolicyUpdates.refresh(context) { feed(next + 1, 2) })
@@ -38,7 +38,7 @@ class PolicyUpdatesTest {
     }
 
     @Test fun rejectsInvalidAndOversizeResponses() {
-        assertNull(PolicyUpdates.parse(feed(2026122701L)))
+        assertNull(PolicyUpdates.parse(feed(2027010301L)))
         assertNull(PolicyUpdates.parse(feed(2026122401L)))
         assertNull(PolicyUpdates.parse(byteArrayOf(-1)))
         assertTrue(runCatching { PolicyUpdates.bounded(ByteArray(65537).inputStream()) }.isFailure)
