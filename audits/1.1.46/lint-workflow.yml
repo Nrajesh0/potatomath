@@ -1,0 +1,84 @@
+name: Release lint and toolchain inventory
+on:
+  pull_request:
+    paths: ['.github/workflows/audit-146.yml']
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Summarize advisories without installing dependencies
+        working-directory: worker
+        run: |
+          npm audit --json > "$RUNNER_TEMP/result.json" || true
+          node -e 'const r=require(process.env.RUNNER_TEMP+"/result.json"); console.log(r.metadata.vulnerabilities); for(const [key,v] of Object.entries(r.vulnerabilities)) console.log(key, v.severity, v.isDirect, Boolean(v.fixAvailable))'
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+      - name: Install Android SDK
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-36.1" "build-tools;36.0.0"
+      - name: Check release guards without publishing
+        run: |
+          python3 .github/android/test_version.py
+          python3 .github/android/test_publish.py
+          bash -n .github/actions/robolectric/prepare.sh
+          bash -n .github/android/verify.sh
+          bash -n .github/android/publish.sh
+      - name: Configure synthetic debug resources
+        run: |
+          mkdir -p app/src/debug
+          keytool -genkeypair -keystore debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 3650 -dname "CN=Potato Math CI"
+          cat > app/src/debug/google-services.json <<'JSON'
+          {
+            "project_info": {"project_number": "123456789012", "project_id": "demo-potatomath-tests"},
+            "client": [{
+              "client_info": {
+                "mobilesdk_app_id": "1:123456789012:android:0000000000000000",
+                "android_client_info": {"package_name": "com.byrj.potato.dev"}
+              },
+              "oauth_client": [{"client_type": 3, "client_id": "123456789012-test.apps.googleusercontent.com"}],
+              "api_key": [{"current_key": "A00000000000000000000000000000000000000"}]
+            }],
+            "configuration_version": "1"
+          }
+          JSON
+          mkdir -p app/src/developer
+          cp app/src/debug/google-services.json app/src/developer/google-services.json
+          mkdir -p app/src/release
+          sed 's/com.byrj.potato.dev/com.byrj.potato/g' app/src/debug/google-services.json > app/src/release/google-services.json
+      - name: Inspect release lint results
+        env:
+          STORE_PASSWORD: android
+          KEY_PASSWORD: android
+          KEY_ALIAS: androiddebugkey
+          STORE_FILE: debug.keystore
+        run: |
+          result=0
+          bash ./gradlew :app:lintRelease --no-daemon --max-workers=2 || result=$?
+          python3 - <<'PY'
+          from collections import Counter
+          import xml.etree.ElementTree as ET
+          issues = list(ET.parse('app/build/reports/lint-results-release.xml').getroot())
+          print('Lint totals',Counter(i.get('severity') for i in issues))
+          print('Lint categories',Counter(i.get('id') for i in issues))
+          for i in issues:
+              if i.get('severity') in ('Error','Fatal'):
+                  print('Release lint',i.get('id'),i.find('location').get('file').split('/')[-1],i.find('location').get('line'))
+          PY
+          exit "$result"
