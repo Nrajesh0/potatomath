@@ -1,7 +1,7 @@
 // No request, error, identifier, free text or amount belongs in this event.
-type Operation = "pending" | "delivery" | "refund" | "credit" | "notification" |
+type Operation = "lookup" | "pending" | "delivery" | "refund" | "credit" | "notification" |
   "checkout" | "reconciliation" | "reward" | "wallet";
-type Outcome = "retry" | "review" | "delayed" | "cleared" | "grant_missing" |
+type Outcome = "permission" | "unavailable" | "retry" | "review" | "delayed" | "cleared" | "grant_missing" |
   "granted" | "stale" | "failed" | "held" | "transfer_limit" | "adjusted" |
   "training" | "unresolved" | "recovered" | "duplicate_cleared" | "spend_conflict";
 

@@ -90,7 +90,12 @@ data class BillingUiState(
             productId !in pendingProductIds && hasLiveOffer(productId)
 }
 
-// Compare current unit prices, separately from Play's temporary offer discounts.
+internal const val PLAY_RECOVERY_PROTOCOL = 2
+
+internal fun checkoutLaunchAllowed(reply: Map<String, Any?>, elapsedMs: Long): Boolean =
+    reply["allowLaunch"] == true && elapsedMs in 0L until 10_000L
+
+// Compare unit prices separately from temporary offer discounts.
 internal fun BillingUiState.gemSavings(): Map<String, Int> {
     if (isConnecting || isLoadingOffers) return emptyMap()
     val baseId = "pack_gems_starter"
@@ -500,6 +505,38 @@ class PlayBillingManager(
                 if (details == null || offer == null || offer.formattedPrice != shown.formattedPrice ||
                     offer.offerToken != shownToken || current.offers[productId] != shown) {
                     onBillingMessage("Offer changed or unavailable. Check the refreshed price before buying.")
+                    return@launch
+                }
+                // A prior reconciliation can outlive an emergency stop. Only a
+                // fresh response for this tap can authorize opening the sheet.
+                val began = android.os.SystemClock.elapsedRealtime()
+                val allowed = try {
+                    kotlinx.coroutines.withTimeoutOrNull(10_000L) {
+                        AccountRequests.serial {
+                            check(activeAccount() == uid)
+                            WorkerApiClient.callFunction(
+                                baseUrl = workerBaseUrl, functionName = "reconcilePlayPurchases",
+                                expectedUid = uid, payload = mapOf(
+                                    "checkLaunch" to true, "productId" to productId,
+                                    "recoveryProtocol" to PLAY_RECOVERY_PROTOCOL
+                                )
+                            )
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    // A failed preflight never opened a payment sheet.
+                    null
+                }
+                val latest = _uiState.value
+                if (activeAccount() != uid || !stillEnabled() || activity.isFinishing || activity.isDestroyed ||
+                    !activity.hasWindowFocus() || latest.recoveryVersion != version || latest.isPurchasingProductId != productId ||
+                    latest.offers[productId] != shown || offerTokens[productId] != shownToken ||
+                    !latest.copy(isPurchasingProductId = null).canStartCheckout(productId)) return@launch
+                if (allowed == null || !checkoutLaunchAllowed(allowed, android.os.SystemClock.elapsedRealtime() - began)) {
+                    _uiState.value = latest.copy(checkoutPaused = true)
+                    onBillingMessage("Checkout unavailable. No payment started.")
                     return@launch
                 }
                 launched = openPlay(activity, uid, details, offer)

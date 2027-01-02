@@ -19,7 +19,7 @@ POLICIES = (
     ("request errors", 3, [WORKER, field("kind", "request"), field("status", 500, "gte")]),
     ("slow requests", 10, [WORKER, field("kind", "request"), field("durationMs", 2000, "gte")]),
     ("job failure", 1, [WORKER, JOB, field("outcome", "failed")]),
-    ("urgent commerce", 1, [COMMERCE, field("outcome", "review,grant_missing", "in")]),
+    ("urgent commerce", 1, [COMMERCE, field("outcome", "review,grant_missing,permission,unavailable", "in")]),
     ("refund failures", 1, [COMMERCE, field("operation", "refund"), field("outcome", "retry,delayed", "in")]),
     ("checkout unavailable", 1, [COMMERCE, field("operation", "checkout"), field("outcome", "stale")]),
     ("delayed payments", 1, [COMMERCE, field("outcome", "delayed")]),
