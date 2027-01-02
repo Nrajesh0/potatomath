@@ -4,7 +4,7 @@ import type { FirestoreTx, FirestoreRestClient } from "./firestoreRest";
 export const original = {
   "privacy": {
     "document": "potato-math-privacy-v1",
-    "revision": 2027010201,
+    "revision": 2027010202,
     "date": "January 2, 2027",
     "sections": [
       {
@@ -25,7 +25,7 @@ export const original = {
       },
       {
         "title": "Store, purchases and refunds",
-        "body": "The Store uses balances and owned items to show what you can unlock. Signed-in purchases and redemptions can update your cloud wallet and inventory. Paid coin and gem packs require sign-in. Google Play processes payments. We do not receive card or bank details. We send Play a hashed account identifier for new orders. Older orders may use a Firebase ID. Our server verifies product, quantity, purchase token, order ID, account and payment status with Play to deliver purchases, prevent fraud and apply refunds.\n\nWe keep raw purchase tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We retain those limited records and settlement markers for duplicate prevention and refund checks without a fixed expiry.\n\nIf you enter a GPA order number, we send it to our service to check the order with Google Play against your signed-in account. Where available, the check can show the original amount reported by Play. The Store shows verified credits, reversals and pending items. It may not show every charge. Google Play keeps your payment history.\n\nWhen you report a problem, you can review the email and leave out the order number. If you send it, we receive your email address, message and any details you include, such as the pack, order status, credits, app version and Android version. We use these to investigate and reply. Keep passwords, verification codes, payment details and unrelated receipts out of your message."
+        "body": "The Store uses balances and owned items to show what you can unlock. Signed-in purchases and redemptions can update your cloud wallet and inventory. Paid coin and gem packs require sign-in. Google Play processes payments. We do not receive card or bank details. We send Play a hashed account identifier for new orders. Older orders may use a Firebase ID. Our server verifies product, quantity, purchase token, order ID, account and payment status with Play to deliver purchases, prevent fraud and apply refunds.\n\nWe keep raw purchase tokens for pending orders and delivery or refund retries. We keep receipts and purchase token hashes to prevent duplicate credits. After deletion we remove user and order IDs from retained purchase records. We keep those limited records and settlement markers without a fixed expiry. A matching token can be submitted again after an account is deleted. We use the records to prevent a second credit and check refunds. You can ask us to review whether a record still needs to be kept.\n\nIf you enter a GPA order number, we send it to our service to check the order with Google Play against your signed-in account. Where available, the check can show the original amount reported by Play. The Store shows verified credits, reversals and pending items. It may not show every charge. Google Play keeps your payment history.\n\nWhen you report a problem, you can review the email and leave out the order number. If you send it, we receive your email address, message and any details you include, such as the pack, order status, credits, app version and Android version. We use these to investigate and reply. Keep passwords, verification codes, payment details and unrelated receipts out of your message."
       },
       {
         "title": "Reminders, invitations and audio",
@@ -41,7 +41,7 @@ export const original = {
       },
       {
         "title": "Teenagers and families",
-        "body": "Potato Math is intended for teenagers aged 13 and older and adults. Local rules may require a parent or guardian’s permission for some features. If you need permission, ask before signing up, sharing information or buying anything. Use a nickname that does not identify you. Keep contact details out of your profile.\n\nParents can use Google Play purchase controls and Family Link. If you believe a child shared personal information without the required permission, email support@potatomath.net so we can investigate and arrange removal where appropriate.\n\nA parent or guardian can contact us at support@potatomath.net about a purchase, safety concern or deletion. Tell us which feature is involved and how we can reach you. We may need to verify your authority before discussing an account."
+        "body": "Potato Math is intended for teenagers aged 13 and older and adults. Local rules may require a parent or guardian’s permission for some features. If permission is required, stay offline and do not create an account, share information or make purchases until that requirement is met. A Google Play purchase approval covers the payment only. It does not give consent for other uses of personal data. Use a nickname that does not identify you. Keep contact details out of your profile.\n\nParents can use Google Play purchase controls and Family Link. If you believe a child shared personal information without the required permission, email support@potatomath.net so we can investigate and arrange removal where appropriate.\n\nA parent or guardian can contact us at support@potatomath.net about a purchase, safety concern or deletion. Tell us which feature is involved and how we can reach you. We may need to verify your authority before discussing an account.\n\nSee the Parent’s Guide in the app or at https://potatomath.net/parents for purchase controls, safer play and help."
       },
       {
         "title": "How we use and protect data",
@@ -49,13 +49,13 @@ export const original = {
       },
       {
         "title": "Your rights and updates",
-        "body": "Email support@potatomath.net for help with privacy, deletion, purchases or a complaint. Depending on your location, you may request access, a portable copy, correction or deletion, object to processing, ask us to restrict it or complain to your local data protection authority. We may need to verify your identity. We use your message and related records to handle your request and keep them as needed to resolve it and meet legal obligations.\n\nWe publish dated revisions at https://potatomath.net/privacy-policy. Compatible versions check for updates when you open this policy and keep a copy for offline reading. Older versions may show the policy supplied with the app. A policy update does not grant consent. Where required, we will give additional notice or ask permission before a change takes effect.\n\nFor a privacy complaint, use the subject “Privacy request” and describe what you want us to check. If you disagree with a decision, reply to the same thread and ask for another review. See https://potatomath.net/support for help."
+        "body": "Email support@potatomath.net for help with privacy, deletion, purchases or a complaint. Depending on your location, you may request access, a portable copy, correction or deletion, object to processing, ask us to restrict it or complain to your local data protection authority. We may need to verify your identity. We use your message and related records to handle your request and keep them as needed to resolve it and meet legal obligations.\n\nWe publish dated revisions at https://potatomath.net/privacy-policy. Compatible versions check for updates when you open this policy and keep a copy for offline reading. Older versions may show the policy supplied with the app. A policy update does not grant consent. Where required, we will give additional notice or ask permission before a change takes effect.\n\nFor a privacy complaint, use the subject “Privacy request” and describe what you want us to check. If you disagree with a decision, reply in the same thread with the subject “Privacy appeal” and tell us what you want us to reconsider. If you cannot access the thread, start a new email with the date of your first request. You can contact the relevant authority without waiting for our review. See https://potatomath.net/support for help."
       }
     ]
   },
   "terms": {
     "document": "potato-math-terms-v1",
-    "revision": 2027010201,
+    "revision": 2027010202,
     "date": "January 2, 2027",
     "sections": [
       {
@@ -84,7 +84,7 @@ export const original = {
       },
       {
         "title": "Availability & account deletion",
-        "body": "To request deletion, choose Delete cloud account in Settings or email support@potatomath.net. Account access is locked on acceptance. Cleanup can require retries. If you see an error or need help, contact us. See https://potatomath.net/delete-account for instructions and the Privacy Policy for retention exceptions. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates.\n\nResolve pending orders and check your balance before deleting your account. Deletion removes the cloud wallet and account-linked unlocks. Creating a new account with the same email does not restore them. Deletion does not automatically refund purchases or erase Google Play records. If an online feature closes, contact us about unresolved paid items."
+        "body": "To request deletion, choose Delete cloud account in Settings or email support@potatomath.net. Account access is locked on acceptance. Cleanup can require retries. If you see an error or need help, contact us. See https://potatomath.net/delete-account for instructions and the Privacy Policy for retention exceptions. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates.\n\nResolve pending orders and check your balance before deleting your account. Deletion removes the cloud wallet and account-linked unlocks. Creating a new account with the same email does not restore them. Deletion does not automatically refund purchases or erase Google Play records. If the Store closes, you may lose access to unused currency and items that depend on online services. Keep your Play receipts. For an undelivered order or unused paid balance, email support@potatomath.net with the pack and purchase date. We will check your order and explain the available options, including any remedy required by law. A shutdown does not automatically convert currency to cash or limit your statutory rights."
       },
       {
         "title": "Disclaimer & limitation of liability",
@@ -92,7 +92,7 @@ export const original = {
       },
       {
         "title": "Updates & contact",
-        "body": "We publish dated updates at https://potatomath.net/terms. Compatible apps check for updates when you open the Terms and can show a saved copy offline. Where required, we will give additional notice or request agreement before material changes apply. For help or complaints, visit https://potatomath.net/support or email support@potatomath.net."
+        "body": "We publish dated updates at https://potatomath.net/terms. Compatible apps check for updates when you open the Terms and can show a saved copy offline. Where required, we will give additional notice or request agreement before material changes apply. For help or complaints, visit https://potatomath.net/support or email support@potatomath.net.\n\nFor a payment complaint, include the pack, approximate purchase time and what went wrong. Our first-response target is 24 hours for payment issues. Resolution may take longer. To appeal, reply in the same thread and explain what you want reviewed. Never send passwords, payment PINs or card details. Parents and guardians can read https://potatomath.net/parents."
       }
     ]
   }

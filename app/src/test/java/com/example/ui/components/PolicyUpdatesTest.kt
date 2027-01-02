@@ -28,7 +28,7 @@ class PolicyUpdatesTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertNull(PolicyUpdates.cached(context))
         assertNull(PolicyUpdates.refresh(context) { error("offline") })
-        val next = 2027010202L
+        val next = 2027010203L
         assertEquals(next, PolicyUpdates.refresh(context) { feed(next) }?.revision)
         assertNull(PolicyUpdates.refresh(context) { feed(next - 1) })
         assertNull(PolicyUpdates.refresh(context) { feed(next + 1, 2) })

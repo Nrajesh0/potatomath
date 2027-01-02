@@ -48,7 +48,7 @@ If access is restricted or a reward is held, you can appeal by emailing support@
 
 To request deletion, choose Delete cloud account in Settings or email support@potatomath.net. Account access is locked on acceptance. Cleanup can require retries. If you see an error or need help, contact us. See https://potatomath.net/delete-account for instructions and the Privacy Policy for retention exceptions. While offline features stay available without internet, online features depend on Google Firebase, Cloudflare Workers, and Google Play, and may undergo maintenance, rate limits, or updates.
 
-Resolve pending orders and check your balance before deleting your account. Deletion removes the cloud wallet and account-linked unlocks. Creating a new account with the same email does not restore them. Deletion does not automatically refund purchases or erase Google Play records. If an online feature closes, contact us about unresolved paid items.
+Resolve pending orders and check your balance before deleting your account. Deletion removes the cloud wallet and account-linked unlocks. Creating a new account with the same email does not restore them. Deletion does not automatically refund purchases or erase Google Play records. If the Store closes, you may lose access to unused currency and items that depend on online services. Keep your Play receipts. For an undelivered order or unused paid balance, email support@potatomath.net with the pack and purchase date. We will check your order and explain the available options, including any remedy required by law. A shutdown does not automatically convert currency to cash or limit your statutory rights.
 
 ## 08. Disclaimer & limitation of liability
 
@@ -59,3 +59,5 @@ These limits apply only where lawful. They do not remove consumer protections or
 ## 09. Updates & contact
 
 We publish dated updates at https://potatomath.net/terms. Compatible apps check for updates when you open the Terms and can show a saved copy offline. Where required, we will give additional notice or request agreement before material changes apply. For help or complaints, visit https://potatomath.net/support or email support@potatomath.net.
+
+For a payment complaint, include the pack, approximate purchase time and what went wrong. Our first-response target is 24 hours for payment issues. Resolution may take longer. To appeal, reply in the same thread and explain what you want reviewed. Never send passwords, payment PINs or card details. Parents and guardians can read https://potatomath.net/parents.

@@ -3871,7 +3871,7 @@ test("private drafts, immutable publication snapshots, stale writes and safe leg
   assert.equal((await api.publicDocument(db,kind)).status,404);
   await assert.rejects(write(draft),/Conflict/);
   await write({...draft,version:1,operation:"publish"});
-  assert.equal(db.docs.get("legal_live/"+kind).revision,2027010202);
+  assert.equal(db.docs.get("legal_live/"+kind).revision,2027010203);
   const published=await (await api.publicDocument(db,kind)).json();
   assert.equal(published.date,"January 2, 2027");
   assert.deepEqual(published.sections,source.sections);
