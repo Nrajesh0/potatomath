@@ -693,12 +693,12 @@
       color: var(--muted);
     }
 
-    /* Interactive App Explorer with REAL Screenshots */
+    /* App feature overview */
     .explorer {
       display: grid;
-      grid-template-columns: 1fr 0.9fr;
-      gap: 36px;
-      align-items: center;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      align-items: stretch;
       background: var(--surface);
       backdrop-filter: blur(22px);
       border: 1px solid rgba(255, 255, 255, 0.12);
@@ -706,42 +706,28 @@
       padding: 34px;
       margin-bottom: 78px;
     }
-    .explorer-tabs {
-      display: flex;
-      flex-direction: column;
-      gap: 10px;
-    }
-    .exp-tab {
+    .feature-summary {
       text-align: left;
       background: rgba(255, 255, 255, 0.03);
       border: 1px solid var(--border);
       border-radius: 18px;
       padding: 15px 18px;
-      cursor: pointer;
       color: var(--ink);
-      transition: all 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .exp-tab:hover {
-      background: rgba(255, 255, 255, 0.07);
-      border-color: rgba(148, 163, 184, 0.3);
-    }
-    .exp-tab.active {
-      background: linear-gradient(135deg, rgba(79, 109, 245, 0.2), rgba(16, 185, 129, 0.12));
-      border-color: rgba(96, 165, 250, 0.55);
-      transform: translateX(4px);
-    }
-    .exp-tab-head {
+    .feature-summary-head {
       display: flex;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 6px;
       align-items: center;
       margin-bottom: 4px;
     }
-    .exp-tab strong {
+    .feature-summary strong {
       font-family: var(--font-display);
       font-size: 17px;
       font-weight: 800;
     }
-    .exp-tab span.badge {
+    .feature-summary span.badge {
       font-family: var(--font-mono);
       font-size: 10px;
       font-weight: 700;
@@ -750,48 +736,12 @@
       background: rgba(52, 211, 153, 0.15);
       color: var(--emerald-bright);
     }
-    .exp-tab p {
+    .feature-summary p {
       font-size: 13.5px;
       color: var(--muted);
       line-height: 1.45;
     }
 
-    .explorer-stage {
-      display: flex;
-      justify-content: center;
-      align-items: center;
-      position: relative;
-    }
-    .screen-glow {
-      position: absolute;
-      width: 280px;
-      height: 440px;
-      border-radius: 50%;
-      background: radial-gradient(circle, rgba(79, 109, 245, 0.38), rgba(16, 185, 129, 0.2), transparent 70%);
-      filter: blur(40px);
-      z-index: 0;
-    }
-    .real-phone {
-      position: relative;
-      z-index: 1;
-      width: 292px;
-      border-radius: 36px;
-      padding: 8px;
-      background: linear-gradient(155deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.05));
-      border: 1px solid rgba(255, 255, 255, 0.22);
-      box-shadow: 0 32px 80px rgba(0, 0, 0, 0.65);
-    }
-    .real-phone img {
-      display: block;
-      width: 100%;
-      height: auto;
-      border-radius: 29px;
-      transition: opacity 0.22s ease, transform 0.22s ease;
-    }
-    .real-phone img.switching {
-      opacity: 0.25;
-      transform: scale(0.97);
-    }
 
     /* Interactive Exam Tricks + Why Different Bento */
     .bento {
@@ -1195,66 +1145,56 @@
     </div>
   </section>
 
-  <!-- Interactive App Screen Showcase -->
+  <!-- App feature overview -->
   <section id="screens" class="shell">
     <div class="section-head reveal">
-      <span class="pill-mini">ACTUAL IN-APP UI</span>
-      <h2>Every screen built for flow, clarity, and momentum.</h2>
-      <p>Click any tab below to explore the real Potato Math experience.</p>
+      <span class="pill-mini">INSIDE THE APP</span>
+      <h2>Choose how you want to practice.</h2>
     </div>
 
     <div class="explorer reveal">
-      <div class="explorer-tabs">
-        <button class="exp-tab active" data-screen="/screens/train.webp">
-          <div class="exp-tab-head">
-            <strong>Train &amp; Exam Dojo</strong>
-            <span class="badge">HOME DECK</span>
-          </div>
-          <p>Launch timed Speed Sprints, 3-Minute Warm-Ups, Custom Drill Lab, Memory Vault, or 16 calculation shortcuts in one tap.</p>
-        </button>
-        <button class="exp-tab" data-screen="/screens/quests.webp">
-          <div class="exp-tab-head">
-            <strong>12-Chapter Quest Campaign</strong>
-            <span class="badge">98 STAGES</span>
-          </div>
-          <p>Travel from basic arithmetic to multi-step boss trials with star goals, chests, and adaptive assist if a stage trips you up.</p>
-        </button>
-        <button class="exp-tab" data-screen="/screens/games.webp">
-          <div class="exp-tab-head">
-            <strong>6 Arcade Games &amp; Bot Arena</strong>
-            <span class="badge">OFFLINE FUN</span>
-          </div>
-          <p>Play Math Drop, True/False Blitz, Target Matrix, Operator Rush, Target 24, 2P Split Duel, or climb ELO against 6 offline AI bots.</p>
-        </button>
-        <button class="exp-tab" data-screen="/screens/mathdrop.webp">
-          <div class="exp-tab-head">
-            <strong>Math Drop Action</strong>
-            <span class="badge">3 LIVES</span>
-          </div>
-          <p>Type any falling equation's answer to blast it before it crosses the red laser line — pure reflex meets mental math.</p>
-        </button>
-        <button class="exp-tab" data-screen="/screens/stats.webp">
-          <div class="exp-tab-head">
-            <strong>Speed Index &amp; Streaks</strong>
-            <span class="badge">ANALYTICS</span>
-          </div>
-          <p>Watch your Speed Index rise from Rookie to Grandmaster with QPM progression, accuracy tracking, heatmaps, and streak freezes.</p>
-        </button>
-        <button class="exp-tab" data-screen="/screens/studio.webp">
-          <div class="exp-tab-head">
-            <strong>Companion Studio</strong>
-            <span class="badge">COLLECTIBLES</span>
-          </div>
-          <p>Bond with Rook and unlock companions, coats, hats, custom UI themes like Freya’s Aurora Night, and sound packs using earned Coins &amp; Gems.</p>
-        </button>
-      </div>
-
-      <div class="explorer-stage">
-        <div class="screen-glow"></div>
-        <div class="real-phone">
-          <img id="explorer-img" src="/screens/train.webp" alt="Potato Math app screen preview" />
+      <article class="feature-summary">
+        <div class="feature-summary-head">
+          <strong>Train &amp; Exam Dojo</strong>
+          <span class="badge">HOME DECK</span>
         </div>
-      </div>
+        <p>Launch timed Speed Sprints, 3-Minute Warm-Ups, Custom Drill Lab, Memory Vault, or 16 calculation shortcuts in one tap.</p>
+      </article>
+      <article class="feature-summary">
+        <div class="feature-summary-head">
+          <strong>12-Chapter Quest Campaign</strong>
+          <span class="badge">98 STAGES</span>
+        </div>
+        <p>Travel from basic arithmetic to multi-step boss trials with star goals, chests, and adaptive assist if a stage trips you up.</p>
+      </article>
+      <article class="feature-summary">
+        <div class="feature-summary-head">
+          <strong>6 Arcade Games &amp; Bot Arena</strong>
+          <span class="badge">OFFLINE FUN</span>
+        </div>
+        <p>Play Math Drop, True/False Blitz, Target Matrix, Operator Rush, Target 24, 2P Split Duel, or climb ELO against 6 offline AI bots.</p>
+      </article>
+      <article class="feature-summary">
+        <div class="feature-summary-head">
+          <strong>Math Drop Action</strong>
+          <span class="badge">3 LIVES</span>
+        </div>
+        <p>Type any falling equation's answer to blast it before it crosses the red laser line — pure reflex meets mental math.</p>
+      </article>
+      <article class="feature-summary">
+        <div class="feature-summary-head">
+          <strong>Speed Index &amp; Streaks</strong>
+          <span class="badge">ANALYTICS</span>
+        </div>
+        <p>Watch your Speed Index rise from Rookie to Grandmaster with QPM progression, accuracy tracking, heatmaps, and streak freezes.</p>
+      </article>
+      <article class="feature-summary">
+        <div class="feature-summary-head">
+          <strong>Companion Studio</strong>
+          <span class="badge">COLLECTIBLES</span>
+        </div>
+        <p>Bond with Rook and unlock companions, coats, hats, custom UI themes like Freya’s Aurora Night, and sound packs using earned Coins &amp; Gems.</p>
+      </article>
     </div>
   </section>
 
@@ -1415,24 +1355,6 @@
         idx = (idx + 1) % lines.length;
         el.textContent = lines[idx];
       }, 2900);
-    })();
-
-    // 5. Real App Screen Explorer switcher
-    (function initScreenExplorer() {
-      const img = document.getElementById("explorer-img");
-      document.querySelectorAll(".exp-tab").forEach((tab) => {
-        tab.addEventListener("click", () => {
-          document.querySelectorAll(".exp-tab").forEach((t) => t.classList.remove("active"));
-          tab.classList.add("active");
-          const nextSrc = tab.dataset.screen;
-          if (img.getAttribute("src") === nextSrc) return;
-          img.classList.add("switching");
-          setTimeout(() => {
-            img.src = nextSrc;
-            img.onload = () => img.classList.remove("switching");
-          }, 140);
-        });
-      });
     })();
 
     // 6. Interactive Trick Switcher
