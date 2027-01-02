@@ -157,7 +157,7 @@ internal fun PaymentHelp(
         state.verifyingProductIds.isNotEmpty()
     val order = selected?.let { row ->
         if (row.number != null && state.checkedOrderHash == orderFingerprint(row.number))
-            row.copy(paid = state.checkedTotal) else row
+            row.copy(paid = state.checkedTotal ?: row.paid) else row
     }
     val scroll = key(page, lookup) { rememberScrollState() }
     Surface(Modifier.fillMaxSize()) {
