@@ -1,0 +1,34 @@
+name: Verify isolated owner bundle
+on:
+  push:
+    branches: [codex/owner-bundle-6fc6cd5]
+permissions:
+  contents: read
+jobs:
+  owner:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: worker
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Bundle private service without deployment
+        run: |
+          ./node_modules/.bin/wrangler deploy --dry-run --config wrangler.admin.toml --outdir owner-build
+          node --check --input-type=module < owner-build/owner.js
+          sha256sum owner-build/owner.js
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          path: worker/owner-build/owner.js
+          name: owner-6fc6cd5
+          if-no-files-found: error
+          retention-days: 3
