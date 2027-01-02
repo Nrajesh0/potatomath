@@ -7,6 +7,7 @@ import { queueAction } from "./adminQueues";
 import { readRoster, editRoster } from "./privateRoster";
 import { archiveCheckpoint } from "./adminArchive";
 import { websiteProposal } from "./adminWebsite";
+import { paymentReport } from "./paymentHistory";
 import { accountHistory, insights, websiteChecks, snapshot, history } from "./adminInsights";
 import { emergencyState, setEmergency } from "./emergency";
 import { supportView, changeSupport, reports, reasons } from "./adminSupport";
@@ -224,6 +225,11 @@ export async function manage(req:Request,env:Env,route:string,client:()=>Firesto
     }
     if(req.method==="POST"){
       const b=await read() as any;
+      if(analytics && route==="admin/insights" && b?.op==="payments"){
+        await sessionInfo(db,env,await sessionHash(req));
+        if(typeof b.order!=="string" || (b.order && !/^GPA[.]\d{4}-\d{4}-\d{4}-\d{5}$/.test(b.order)))return reply({},422);
+        return reply(await paymentReport(db,b.order));
+      }
       if((route==="admin/player"||route==="admin/flags")&&b.op==="finish"&&b.action===route){
         // Consume the bound challenge first. Never issue a Firebase PUT inside a retried transaction.
         await security(db,env,req,b,async()=>({ok:true}));

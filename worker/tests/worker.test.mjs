@@ -468,7 +468,8 @@ test("large account deletion resumes across passes, isolates another user and wa
   const db = memoryFirestore({
     ...other, [job]: { nextAttemptMillis: 0 }, "users/a": { deletingAccount: true },
     "weekly_leaderboard/week_a": { userId: "a" },
-    "play_purchase_tokens/a": { userId: "a", orderId: "old" },
+    "play_purchase_tokens/a": { userId: "a", orderId: "old", paidPaise:3900, currency:"INR", purchaseKind:"standard" },
+    "users/a/receipts/paid": {paymentEvents:[{id:"purchase"}]},
     "users/a/receipts/r": { userId: "a" },
   });
   for (let i = 0; i < 3; i++) {
@@ -489,6 +490,8 @@ test("large account deletion resumes across passes, isolates another user and wa
   assert.deepEqual(db.docs.get("users/a"), { deletingAccount: true });
   assert.equal(db.docs.get("play_purchase_tokens/a").userId, "__deleted__");
   assert.equal(db.docs.get("play_purchase_tokens/a").orderId, "");
+  assert.equal(db.docs.has("users/a/receipts/paid"),false);
+  for(const key of ["paidPaise","currency","purchaseKind"]) assert.equal(db.docs.get("play_purchase_tokens/a")[key],null);
   db.docs.get(job).nextAttemptMillis = 0;
   db.docs.get(job).purgeAfterMillis = Date.now() - 1;
   await advance();
@@ -2523,6 +2526,8 @@ test("recovery reconciles an existing partial refund once and ignores older Play
     assert.equal(result.recoveredOrders[0].gems,net);
     assert.equal(db.docs.get("users/alice/receipts/"+tokenHash).gemsRefunded,240-net);
   }
+  assert.deepEqual(db.docs.get("users/alice/receipts/"+tokenHash).paymentEvents.map(e=>[e.id,e.gems]),
+    [["purchase",240],["refund-1",-80],["refund-2",-80],["refund-3",-80]]);
 });
 
 test("verification refreshes cancellation after credit even when the order token is known", async t => {
@@ -5175,7 +5180,15 @@ test("receipt exposes only the verified INR total, with no customer data or curr
     [{currencyCode:"INR",units:"39",nanos:-1},{}]
   ]) {
     total=value;
-    assert.deepEqual(await recover(memoryFirestore({"users/alice":{}})),{verified:true,alreadyCredited:false,...expected});
+    const db=memoryFirestore({"users/alice":{}});
+    assert.deepEqual(await recover(db),{verified:true,alreadyCredited:false,...expected});
+    const hash=await catalog.sha256Hex("server-only");
+    for(const path of ["play_purchase_tokens/","users/alice/receipts/"]){
+      const row=db.docs.get(path+hash);
+      assert.equal(row.paidPaise,expected.paidPaise);
+      assert.equal(row.currency,expected.paidPaise?"INR":undefined);
+      assert.equal(row.buyerAddress,undefined);
+    }
   }
 });
 

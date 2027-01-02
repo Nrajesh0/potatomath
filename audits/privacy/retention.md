@@ -27,3 +27,13 @@ Reviewed 25 December 2026 for an India-based individual developer. No GST regist
 - [DPDP Rules](https://www.meity.gov.in/static/uploads/2025/11/53450e6e5dc0bfa85ebd78686cadad39.pdf)
 - [CGST Act](https://cbic-gst.gov.in/pdf/CGST-Act-Updated-31082021.pdf)
 - [Google Play account deletion](https://support.google.com/googleplay/android-developer/answer/13327111)
+
+### Play order history and retention
+
+The receipt is the only detailed pack event history. Retain it while the account exists for recovery, payment support and reconciliation. Event IDs are scoped to a receipt. Each reversal uses cumulative refunded quantity and stores only the incremental adjustment. Times indicate server observation. Earlier totals are summaries, never invented event times. No bulk migration.
+
+Deletion drains receipts, pending purchases, account mappings and delivery/refund retry jobs. The global anti-replay marker clears account, order ID, type and price during the same cleanup. Preserve the existing hashed token and settlement fields with no fixed expiry for replay prevention and reconciliation. Reassess necessity on publisher policy changes and deletion inquiries. Do not treat this as a tax archive.
+
+Owner Insights requires existing owner authentication and analytics access. Lookup uses a POST body and reads at most two matching documents. Recent activity reads at most twenty verified records on demand, before deletion filtering. No continuous aggregation. Only standard purchases with verified Google Orders INR totals count toward observed gross. A normal product verification provides no amount. Test, promo, rewarded and unknown transactions contribute nothing. Refund counts describe order states, not rupee amounts. Use Play financial reports for accounting.
+
+Before deployment disclose the amount, currency, purchase classification and receipt history in app and web privacy notices. Roll back UI first if needed. Never restore a deletion handler that retains the new metadata.

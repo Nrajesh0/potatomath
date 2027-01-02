@@ -219,7 +219,12 @@ internal fun PaymentHelp(
                         Text("Net credit • ${order.gems - order.gemsRemoved} gems + ${order.coins - order.coinsRemoved} coins")
                     }
                     val number = order.number
-                    if (order.paid != null) Text("Paid • ${order.paid}", style = t.titleMedium)
+                    if (order.movements.isNotEmpty()) {
+                        Text("Pack history", style = t.titleMedium)
+                        order.movements.forEach { movement -> Text(movement, style = t.bodySmall) }
+                    }
+                    if (order.isTest) Text("Test purchase • excluded from sales")
+                    else if (order.paid != null) Text("Original total • ${order.paid}", style = t.titleMedium)
                     else if (number != null && state.orderLookupEnabled && online && signedIn &&
                         order.status == "Delivered" && state.checkedOrderHash != orderFingerprint(number)) {
                         TextButton(onClick = { recover(number) }, enabled = !busy) {
