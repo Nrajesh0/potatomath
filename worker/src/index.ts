@@ -1,3 +1,4 @@
+import { appendRefund, historyFor, purchaseKind } from "./paymentHistory";
 import { storefront, STORE_PATH, pauseVerification } from "./storeControl";
 import {finishLobby,shareReceipt,lobbyAction,registerLobby,type LobbyContext} from "./lobbyBridge";
 import {usePass} from "./roomClient";
@@ -318,6 +319,7 @@ function revokePlayPurchaseInTx(
       if (receiptSnap.exists) {
         tx.update(receiptPath, {
           ...refund,
+          paymentEvents: appendRefund(receiptSnap.data()!, tokenData, refundedQuantity, coinsRefunded, gemsRefunded),
           status: fullyRefunded ? "REFUNDED" : "PARTIALLY_REFUNDED",
         });
       }
@@ -423,8 +425,6 @@ export async function recoverPlayOrder(env: Env, db: FirestoreRestClient, getTok
         !Array.isArray(order.lineItems) || order.lineItems.length !== 1 || !item?.oneTimePurchaseDetails ||
         typeof item.productId !== "string" || !Object.hasOwn(PACK_REWARDS, item.productId) ||
         typeof order.purchaseToken !== "string" || !order.purchaseToken.trim()) throw Error();
-    const result = await processPlayOrder(env, db, async () => auth, uid, item.productId, order.purchaseToken, orderId);
-    if (!result.verified) throw Error();
     // Use only the Play customer total. Never infer past charges from the current SKU.
     const total = order.total;
     const nanos = total?.nanos ?? 0;
@@ -433,6 +433,8 @@ export async function recoverPlayOrder(env: Env, db: FirestoreRestClient, getTok
       typeof units === "string" && /^\d{1,9}$/.test(units) && Number.isInteger(nanos) &&
       nanos >= 0 && nanos < 1_000_000_000 && nanos % 10_000_000 === 0
       ? {paidPaise: Number(units) * 100 + nanos / 10_000_000} : {};
+    const result = await processPlayOrder(env, db, async () => auth, uid, item.productId, order.purchaseToken, orderId, paid.paidPaise);
+    if (!result.verified) throw Error();
     return {verified: true, alreadyCredited: result.alreadyCredited, ...paid};
   } catch {
     throw new ApiError("failed-precondition", "Unable to confirm this order for the signed-in account.");
@@ -443,7 +445,7 @@ export async function recoverPlayOrder(env: Env, db: FirestoreRestClient, getTok
 // share one state transition. Each caller enforces its own batch/rate limits.
 async function processPlayOrder(
   env: Env, db: FirestoreRestClient, getToken: () => Promise<string>,
-  uid: string, productId: string, purchaseToken: string, expectedOrderId?: string
+  uid: string, productId: string, purchaseToken: string, expectedOrderId?: string, paidPaise?: number
 ) {
   const tokenHash = await sha256Hex(purchaseToken);
   const globalTokenPath = `play_purchase_tokens/${tokenHash}`;
@@ -572,6 +574,9 @@ async function processPlayOrder(
 
   const payment = verifiedPackCredit(productId, verification.quantity, verification.refundableQuantity);
   const verifiedOrderId = String(verification.orderId ?? "");
+  const kind = purchaseKind(verification.purchaseType);
+  const metadata = {purchaseKind:kind, ...(kind==="standard" && paidPaise!==undefined
+    ? {currency:"INR", paidPaise} : {})};
   const coinsAdded = payment.coins;
   const gemsAdded = payment.gems;
 
@@ -611,8 +616,17 @@ async function processPlayOrder(
           serverSparkCoins: refund.serverSparkCoins, serverSparkGems: refund.serverSparkGems,
           serverPurchasedCoins: refund.serverPurchasedCoins, serverPurchasedGems: refund.serverPurchasedGems,
         };
-      } else if (pendingSnap.exists) {
-        clearPending(tx, pendingPath);
+      } else {
+        // Only enrich from the authenticated Orders lookup. Never rewrite a
+        // previous classification, amount, or a mismatched legacy order.
+        if (expectedOrderId && saved.orderId===expectedOrderId && receiptSnap.exists &&
+            receiptSnap.data()?.orderId===expectedOrderId && saved.paidPaise==null &&
+            (!saved.purchaseKind || saved.purchaseKind===kind) &&
+            (!saved.purchaseKind || metadata.paidPaise!==undefined)) {
+          tx.update(globalTokenPath, metadata);
+          tx.update(userReceiptPath, metadata);
+        }
+        if (pendingSnap.exists) clearPending(tx, pendingPath);
       }
       // Use the original grant even if pack pricing has changed since checkout.
       const net = (added: unknown) => Number(added ?? 0) - Math.floor(Number(added ?? 0) * next / quantity);
@@ -648,6 +662,7 @@ async function processPlayOrder(
       productId,
       orderId: verifiedOrderId,
       ...payment.record,
+      ...metadata,
       verifiedAt: SERVER_TIMESTAMP,
     });
 
@@ -657,6 +672,8 @@ async function processPlayOrder(
       productId,
       orderId: verifiedOrderId,
       ...payment.record,
+      ...metadata,
+      paymentEvents: historyFor(payment.record, Date.now()),
       status: payment.status,
       verifiedAt: SERVER_TIMESTAMP,
     });
@@ -2116,7 +2133,7 @@ async function cleanDeletedAccountData(
     budget--;
     if (tokens.length === 0) return true;
     await guarded(tx => tokens.forEach(token => tx.update(token.path, {
-      userId: "__deleted__", orderId: "", accountDeletedAt: SERVER_TIMESTAMP
+      userId: "__deleted__", orderId: "", purchaseKind:null, currency:null, paidPaise:null, accountDeletedAt: SERVER_TIMESTAMP
     })));
     budget -= writeCost;
     if (tokens.length < 300) return true;

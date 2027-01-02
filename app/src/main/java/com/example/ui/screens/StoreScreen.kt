@@ -7,11 +7,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -65,7 +63,6 @@ import com.example.billing.gemSavings
 import com.example.billing.validPlayOrder
 import com.example.billing.StorePackCatalog
 import com.example.billing.artId
-import com.example.billing.packSections
 import com.example.cloud.RemoteFeatureFlags
 import com.example.data.local.UserProfileEntity
 import com.example.data.model.GameCatalog
@@ -335,7 +332,7 @@ fun StoreScreen(
                     if (featured.isNotEmpty()) item(key = "limited_companions") {
                         LimitedShelf(featured, dark = palette.isDark, open = onOpenStudio)
                     }
-                    item {
+                    if (limitedThemePairs.isNotEmpty()) item {
                         SectionHeader(
                             title = "Full-App UI Themes",
                             subtitle = remoteFlags.storeBannerTagline
@@ -665,216 +662,81 @@ fun StoreScreen(
                 val best = savings.maxByOrNull { it.value }?.takeIf { candidate ->
                     savings.size == storeCurrencyPacks.count { it.coinsGranted == 0 && it.gemsGranted > 0 } - 1 && savings.values.count { it == candidate.value } == 1
                 }?.key
-                for (section in packSections(storeCurrencyPacks)) {
-                    val (bundlePacks, standardPacks) = section.partition { it.coinsGranted > 0 && it.gemsGranted > 0 }
-
-                    items(bundlePacks, key = { it.productId }) { pack ->
-                        val accentColor = Color(0xFF00785C)
-                        val liveOffer = billingState.offers[pack.productId]
-                        val buttonText = checkoutLabel(pack.productId)
-                        val promoPillText = liveOffer?.discountBadge ?: pack.badgeText
-                        val isPlayDiscountActive = liveOffer?.discountBadge != null
-                        CleanCard(
-                            contentPadding = PaddingValues(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("store_pack_${pack.productId}")
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    PackArt(pack.artId, Modifier.size(72.dp))
-                                    Column(
-                                        modifier = Modifier.weight(1f),
-                                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                                    ) {
-                                        if (!promoPillText.isNullOrBlank()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(
-                                                        if (isPlayDiscountActive) Color(0xFFB51D48)
-                                                        else accentColor.copy(alpha = 0.16f)
-                                                    )
-                                                    .padding(horizontal = 9.dp, vertical = 3.dp)
-                                            ) {
-                                                Text(
-                                                    text = promoPillText,
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.ExtraBold,
-                                                        letterSpacing = 0.4.sp
-                                                    ),
-                                                    color = if (isPlayDiscountActive) Color.White else palette.emeraldDeep,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
-                                        }
-                                        Text(
-                                            text = pack.title,
-                                            style = MaterialTheme.typography.titleMedium.copy(
-                                                fontFamily = BricolageFontFamily,
-                                                fontWeight = FontWeight.ExtraBold
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurface
-                                        )
-                                        Text(
-                                            text = "${pack.gemsGranted} Gems + ${formatCompactCurrency(pack.coinsGranted)} Coins",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontFamily = JetBrainsMonoFontFamily,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        ChunkyButton(
-                                            text = buttonText,
-                                            originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
-                                            horizontalPadding = 8.dp,
-                                            wrapLabel = true,
-                                            enabled = billingState.canStartCheckout(pack.productId),
-                                            containerColor = accentColor,
-                                            contentColor = Color.White,
-                                            height = 46.dp,
-                                            onClick = {
-                                                SoundEffectEngine.playTap()
-                                                onPurchasePack(activity, pack.productId)
-                                            },
-                                            testTag = "store_buy_pack_${pack.productId}",
-                                            modifier = Modifier.width(104.dp)
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                items(storeCurrencyPacks, key = { it.productId }) { pack ->
+                    val bundle = pack.coinsGranted > 0 && pack.gemsGranted > 0
+                    val accent = when {
+                        bundle -> Color(0xFF08725F)
+                        pack.gemsGranted == 0 -> Color(0xFF915107)
+                        pack.productId == "pack_gems_sovereign" -> Color(0xFF6843B9)
+                        pack.productId == "pack_gems_scholar" -> Color(0xFF345BB0)
+                        else -> Color(0xFF096887)
                     }
-
-                    items(
-                        items = standardPacks.chunked(2),
-                        key = { pair -> "pack_row_${pair.joinToString("_") { it.productId }}" }
-                    ) { pair ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Max),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            pair.forEach { pack ->
-                                val isGemPack = pack.gemsGranted > 0
-                                val accentColor = when (pack.productId) {
-                                    "pack_gems_starter" -> Color(0xFF036994)
-                                    "pack_gems_scholar" -> Color(0xFF075DB3)
-                                    "pack_gems_sovereign" -> Color(0xFF6334CC)
-                                    else -> Color(0xFFF59E0B)
-                                }
-                                val liveOffer = billingState.offers[pack.productId]
-                                val buttonText = checkoutLabel(pack.productId)
-                                val saving = savings[pack.productId]
-                                val promoPillText = liveOffer?.discountBadge
-                                    ?: pack.badgeText?.takeIf { it == "FEATURED" }
-                                    ?: saving?.let { "SAVE $it%" }
-                                    ?: pack.badgeText
-                                CleanCard(
-                                    contentPadding = PaddingValues(16.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .testTag("store_pack_${pack.productId}")
-                                ) {
-                                    Column(
-                                        modifier = Modifier.fillMaxSize(),
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Box(
-                                            modifier = Modifier.heightIn(min = 48.dp),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            if (!promoPillText.isNullOrBlank()) {
-                                                Column(
-                                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .clip(RoundedCornerShape(12.dp))
-                                                        .background(Color(0xFFB51D48))
-                                                        .padding(horizontal = 4.dp, vertical = 5.dp)
-                                                ) {
-                                                    Text(
-                                                        text = promoPillText,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        fontWeight = FontWeight.Black,
-                                                        color = Color.White,
-                                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                                                    )
-                                                    if (saving != null) {
-                                                        Text(
-                                                            "per gem vs Spark",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = Color.White
-                                                        )
-                                                    }
-                                                }
+                    val offer = billingState.offers[pack.productId]
+                    val label = checkoutLabel(pack.productId)
+                    val original = offer?.formattedFullPrice?.takeIf { label == offer.formattedPrice }
+                    val saving = savings[pack.productId]
+                    val tag = offer?.discountBadge ?: when {
+                        pack.badgeText == "FEATURED" -> "Featured"
+                        best == pack.productId -> "Best value"
+                        saving != null -> null
+                        else -> pack.badgeText?.lowercase()?.replaceFirstChar { it.titlecase() }
+                    }
+                    CleanCard(
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth().testTag("store_pack_${pack.productId}")
+                    ) {
+                        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+                            val scale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+                            val stacked = maxWidth < 286.dp || scale > 1.2f || label.length > 11 ||
+                                (original != null && maxWidth < 350.dp)
+                            val buy: @Composable (Modifier) -> Unit = { width ->
+                                ChunkyButton(
+                                    text = label, originalPrice = original,
+                                    horizontalPadding = 6.dp, wrapLabel = true,
+                                    enabled = billingState.canStartCheckout(pack.productId),
+                                    containerColor = accent, contentColor = Color.White, height = 48.dp,
+                                    onClick = {
+                                        SoundEffectEngine.playTap()
+                                        onPurchasePack(activity, pack.productId)
+                                    },
+                                    testTag = "store_buy_pack_${pack.productId}", modifier = width
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    val tile = RoundedCornerShape(16.dp)
+                                    Box(Modifier.size(56.dp).clip(tile)
+                                        .background(Brush.linearGradient(listOf(accent.copy(alpha = 0.22f), accent.copy(alpha = 0.045f))))
+                                        .border(1.dp, accent.copy(alpha = 0.18f), tile),
+                                        contentAlignment = Alignment.Center) {
+                                        PackArt(pack.artId, Modifier.size(50.dp))
+                                    }
+                                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(pack.title, style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(if (bundle) "${pack.gemsGranted} Gems + ${formatCompactCurrency(pack.coinsGranted)} Coins" else pack.amountLabel,
+                                            style = MaterialTheme.typography.titleMedium.copy(
+                                                fontFamily = BricolageFontFamily, fontWeight = FontWeight.ExtraBold),
+                                            color = MaterialTheme.colorScheme.onSurface)
+                                        if (!tag.isNullOrBlank()) {
+                                            val ink = if (palette.isDark) androidx.compose.ui.graphics.lerp(accent, Color.White, 0.66f) else accent
+                                            Row(Modifier.clip(RoundedCornerShape(6.dp))
+                                                .background(ink.copy(alpha = 0.10f)).padding(horizontal = 6.dp, vertical = 2.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                                Box(Modifier.size(5.dp).background(ink, CircleShape))
+                                                Text(tag, color = ink, style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.SemiBold)
                                             }
                                         }
-                                        PackArt(pack.artId, Modifier.size(84.dp))
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                                        ) {
-                                            Text(
-                                                text = pack.amountLabel,
-                                                style = MaterialTheme.typography.titleMedium.copy(
-                                                    fontFamily = JetBrainsMonoFontFamily,
-                                                    fontWeight = FontWeight.ExtraBold
-                                                ),
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                            Text(
-                                                text = pack.title,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                        if (best == pack.productId) {
-                                            Text("Best value", style = MaterialTheme.typography.labelMedium,
-                                                color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
-                                        }
-                                        Spacer(Modifier.weight(1f))
-                                        ChunkyButton(
-                                            text = buttonText,
-                                            originalPrice = liveOffer?.formattedFullPrice?.takeIf { buttonText == liveOffer.formattedPrice },
-                                            horizontalPadding = 8.dp,
-                                            wrapLabel = true,
-                                            enabled = billingState.canStartCheckout(pack.productId),
-                                            containerColor = accentColor,
-                                            contentColor = if (isGemPack) Color.White else palette.contentColorFor(accentColor),
-                                            height = 48.dp,
-                                            onClick = {
-                                                SoundEffectEngine.playTap()
-                                                onPurchasePack(activity, pack.productId)
-                                            },
-                                            testTag = "store_buy_pack_${pack.productId}",
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
+                                        if (saving != null) Text("$saving% less per gem vs Spark",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
+                                    if (!stacked) buy(Modifier.width(if (original != null) 114.dp else 96.dp))
                                 }
-                            }
-                            if (pair.size == 1) {
-                                Spacer(Modifier.weight(1f))
+                                if (stacked) buy(Modifier.fillMaxWidth())
                             }
                         }
                     }
@@ -1101,13 +963,13 @@ private fun StoreRewardGridCard(
 
     CleanCard(
         borderColor = if (equipped) palette.emerald else Color.Unspecified,
-        contentPadding = PaddingValues(14.dp),
+        contentPadding = PaddingValues(10.dp),
         modifier = modifier
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(9.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             val previewShape = RoundedCornerShape(16.dp)
             val previewBrush = when {
@@ -1137,7 +999,7 @@ private fun StoreRewardGridCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(86.dp)
+                    .height(72.dp)
                     .clip(previewShape)
                     .background(previewBrush)
                     .border(
@@ -1154,70 +1016,30 @@ private fun StoreRewardGridCard(
                     hatId = "hat_none",
                     colorId = if (item.category == RewardCategory.COLOR) item.id else "color_default",
                     fxId = if (isFullAppTheme) item.id else "fx_none",
-                    size = 64.dp,
+                    size = 56.dp,
                     animated = equipped
                 )
 
-                // Companion tag on TopStart
+                val ink = if (isDarkPreview || palette.isDark) Color.White else Color(0xFF23324A)
+                val glass = if (isDarkPreview || palette.isDark) Color(0xCC111629) else Color(0xEFFFFFFF)
                 if (exclusiveMascot != null) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = if (isDarkPreview) Color.Black.copy(alpha = 0.45f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.88f),
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .padding(6.dp)
-                    ) {
-                        Text(
-                            text = exclusiveMascot.name.uppercase(),
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 9.sp
-                            ),
-                            color = if (isDarkPreview) Color.White else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
+                    Text(exclusiveMascot.name, modifier = Modifier.align(Alignment.TopStart)
+                        .padding(5.dp).clip(RoundedCornerShape(6.dp)).background(glass)
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        style = MaterialTheme.typography.labelSmall, color = ink,
+                        fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-
-                // Tier badge on TopEnd
-                if (item.isGift) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xFF5EEAD4),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    ) {
-                        Text(
-                            text = "GIFT",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 9.sp
-                            ),
-                            color = Color(0xFF042320),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
-                    }
-                } else if (item.costGems > 0) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xFF38BDF8),
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(6.dp)
-                    ) {
-                        Text(
-                            text = "${item.costGems}G",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFontFamily,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 9.sp
-                            ),
-                            color = Color(0xFF041629),
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                        )
+                if (item.isGift || item.costGems > 0) {
+                    val tint = if (item.isGift) Color(0xFF64E7C1) else Color(0xFF89D8FF)
+                    Row(Modifier.align(Alignment.BottomEnd).padding(5.dp)
+                        .clip(RoundedCornerShape(7.dp)).background(Color(0xEB112034))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Box(Modifier.size(5.dp).background(tint, CircleShape))
+                        Text(if (item.isGift) "Gift" else "${item.costGems}G",
+                            style = MaterialTheme.typography.labelSmall, color = Color.White,
+                            fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -1242,7 +1064,7 @@ private fun StoreRewardGridCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1287,7 +1109,7 @@ private fun StoreRewardGridCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = if (isThemeCategory) "ACTIVE UI" else "EQUIPPED",
+                            text = if (isThemeCategory) "Active theme" else "Equipped",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = JetBrainsMonoFontFamily,
                                 fontWeight = FontWeight.ExtraBold

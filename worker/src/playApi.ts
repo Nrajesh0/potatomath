@@ -12,6 +12,7 @@ export function reviewOrder(error: unknown, attempts: number) {
 }
 
 export interface PlayProductPurchase {
+  purchaseType?: number;
   orderId?: string;
   purchaseState?: number;
   consumptionState?: number;

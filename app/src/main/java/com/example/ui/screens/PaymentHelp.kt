@@ -98,6 +98,8 @@ internal fun PaymentHelp(
     var selected by remember { mutableStateOf<StoreOrder?>(null) }
     var rows by remember { mutableStateOf<List<StoreOrder>>(emptyList()) }
     var more by remember { mutableStateOf<(suspend () -> OrderPage)?>(null) }
+    var activity by remember { mutableStateOf(emptyList<String>()) }
+    var expanded by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
@@ -115,6 +117,7 @@ internal fun PaymentHelp(
             try {
                 val result = (next ?: load)()
                 rows = if (next == null) result.orders else rows + result.orders
+                if (next == null) activity = result.activity
                 more = result.next
                 loaded = true
             } catch (e: CancellationException) {
@@ -154,7 +157,7 @@ internal fun PaymentHelp(
         state.verifyingProductIds.isNotEmpty()
     val order = selected?.let { row ->
         if (row.number != null && state.checkedOrderHash == orderFingerprint(row.number))
-            row.copy(paid = state.checkedTotal) else row
+            row.copy(paid = state.checkedTotal ?: row.paid) else row
     }
     val scroll = key(page, lookup) { rememberScrollState() }
     Surface(Modifier.fillMaxSize()) {
@@ -189,6 +192,15 @@ internal fun PaymentHelp(
                         if (loaded && !loading && rows.isEmpty() && pending.isEmpty()) Text("No linked purchases yet.")
                         if (!loading && more != null) TextButton(onClick = { fetch(more) }) { Text("Load older orders") }
                         if (!loading) TextButton(onClick = { fetch() }) { Text("Refresh history") }
+                        if (activity.isNotEmpty()) {
+                            TextButton(onClick = { expanded = !expanded }) {
+                                Text(if (expanded) "Hide wallet activity" else "Recent wallet activity")
+                            }
+                            if (expanded) {
+                                Text("Last 20 synced earnings and spends on this device. Pack adjustments appear in order details.")
+                                activity.forEach { Text(it, style = t.bodySmall) }
+                            }
+                        }
                     }
                     if (state.recoveringReceipt) Text("Checking receipt…")
                     if (state.checkedOrderHash != null) Text("Receipt verified. Refresh history to see the latest credit.")
@@ -219,7 +231,12 @@ internal fun PaymentHelp(
                         Text("Net credit • ${order.gems - order.gemsRemoved} gems + ${order.coins - order.coinsRemoved} coins")
                     }
                     val number = order.number
-                    if (order.paid != null) Text("Paid • ${order.paid}", style = t.titleMedium)
+                    if (order.movements.isNotEmpty()) {
+                        Text("Pack history", style = t.titleMedium)
+                        order.movements.forEach { movement -> Text(movement, style = t.bodySmall) }
+                    }
+                    if (order.isTest) Text("Test purchase • excluded from sales")
+                    else if (order.paid != null) Text("Original total • ${order.paid}", style = t.titleMedium)
                     else if (number != null && state.orderLookupEnabled && online && signedIn &&
                         order.status == "Delivered" && state.checkedOrderHash != orderFingerprint(number)) {
                         TextButton(onClick = { recover(number) }, enabled = !busy) {

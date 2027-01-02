@@ -835,7 +835,37 @@ function trendPanel(metrics){
    }catch{note.textContent='History unavailable.'}finally{busy=false}
  });
 }
+function paymentPanel(){
+ const a=panel('Play orders','Look up one order or sample the latest 20 verifications. Deleted accounts are omitted. Amounts come from verified INR order lookups only.');
+ const input=add(a,'input','');
+ input.placeholder='GPA.1234-5678-9012-34567';
+ input.autocomplete='off';input.setAttribute('aria-label','Google Play order ID');
+ const note=add(a,'p','');note.setAttribute('role','status');
+ const list=add(a,'div','','results');
+ const money=n=>'₹'+(n/100).toFixed(2);
+ async function show(order){
+   if(busy)return;
+   list.replaceChildren();
+   if(order && !/^GPA[.][0-9]{4}-[0-9]{4}-[0-9]{4}-[0-9]{5}$/.test(order)){
+     note.textContent='Check the order number.';return;
+   }
+   busy=true;note.textContent='Checking orders…';
+   try{
+     const r=await request('insights',{op:'payments',order});
+     if(!a.isConnected||!session)return;
+     note.textContent=r.rows.length ? r.rows.length+' records · '+r.tests+' tests · '+r.full+' full refunds · '+r.partial+' partial refunds. Known gross before refunds: '+(r.priced?money(r.gross):'unavailable')+' across '+r.priced+' priced standard orders. Not net revenue or payout.' : 'No matching active records.';
+     for(const row of r.rows){
+       const box=add(list,'article','');
+       add(box,'strong',row.product+' · '+row.kind+' · '+row.status);
+       add(box,'p',(row.at?date(row.at)+' · ':'')+row.gems+' gems · '+row.coins+' coins net'+(row.paid===null?'':' · original '+money(row.paid)));
+     }
+   }catch{note.textContent='Order report unavailable.'}finally{busy=false}
+ }
+ button(a,'Find order',()=>{const id=input.value.trim().toUpperCase();if(id)show(id);else note.textContent='Enter an order number.'});
+ button(a,'Latest verifications',()=>show(''));
+}
 async function insightPanel(site){
+ if(!site)paymentPanel();
  const a=panel(site?'Public website':'Cloud activity',site?'Live HTTP checks of the public website. Redirects are shown separately.':'Current database records. Profiles can include accounts being deleted. Token records include reversals and are not sales or revenue. Counts can overlap.');
  const note=add(a,'small','Checking…');note.setAttribute('role','status');
  button(a,'Refresh',()=>go(site?16:15));

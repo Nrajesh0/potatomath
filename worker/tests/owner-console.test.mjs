@@ -11,6 +11,7 @@ const source = buildSync({stdin:{contents:`
   export {accessAllowed,ownerQuota,default as owner} from './src/owner';
   export {changeSupport,supportView,reports} from './src/adminSupport';
   export {featureFor,guardFeature,emergencyState,setEmergency} from './src/emergency';
+  export {paymentReport,purchaseKind,appendRefund} from './src/paymentHistory';
   export {accountHistory,websiteChecks,insights} from './src/adminInsights';
   export {prepareRoster,rosterFor,checkRoster,readRoster,editRoster,forgetSeat} from './src/privateRoster';
   export {claimDevice,deviceGuard} from './src/deviceSession';
@@ -658,4 +659,27 @@ test('legacy inventory omits recipients and only retires an unchanged uncapped o
   await api.economyAction(tx,b);
   assert.equal(docs.get(path).enabled,false);
   await assert.rejects(api.economyAction(tx,b));
+});
+
+test("payment reports bound reads and exclude tests, deleted records and unknown prices",async()=>{
+  const order="GPA.1234-5678-9012-34567";
+  const db={queryCollection:async(path,filters,limit)=>{
+    assert.equal(path,"play_purchase_tokens");
+    assert.equal(limit,filters.length?2:20);
+    const row={userId:"secret",orderId:order,productId:"pack",currency:"INR",paidPaise:3900};
+    return [undefined,0,1,2,99].map(type=>({data:()=>({...row,purchaseKind:api.purchaseKind(type)})}))
+      .concat([{data:()=>({...row,userId:"__deleted__",purchaseKind:"standard"})}]);
+  }};
+  const report=await api.paymentReport(db,"");
+  assert.equal(report.gross,3900);
+  assert.equal(report.tests,1);
+  assert.equal(report.rows.length,5);
+  assert.ok(!JSON.stringify(report).includes("secret"));
+  assert.ok(!JSON.stringify(await api.paymentReport(db,order)).includes(order));
+  await assert.rejects(api.paymentReport(db,"../other"));
+  const old={coinsAdded:0,gemsAdded:240,refundedQuantity:1,gemsRefunded:80};
+  const events=api.appendRefund({},old,2,0,160);
+  assert.deepEqual(events.map(e=>e.gems),[240,-80,-80]);
+  assert.equal(events[1].legacy,true);
+  assert.equal(api.appendRefund({paymentEvents:events},old,2,0,160).length,3);
 });

@@ -6,6 +6,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class StoreOrderTest {
+    @Test fun paymentHistoryKeepsAmountsExactAndHidesTestPrices() {
+        val receipt = mapOf("purchaseKind" to "standard", "currency" to "INR", "paidPaise" to 3805L,
+            "paymentEvents" to listOf(mapOf("id" to "refund-1", "gems" to -80L, "coins" to 0L)))
+        val order = orderFromReceipt(receipt, null)
+        assertEquals("₹38.05", order.paid)
+        assertTrue(order.movements.single().contains("-80 gems"))
+        assertNull(orderFromReceipt(receipt + ("purchaseKind" to "test"), null).paid)
+        assertTrue(orderFromReceipt(emptyMap(), null).movements.isEmpty())
+    }
+
     @Test fun checkoutRequiresExplicitFreshLaunchDecision() {
         val allow = mapOf("allowLaunch" to true)
         assertEquals(2, com.example.billing.PLAY_RECOVERY_PROTOCOL)

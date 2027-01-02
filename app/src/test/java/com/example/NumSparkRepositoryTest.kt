@@ -2855,6 +2855,11 @@ private class FakeNumSparkDao : NumSparkDao {
     override suspend fun appliedRivalEventIds(): List<String> =
         getAllCurrencyEventsOnce().filter { it.sourceType == "RIVALS_REWARD" }.map { it.eventId }
 
+    override suspend fun recentSettledCurrency(): List<CurrencyChangeEventEntity> =
+        getAllCurrencyEventsOnce().filter { it.syncStatus == "ACCEPTED" && it.direction in setOf("EARN", "SPEND") }
+            .sortedWith(compareByDescending<CurrencyChangeEventEntity> { it.createdAtMillis }.thenByDescending { it.eventId })
+            .take(20)
+
     override suspend fun getAllCurrencyEventsOnce(): List<CurrencyChangeEventEntity> =
         currencyEventsFlow.value.values.sortedBy { it.createdAtMillis }
 

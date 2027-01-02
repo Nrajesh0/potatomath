@@ -14,7 +14,9 @@ internal data class StoreOrder(
     val gemsRemoved: Long,
     val status: String,
     val quantity: Long = 1,
-    val paid: String? = null
+    val paid: String? = null,
+    val movements: List<String> = emptyList(),
+    val isTest: Boolean = false
 ) {
     val title get() = StorePackCatalog.byProductId(product)?.title ?: "Google Play purchase"
     val date get() = verifiedAt?.let { DateFormat.getDateTimeInstance().format(Date(it)) }
@@ -25,7 +27,8 @@ internal data class StoreOrder(
     ).joinToString(" + ")
 }
 
-internal data class OrderPage(val orders: List<StoreOrder>, val next: (suspend () -> OrderPage)? = null)
+internal data class OrderPage(val orders: List<StoreOrder>, val next: (suspend () -> OrderPage)? = null,
+    val activity: List<String> = emptyList())
 
 internal fun orderFromReceipt(data: Map<String, Any>, verifiedAt: Long?): StoreOrder {
     fun amount(key: String) = (data[key] as? Number)?.toLong()?.coerceAtLeast(0) ?: 0L
@@ -36,9 +39,28 @@ internal fun orderFromReceipt(data: Map<String, Any>, verifiedAt: Long?): StoreO
         data["status"] == "VERIFIED" -> "Delivered"
         else -> "Check order"
     }
+    val movements = (data["paymentEvents"] as? List<*>)?.take(11)?.mapNotNull { entry ->
+        val event = entry as? Map<*, *> ?: return@mapNotNull null
+        val id = event["id"] as? String ?: return@mapNotNull null
+        val label = when {
+            id == "purchase" -> "Original pack"
+            id.startsWith("refund-") -> "Refund adjustment"
+            else -> return@mapNotNull null
+        }
+        val gems = (event["gems"] as? Number)?.toLong() ?: return@mapNotNull null
+        val coins = (event["coins"] as? Number)?.toLong() ?: return@mapNotNull null
+        val at = (event["at"] as? Number)?.toLong() ?: 0L
+        val date = if (event["legacy"] == true) "Earlier total" else if (at > 0)
+            DateFormat.getDateTimeInstance().format(Date(at)) else "Time unavailable"
+        "$date · $label · $gems gems · $coins coins"
+    }.orEmpty()
+    val test = data["purchaseKind"] == "test"
+    val paid = (data["paidPaise"] as? Number)?.toLong()?.takeIf {
+        data["purchaseKind"] == "standard" && data["currency"] == "INR" && it in 0L..99999999999L
+    }?.let { "₹" + (it / 100) + "." + (it % 100).toString().padStart(2, '0') }
     return StoreOrder(data["productId"] as? String ?: "",
         (data["orderId"] as? String)?.takeIf(::validPlayOrder), verifiedAt,
-        amount("coinsAdded"), amount("gemsAdded"), amount("coinsRefunded"), amount("gemsRefunded"), status, quantity)
+        amount("coinsAdded"), amount("gemsAdded"), amount("coinsRefunded"), amount("gemsRefunded"), status, quantity, paid, movements, test)
 }
 
 internal data class Shortfall(val gems: Boolean, val missing: Int) {
