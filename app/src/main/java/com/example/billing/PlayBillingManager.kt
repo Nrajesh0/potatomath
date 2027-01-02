@@ -205,6 +205,8 @@ class PlayBillingManager(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var lastPrices: Long? = null
     private var catalogChanged = false
+    private var priceRequest = 0L
+    private var priceTimeout: kotlinx.coroutines.Job? = null
     private var lastRecoveryMillis: Long? = null
     private val offerTokens = mutableMapOf<String, String?>()
     private val processingTokens: MutableSet<String> = Collections.synchronizedSet(mutableSetOf())
@@ -253,6 +255,10 @@ class PlayBillingManager(
     }
 
     private fun markBillingUnavailable() {
+        priceRequest++
+        priceTimeout?.cancel()
+        lastPrices = null
+        catalogChanged = false
         offerTokens.clear()
         _uiState.value = _uiState.value.copy(
             ordersUnavailable = true,
@@ -370,7 +376,8 @@ class PlayBillingManager(
                 refundedNotice = if (summary.refundedTokenHashes.isNotEmpty())
                     "A canceled or refunded Google Play order was reconciled." else state.refundedNotice
             )
-            if (state.catalog != summary.store) {
+            if (state.catalog.packs.map { it.productId } != summary.store.packs.map { it.productId } ||
+                state.catalog.revision != summary.store.revision) {
                 lastPrices = null
                 if (state.isLoadingOffers) catalogChanged = true else queryCatalog()
             }
@@ -415,7 +422,21 @@ class PlayBillingManager(
             .setProductList(productList)
             .build()
 
+        val request = ++priceRequest
+        priceTimeout?.cancel()
+        priceTimeout = scope.launch {
+            kotlinx.coroutines.delay(15_000)
+            if (priceRequest != request) return@launch
+            priceRequest++
+            lastPrices = null
+            catalogChanged = false
+            offerTokens.clear()
+            _uiState.value = _uiState.value.copy(isLoadingOffers = false, offers = emptyMap(),
+                statusNotice = "Google Play took too long to load prices. Please retry.")
+        }
         billingClient.queryProductDetailsAsync(queryParams) { result, queryProductDetailsResult ->
+            if (released || request != priceRequest) return@queryProductDetailsAsync
+            priceTimeout?.cancel()
             if (!billingClient.isReady) {
                 markBillingUnavailable()
                 return@queryProductDetailsAsync

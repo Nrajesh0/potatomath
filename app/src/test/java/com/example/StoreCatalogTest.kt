@@ -17,6 +17,12 @@ class StoreCatalogTest {
         assertFalse(BillingUiState(catalog = catalog(row)).canStartCheckout("pack_new"))
     }
 
+    @Test fun mixedPackSizesPreserveOwnerOrder() {
+        val packs = StorePackCatalog.packs.reversed()
+        assertEquals(packs, packSections(packs).flatten())
+        assertEquals("pack_gems_starter", catalog(row).packs.single().artId)
+    }
+
     @Test fun remoteCatalogIsBoundedAndFailClosed() {
         assertEquals(StorePackCatalog.packs, parseStoreCatalog(null).packs)
         assertEquals("FEATURED", catalog(row).packs.single().badgeText)

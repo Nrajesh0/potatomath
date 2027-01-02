@@ -3543,7 +3543,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       navSearch.value="wallet";navSearch.oninput();
       if(document.querySelector("nav button:not([hidden])")?.textContent!=="Players")throw Error('navigation search');
       navSearch.value="";navSearch.oninput();
-      if(document.querySelector("nav select").options.length!==22)throw Error("mobile destinations");
+      if(document.querySelector("nav select").options.length!==23)throw Error("mobile destinations");
       if((innerWidth<=840)!==!!document.querySelector("nav select").getClientRects().length)throw Error("responsive navigation");
       [...grid.querySelectorAll("button")].find(b=>b.textContent==="Pause").click();
       document.querySelector("#ok").click();
@@ -3595,7 +3595,7 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       const auditSearch=grid.querySelector('[aria-label="Search activity"]');
       auditSearch.value='login';auditSearch.oninput();
       if(grid.querySelectorAll('.ledger').length!==1||!grid.querySelector('.ledger').textContent.includes('Login'))throw Error('activity search');
-      for(tab=0;tab<22;tab++){
+      for(tab=0;tab<23;tab++){
         render();
         if(tab===1&&grid.querySelectorAll(".days button").length<28)throw Error("calendar");
         if(tab===7&&grid.children.length!==2)throw Error("documents");
@@ -3609,7 +3609,19 @@ test("dashboard mobile and desktop review flow in Chrome", {skip:process.env.GIT
       document.querySelector("#ok").click();
       if(!fields.querySelector("pre")?.textContent.includes("Updated support@potatomath.net"))throw Error("document review");
       modal.close();
-      document.body.dataset.checked="passed";
+      tab=22;session='test';data.keys=[{id:'a'},{id:'b'}];render();
+      approve=async(action,body)=>{
+        if(action!=='admin/economy'||body.action!=='storeRead')throw Error('unexpected store request');
+        return {revision:8,rewards:{pack_gems_starter:{coins:0,gems:80}},config:{
+          message:'',paused:false,rows:[{id:'pack_gems_starter',title:'Spark Pouch',visible:true,featured:false,starts:0,ends:0}]}};
+      };
+      const loadStore=[...grid.querySelectorAll('button')].find(b=>b.textContent==='Load store');
+      loadStore.onclick().then(()=>{
+        if(!grid.textContent.includes('80 gems')||document.documentElement.scrollWidth>innerWidth+2)throw Error('store controls');
+        [...grid.querySelectorAll('button')].find(b=>b.textContent==='Emergency pause all').click();
+        if(!fields.textContent.includes('PAUSE ALL NEW PURCHASES'))throw Error('store emergency review');
+        document.body.dataset.checked="passed";
+      }).catch(e=>document.body.dataset.failure=String(e));
     </script>`);
     const file=path.join(dir,"test.html");
     writeFileSync(file,mock);
@@ -5325,4 +5337,30 @@ test("owner store controls protect each tap and preserve refund state",async()=>
   assert.equal(await launch("pack_gems_scholar"),false);
   assert.equal(db.docs.get(path).throughMillis,now);
   assert.equal(storeMod.storefront(db.docs.get(path),now+360000).paused,false);
+});
+
+test("paused sales still deliver paid orders once and survive scanner writes",async t=>{
+  const path=storeMod.STORE_PATH;
+  const db=memoryFirestore({"users/alice":{sparkGems:0},[path]:{throughMillis:Date.now()-1000}});
+  const edit=body=>db.runTransaction(tx=>storeMod.storeAction(tx,body));
+  const {config}=await edit({action:"storeRead"});
+  await edit({action:"storeSave",revision:0,config:{...config,paused:true}});
+  t.mock.method(globalThis,"fetch",async url=>String(url).includes("voidedpurchases")?Response.json({}):playResponse(0));
+  await workerMod.runReconcileVoidedPlayPurchases(playEnv,db,async()=>"test");
+  assert.equal(storeMod.storefront(db.docs.get(path)).paused,true);
+  assert.equal((await verifySample(db)).verified,true);
+  assert.equal((await verifySample(db)).alreadyCredited,true);
+  assert.equal(db.docs.get("users/alice").sparkGems,80);
+});
+
+test("invalid tokens cannot trigger the shared verification hold",async t=>{
+  const path=storeMod.STORE_PATH;
+  const db=memoryFirestore({"users/alice":{},[path]:{throughMillis:Date.now()}});
+  let status=404;
+  t.mock.method(globalThis,"fetch",async()=>new Response("",{status}));
+  await assert.rejects(verifySample(db));
+  assert.equal(storeMod.storefront(db.docs.get(path)).paused,false);
+  status=503;
+  await assert.rejects(verifySample(db));
+  assert.equal(storeMod.storefront(db.docs.get(path)).paused,true);
 });

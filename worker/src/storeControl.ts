@@ -22,7 +22,7 @@ function validate(raw:any):Catalog {
       !Array.isArray(raw.rows) || raw.rows.length>20 || ids().length>20) throw Error("Invalid store");
   const seen = new Set<string>();
   const rows = raw.rows.map((r:any)=>{
-    if(typeof r?.id!=="string" || !Object.hasOwn(PACK_REWARDS,r.id) || seen.has(r.id) ||
+    if(typeof r?.id!=="string" || !/^pack_[a-z0-9_]{1,40}$/.test(r.id) || !Object.hasOwn(PACK_REWARDS,r.id) || seen.has(r.id) ||
        !validText(r.title,48) || !r.title.trim() || typeof r.visible!=="boolean" ||
        typeof r.featured!=="boolean" ||
        ![r.starts,r.ends].every(t=>Number.isSafeInteger(t)&&t>=0&&t<4102444800000) ||
@@ -59,7 +59,7 @@ export async function storeAction(tx:FirestoreTx,b:any){
   const next=b.action==="storeRollback"?validate(doc.storePrevious):validate(b.config);
   if(b.action!=="storeRollback" && (b.action!=="storeSave" || b.config.rows.length!==ids().length))
     throw Error("Invalid store action");
-  tx.set(STORE_PATH,{...doc,store:next,storePrevious:config,storeRevision:revision+1});
+  tx.set(STORE_PATH,{store:next,storePrevious:config,storeRevision:revision+1},{merge:true});
   return {revision:revision+1};
 }
 
@@ -70,6 +70,6 @@ export async function pauseVerification(db:FirestoreRestClient){
   await db.runTransaction(async tx=>{
     const doc=(await tx.get(STORE_PATH)).data();
     if(doc && !(Number(doc.verificationUntil)>now))
-      tx.set(STORE_PATH,{...doc,verificationUntil:now+5*60_000});
+      tx.set(STORE_PATH,{verificationUntil:now+5*60_000},{merge:true});
   });
 }

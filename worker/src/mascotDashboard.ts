@@ -509,10 +509,10 @@ function eventPanel(){
  }
 }
 function storePanel(){
- const card=panel('Store manager','New purchases only. Play Console controls final prices and countries. Keep every previously sold ID registered for recovery. Bundles appear first on Android.');
+ const card=panel('Store manager','New purchases only. Play Console controls final prices and countries. Keep every previously sold ID registered for recovery.');
  const note=add(card,'p','Verify your passkey to load the latest revision.');
  note.setAttribute('role','status');
- const list=add(grid,'article','','wide');
+ const list=add(grid,'article','','wide store-controls');
  button(card,'Load store',async()=>{
    if(busy)return;
    busy=true;
@@ -543,7 +543,7 @@ function storePanel(){
        }
        field(list,'Pause purchases','checkbox',c.paused,v=>c.paused=v);
        field(list,'Maintenance message','text',c.message,v=>c.message=v).maxLength=120;
-       add(list,'p','Times are UTC. Leave both blank for no schedule. The end time is exclusive. Changes to order apply within each layout group.');
+       add(list,'p','Times are UTC. Leave both blank for no schedule. The end time is exclusive. Play sets all prices.');
        c.rows.forEach((row,i)=>{
          const a=add(list,'fieldset',''),p=r.rewards[row.id];
          add(a,'legend',row.id+' · '+p.gems+' gems · '+p.coins+' coins');

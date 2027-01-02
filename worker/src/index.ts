@@ -477,7 +477,8 @@ async function processPlayOrder(
     productId,
     purchaseToken
   ).catch(async error=>{
-    if(error instanceof PlayQueryError && (error.playStatus>=500 || [401,403,429].includes(error.playStatus))){
+    if(error instanceof TypeError || error instanceof SyntaxError ||
+        (error instanceof PlayQueryError && (error.playStatus>=500 || [401,403,429].includes(error.playStatus)))){
       await pauseVerification(db).catch(()=>commerce("checkout","stale","error"));
     }
     throw error;
@@ -2275,7 +2276,7 @@ export async function runReconcileVoidedPlayPurchases(
     await db.runTransaction(async tx => {
       const latest = (await tx.get(checkpointPath)).data();
       if (Number(latest?.revision ?? 0) !== Number(prevData.revision ?? 0)) return;
-      tx.set(checkpointPath, { ...latest, ...progress, revision: Number(prevData.revision ?? 0) + 1 });
+      tx.set(checkpointPath, { ...progress, revision: Number(prevData.revision ?? 0) + 1 }, {merge:true});
     });
   }
 

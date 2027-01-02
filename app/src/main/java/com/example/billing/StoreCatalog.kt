@@ -46,3 +46,24 @@ internal fun parseStoreCatalog(raw: Any?): StoreCatalog {
 
 internal fun pricesFresh(last: Long?, now: Long): Boolean =
     last != null && now - last in 0L until 120_000L
+
+// A bundle occupies a row on its own. Never move it ahead of an earlier
+// pack just because it has a different layout.
+internal fun packSections(packs: List<StoreCurrencyPackCatalogItem>): List<List<StoreCurrencyPackCatalogItem>> {
+    val sections = mutableListOf<MutableList<StoreCurrencyPackCatalogItem>>()
+    fun bundle(pack: StoreCurrencyPackCatalogItem) = pack.coinsGranted > 0 && pack.gemsGranted > 0
+    for (pack in packs) {
+        if (sections.isEmpty() || bundle(sections.last().first()) != bundle(pack)) {
+            sections.add(mutableListOf())
+        }
+        sections.last().add(pack)
+    }
+    return sections
+}
+
+internal val StoreCurrencyPackCatalogItem.artId: String
+    get() = StorePackCatalog.byProductId(productId)?.productId ?: when {
+        coinsGranted == 0 -> "pack_gems_starter"
+        gemsGranted == 0 -> "pack_coins_treasury"
+        else -> "pack_bundle_starter"
+    }
